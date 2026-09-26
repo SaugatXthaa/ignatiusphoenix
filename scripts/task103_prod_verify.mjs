@@ -107,12 +107,24 @@ async function main() {
   const emptyCfg = seg({});
   const u1 = `${BASE}/${encodeURIComponent(pairCfg)}/stream/movie/tt1375666.json`;
   const u2 = `${BASE}/${encodeURIComponent(emptyCfg)}/stream/movie/tt1375666.json`;
-  let a = [], b = [];
-  for (let i = 0; i < 2 && (!a.length || !b.length); i++) {
-    if (!a.length) a = (await (await fetch(u1)).json())?.streams || [];
-    if (!b.length) b = (await (await fetch(u2)).json())?.streams || [];
-    if ((!a.length || !b.length) && i < 1) await sleep(4000);
-  }
+  // resilient fetch: a rolling deploy can answer with an HTML error page
+  const getStreams = async (url) => {
+    for (let i = 0; i < 3; i++) {
+      try {
+        const r = await fetch(url);
+        const ct = r.headers.get('content-type') || '';
+        if (r.status === 200 && ct.includes('application/json')) {
+          const body = await r.json();
+          return body?.streams || [];
+        }
+      } catch { /* retry */ }
+      await sleep(6000);
+    }
+    return [];
+  };
+  let a = await getStreams(u1);
+  let b = await getStreams(u2);
+  if (!a.length || !b.length) await sleep(8000);
   ok(a.length > 0 && b.length > 0, 'both configs return cards', `pair=${a.length} native=${b.length}`);
   ok(a.length === b.length, 'count parity', `${a.length} vs ${b.length}`);
   ok(a.every((s) => s.name?.startsWith('🐦‍🔥 PhoeniX')), 'pair cards are native-look', JSON.stringify(a[0]?.name));
