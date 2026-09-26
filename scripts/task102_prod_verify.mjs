@@ -47,11 +47,17 @@ const OLD = {
   description: '{stream.title}',
 };
 const cfg = seg({ source_4khdhub: 'on', res_2160: 'on', res_1080: 'on', max_timeout: 15, formatter_name: OLD.name, formatter_description: OLD.description });
-const st = await fetch(`${BASE}/${cfg}/stream/movie/tt1375666.json`, {
-  headers: { 'accept': 'application/json' },
-  signal: AbortSignal.timeout(90000),
-}).then((r) => r.json());
-const cards = st.streams || [];
+let cards = [];
+for (let attempt = 1; attempt <= 2 && cards.length === 0; attempt++) {
+  if (attempt > 1) await new Promise((r) => setTimeout(r, 10000)); // upstream flake class (Task 73): one retry
+  try {
+    const st = await fetch(`${BASE}/${cfg}/stream/movie/tt1375666.json`, {
+      headers: { 'accept': 'application/json' },
+      signal: AbortSignal.timeout(90000),
+    }).then((r) => r.json());
+    cards = st.streams || [];
+  } catch {}
+}
 ok(cards.length > 3, 'migrated-config stream returns cards', `${cards.length}`);
 ok(cards.every((c) => c.name?.startsWith('🐦‍🔥 PhoeniX') && /\n/.test(c.title || '')), 'migrated cards are NATIVE format (multi-line titles)');
 ok(!cards.some((c) => c.title && c.title === 'Inception'), 'migrated cards do NOT render the old simplified bare-title description');
