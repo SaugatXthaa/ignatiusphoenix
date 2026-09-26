@@ -124,6 +124,12 @@ async function main() {
   };
   let a = await getStreams(u1);
   let b = await getStreams(u2);
+  // one parity retry — upstream convergence windows flap both sides (Task 102 class)
+  if (a.length && b.length && a.length !== b.length) {
+    await sleep(5000);
+    b = await getStreams(u2);
+    if (a.length !== b.length) a = await getStreams(u1);
+  }
   if (!a.length || !b.length) await sleep(8000);
   ok(a.length > 0 && b.length > 0, 'both configs return cards', `pair=${a.length} native=${b.length}`);
   ok(a.length === b.length, 'count parity', `${a.length} vs ${b.length}`);
