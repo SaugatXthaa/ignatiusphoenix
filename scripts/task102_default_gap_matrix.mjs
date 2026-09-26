@@ -108,7 +108,10 @@ console.log('== 2. Default preset preview — native builder through the endpoin
   const out = await postPreview({ name: '', description: '' });
   ok(out.ok === true, 'endpoint reachable');
   ok(Array.isArray(out.samples) && out.samples.length === 4, '4 built-in samples render', `got ${out.samples?.length}`);
-  ok(out.defaults && out.defaults.name === '' && out.defaults.description === '', 'defaults = empty templates (native preset)');
+  // Task 103: the Default preset's template text is the native pass-through
+  // pair ({stream.provider}/{stream.fullTitle}) — byte-exact with this suite's
+  // native-builder comparisons below.
+  ok(out.defaults && out.defaults.name === '{stream.provider}' && out.defaults.description === '{stream.fullTitle}', 'defaults = native pass-through pair');
   for (const s of out.samples) {
     ok(typeof s.name === 'string' && s.name.startsWith('🐦‍🔥 PhoeniX'), `native name for [${s.label}]`, JSON.stringify(s.name));
     ok(typeof s.description === 'string' && s.description.split('\n').length >= 3, `native multi-line description for [${s.label}]`, JSON.stringify(s.description?.slice(0, 60)));

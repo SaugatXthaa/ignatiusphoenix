@@ -2014,11 +2014,13 @@ app.get('/sources.json', (req, res) => {
 // will produce. `defaults` powers the "Default" preset chip.
 // Task 102: the Default formatter preset IS the addon's own previous format
 // — the native card builder that ran before the formatter UI existed
-// (buildName/buildTitle in StreamResolver). "No templates" is exactly that
-// format, so the default preset ships empty templates and the resolver takes
-// its native path; the preview endpoint renders each sample's built-in
-// (native-format) name/title for the same reason.
-const FORMATTER_DEFAULTS = { name: '', description: '' };
+// (buildName/buildTitle in StreamResolver).
+// Task 103: the Default preset's visible template text is the pass-through
+// pair below — the resolver feeds stream.name/stream.title from
+// buildName/buildTitle, so the pair renders the pre-UI format byte-exact.
+// Fully-empty templates still take the native endpoint path (a cleared
+// editor is a safe backstop, not a broken state).
+const FORMATTER_DEFAULTS = { name: '{stream.provider}', description: '{stream.fullTitle}' };
 const FORMATTER_SAMPLES = [
   {
     label: '4K Remux',
@@ -2067,6 +2069,25 @@ function previewCodes(value) {
     .filter((c) => c && /^[a-z][a-z-]{1,11}$/.test(c))
     .slice(0, 8);
 }
+function previewBool(value) {
+  return typeof value === 'boolean' ? value : false;
+}
+function previewList(value, itemCap = 120, maxItems = 8) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map((v) => previewString(v, itemCap))
+    .filter(Boolean)
+    .slice(0, maxItems);
+}
+// Scenario stream types + services (mirrors utils/formatter.cjs SCENARIO_*)
+const PREVIEW_STREAM_TYPES = new Set([
+  'p2p', 'live', 'stremio-usenet', 'archive', 'usenet', 'debrid', 'http',
+  'external', 'youtube', 'error', 'statistic', 'info',
+]);
+const PREVIEW_SERVICES = new Set([
+  'realdebrid', 'alldebrid', 'premiumize', 'debridlink', 'torbox',
+  'easynews', 'offcloud', 'easydebrid',
+]);
 function normalisePreviewSample(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const metaIn = typeof raw.meta === 'object' && raw.meta ? raw.meta : {};
@@ -2088,8 +2109,41 @@ function normalisePreviewSample(raw) {
     releaseGroup: previewString(metaIn.releaseGroup, 60),
     countryCodes: previewCodes(metaIn.countryCodes),
     subtitles: previewCodes(metaIn.subtitles).map((c) => ({ lang: c })),
+    // Task 103: scenario surface — every field the preview exposes flows to
+    // the engine; unknown/hostile values collapse to safe defaults.
+    filename: previewString(metaIn.filename, 300),
+    folderName: previewString(metaIn.folderName, 300),
+    folderSize: previewNumber(metaIn.folderSize),
+    indexer: previewString(metaIn.indexer, 120),
+    seeders: Math.floor(previewNumber(metaIn.seeders)),
+    age: previewString(metaIn.age, 24),
+    duration: previewNumber(metaIn.duration),
+    message: previewString(metaIn.message, 300),
+    infoHash: previewString(metaIn.infoHash, 64),
+    year: typeof metaIn.year === 'number' && Number.isFinite(metaIn.year) ? metaIn.year : previewString(metaIn.year, 20),
+    streamType: PREVIEW_STREAM_TYPES.has(metaIn.streamType) ? metaIn.streamType : '',
+    // boolean only when the client actually sent one — absent keeps the
+    // engine's URL-derived proxied detection (legacy built-in samples)
+    proxied: typeof metaIn.proxied === 'boolean' ? metaIn.proxied : undefined,
+    library: previewBool(metaIn.library),
+    private: previewBool(metaIn.private),
+    freeleech: previewBool(metaIn.freeleech),
+    preloading: previewBool(metaIn.preloading),
+    regexMatched: previewString(metaIn.regexMatched, 120),
+    rankedRegexMatched: previewList(metaIn.rankedRegexMatched),
+    regexScore: Math.floor(Number(metaIn.regexScore) || 0),
+    maxRegexScore: Math.floor(Number(metaIn.maxRegexScore) || 0),
+    seMatched: previewString(metaIn.seMatched, 120),
+    rseMatched: previewList(metaIn.rseMatched),
+    seScore: Math.floor(Number(metaIn.seScore) || 0),
+    maxSeScore: Math.floor(Number(metaIn.maxSeScore) || 0),
+    seadex: previewBool(metaIn.seadex),
+    seadexBest: previewBool(metaIn.seadexBest),
   };
   const streamIn = typeof raw.stream === 'object' && raw.stream ? raw.stream : {};
+  const svcIn = typeof raw.service === 'object' && raw.service ? raw.service : null;
+  const addonIn = typeof raw.addon === 'object' && raw.addon ? raw.addon : {};
+  const mdIn = typeof raw.metadata === 'object' && raw.metadata ? raw.metadata : {};
   const sample = {
     label,
     meta,
@@ -2100,6 +2154,41 @@ function normalisePreviewSample(raw) {
     url: previewString(raw.url, 2000),
     requestType: raw.requestType === 'series' ? 'series' : 'movie',
     requestId: previewString(raw.requestId, 60),
+    addonName: previewString(raw.addonName, 120),
+    service: svcIn && PREVIEW_SERVICES.has(previewString(svcIn.id, 40))
+      ? { id: previewString(svcIn.id, 40), cached: previewBool(svcIn.cached) }
+      : null,
+    addon: {
+      presetId: previewString(addonIn.presetId, 120),
+      manifestUrl: previewString(addonIn.manifestUrl, 2000),
+    },
+    metadata: {
+      type: mdIn.type === 'series' ? 'series' : mdIn.type === 'movie' ? 'movie' : '',
+      isAnime: previewBool(mdIn.isAnime),
+      title: previewString(mdIn.title, 300),
+      titles: previewList(mdIn.titles),
+      year: Math.floor(Number(mdIn.year)) || 0,
+      yearEnd: Math.floor(Number(mdIn.yearEnd)) || 0,
+      season: mdIn.season != null && Number.isFinite(Number(mdIn.season)) ? Math.floor(Number(mdIn.season)) : null,
+      episode: mdIn.episode != null && Number.isFinite(Number(mdIn.episode)) ? Math.floor(Number(mdIn.episode)) : null,
+      episodeTitles: previewList(mdIn.episodeTitles, 200),
+      genres: previewList(mdIn.genres, 60),
+      runtime: Math.floor(Number(mdIn.runtime)) || 0,
+      episodeRuntime: Math.floor(Number(mdIn.episodeRuntime)) || 0,
+      absoluteEpisode: mdIn.absoluteEpisode != null && Number.isFinite(Number(mdIn.absoluteEpisode)) ? Math.floor(Number(mdIn.absoluteEpisode)) : null,
+      relativeAbsoluteEpisode: mdIn.relativeAbsoluteEpisode != null && Number.isFinite(Number(mdIn.relativeAbsoluteEpisode)) ? Math.floor(Number(mdIn.relativeAbsoluteEpisode)) : null,
+      originalLanguage: previewString(mdIn.originalLanguage, 40),
+      country: previewString(mdIn.country, 8),
+      latestSeason: Math.floor(Number(mdIn.latestSeason)) || 0,
+      daysSinceRelease: Math.floor(Number(mdIn.daysSinceRelease)) || 0,
+      daysSinceFirstAired: Math.floor(Number(mdIn.daysSinceFirstAired)) || 0,
+      daysSinceLastAired: Math.floor(Number(mdIn.daysSinceLastAired)) || 0,
+      hasNextEpisode: previewBool(mdIn.hasNextEpisode),
+      daysUntilNextEpisode: Math.floor(Number(mdIn.daysUntilNextEpisode)) || 0,
+      anilistId: Math.floor(Number(mdIn.anilistId)) || 0,
+      malId: Math.floor(Number(mdIn.malId)) || 0,
+      hasSeaDex: previewBool(mdIn.hasSeaDex),
+    },
   };
   // sanity: a sample with no display text at all would render empty cards
   if (!sample.stream.name && !sample.stream.title && !sample.meta.title) return null;
@@ -2120,21 +2209,34 @@ app.post('/api/formatter-preview', (req, res) => {
   // before the formatter UI existed), so the preview shows exactly what a
   // default-look card looks like. Falls back to the sample's own strings if
   // a sample shape can't be built.
+  // Task 103: urlResult.label = the sample's label (the real resolver carries
+  // the source label there — without it buildTitle rendered "🔗 undefined").
+  // nativeText() is ALSO used for the template path: the resolver feeds
+  // stream.name/stream.title from these exact builders, so pass-through
+  // templates ({stream.provider}/{stream.fullTitle}) preview byte-exact.
+  const nativeText = (sample) => {
+    const urlResult = {
+      url: new URL(sample.url || 'https://card.example/stream'),
+      format: sample.meta.format === 'hls' ? 'hls' : sample.meta.format === 'mp4' ? 'mp4' : 'unknown',
+      isExternal: false,
+      label: sample.label,
+      meta: sample.meta,
+    };
+    return {
+      name: StreamResolver.prototype.buildName.call(null, urlResult),
+      title: StreamResolver.prototype.buildTitle.call(null, urlResult),
+    };
+  };
   if (!nameTemplate.trim() && !descriptionTemplate.trim()) {
     return res.json({
       ok: true,
       samples: source.map((sample) => {
         try {
-          const urlResult = {
-            url: new URL(sample.url || 'https://card.example/stream'),
-            format: sample.meta.format === 'hls' ? 'hls' : sample.meta.format === 'mp4' ? 'mp4' : 'unknown',
-            isExternal: false,
-            meta: sample.meta,
-          };
+          const native = nativeText(sample);
           return {
             label: sample.label,
-            name: StreamResolver.prototype.buildName.call(null, urlResult),
-            description: StreamResolver.prototype.buildTitle.call(null, urlResult),
+            name: native.name,
+            description: native.title,
             error: null,
           };
         } catch {
@@ -2146,15 +2248,27 @@ app.post('/api/formatter-preview', (req, res) => {
   }
   const samples = source.map((sample) => {
     try {
+      // the real resolver passes the NATIVE builders' output as stream text —
+      // mirror that here so every template (incl. the Default pair) previews
+      // exactly what a real card would show
+      let streamText = sample.stream;
+      try {
+        const native = nativeText(sample);
+        if (native.name) streamText = { ...streamText, name: native.name };
+        if (native.title) streamText = { ...streamText, title: native.title };
+      } catch { /* keep sample strings */ }
       const formatted = formatter.formatStream({
         nameTemplate,
         descriptionTemplate,
         meta: sample.meta,
-        stream: sample.stream,
-        addonName: ADDON_NAME,
+        stream: streamText,
+        addonName: sample.addonName || ADDON_NAME,
         url: sample.url,
         requestType: sample.requestType,
         requestId: sample.requestId,
+        service: sample.service,
+        addon: sample.addon,
+        metadata: sample.metadata,
       });
       return { label: sample.label, name: formatted.name, description: formatted.description, error: null };
     } catch (e) {

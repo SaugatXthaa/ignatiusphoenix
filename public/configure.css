@@ -300,6 +300,13 @@
         cursor: not-allowed;
       }
 
+      /* Task 103: toggled state for preview-toolbar buttons (Used only) */
+      .clear-button.is-active {
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+        border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+      }
+
       /* presets,  muted pill row */
       .preset-bar {
         display: flex;

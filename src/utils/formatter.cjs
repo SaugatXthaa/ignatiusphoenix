@@ -1276,6 +1276,70 @@ function deriveFileMeta(urlStr, proxied, format) {
   return { filename, container, extension };
 }
 
+// ── Task 103: preview-scenario surface ──
+// The configuration page's scenario preview lets the user exercise EVERY
+// registry field. These validators normalise scenario-supplied values (they
+// also guard real meta, which simply never carries these keys). Everything is
+// null-safe: absent/invalid input → null → the field renders empty, exactly
+// like today.
+const pvStr = (v, cap) => {
+  if (typeof v !== 'string') return null;
+  const s = v.trim();
+  return s ? s.slice(0, cap) : null;
+};
+const pvInt = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.floor(n) : null;
+};
+const pvPos = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+};
+const pvNonNeg = (v) => {
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+const pvBool = (v) => (typeof v === 'boolean' ? v : null);
+const pvList = (v, itemCap = 120, maxItems = 8) => {
+  if (!Array.isArray(v)) return null;
+  const items = [...new Set(v
+    .map((x) => (typeof x === 'string' ? x.trim().slice(0, itemCap) : ''))
+    .filter(Boolean))];
+  return items.length ? items.slice(0, maxItems) : null;
+};
+// '10d'/'12h'/'30m'/'2y' → hours (mirrors the reference preview's age input)
+const pvAgeHours = (v) => {
+  const s = typeof v === 'string' ? v.trim() : '';
+  const m = /^([0-9]+)([smhdy])$/i.exec(s);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  switch (m[2].toLowerCase()) {
+    case 'm': return Math.round((n / 60) * 100) / 100;
+    case 'h': return n;
+    case 'd': return n * 24;
+    case 'y': return n * 24 * 365;
+    default: return null;
+  }
+};
+// Stream types the scenario select offers (reference set). Real cards always
+// fall through to 'http' — this addon serves direct/HTTP-hosted streams.
+const SCENARIO_STREAM_TYPES = new Set([
+  'p2p', 'live', 'stremio-usenet', 'archive', 'usenet', 'debrid', 'http',
+  'external', 'youtube', 'error', 'statistic', 'info',
+]);
+// Debrid services for {service.*} tokens (id → { name, shortName }). Preview
+// input only — the addon itself has no service integrations.
+const SCENARIO_SERVICES = {
+  realdebrid: { name: 'Real-Debrid', shortName: 'RD' },
+  alldebrid: { name: 'AllDebrid', shortName: 'AD' },
+  premiumize: { name: 'Premiumize', shortName: 'PM' },
+  debridlink: { name: 'Debrid-Link', shortName: 'DL' },
+  torbox: { name: 'TorBox', shortName: 'TB' },
+  easynews: { name: 'Easynews', shortName: 'EN' },
+  offcloud: { name: 'OffCloud', shortName: 'OC' },
+  easydebrid: { name: 'EasyDebrid', shortName: 'ED' },
+};
+
 function fieldsForStream(meta, stream, addonName, extras = {}) {
   const height = Number(meta?.height) || 0;
   const resolution = height >= 2160 ? '2160p'
@@ -1336,10 +1400,14 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
 
   const streamSection = {
     ...sectionDefaults('stream'),
-    filename,
+    // scenario overrides first: explicit filename/folderName input beats URL
+    // derivation (real meta never carries these keys — derivation unchanged)
+    filename: pvStr(meta?.filename, 300) || filename,
+    folderName: pvStr(meta?.folderName, 300),
     container,
     extension,
     size: bytes,
+    folderSize: pvPos(meta?.folderSize),
     bitrate: Number(meta?.bandwidth) > 0 ? Number(meta.bandwidth) : null,
     quality: meta?.sourceType ? String(meta.sourceType) : null,
     resolution,
@@ -1366,8 +1434,35 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     releaseGroup: meta?.releaseGroup ? String(meta.releaseGroup) : null,
     network: meta?.streamingPlatform ? String(meta.streamingPlatform) : null,
     title: meta?.title ? String(meta.title) : null,
-    type: 'http', // every card this addon serves is a direct/HTTP-hosted stream
-    proxied,
+    // reference parity: parsedFile.year is a STRING there ('2010'/'2019-2024'),
+    // so string modifiers like ::replace(' -20','-') work — never a number
+    // (a numeric year throws unknown_number_modifier and fail-opens the card)
+    year: (meta?.year != null && meta.year !== '') ? String(meta.year).slice(0, 20) : null,
+    // scenario selects (real cards always fall through to the defaults):
+    type: SCENARIO_STREAM_TYPES.has(meta?.streamType) ? meta.streamType : 'http',
+    proxied: pvBool(meta?.proxied) ?? proxied,
+    indexer: pvStr(meta?.indexer, 120),
+    seeders: pvNonNeg(meta?.seeders),
+    age: pvStr(meta?.age, 24),
+    ageHours: pvAgeHours(meta?.age),
+    duration: pvPos(meta?.duration),
+    infoHash: pvStr(meta?.infoHash, 64),
+    message: pvStr(meta?.message, 300),
+    library: pvBool(meta?.library) ?? false,
+    private: pvBool(meta?.private) ?? false,
+    freeleech: pvBool(meta?.freeleech) ?? false,
+    preloading: pvBool(meta?.preloading) ?? false,
+    // scoring (registry fields; real meta never carries them — stays null):
+    regexMatched: pvStr(meta?.regexMatched, 120),
+    rankedRegexMatched: pvList(meta?.rankedRegexMatched),
+    regexScore: pvInt(meta?.regexScore),
+    nRegexScore: pvInt(meta?.maxRegexScore),
+    seMatched: pvStr(meta?.seMatched, 120),
+    rseMatched: pvList(meta?.rseMatched),
+    seScore: pvInt(meta?.seScore),
+    nSeScore: pvInt(meta?.maxSeScore),
+    seadex: pvBool(meta?.seadex) ?? false,
+    seadexBest: pvBool(meta?.seadexBest) ?? false,
     // addon-specific extensions (existing user templates keep working):
     provider: stream?.name ? String(stream.name) : null,
     fullTitle: stream?.title ? String(stream.title) : null,
@@ -1376,17 +1471,62 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     sizeReadable: bytes ? humanSize(bytes) : null,
   };
   const addonLabel = String(addonName || 'PhoeniX');
+  // Task 103: scenario service/addon/metadata surfaces. Absent input keeps the
+  // exact real-card shape (service all-null, metadata from the request).
+  const svcIn = extras.service && typeof extras.service === 'object' ? extras.service : null;
+  const svcId = svcIn && SCENARIO_SERVICES[pvStr(svcIn.id, 40)] ? pvStr(svcIn.id, 40) : null;
+  const svcDef = svcId ? SCENARIO_SERVICES[svcId] : null;
+  const addonIn = extras.addon && typeof extras.addon === 'object' ? extras.addon : null;
+  const mo = extras.metadata && typeof extras.metadata === 'object' ? extras.metadata : null;
+  const mdType = mo && (mo.type === 'movie' || mo.type === 'series') ? mo.type : requestType;
+  const mdAnime = pvBool(mo?.isAnime) ?? false;
+  const mdYear = mo?.year != null ? pvInt(mo.year) : null;
   const values = {
     stream: streamSection,
-    service: sectionDefaults('service'),
-    addon: { ...sectionDefaults('addon'), name: addonLabel },
+    service: {
+      ...sectionDefaults('service'),
+      id: svcId,
+      shortName: svcDef ? svcDef.shortName : null,
+      name: svcDef ? svcDef.name : null,
+      cached: svcId ? (pvBool(svcIn.cached) ?? false) : null,
+    },
+    addon: {
+      ...sectionDefaults('addon'),
+      name: addonLabel,
+      presetId: addonIn ? pvStr(addonIn.presetId, 120) : null,
+      manifestUrl: addonIn ? pvStr(addonIn.manifestUrl, 2000) : null,
+    },
     config: { ...sectionDefaults('config'), addonName: addonLabel },
     metadata: {
       ...sectionDefaults('metadata'),
-      type: requestType,
-      queryType: requestType,
-      season: metadataSeason,
-      episode: metadataEpisode,
+      type: mdType,
+      queryType: mdType ? (mdAnime ? `anime.${mdType}` : mdType) : null,
+      isAnime: mdAnime,
+      title: mo && mo.title != null ? pvStr(mo.title, 300) : null,
+      titles: mo ? pvList(mo.titles) : null,
+      year: mdYear,
+      yearEnd: mo?.yearEnd != null ? pvInt(mo.yearEnd) : null,
+      // season/episode: scenario overrides, else the request-derived values
+      season: mo?.season != null ? pvInt(mo.season) : metadataSeason,
+      episode: mo?.episode != null ? pvInt(mo.episode) : metadataEpisode,
+      episodeTitle: mo ? (pvList(mo.episodeTitles, 200, 1)?.[0] ?? null) : null,
+      episodeTitles: mo ? pvList(mo.episodeTitles, 200) : null,
+      genres: mo ? pvList(mo.genres, 60) : null,
+      runtime: mo?.runtime != null ? pvInt(mo.runtime) : null,
+      episodeRuntime: mo?.episodeRuntime != null ? pvInt(mo.episodeRuntime) : null,
+      absoluteEpisode: mo?.absoluteEpisode != null ? pvInt(mo.absoluteEpisode) : null,
+      relativeAbsoluteEpisode: mo?.relativeAbsoluteEpisode != null ? pvInt(mo.relativeAbsoluteEpisode) : null,
+      originalLanguage: mo ? pvStr(mo.originalLanguage, 40) : null,
+      country: mo ? pvStr(mo.country, 8) : null,
+      latestSeason: mo?.latestSeason != null ? pvInt(mo.latestSeason) : null,
+      daysSinceRelease: mo?.daysSinceRelease != null ? pvInt(mo.daysSinceRelease) : null,
+      daysSinceFirstAired: mo?.daysSinceFirstAired != null ? pvInt(mo.daysSinceFirstAired) : null,
+      daysSinceLastAired: mo?.daysSinceLastAired != null ? pvInt(mo.daysSinceLastAired) : null,
+      hasNextEpisode: pvBool(mo?.hasNextEpisode) ?? false,
+      daysUntilNextEpisode: mo?.daysUntilNextEpisode != null ? pvInt(mo.daysUntilNextEpisode) : null,
+      anilistId: mo?.anilistId != null ? pvInt(mo.anilistId) : null,
+      malId: mo?.malId != null ? pvInt(mo.malId) : null,
+      hasSeaDex: pvBool(mo?.hasSeaDex) ?? false,
     },
     user: { ...sectionDefaults('user'), resolutions: userRes },
     debug: {
@@ -1412,15 +1552,19 @@ function humanSize(n) {
 // (fail-open, same contract as before; junk can never reach a card).
 const UNRENDERED_TOKEN = /\{(?:stream|addon|service|metadata|user|config|debug|tools)\.|invalid_expression|unknown_variableType|unknown_propertyName|unknown_(?:string|number|array|boolean|object)_modifier|cannot_coerce_boolean|unrenderable_list|unable_to_compare/;
 
-function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonName, config, requestId, requestType, url }) {
+function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonName, config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata }) {
   const build = (tpl, fallback) => {
     if (!tpl || !String(tpl).trim()) return fallback;
     try {
-      const values = fieldsForStream(meta, stream, addonName, { config, requestId, requestType, url });
+      const values = fieldsForStream(meta, stream, addonName, { config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata });
       const out = capRender(applyTools(renderParsed(parseTemplate(String(tpl)), values)));
-      if (!out.trim() || UNRENDERED_TOKEN.test(out)) return fallback;
+      if (!out.trim() || UNRENDERED_TOKEN.test(out)) {
+        if (process.env.FORMATTER_DEBUG) console.error('[formatter] unrendered token/empty → fallback:', JSON.stringify(out.slice(0, 120)));
+        return fallback;
+      }
       return out;
-    } catch {
+    } catch (e) {
+      if (process.env.FORMATTER_DEBUG) console.error('[formatter] render threw → fallback:', e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e);
       return fallback;
     }
   };

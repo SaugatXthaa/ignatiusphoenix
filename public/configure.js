@@ -38,6 +38,7 @@ const Sun = (p) => _ic(["M12 12m-5 0a5 5 0 1 0 10 0 5 5 0 1 0-10 0", "M12 1v2", 
 const Menu = (p) => _ic(["M4 6h16", "M4 12h16", "M4 18h16"], p);
 const LayoutDashboard = (p) => _ic(["M3 3h7v9H3z", "M14 3h7v5h-7z", "M14 12h7v9h-7z", "M3 16h7v5H3z"], p);
 const Film = (p) => _ic(["M7 2v20", "M17 2v20", "M2 12h20", "M2 7h5", "M2 17h5", "M17 7h5", "M17 17h5", "M2 2h20v20H2z"], p);
+const WandIcon = (p) => _ic(["m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72Z", "m14 7 3 3", "M5 6v4", "M19 14v4", "M10 2v2", "M7 8H3", "M21 16h-4", "M11 3H9"], p);
 const FilterIcon = (p) => _ic(["M22 3H2l8 9.46V19l4 2v-8.54L22 3z"], p);
 const Settings2 = (p) => _ic(["M20 7H4", "M20 12H4", "M20 17H4"], p);
 const Zap = (p) => _ic(["M13 2 3 14h9l-1 8 10-12h-9l1-8z"], p);
@@ -46,7 +47,7 @@ const ICON = "public/logo.png";
 const LS = {
   theme: "phoenix-theme",
   savedTemplates: "phoenix-formatter-templates",
-  scenario: "phoenix-formatter-scenario",
+  preview: "phoenix-formatter-preview",
   config: "phoenix-config",
   sidebar: "phoenix-sidebar",
   versions: "phoenix-versions",
@@ -137,131 +138,304 @@ const FORMATTER_PRESETS = {
   },
 };
 
+// Task 103: the Default preset's template text — pass-throughs of the native
+// card builders. The resolver feeds stream.name/stream.title from
+// buildName/buildTitle, so this pair reproduces the pre-formatter-UI format
+// byte-exact (and engine fail-open returns those same strings).
+const DEFAULT_FORMATTER_TEMPLATES = { name: "{stream.provider}", description: "{stream.fullTitle}" };
+
 function detectFormatterPreset(name, description) {
-  // Task 102: the Default preset IS the addon's previous (pre-formatter-UI)
-  // format — it ships as empty templates and the resolver takes its native
-  // card-builder path. Both templates empty = Default.
-  if (!String(name || "").trim() && !String(description || "").trim()) return "default";
+  // Default = the pass-through pair above, or legacy both-empty configs
+  // (the resolver renders those identically to the pair).
+  const n = String(name || "");
+  const d = String(description || "");
+  if (!n.trim() && !d.trim()) return "default";
+  if (n === DEFAULT_FORMATTER_TEMPLATES.name && d === DEFAULT_FORMATTER_TEMPLATES.description) return "default";
   for (const [presetKey, preset] of Object.entries(FORMATTER_PRESETS)) {
-    if (preset.name === name && preset.description === description) return presetKey;
+    if (preset.name === n && preset.description === d) return presetKey;
   }
   return null;
 }
 
-// ── Task 101: scenario configuration (AIOStreams-style preview) ──
-// Four starting points — every field the engine actually reads is editable,
-// so each template construct ({stream.source}, {stream.resolution},
-// {stream.size::bytes}, languages, proxied, metadata.season/episode, …) can
-// be exercised from the UI. No usenet scenario: this addon serves
-// direct/HTTP-hosted streams only, so a usenet release would be fake input.
-const SCENARIO_FIELD_DEFAULTS = {
-  // Source
-  sourceLabel: "", serverName: "", addonName: "PhoeniX",
-  fallbackName: "", fallbackTitle: "", url: "",
-  // Stream
-  title: "", height: 2160, sizeGb: "", bitrateKbps: "", quality: "",
-  codec: "", audioCodec: "", audioChannels: "", hdr: "", releaseGroup: "",
-  format: "mp4", languages: "", subtitles: "", network: "",
-  // Request
-  requestType: "movie", requestId: "tt15239678",
+// Reference formatter descriptions — surfaced as the preset chips' tooltips,
+// same-to-same with the reference page's formatter list.
+const FORMATTER_PRESET_DETAILS = {
+  gdrive: "Uses the formatting from the Stremio GDrive addon",
+  prism: "An aesthetic formatter with every detail within 5 lines.",
+  tamtaro: "From Tamtaro's setup. Smartly detects status for cached (⚡/⏳), proxied (⛊/⛉), library (☁︎/✎), season packs (❖/◈) and HDR/DV (✦/✧). The last line in sᴍᴀʟʟ ᴄᴀᴘs displays your preferred language options, Usenet's health (☑ ɴᴢʙ), SeaDex (ᴀʟᴛ/ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ), networks, special editions and attributes via ranked stream expressions.",
+  lightgdrive: "A lighter version of the GDrive formatter, focused on asthetics",
+  minimalisticgdrive: "A minimalistic formatter which shows only the bare minimum",
+  torrentio: "Uses the formatting from the Torrentio addon",
+  torbox: "Uses the formatting from the TorBox Stremio addon",
+};
+
+// ── Task 103: scenario configuration — same-to-same with the reference page ──
+// Four starting points (no usenet scenario: this addon serves direct/HTTP
+// streams only). Values mirror the reference defaults so community templates
+// preview exactly the way they do there.
+const PREVIEW_METADATA_DEFAULTS = {
+  type: "movie", isAnime: false, title: "Sample Movie",
+  titles: "Sample Movie, Sample Movie Alt Title", year: 2024, yearEnd: "",
+  season: "", episode: "", episodeTitles: "", genres: "Action, Thriller",
+  runtime: 120, episodeRuntime: "", absoluteEpisode: "", relativeAbsoluteEpisode: "",
+  originalLanguage: "English", country: "US", latestSeason: "",
+  daysSinceRelease: 30, daysSinceFirstAired: "", daysSinceLastAired: "",
+  hasNextEpisode: false, daysUntilNextEpisode: "", anilistId: "", malId: "",
+  hasSeaDex: false,
+};
+// The parser layer (what this addon's sources derive per stream — the
+// reference's parsed-file equivalent, directly editable here).
+const PREVIEW_PARSED_DEFAULTS = {
+  title: "Sample Movie", year: "2024", quality: "BluRay", codec: "HEVC",
+  audioCodec: "TrueHD Atmos", audioChannels: "7.1", hdr: "DV",
+  releaseGroup: "GROUP", network: "", format: "mkv", languages: "en,it",
+  subtitles: "",
+};
+const DEFAULT_PREVIEW_INPUT = {
+  scenario: "movie",
+  filename: "Movie.Title.2023.2160p.BluRay.HEVC.DV.TrueHD.Atmos.7.1.iTA.ENG-GROUP.mkv",
+  folderName: "Movie.Title.2023.2160p.BluRay.HEVC.DV.TrueHD.Atmos.7.1.iTA.ENG-GROUP",
+  type: "debrid", serviceId: "none", cached: true,
+  addonName: "Torrentio", presetId: "custom", manifestUrl: "http://localhost:2000/manifest.json",
+  indexer: "RARBG", seeders: 125, age: "10d", duration: 9120000,
+  size: 62500000000, folderSize: 125000000000, bitrate: "",
+  infoHash: "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c",
+  message: "This is a message", library: false, proxied: false, private: false,
+  freeleech: false, preloading: false,
+  parsed: PREVIEW_PARSED_DEFAULTS, metadata: PREVIEW_METADATA_DEFAULTS,
+  regexMatched: "", regexScore: 25, maxRegexScore: 50, rankedRegexMatched: "",
+  seMatched: "", seScore: 150, maxSeScore: 100, rseMatched: "",
+  seadex: false, seadexBest: false,
 };
 const PREVIEW_SCENARIOS = [
+  { id: "movie", label: "Movie", input: {} },
   {
-    id: "remux4k", label: "Movie — 4K Remux",
-    fields: {
-      sourceLabel: "4KHDHub", serverName: "10Gbps", addonName: "PhoeniX",
-      fallbackName: "🐦‍🔥 PhoeniX · 4K · 4KHDHub · 10Gbps",
-      fallbackTitle: "Dune Part Two · 2024 · HDR · DTS-HD MA 5.1 · 48.1 GB",
-      url: "https://dl.example.com/Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.mkv",
-      title: "Dune Part Two", height: 2160, sizeGb: 48.1, bitrateKbps: "", quality: "BluRay Remux",
-      codec: "HEVC", audioCodec: "TrueHD", audioChannels: "5.1", hdr: "DV,HDR10", releaseGroup: "FRAM",
-      format: "mkv", languages: "en,hi", subtitles: "en", network: "",
-      requestType: "movie", requestId: "tt15239678",
+    id: "series", label: "Series episode",
+    input: {
+      filename: "Series.Title.S02E05.The.Episode.Name.1080p.WEB-DL.DDP5.1.H.264-GROUP.mkv",
+      folderName: "Series.Title.S02.1080p.WEB-DL.DDP5.1.H.264-GROUP",
+      size: 3500000000, folderSize: 35000000000, duration: 2700000,
+      parsed: {
+        title: "Series Title", year: "2019-2024", quality: "Web-DL",
+        codec: "H.264", audioCodec: "DD+", audioChannels: "5.1", hdr: "",
+        releaseGroup: "GROUP", network: "", format: "mkv", languages: "en",
+        subtitles: "",
+      },
+      metadata: {
+        type: "series", title: "Series Title", titles: "Series Title, Series Title (US)",
+        year: 2019, yearEnd: 2024, season: 2, episode: 5,
+        episodeTitles: "The Episode Name", genres: "Drama, Mystery",
+        runtime: 3000, episodeRuntime: 45, latestSeason: 4,
+        daysSinceRelease: 2, daysSinceFirstAired: 1830, daysSinceLastAired: 2,
+        hasNextEpisode: true, daysUntilNextEpisode: 5,
+      },
     },
   },
   {
-    id: "webdl1080", label: "Movie — 1080p Web-DL",
-    fields: {
-      sourceLabel: "HDHub4u", serverName: "", addonName: "PhoeniX",
-      fallbackName: "🐦‍🔥 PhoeniX · 1080p · HDHub4u",
-      fallbackTitle: "The Batman · 2022 · WEB-DL · DD5.1 · 3.0 GB",
-      url: "https://cdn.example/The.Batman.2022.1080p.WEB-DL.mp4",
-      title: "The Batman", height: 1080, sizeGb: 3.0, bitrateKbps: "", quality: "Web-DL",
-      codec: "AVC", audioCodec: "DD+", audioChannels: "5.1", hdr: "", releaseGroup: "HDHub4u",
-      format: "mp4", languages: "hi,en", subtitles: "", network: "",
-      requestType: "movie", requestId: "tt1877830",
+    id: "anime", label: "Anime episode",
+    input: {
+      filename: "[SubsPlease] Anime Title - 13 (1080p) [A1B2C3D4].mkv",
+      folderName: "[SubsPlease] Anime Title (01-24) (1080p)",
+      size: 1400000000, folderSize: 33600000000, duration: 1440000,
+      seadex: true,
+      parsed: {
+        title: "Anime Title", year: "2024", quality: "Web-DL", codec: "HEVC",
+        audioCodec: "AAC", audioChannels: "2.0", hdr: "",
+        releaseGroup: "SubsPlease", network: "", format: "mkv",
+        languages: "ja,en", subtitles: "en",
+      },
+      metadata: {
+        type: "series", isAnime: true, title: "Anime Title",
+        titles: "Anime Title, アニメタイトル", year: 2024, season: 2, episode: 1,
+        absoluteEpisode: 13, relativeAbsoluteEpisode: 1,
+        episodeTitles: "The Episode Name", genres: "Action, Fantasy",
+        originalLanguage: "Japanese", country: "JP", runtime: 576,
+        episodeRuntime: 24, anilistId: 21, malId: 21, hasSeaDex: true,
+        daysSinceRelease: 1, hasNextEpisode: true, daysUntilNextEpisode: 7,
+      },
     },
   },
   {
-    id: "qhd1440", label: "Movie — 1440p QHD (proxied)",
-    fields: {
-      sourceLabel: "VidLink", serverName: "", addonName: "PhoeniX",
-      fallbackName: "🐦‍🔥 PhoeniX · 1440p · VidLink",
-      fallbackTitle: "Interstellar · 2014 · WEB-DL · 6.5 GB",
-      url: "https://addon.example/proxy?url=https%3A%2F%2Fcdn.example%2Finter.m3u8",
-      title: "Interstellar", height: 1440, sizeGb: 6.5, bitrateKbps: "", quality: "Web-DL",
-      codec: "x264", audioCodec: "", audioChannels: "", hdr: "HDR", releaseGroup: "",
-      format: "hls", languages: "en", subtitles: "", network: "",
-      requestType: "movie", requestId: "tt0816692",
-    },
-  },
-  {
-    id: "season-pack", label: "Series — Season pack",
-    fields: {
-      sourceLabel: "UHDMovies", serverName: "", addonName: "PhoeniX",
-      fallbackName: "🐦‍🔥 PhoeniX · 4K · UHDMovies",
-      fallbackTitle: "Series Title · S02 · Complete · 78.2 GB",
-      url: "https://dl.example.com/Series.Title.S02.COMPLETE.2160p.WEB-DL.DV.HDR10.DDP5.1.H.265.mkv",
-      title: "Series Title", height: 2160, sizeGb: 84, bitrateKbps: "", quality: "Web-DL",
-      codec: "HEVC", audioCodec: "DD+", audioChannels: "5.1", hdr: "DV,HDR10", releaseGroup: "",
-      format: "mkv", languages: "en", subtitles: "en", network: "",
-      requestType: "series", requestId: "tt0903747:2:",
-    },
-  },
-  {
-    id: "anime", label: "Anime episode — Series",
-    fields: {
-      sourceLabel: "HiAnime", serverName: "MegaPlay", addonName: "PhoeniX",
-      fallbackName: "🐦‍🔥 PhoeniX · 1080p · HiAnime · MegaPlay",
-      fallbackTitle: "Sousou no Frieren · S2E1 · Sub+Dub",
-      url: "https://addon.example/proxy?url=https%3A%2F%2Fcdn.example%2Ffrieren.m3u8",
-      title: "Sousou no Frieren", height: 1080, sizeGb: "", bitrateKbps: "", quality: "Web-DL",
-      codec: "HEVC", audioCodec: "AAC", audioChannels: "", hdr: "", releaseGroup: "SubsPlease",
-      format: "hls", languages: "ja,en", subtitles: "en", network: "",
-      requestType: "series", requestId: "tt209867:2:1",
+    id: "season-pack", label: "Season pack",
+    input: {
+      filename: "Series.Title.S02.COMPLETE.2160p.WEB-DL.DV.HDR10.DDP5.1.H.265-GROUP",
+      size: 84000000000, folderSize: 84000000000, duration: "", type: "p2p",
+      seeders: 42,
+      parsed: {
+        title: "Series Title", year: "2019", quality: "Web-DL", codec: "H.265",
+        audioCodec: "DD+", audioChannels: "5.1", hdr: "DV,HDR10",
+        releaseGroup: "GROUP", network: "", format: "mkv", languages: "en",
+        subtitles: "",
+      },
+      metadata: {
+        type: "series", title: "Series Title", titles: "Series Title",
+        year: 2019, season: 2, genres: "Drama, Mystery", latestSeason: 4,
+        daysSinceRelease: 400,
+      },
     },
   },
 ];
-const scenarioWithDefaults = (fields) => ({ ...SCENARIO_FIELD_DEFAULTS, ...(fields || {}) });
-const parseScenarioCodes = (value) => String(value || "").split(",").map((c) => c.trim()).filter(Boolean).slice(0, 8);
-const GB = 1024 ** 3;
+// A scenario replaces the whole input, so switching never leaves stale fields.
+function applyScenarioInput(id) {
+  const base = { ...DEFAULT_PREVIEW_INPUT, parsed: { ...PREVIEW_PARSED_DEFAULTS }, metadata: { ...PREVIEW_METADATA_DEFAULTS } };
+  const scenario = PREVIEW_SCENARIOS.find((s) => s.id === id);
+  if (!scenario) return base;
+  const merged = { ...base, ...scenario.input };
+  merged.parsed = { ...PREVIEW_PARSED_DEFAULTS, ...(scenario.input.parsed || {}) };
+  merged.metadata = { ...PREVIEW_METADATA_DEFAULTS, ...(scenario.input.metadata || {}) };
+  return merged;
+}
+// "Used only" support — which template fields each tab can drive. metadata is
+// matched by prefix; every other entry lists its canonical token names.
+const PREVIEW_TAB_FIELDS = {
+  source: [["stream.filename"], ["stream.folderName"]],
+  stream: [
+    ["stream.type"], ["service.id", "service.name", "service.shortName"],
+    ["addon.name"], ["stream.indexer"], ["stream.seeders"],
+    ["stream.age", "stream.ageHours"], ["stream.duration"], ["stream.size"],
+    ["stream.folderSize"], ["stream.message"], ["service.cached"],
+    ["stream.library"], ["stream.private"], ["stream.freeleech"],
+    ["stream.proxied"], ["stream.preloading"], ["stream.infoHash"],
+    ["stream.bitrate"], ["addon.presetId"], ["addon.manifestUrl"],
+  ],
+  parsed: [
+    ["stream.title"], ["stream.year"], ["stream.quality"], ["stream.encode"],
+    ["stream.audioTags"], ["stream.audioChannels"], ["stream.visualTags"],
+    ["stream.releaseGroup"], ["stream.container"], ["stream.network"],
+    ["stream.languages"], ["stream.subtitles"],
+  ],
+  scoring: [
+    ["stream.regexMatched"], ["stream.regexScore"], ["stream.nRegexScore"],
+    ["stream.seMatched"], ["stream.seScore"], ["stream.nSeScore"],
+    ["stream.seadex"], ["stream.seadexBest"], ["stream.rankedRegexMatched"],
+    ["stream.rseMatched"],
+  ],
+  metadata: null, // every metadata.* field, matched by prefix
+};
+function collectUsedFields(nameTemplate, descriptionTemplate) {
+  const used = new Set();
+  const re = /\{(?:stream|metadata|service|addon|config|user|debug|track)\.([a-zA-Z0-9_]+)/g;
+  for (const tpl of [String(nameTemplate || ""), String(descriptionTemplate || "")]) {
+    let m;
+    while ((m = re.exec(tpl))) used.add(m[0].slice(1));
+  }
+  return used;
+}
+function tabHasUsedField(tabId, used) {
+  const fields = PREVIEW_TAB_FIELDS[tabId];
+  if (fields === null) return [...used].some((f) => f.startsWith("metadata."));
+  return fields.some((names) => names.some((n) => used.has(n)));
+}
+// Preview stream types + services (reference sets — preview inputs only; real
+// cards always serve type http with no service).
+const PREVIEW_STREAM_TYPES = [
+  "p2p", "live", "stremio-usenet", "archive", "usenet", "debrid", "http",
+  "external", "youtube", "error", "statistic", "info",
+];
+const PREVIEW_SERVICES = [
+  ["realdebrid", "Real-Debrid", "RD"], ["alldebrid", "AllDebrid", "AD"],
+  ["premiumize", "Premiumize", "PM"], ["debridlink", "Debrid-Link", "DL"],
+  ["torbox", "TorBox", "TB"], ["easynews", "Easynews", "EN"],
+  ["offcloud", "OffCloud", "OC"], ["easydebrid", "EasyDebrid", "ED"],
+];
+const numOrNull = (v) => {
+  if (v === "" || v == null) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+const listFromCsv = (v) => String(v || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8);
+const codesFromCsv = (v) => listFromCsv(v).filter((c) => /^[a-z][a-z-]{1,11}$/i.test(c)).map((c) => c.toLowerCase());
 // Wire shape for /api/formatter-preview — mirrors exactly what the resolver
-// passes into fieldsForStream for a real card.
-function buildScenarioSample(fields) {
+// passes into fieldsForStream for a real card. stream.name/title stay empty:
+// the endpoint fills them through the REAL native builders, so the Default
+// pass-through pair renders the same look in previews as on real cards.
+function buildScenarioSample(input, scenarioLabel) {
+  const meta = input.metadata || {};
+  const parsed = input.parsed || {};
+  const height = (String(input.filename || "").match(/(2160|1440|1080|720|480|360)p/i) || [])[1];
+  const isSeries = meta.type === "series";
+  const seasonPart = meta.season === "" || meta.season == null ? "" : String(Number(meta.season));
+  const episodePart = meta.episode === "" || meta.episode == null ? "" : String(Number(meta.episode));
+  const base = "https://cdn.example.com/" + (input.filename || "stream.mkv");
+  const url = input.proxied ? "https://addon.example/proxy?url=" + encodeURIComponent(base) : base;
   return {
-    label: fields.requestType === "series" ? "Scenario · episode" : "Scenario · movie",
+    label: scenarioLabel || "Preview",
     meta: {
-      height: Number(fields.height) || 0,
-      bytes: Math.round((Number(fields.sizeGb) > 0 ? Number(fields.sizeGb) : 0) * GB),
-      bandwidth: Math.round((Number(fields.bitrateKbps) > 0 ? Number(fields.bitrateKbps) : 0) * 1000),
-      title: fields.title,
-      sourceLabel: fields.sourceLabel,
-      serverName: fields.serverName,
-      streamingPlatform: fields.network,
-      sourceType: fields.quality,
-      format: fields.format,
-      codec: fields.codec,
-      audioCodec: fields.audioCodec,
-      audioChannels: fields.audioChannels,
-      hdr: fields.hdr,
-      releaseGroup: fields.releaseGroup,
-      countryCodes: parseScenarioCodes(fields.languages),
-      subtitles: parseScenarioCodes(fields.subtitles).map((c) => ({ lang: c })),
+      height: Number(height) || 0,
+      bytes: numOrNull(input.size) || 0,
+      folderSize: numOrNull(input.folderSize) || 0,
+      bandwidth: numOrNull(input.bitrate) || 0,
+      duration: numOrNull(input.duration) || 0,
+      title: parsed.title || "",
+      sourceType: parsed.quality || "",
+      codec: parsed.codec || "",
+      audioCodec: parsed.audioCodec || "",
+      audioChannels: parsed.audioChannels || "",
+      hdr: parsed.hdr || "",
+      releaseGroup: parsed.releaseGroup || "",
+      streamingPlatform: parsed.network || "",
+      format: parsed.format || "",
+      countryCodes: codesFromCsv(parsed.languages),
+      subtitles: codesFromCsv(parsed.subtitles).map((lang) => ({ lang })),
+      filename: input.filename || "",
+      folderName: input.folderName || "",
+      year: parsed.year || "",
+      indexer: input.indexer || "",
+      seeders: numOrNull(input.seeders) ?? 0,
+      age: input.age || "",
+      message: input.message || "",
+      infoHash: input.type === "p2p" ? (input.infoHash || "") : "",
+      streamType: input.type || "http",
+      proxied: !!input.proxied,
+      library: !!input.library,
+      private: !!input.private,
+      freeleech: !!input.freeleech,
+      preloading: !!input.preloading,
+      regexMatched: input.regexMatched || "",
+      regexScore: numOrNull(input.regexScore),
+      maxRegexScore: numOrNull(input.maxRegexScore),
+      seMatched: input.seMatched || "",
+      seScore: numOrNull(input.seScore),
+      maxSeScore: numOrNull(input.maxSeScore),
+      rankedRegexMatched: listFromCsv(input.rankedRegexMatched),
+      rseMatched: listFromCsv(input.rseMatched),
+      seadex: !!input.seadex,
+      seadexBest: !!input.seadexBest,
     },
-    stream: { name: fields.fallbackName, title: fields.fallbackTitle },
-    url: fields.url,
-    requestType: fields.requestType,
-    requestId: fields.requestId,
+    stream: { name: "", title: "" },
+    url,
+    requestType: isSeries ? "series" : "movie",
+    requestId: isSeries ? `tt0000001:${seasonPart}:${episodePart}` : "tt0000001",
+    addonName: input.addonName || "",
+    service: input.serviceId && input.serviceId !== "none" ? { id: input.serviceId, cached: !!input.cached } : null,
+    addon: { presetId: input.presetId || "", manifestUrl: input.manifestUrl || "" },
+    metadata: {
+      type: meta.type || "",
+      isAnime: !!meta.isAnime,
+      title: meta.title || "",
+      titles: listFromCsv(meta.titles),
+      year: numOrNull(meta.year),
+      yearEnd: numOrNull(meta.yearEnd),
+      season: numOrNull(meta.season),
+      episode: numOrNull(meta.episode),
+      episodeTitles: listFromCsv(meta.episodeTitles),
+      genres: listFromCsv(meta.genres),
+      runtime: numOrNull(meta.runtime),
+      episodeRuntime: numOrNull(meta.episodeRuntime),
+      absoluteEpisode: numOrNull(meta.absoluteEpisode),
+      relativeAbsoluteEpisode: numOrNull(meta.relativeAbsoluteEpisode),
+      originalLanguage: meta.originalLanguage || "",
+      country: meta.country || "",
+      latestSeason: numOrNull(meta.latestSeason),
+      daysSinceRelease: numOrNull(meta.daysSinceRelease),
+      daysSinceFirstAired: numOrNull(meta.daysSinceFirstAired),
+      daysSinceLastAired: numOrNull(meta.daysSinceLastAired),
+      hasNextEpisode: !!meta.hasNextEpisode,
+      daysUntilNextEpisode: numOrNull(meta.daysUntilNextEpisode),
+      anilistId: numOrNull(meta.anilistId),
+      malId: numOrNull(meta.malId),
+      hasSeaDex: !!meta.hasSeaDex,
+    },
   };
 }
 
@@ -480,8 +654,10 @@ function App() {
   const [maxTimeout, setMaxTimeout] = useState(savedConfig?.maxTimeout || 15);
   const [minSizeGb, setMinSizeGb] = useState(savedConfig?.minSizeGb ?? "");
   const [maxSizeGb, setMaxSizeGb] = useState(savedConfig?.maxSizeGb ?? "");
-  const [formatterName, setFormatterName] = useState(savedConfig?.formatter_name || "");
-  const [formatterDescription, setFormatterDescription] = useState(savedConfig?.formatter_description || "");
+  // Task 103: the Default preset shows its template text in the editor — the
+  // pass-through pair that renders the native pre-UI format byte-exact.
+  const [formatterName, setFormatterName] = useState((savedConfig?.formatter_name || "").trim() ? savedConfig.formatter_name : DEFAULT_FORMATTER_TEMPLATES.name);
+  const [formatterDescription, setFormatterDescription] = useState((savedConfig?.formatter_description || "").trim() ? savedConfig.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description);
   const [formatterPreset, setFormatterPreset] = useState(() => detectFormatterPreset(savedConfig?.formatter_name || "", savedConfig?.formatter_description || ""));
   const [formatterPreview, setFormatterPreview] = useState(null);
   const formatterPreviewTimerRef = useRef(null);
@@ -495,24 +671,23 @@ function App() {
   const [templateLibraryMsg, setTemplateLibraryMsg] = useState("");
   const importFileRef = useRef(null);
   // Task 101: formatter sub-tabs + scenario-driven preview (AIOStreams-style).
+  // Task 103: one previewInput object (reference PreviewInput shape) + the
+  // "Used only" filter. Versioned localStorage restore (bump → fresh defaults).
   const [formatterUiTab, setFormatterUiTab] = useState("editor");
   const [previewFieldTab, setPreviewFieldTab] = useState("source");
-  const [previewScenarioId, setPreviewScenarioId] = useState(() => {
+  const [previewInput, setPreviewInput] = useState(() => {
     try {
-      const raw = JSON.parse(localStorage.getItem(LS.scenario) || "null");
-      return PREVIEW_SCENARIOS.some((s) => s.id === raw?.scenarioId) ? raw.scenarioId : PREVIEW_SCENARIOS[0].id;
-    } catch { return PREVIEW_SCENARIOS[0].id; }
-  });
-  const [scenarioFields, setScenarioFields] = useState(() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem(LS.scenario) || "null");
-      if (raw && typeof raw.fields === "object" && raw.fields) {
-        const base = scenarioWithDefaults(PREVIEW_SCENARIOS.find((s) => s.id === raw.scenarioId)?.fields);
-        return { ...base, ...Object.fromEntries(Object.entries(raw.fields).map(([k, v]) => [k, typeof v === "number" ? String(v) : String(v ?? "")])) };
+      const raw = JSON.parse(localStorage.getItem(LS.preview) || "null");
+      if (raw?.version === 2 && raw.input && typeof raw.input === "object") {
+        const input = { ...applyScenarioInput(raw.input.scenario || "movie"), ...raw.input };
+        input.parsed = { ...PREVIEW_PARSED_DEFAULTS, ...(raw.input.parsed || {}) };
+        input.metadata = { ...PREVIEW_METADATA_DEFAULTS, ...(raw.input.metadata || {}) };
+        return input;
       }
     } catch {}
-    return scenarioWithDefaults(PREVIEW_SCENARIOS[0].fields);
+    return applyScenarioInput("movie");
   });
+  const [onlyUsed, setOnlyUsed] = useState(false);
   const [scenarioPreview, setScenarioPreview] = useState(null);
   const scenarioPreviewTimerRef = useRef(null);
   // Delete confirmation — every saved-template deletion routes through this
@@ -621,24 +796,25 @@ function App() {
     scheduleScenarioPreview();
     return () => { if (formatterPreviewTimerRef.current) clearTimeout(formatterPreviewTimerRef.current); };
   }, [formatterName, formatterDescription]);
-  // Scenario edits (and entering the Preview tab) refresh the scenario card.
+  // Preview-input edits (and switching scenarios) refresh the scenario card.
   useEffect(() => {
     scheduleScenarioPreview();
     return () => { if (scenarioPreviewTimerRef.current) clearTimeout(scenarioPreviewTimerRef.current); };
-  }, [scenarioFields, previewScenarioId]);
+  }, [previewInput]);
   useEffect(() => {
     if (formatterUiTab === "preview") scheduleScenarioPreview();
   }, [formatterUiTab]);
 
-  // Task 102: the Default preset is the addon's own previous format (the
-  // native card builder that ran before the formatter UI existed). It ships
-  // as EMPTY templates — the resolver then renders the exact pre-UI look.
+  // Task 103: the Default preset is the addon's own previous format — its
+  // template text is the pass-through pair ({stream.provider} /
+  // {stream.fullTitle}) which the resolver renders from the REAL native
+  // builders, byte-exact with the pre-UI look.
   function handleUseDefaultFormatter() {
-    setFormatterName("");
-    setFormatterDescription("");
+    setFormatterName(DEFAULT_FORMATTER_TEMPLATES.name);
+    setFormatterDescription(DEFAULT_FORMATTER_TEMPLATES.description);
     setFormatterPreset("default");
     setFormatterPreview(null);
-    scheduleFormatterPreview({ name: "", description: "" });
+    scheduleFormatterPreview({ name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description });
   }
 
   function applyFormatterPreset(presetKey) {
@@ -669,6 +845,21 @@ function App() {
     } catch {
       setFormatterJsonError("Could not parse that as JSON — paste the whole {\"name\": …, \"description\": …} object.");
     }
+  }
+  // Task 103: editor Export — same file shape the reference page writes
+  // (pretty-printed { name, description } as formatter.json).
+  function exportFormatterFile() {
+    const data = { name: formatterName, description: formatterDescription };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "formatter.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTemplateLibraryMsg("Exported formatter.json.");
   }
 
   // ── Task 100: saved-template library (no limit) ──
@@ -777,33 +968,39 @@ function App() {
     }
   }
 
-  // ── Task 101: scenario-driven preview ──
-  // Persist the edited scenario (bump SCENARIO_VERSION when the shape changes).
+  // ── Task 103: scenario-driven preview (reference PreviewInput shape) ──
+  // Persist the edited preview input (bump the stored version when the shape
+  // changes — stale entries fall back to the default movie input).
   useEffect(() => {
-    try { localStorage.setItem(LS.scenario, JSON.stringify({ version: 1, scenarioId: previewScenarioId, fields: scenarioFields })); } catch {}
-  }, [previewScenarioId, scenarioFields]);
-  function updateScenarioField(key, value) {
-    setScenarioFields((prev) => ({ ...prev, [key]: value }));
+    try { localStorage.setItem(LS.preview, JSON.stringify({ version: 2, input: previewInput })); } catch {}
+  }, [previewInput]);
+  function updatePreview(partial) {
+    setPreviewInput((prev) => ({ ...prev, ...partial }));
+  }
+  function updateParsed(key, value) {
+    setPreviewInput((prev) => ({ ...prev, parsed: { ...prev.parsed, [key]: value } }));
+  }
+  function updateMetadataField(key, value) {
+    setPreviewInput((prev) => ({ ...prev, metadata: { ...prev.metadata, [key]: value } }));
   }
   function applyScenario(id) {
-    const scenario = PREVIEW_SCENARIOS.find((s) => s.id === id);
-    if (!scenario) return;
-    setPreviewScenarioId(id);
-    // A scenario replaces the whole field set, so switching never leaves
-    // stale values behind (same semantics as the AIOStreams preview).
-    setScenarioFields(scenarioWithDefaults(scenario.fields));
+    // A scenario replaces the whole input, so switching never leaves stale
+    // values behind (same semantics as the reference preview).
+    setPreviewInput(applyScenarioInput(id));
   }
-  function resetScenario() {
-    applyScenario(previewScenarioId);
+  function resetPreview() {
+    // Same-to-same with the reference Reset: restores ALL preview inputs (the
+    // default movie scenario), not just the current scenario's edits.
+    setPreviewInput(applyScenarioInput("movie"));
   }
-  async function runScenarioPreview(name, description, fields) {
-    // Task 102: empty templates still fetch — the server renders the
-    // scenario's card through the native builder (the Default look).
+  async function runScenarioPreview(name, description, input, scenarioLabel) {
+    // The endpoint fills stream.name/title through the REAL native builders,
+    // so the Default pass-through pair previews the native look.
     try {
       const response = await fetch("/api/formatter-preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, samples: [buildScenarioSample(fields)] }),
+        body: JSON.stringify({ name, description, samples: [buildScenarioSample(input, scenarioLabel)] }),
       });
       const result = await response.json().catch(() => ({}));
       setScenarioPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
@@ -814,24 +1011,78 @@ function App() {
   function scheduleScenarioPreview(overrides) {
     const name = overrides?.name ?? formatterName;
     const description = overrides?.description ?? formatterDescription;
-    const fields = overrides?.fields ?? scenarioFields;
+    const input = overrides?.input ?? previewInput;
+    const scenarioLabel = PREVIEW_SCENARIOS.find((s) => s.id === input.scenario)?.label || "Preview";
     if (scenarioPreviewTimerRef.current) clearTimeout(scenarioPreviewTimerRef.current);
-    scenarioPreviewTimerRef.current = setTimeout(() => runScenarioPreview(name, description, fields), 400);
+    scenarioPreviewTimerRef.current = setTimeout(() => runScenarioPreview(name, description, input, scenarioLabel), 400);
   }
-  function scenarioInput(key, label, hint) {
+  // ── scenario field components (reference labels; each binds to one
+  // PreviewInput path via a setter) ──
+  function fieldSetter(section, key) {
+    return section === "metadata" ? (v) => updateMetadataField(key, v)
+      : section === "parsed" ? (v) => updateParsed(key, v)
+      : (v) => updatePreview({ [key]: v });
+  }
+  function fieldGetter(section, key) {
+    const source = section === "metadata" ? previewInput.metadata : section === "parsed" ? previewInput.parsed : previewInput;
+    return source?.[key];
+  }
+  function scenarioInput(section, key, label, hint, { type = "text" } = {}) {
     return h("label", { key, className: "scenario-field" },
       h("span", { className: "scenario-field-label" }, label),
-      h("input", { value: scenarioFields[key] ?? "", onChange: (e) => updateScenarioField(key, e.target.value), spellCheck: false, "aria-label": label }),
+      h("input", { type, value: String(fieldGetter(section, key) ?? ""), onChange: (e) => fieldSetter(section, key)(e.target.value), spellCheck: false, "aria-label": label }),
       hint ? h("span", { className: "scenario-field-hint" }, hint) : null,
     );
   }
-  function scenarioSelect(key, label, options) {
+  function scenarioNumber(section, key, label, hint, { step } = {}) {
     return h("label", { key, className: "scenario-field" },
       h("span", { className: "scenario-field-label" }, label),
-      h("select", { value: String(scenarioFields[key] ?? ""), onChange: (e) => updateScenarioField(key, e.target.value), "aria-label": label },
-        options.map(([value, text]) => h("option", { key: value, value }, text))),
+      h("input", { type: "number", min: "0", step: step || "any", value: String(fieldGetter(section, key) ?? ""), onChange: (e) => fieldSetter(section, key)(e.target.value === "" ? "" : Number(e.target.value)), spellCheck: false, "aria-label": label }),
+      hint ? h("span", { className: "scenario-field-hint" }, hint) : null,
     );
   }
+  function scenarioSelect(section, key, label, options, hint) {
+    return h("label", { key, className: "scenario-field" },
+      h("span", { className: "scenario-field-label" }, label),
+      h("select", { value: String(fieldGetter(section, key) ?? ""), onChange: (e) => fieldSetter(section, key)(e.target.value), "aria-label": label },
+        options.map(([value, text]) => h("option", { key: value, value }, text))),
+      hint ? h("span", { className: "scenario-field-hint" }, hint) : null,
+    );
+  }
+  function scenarioSwitch(section, key, label, hint, disabled) {
+    const on = Boolean(fieldGetter(section, key));
+    return h("label", { key, className: "scenario-field", style: disabled ? { opacity: 0.45 } : undefined },
+      h("span", { className: "scenario-field-label" }, label),
+      h("button", { type: "button", className: `toggle-switch${on ? " is-on" : ""}`, role: "switch", "aria-checked": on, "aria-label": label, disabled, onClick: () => !disabled && fieldSetter(section, key)(!on) }),
+      hint ? h("span", { className: "scenario-field-hint" }, hint) : null,
+    );
+  }
+  // "Used only" filter — a field row survives when any of its template
+  // fields is referenced (or when it is marked always, like the names).
+  function fieldVisible(tokenNames, always) {
+    if (!onlyUsed || always) return true;
+    if (!tokenNames) return usedFields.size > 0;
+    return tokenNames.some((n) => usedFields.has(n) || (n === "metadata.*" && [...usedFields].some((f) => f.startsWith("metadata."))));
+  }
+
+  // Fields the active templates reference — powers the preview's "Used only"
+  // filter (count badge + tab/field hiding), like the reference page.
+  const usedFields = useMemo(
+    () => collectUsedFields(formatterName, formatterDescription),
+    [formatterName, formatterDescription],
+  );
+  const previewIsDefault = previewInput.scenario === "movie" && JSON.stringify(previewInput) === JSON.stringify(applyScenarioInput("movie"));
+  // Tabs that survive the "Used only" filter (all of them when it is off).
+  const visiblePreviewTabs = [
+    ["source", "Source"], ["stream", "Stream"], ["parsed", "Parsed File"],
+    ["scoring", "Scoring"], ["metadata", "Metadata"],
+  ].filter(([tabId]) => !onlyUsed || tabHasUsedField(tabId, usedFields));
+  // keep the active field tab valid when the filter hides it (reference parity)
+  useEffect(() => {
+    if (visiblePreviewTabs.length && !visiblePreviewTabs.some(([tabId]) => tabId === previewFieldTab)) {
+      setPreviewFieldTab(visiblePreviewTabs[0][0]);
+    }
+  }, [onlyUsed, usedFields, previewFieldTab]);
 
   const selectedProviderCount = providers().filter(({ key }) => selectedSources?.[key]).length;
   const selectedQualityCount = qualities.filter(({ key }) => selectedQualities[key]).length;
@@ -1100,8 +1351,8 @@ function App() {
     setMaxTimeout(config.max_timeout || 15);
     setMinSizeGb(config.min_size_gb != null && config.min_size_gb !== "" ? String(config.min_size_gb) : "");
     setMaxSizeGb(config.max_size_gb != null && config.max_size_gb !== "" ? String(config.max_size_gb) : "");
-    setFormatterName(config.formatter_name || "");
-    setFormatterDescription(config.formatter_description || "");
+    setFormatterName((config.formatter_name || "").trim() ? config.formatter_name : DEFAULT_FORMATTER_TEMPLATES.name);
+    setFormatterDescription((config.formatter_description || "").trim() ? config.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description);
     setFormatterPreset(detectFormatterPreset(config.formatter_name || "", config.formatter_description || ""));
     const limits = {};
     for (const [key, value] of Object.entries(config)) {
@@ -1123,6 +1374,9 @@ function App() {
     { id: "overview", label: "Overview", icon: LayoutDashboard, badge: null },
     { id: "sources", label: "Sources", icon: Film, badge: String(selectedProviderCount) },
     { id: "filtering", label: "Filtering", icon: FilterIcon, badge: activeFilterCount || null },
+    // Task 103: the formatter is its own section, right after Filtering (the
+    // reference page's menu order), migrated out of Playback.
+    { id: "formatter", label: "Formatter", icon: WandIcon, badge: savedTemplates.length ? String(savedTemplates.length) : null },
     { id: "playback", label: "Playback", icon: SlidersHorizontal, badge: null },
     { id: "status", label: "Status", icon: Gauge, badge: null },
     { id: "account", label: "Account", icon: Settings2, badge: localVersions.length ? String(localVersions.length) : null },
@@ -1154,6 +1408,7 @@ function App() {
   const subtitleFor = (tabId) => tabId === "overview" ? "Install status & your settings"
     : tabId === "sources" ? `${selectedProviderCount} sources · ${selectedQualityCount} qualities`
     : tabId === "filtering" ? "Filesize bounds & stream filters"
+    : tabId === "formatter" ? "Templates, saved formats & live preview"
     : tabId === "playback" ? "Subtitles, grouping & timeouts"
     : tabId === "status" ? "Provider health"
     : "Local versions & session";
@@ -1337,6 +1592,226 @@ function App() {
           ),
         ) : null,
 
+        // ── Task 103: Formatter — its own section right after Filtering (the
+        // reference page's menu order); the Editor / Saved / Preview sub-tabs
+        // migrated out of Playback unchanged in capability. ──
+        activeTab === "formatter" ? h("div", null,
+          h("div", { className: "tab-head" },
+            h("div", null, h("h2", null, "Formatter"), h("p", { style: { whiteSpace: "nowrap" } }, "Pick a preset, tune its templates, save your own, and preview the result.")),
+          ),
+          h("div", { className: "overview-grid" },
+            h("div", { className: "stack" },
+              h("section", { className: "section" },
+                h("div", { className: "section-header" },
+                  h("h3", { className: "section-title" }, h(WandIcon, { size: 14 }), "Formatter selection"),
+                  h("div", { className: "segmented", role: "tablist", "aria-label": "Formatter sections" },
+                    [
+                      ["editor", "Editor"],
+                      ["saved", savedTemplates.length ? `Saved (${savedTemplates.length})` : "Saved"],
+                      ["preview", "Preview"],
+                    ].map(([tabId, label]) => h("button", { type: "button", key: tabId, role: "tab", "aria-selected": formatterUiTab === tabId, className: `segmented-btn${formatterUiTab === tabId ? " is-active" : ""}`, onClick: () => setFormatterUiTab(tabId) }, label)),
+                  ),
+                ),
+                // ── Editor tab — reference layout: templates, snippets hint,
+                // Import + Export side by side, presets with their details ──
+                formatterUiTab === "editor" ? h("div", null,
+                  formatterJsonOpen
+                    ? h("div", { style: { marginTop: "10px" } },
+                        h("textarea", { value: formatterJsonText, onChange: (e) => { setFormatterJsonText(e.target.value); setFormatterJsonError(""); }, rows: 4, spellCheck: false, placeholder: 'Paste a shared formatter, e.g. {"name": "…", "description": "…"}', style: textareaStyle }),
+                        formatterJsonError ? h("p", { style: { margin: "6px 0 0", color: "var(--danger)", fontSize: "0.78rem" } }, formatterJsonError) : null,
+                        h("div", { style: { display: "flex", gap: "8px", marginTop: "8px" } },
+                          h("button", { type: "button", className: "preset-chip", onClick: applyFormatterJsonImport }, "Apply"),
+                          h("button", { type: "button", className: "clear-button", onClick: () => { setFormatterJsonOpen(false); setFormatterJsonText(""); setFormatterJsonError(""); } }, "Cancel"),
+                        ),
+                      )
+                    : null,
+                  h("div", { style: { margin: "12px 0 4px" } },
+                    h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Name Template"),
+                    h("textarea", { value: formatterName, onChange: (e) => { setFormatterName(e.target.value); setFormatterPreset(null); setFormatterPreview(null); }, rows: 4, spellCheck: false, placeholder: "Enter a template for the stream name", style: textareaStyle }),
+                  ),
+                  h("div", { style: { margin: "12px 0 4px" } },
+                    h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Description Template"),
+                    h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); }, rows: 4, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
+                  ),
+                  h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "10px" } },
+                    h("button", { className: "clear-button", type: "button", onClick: () => { setFormatterJsonOpen((v) => !v); setFormatterJsonError(""); } }, "Import JSON"),
+                    h("button", { className: "clear-button", type: "button", onClick: exportFormatterFile, title: "Download the current templates as formatter.json" }, "Export JSON"),
+                    h("button", { className: "clear-button", type: "button", onClick: handleUseDefaultFormatter, title: "Restore the built-in PhoeniX format" }, "Reset to Default"),
+                  ),
+                  h("div", { className: "preset-bar", role: "group", "aria-label": "Formatter template", style: { marginTop: "10px" } },
+                    h("button", { type: "button", className: `preset-chip${formatterPreset === "default" ? " is-active" : ""}`, title: "The built-in PhoeniX format — the same card look as before the formatter UI", onClick: handleUseDefaultFormatter }, "Default"),
+                    Object.entries(FORMATTER_PRESETS).map(([presetKey, preset]) => h("button", { key: presetKey, type: "button", className: `preset-chip${formatterPreset === presetKey ? " is-active" : ""}`, title: FORMATTER_PRESET_DETAILS[presetKey] || "", onClick: () => applyFormatterPreset(presetKey) }, preset.label)),
+                  ),
+                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
+                    "Type {debug.jsonf} to see all available variables. Template syntax: {stream.resolution}, {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::, optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format."),
+                  formatterPreview != null && typeof formatterPreview === "object" && formatterPreview.ok && Array.isArray(formatterPreview.samples)
+                    ? h("div", { className: "formatter-preview" },
+                        formatterPreset === "default"
+                          ? h("p", { style: { margin: "0 0 8px", color: "var(--muted)", fontSize: "0.78rem" } }, "Default PhoeniX format — rendered by the built-in card formatter.")
+                          : null,
+                        formatterPreview.samples.map((sample) =>
+                          h("div", { key: sample.label, className: "stream-card" },
+                            h("div", { className: "stream-card-head" },
+                              h("span", { className: "stream-card-badge" }, sample.label),
+                              sample.error ? h("span", { className: "stream-card-error" }, sample.error) : null,
+                            ),
+                            sample.name ? h("div", { className: "stream-card-name" }, sample.name) : null,
+                            sample.description ? h("div", { className: "stream-card-desc" }, sample.description) : null,
+                          ),
+                        ),
+                      )
+                    : typeof formatterPreview === "string"
+                      ? h("p", { style: { margin: "10px 0 0", color: "var(--danger)", fontSize: "0.78rem" } }, formatterPreview)
+                      : null,
+                ) : null,
+                // ── Saved tab — unlimited personal templates ──
+                formatterUiTab === "saved" ? h("div", null,
+                  h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Save as many templates as you like — there is no limit. Load one any time, and move them between devices with Export/Import file."),
+                  h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", marginTop: "10px" } },
+                    h("input", { value: templateLabel, onChange: (e) => setTemplateLabel(e.target.value), placeholder: "Name this template…", "aria-label": "Template name", style: { flex: "1 1 160px", minWidth: "140px", padding: "6px 10px", fontSize: "0.82rem" } }),
+                    h("button", { type: "button", className: "preset-chip", onClick: saveCurrentTemplate }, "Save current"),
+                    h("button", { type: "button", className: "clear-button", onClick: exportTemplatesFile, disabled: savedTemplates.length === 0, style: { opacity: savedTemplates.length === 0 ? 0.45 : 1 } }, "Export file"),
+                    h("button", { type: "button", className: "clear-button", onClick: () => importFileRef.current?.click() }, "Import file"),
+                    h("input", { ref: importFileRef, type: "file", accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", onChange: importTemplatesFile }),
+                  ),
+                  savedTemplates.length
+                    ? h("div", { className: "preset-bar", role: "list", "aria-label": "Saved templates" },
+                        savedTemplates.map((t) => h("span", { key: t.id, role: "listitem", style: { display: "inline-flex", alignItems: "center", gap: "4px", border: "1px solid var(--line)", borderRadius: "6px", padding: "2px 4px 2px 10px", background: "var(--surface-2)" } },
+                          h("button", { type: "button", className: "preset-chip", style: { padding: "2px 6px" }, title: "Load this template", onClick: () => loadTemplate(t.id) }, t.label),
+                          h("button", { type: "button", className: "clear-button", style: { padding: "2px 6px", fontSize: "0.72rem" }, "aria-label": `Delete ${t.label}`, title: "Delete", onClick: () => deleteTemplate(t.id) }, "✕"),
+                        )),
+                      )
+                    : h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.76rem" } }, "No saved templates yet — set templates in the Editor tab and press Save current, or Import a file."),
+                  templateLibraryMsg ? h("p", { style: { margin: "6px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, templateLibraryMsg) : null,
+                ) : null,
+                // ── Preview tab — scenario configuration, same-to-same with
+                // the reference page (no usenet scenario) ──
+                formatterUiTab === "preview" ? h("div", null,
+                  scenarioPreview != null && typeof scenarioPreview === "object" && scenarioPreview.ok && Array.isArray(scenarioPreview.samples) && scenarioPreview.samples.length
+                    ? h("div", { className: "formatter-preview" },
+                        scenarioPreview.samples.map((sample) =>
+                          h("div", { key: sample.label, className: "stream-card" },
+                            h("div", { className: "stream-card-head" },
+                              h("span", { className: "stream-card-badge" }, sample.label),
+                              sample.error ? h("span", { className: "stream-card-error" }, sample.error) : null,
+                            ),
+                            sample.name ? h("div", { className: "stream-card-name" }, sample.name) : null,
+                            sample.description ? h("div", { className: "stream-card-desc" }, sample.description) : null,
+                          ),
+                        ),
+                      )
+                    : typeof scenarioPreview === "string"
+                      ? h("p", { style: { margin: "10px 0 0", color: "var(--danger)", fontSize: "0.78rem" } }, scenarioPreview)
+                      : h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Rendering this scenario through the live engine…"),
+                  h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", justifyContent: "space-between", marginTop: "12px", padding: "10px", border: "1px solid var(--line)", borderRadius: "8px", background: "var(--surface-2)" } },
+                    h("div", { style: { display: "flex", alignItems: "center", gap: "8px", minWidth: 0 } },
+                      h("span", { style: { fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--subtle)" } }, "Scenario"),
+                      h("select", { value: previewInput.scenario, "aria-label": "Preview scenario", onChange: (e) => applyScenario(e.target.value), style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
+                        PREVIEW_SCENARIOS.map((scenario) => h("option", { key: scenario.id, value: scenario.id }, scenario.label)),
+                      ),
+                    ),
+                    h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
+                      h("button", { type: "button", className: `clear-button${onlyUsed ? " is-active" : ""}`, "aria-pressed": onlyUsed, onClick: () => setOnlyUsed((v) => !v), title: "Show only the fields this formatter reads" }, `Used only · ${usedFields.size}`),
+                      h("button", { type: "button", className: "clear-button", onClick: resetPreview, disabled: previewIsDefault, title: "Reset all preview inputs", style: { opacity: previewIsDefault ? 0.45 : 1 } }, "Reset"),
+                    ),
+                  ),
+                  h("div", { className: "segmented", style: { marginTop: "10px" }, role: "tablist", "aria-label": "Scenario fields" },
+                    visiblePreviewTabs
+                      .map(([tabId, label]) => h("button", { type: "button", key: tabId, role: "tab", "aria-selected": previewFieldTab === tabId, className: `segmented-btn${previewFieldTab === tabId ? " is-active" : ""}`, onClick: () => setPreviewFieldTab(tabId) }, label)),
+                  ),
+                  h("div", { className: "scenario-grid", style: { marginTop: "10px" } },
+                    previewFieldTab === "source" ? [
+                      scenarioInput("", "filename", "Filename", "Feeds {stream.filename} — parsed for resolution and file facts", { always: true }),
+                      scenarioInput("", "folderName", "Folder name", "Feeds {stream.folderName}", { always: true }),
+                      h("p", { key: "srcnote", style: { gridColumn: "1 / -1", margin: "0", color: "var(--subtle)", fontSize: "0.76rem" } }, "Both names are treated exactly as a real stream's file and folder names. Everything they and the parser produce is on the Parsed File tab."),
+                    ]
+                    : previewFieldTab === "stream" ? [
+                      scenarioSelect("", "type", "Stream type", PREVIEW_STREAM_TYPES.map((t) => [t, t.charAt(0).toUpperCase() + t.slice(1)])),
+                      scenarioSelect("", "serviceId", "Service", [["none", "None"], ...PREVIEW_SERVICES.map(([id, name]) => [id, name])], "Preview input only — the addon itself serves streams without a debrid service"),
+                      scenarioInput("", "addonName", "Addon name", "{addon.name}"),
+                      scenarioInput("", "indexer", "Indexer", "{stream.indexer}"),
+                      scenarioNumber("", "seeders", "Seeders", "{stream.seeders}"),
+                      scenarioInput("", "age", "Age", "e.g. 30m, 12h, 10d, 2y — {stream.age} / {stream.ageHours}"),
+                      scenarioNumber("", "duration", "Duration (seconds)", "{stream.duration::time}", { step: 60 }),
+                      scenarioNumber("", "size", "Size (bytes)", "{stream.size::bytes} / ::sbytes", { step: 1000000000 }),
+                      scenarioNumber("", "folderSize", "Folder size (bytes)", "{stream.folderSize::bytes}", { step: 1000000000 }),
+                      scenarioInput("", "message", "Message", "{stream.message}"),
+                      scenarioSwitch("", "cached", "Cached", "{service.cached}", previewInput.serviceId === "none"),
+                      scenarioSwitch("", "library", "Library", "{stream.library}"),
+                      scenarioSwitch("", "private", "Private", "{stream.private}"),
+                      scenarioSwitch("", "freeleech", "Freeleech", "{stream.freeleech}"),
+                      scenarioSwitch("", "proxied", "Proxied", "{stream.proxied}"),
+                      scenarioSwitch("", "preloading", "Preloading", "{stream.preloading}"),
+                      fieldVisible(["stream.infoHash"]) ? scenarioInput("", "infoHash", "Info hash", "Only sent for p2p streams — {stream.infoHash}") : null,
+                      fieldVisible(["stream.bitrate"]) ? scenarioNumber("", "bitrate", "Bitrate (bps)", "Blank derives it from size and duration — {stream.bitrate::sbitrate}", { step: 1000000 }) : null,
+                      fieldVisible(["addon.presetId"]) ? scenarioInput("", "presetId", "Preset ID", "{addon.presetId}") : null,
+                      fieldVisible(["addon.manifestUrl"]) ? scenarioInput("", "manifestUrl", "Manifest URL", "{addon.manifestUrl}") : null,
+                    ].filter(Boolean)
+                    : previewFieldTab === "parsed" ? [
+                      scenarioInput("parsed", "title", "Title", "{stream.title}"),
+                      scenarioInput("parsed", "year", "Year", "{stream.year}"),
+                      scenarioInput("parsed", "quality", "Quality type", "BluRay Remux / Web-DL — {stream.quality}"),
+                      scenarioInput("parsed", "codec", "Video codec", "HEVC / AVC / x264 — {stream.encode}"),
+                      scenarioInput("parsed", "audioCodec", "Audio codec", "TrueHD / DD+ / AAC — {stream.audioTags}"),
+                      scenarioInput("parsed", "audioChannels", "Audio channels", "5.1 / 7.1 / 2.0 — {stream.audioChannels}"),
+                      scenarioInput("parsed", "hdr", "HDR tags", "DV,HDR10 — {stream.visualTags}"),
+                      scenarioInput("parsed", "releaseGroup", "Release group", "FRAM — {stream.releaseGroup}"),
+                      scenarioSelect("parsed", "format", "Container", [["", "Unknown"], ["mp4", "MP4"], ["mkv", "MKV"], ["hls", "HLS"], ["ts", "TS"], ["webm", "WebM"]], "{stream.container}"),
+                      scenarioInput("parsed", "network", "Network", "Netflix — {stream.network}"),
+                      scenarioInput("parsed", "languages", "Languages", "en,hi — {stream.languages} + emoji variants"),
+                      scenarioInput("parsed", "subtitles", "Subtitle languages", "en — {stream.subtitles} + emoji variants"),
+                    ]
+                    : previewFieldTab === "scoring" ? [
+                      scenarioInput("", "regexMatched", "Regex matched", "e.g. 2160p — {stream.regexMatched}"),
+                      scenarioNumber("", "regexScore", "Regex score", "{stream.regexScore}"),
+                      scenarioNumber("", "maxRegexScore", "Highest regex score", "Normalises {stream.nRegexScore}"),
+                      scenarioInput("", "seMatched", "Stream expression matched", "e.g. high-quality — {stream.seMatched}"),
+                      scenarioNumber("", "seScore", "Stream expression score", "{stream.seScore}"),
+                      scenarioNumber("", "maxSeScore", "Highest expression score", "Normalises {stream.nSeScore}"),
+                      scenarioSwitch("", "seadex", "SeaDex", "{stream.seadex}"),
+                      scenarioSwitch("", "seadexBest", "SeaDex best", "{stream.seadexBest}", !previewInput.seadex),
+                      scenarioInput("", "rankedRegexMatched", "Ranked regexes matched", "Comma separated — {stream.rankedRegexMatched}"),
+                      scenarioInput("", "rseMatched", "Ranked expressions matched", "Comma separated — {stream.rseMatched}"),
+                    ]
+                    : [
+                      scenarioSelect("metadata", "type", "Type", [["movie", "Movie"], ["series", "Series"]]),
+                      h("div", { key: "querytype", className: "scenario-field" },
+                        h("span", { className: "scenario-field-label" }, "Query type"),
+                        h("input", { value: `${(previewInput.metadata?.type || "") ? (previewInput.metadata?.isAnime ? `anime.${previewInput.metadata.type}` : previewInput.metadata.type) : ""}`, disabled: true, "aria-label": "Query type" }),
+                        h("span", { className: "scenario-field-hint" }, "Derived from type and anime — {metadata.queryType}"),
+                      ),
+                      scenarioInput("metadata", "title", "Title", "{metadata.title}"),
+                      scenarioNumber("metadata", "year", "Year", "{metadata.year}"),
+                      scenarioNumber("metadata", "season", "Season", "{metadata.season}"),
+                      scenarioNumber("metadata", "episode", "Episode", "{metadata.episode}"),
+                      scenarioInput("metadata", "episodeTitles", "Episode titles", "Comma separated; the first is {metadata.episodeTitle}"),
+                      scenarioInput("metadata", "genres", "Genres", "{metadata.genres}"),
+                      scenarioNumber("metadata", "runtime", "Runtime (minutes)", "{metadata.runtime}"),
+                      scenarioSwitch("metadata", "isAnime", "Anime", "{metadata.isAnime}"),
+                      scenarioInput("metadata", "titles", "Titles", "Comma separated — {metadata.titles}"),
+                      scenarioNumber("metadata", "yearEnd", "End year", "{metadata.yearEnd}"),
+                      scenarioNumber("metadata", "episodeRuntime", "Episode runtime (minutes)", "{metadata.episodeRuntime}"),
+                      scenarioNumber("metadata", "absoluteEpisode", "Absolute episode", "{metadata.absoluteEpisode}"),
+                      scenarioNumber("metadata", "relativeAbsoluteEpisode", "Relative absolute episode", "{metadata.relativeAbsoluteEpisode}"),
+                      scenarioInput("metadata", "originalLanguage", "Original language", "{metadata.originalLanguage}"),
+                      scenarioInput("metadata", "country", "Country", "{metadata.country}"),
+                      scenarioNumber("metadata", "latestSeason", "Latest season", "{metadata.latestSeason}"),
+                      scenarioNumber("metadata", "daysSinceRelease", "Days since release", "{metadata.daysSinceRelease}"),
+                      scenarioNumber("metadata", "daysSinceFirstAired", "Days since first aired", "{metadata.daysSinceFirstAired}"),
+                      scenarioNumber("metadata", "daysSinceLastAired", "Days since last aired", "{metadata.daysSinceLastAired}"),
+                      scenarioNumber("metadata", "daysUntilNextEpisode", "Days until next episode", "{metadata.daysUntilNextEpisode}"),
+                      scenarioNumber("metadata", "anilistId", "AniList ID", "{metadata.anilistId}"),
+                      scenarioNumber("metadata", "malId", "MyAnimeList ID", "{metadata.malId}"),
+                      scenarioSwitch("metadata", "hasNextEpisode", "Has next episode", "{metadata.hasNextEpisode}"),
+                      scenarioSwitch("metadata", "hasSeaDex", "Has SeaDex entry", "{metadata.hasSeaDex}"),
+                    ],
+                  ),
+                ) : null,
+              ),
+            ),
+          ),
+        ) : null,
+
         activeTab === "playback" ? h("div", null,
           h("div", { className: "tab-head" },
             h("div", null, h("h2", null, "Playback"), h("p", { style: { whiteSpace: "nowrap" } }, "Subtitles, grouping and timeout settings for playback.")),
@@ -1389,150 +1864,6 @@ function App() {
                       ),
                     )
                   : h("p", { style: { color: "var(--subtle)", fontSize: "0.84rem" } }, "Select at least two sources to reorder them."),
-              ),
-              h("section", { className: "section", style: { marginTop: "16px" } },
-                h("div", { className: "section-header" },
-                  h("h3", { className: "section-title" }, h(SlidersHorizontal, { size: 14 }), "Custom formatter"),
-                ),
-                // Task 101: AIOStreams-style sub-sections — Editor (templates),
-                // Saved (library, unlimited), Preview (scenario configuration).
-                h("div", { className: "segmented", style: { maxWidth: "420px" }, role: "tablist", "aria-label": "Formatter sections" },
-                  [
-                    ["editor", "Editor"],
-                    ["saved", savedTemplates.length ? `Saved (${savedTemplates.length})` : "Saved"],
-                    ["preview", "Preview"],
-                  ].map(([tabId, label]) => h("button", { type: "button", key: tabId, role: "tab", "aria-selected": formatterUiTab === tabId, className: `segmented-btn${formatterUiTab === tabId ? " is-active" : ""}`, onClick: () => setFormatterUiTab(tabId) }, label)),
-                ),
-                // ── Editor tab ──
-                formatterUiTab === "editor" ? h("div", null,
-                  h("div", { style: { display: "flex", gap: "8px", alignItems: "center", marginTop: "12px" } },
-                    h("button", { className: "clear-button", type: "button", onClick: () => { setFormatterJsonOpen((v) => !v); setFormatterJsonError(""); } }, "Import JSON"),
-                    h("button", { className: "clear-button", type: "button", onClick: handleUseDefaultFormatter }, "Clear"),
-                  ),
-                  formatterJsonOpen
-                    ? h("div", { style: { marginTop: "10px" } },
-                        h("textarea", { value: formatterJsonText, onChange: (e) => { setFormatterJsonText(e.target.value); setFormatterJsonError(""); }, rows: 4, spellCheck: false, placeholder: 'Paste a shared formatter, e.g. {"name": "…", "description": "…"}', style: textareaStyle }),
-                        formatterJsonError ? h("p", { style: { margin: "6px 0 0", color: "var(--danger)", fontSize: "0.78rem" } }, formatterJsonError) : null,
-                        h("div", { style: { display: "flex", gap: "8px", marginTop: "8px" } },
-                          h("button", { type: "button", className: "preset-chip", onClick: applyFormatterJsonImport }, "Apply"),
-                          h("button", { type: "button", className: "clear-button", onClick: () => { setFormatterJsonOpen(false); setFormatterJsonText(""); setFormatterJsonError(""); } }, "Cancel"),
-                        ),
-                      )
-                    : null,
-                  h("div", { className: "preset-bar", role: "group", "aria-label": "Formatter template" },
-                    h("button", { type: "button", className: `preset-chip${formatterPreset === "default" ? " is-active" : ""}`, title: "The built-in PhoeniX format — the same card look as before the formatter UI", onClick: handleUseDefaultFormatter }, "Default"),
-                    Object.entries(FORMATTER_PRESETS).map(([presetKey, preset]) => h("button", { key: presetKey, type: "button", className: `preset-chip${formatterPreset === presetKey ? " is-active" : ""}`, onClick: () => applyFormatterPreset(presetKey) }, preset.label)),
-                  ),
-                  h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)", margin: "10px 0 4px" } }, "Name template"),
-                  h("textarea", { value: formatterName, onChange: (e) => { setFormatterName(e.target.value); setFormatterPreset(null); setFormatterPreview(null); }, rows: 4, spellCheck: false, placeholder: "{stream.resolution} • {stream.source}", style: textareaStyle }),
-                  h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)", margin: "10px 0 4px" } }, "Description template"),
-                  h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); }, rows: 4, spellCheck: false, placeholder: "{stream.title} • {stream.size::bytes} • {addon.name}", style: textareaStyle }),
-                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } },
-                    "Template syntax: {stream.resolution}, {stream.size::bytes}, {stream.languages}, {stream.quality}, {stream.filename}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::, optional groups {? … ?}, and {tools.newLine}. Leave both empty for the Default preset — the built-in PhoeniX format. Keep favourites in the Saved tab, and exercise every field from the Preview tab."),
-                  formatterPreview != null && typeof formatterPreview === "object" && formatterPreview.ok && Array.isArray(formatterPreview.samples)
-                    ? h("div", { className: "formatter-preview" },
-                        !formatterName.trim() && !formatterDescription.trim()
-                          ? h("p", { style: { margin: "0 0 8px", color: "var(--muted)", fontSize: "0.78rem" } }, "Default PhoeniX format — the built-in card look used before custom templates existed.")
-                          : null,
-                        formatterPreview.samples.map((sample) =>
-                          h("div", { key: sample.label, className: "stream-card" },
-                            h("div", { className: "stream-card-head" },
-                              h("span", { className: "stream-card-badge" }, sample.label),
-                              sample.error ? h("span", { className: "stream-card-error" }, sample.error) : null,
-                            ),
-                            sample.name ? h("div", { className: "stream-card-name" }, sample.name) : null,
-                            sample.description ? h("div", { className: "stream-card-desc" }, sample.description) : null,
-                          ),
-                        ),
-                      )
-                    : typeof formatterPreview === "string"
-                      ? h("p", { style: { margin: "10px 0 0", color: "var(--danger)", fontSize: "0.78rem" } }, formatterPreview)
-                      : null,
-                ) : null,
-                // ── Saved tab — unlimited personal templates ──
-                formatterUiTab === "saved" ? h("div", null,
-                  h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Save as many templates as you like — there is no limit. Load one any time, and move them between devices with Export/Import file."),
-                  h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", marginTop: "10px" } },
-                    h("input", { value: templateLabel, onChange: (e) => setTemplateLabel(e.target.value), placeholder: "Name this template…", "aria-label": "Template name", style: { flex: "1 1 160px", minWidth: "140px", padding: "6px 10px", fontSize: "0.82rem" } }),
-                    h("button", { type: "button", className: "preset-chip", onClick: saveCurrentTemplate }, "Save current"),
-                    h("button", { type: "button", className: "clear-button", onClick: exportTemplatesFile, disabled: savedTemplates.length === 0, style: { opacity: savedTemplates.length === 0 ? 0.45 : 1 } }, "Export file"),
-                    h("button", { type: "button", className: "clear-button", onClick: () => importFileRef.current?.click() }, "Import file"),
-                    h("input", { ref: importFileRef, type: "file", accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", onChange: importTemplatesFile }),
-                  ),
-                  savedTemplates.length
-                    ? h("div", { className: "preset-bar", role: "list", "aria-label": "Saved templates" },
-                        savedTemplates.map((t) => h("span", { key: t.id, role: "listitem", style: { display: "inline-flex", alignItems: "center", gap: "4px", border: "1px solid var(--line)", borderRadius: "6px", padding: "2px 4px 2px 10px", background: "var(--surface-2)" } },
-                          h("button", { type: "button", className: "preset-chip", style: { padding: "2px 6px" }, title: "Load this template", onClick: () => loadTemplate(t.id) }, t.label),
-                          h("button", { type: "button", className: "clear-button", style: { padding: "2px 6px", fontSize: "0.72rem" }, "aria-label": `Delete ${t.label}`, title: "Delete", onClick: () => deleteTemplate(t.id) }, "✕"),
-                        )),
-                      )
-                    : h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.76rem" } }, "No saved templates yet — set templates in the Editor tab and press Save current, or Import a file."),
-                  templateLibraryMsg ? h("p", { style: { margin: "6px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, templateLibraryMsg) : null,
-                ) : null,
-                // ── Preview tab — scenario configuration (AIOStreams-style) ──
-                formatterUiTab === "preview" ? h("div", null,
-                  h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Pick a scenario, tweak any field, and see exactly what the formatter produces for that stream. Every field the formatter can read is editable."),
-                  h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", marginTop: "10px" } },
-                    h("select", { value: previewScenarioId, "aria-label": "Preview scenario", onChange: (e) => applyScenario(e.target.value), style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem" } },
-                      PREVIEW_SCENARIOS.map((scenario) => h("option", { key: scenario.id, value: scenario.id }, scenario.label)),
-                    ),
-                    h("button", { type: "button", className: "clear-button", onClick: resetScenario, title: "Restore this scenario's original values" }, "Reset"),
-                  ),
-                  h("div", { className: "segmented", style: { maxWidth: "420px", marginTop: "10px" }, role: "tablist", "aria-label": "Scenario fields" },
-                    [["source", "Source"], ["stream", "Stream"], ["request", "Request"]].map(([tabId, label]) => h("button", { type: "button", key: tabId, role: "tab", "aria-selected": previewFieldTab === tabId, className: `segmented-btn${previewFieldTab === tabId ? " is-active" : ""}`, onClick: () => setPreviewFieldTab(tabId) }, label)),
-                  ),
-                  h("div", { className: "scenario-grid", style: { marginTop: "10px" } },
-                    previewFieldTab === "source" ? [
-                      ["sourceLabel", "Source label", "4KHDHub — shows as {stream.source}"],
-                      ["serverName", "Server", "10Gbps — shows as {stream.server}"],
-                      ["addonName", "Addon name", "PhoeniX — {addon.name}"],
-                      ["fallbackName", "Fallback card name", "Shown when a template fails (fail-open)"],
-                      ["fallbackTitle", "Fallback card description", "Shown when a template fails (fail-open)"],
-                      ["url", "Stream URL", "/proxy URLs mark the card proxied"],
-                    ].map(([key, label, hint]) => scenarioInput(key, label, hint))
-                    : previewFieldTab === "stream" ? [
-                      ["title", "Title", "Dune Part Two — {stream.title}"],
-                      ["height", "Resolution", "", "select", [["2160", "2160p (4K)"], ["1440", "1440p (QHD)"], ["1080", "1080p (FHD)"], ["720", "720p"], ["480", "480p"], ["360", "360p"], ["0", "Unknown"]]],
-                      ["sizeGb", "Size (GB)", "48.1 — {stream.size::bytes}"],
-                      ["bitrateKbps", "Bitrate (kbps)", "20000 — {stream.bitrate::sbitrate}"],
-                      ["quality", "Quality type", "BluRay Remux / Web-DL — {stream.quality}"],
-                      ["codec", "Video codec", "HEVC / AVC / x264 — {stream.encode}"],
-                      ["audioCodec", "Audio codec", "TrueHD / DD+ / AAC"],
-                      ["audioChannels", "Audio channels", "5.1 / 7.1 / 2.0"],
-                      ["hdr", "HDR tags", "DV,HDR10 — {stream.visualTags}"],
-                      ["releaseGroup", "Release group", "FRAM — {stream.releaseGroup}"],
-                      ["format", "Container", "", "select", [["mp4", "MP4"], ["mkv", "MKV"], ["hls", "HLS"], ["ts", "TS"], ["webm", "WebM"]]],
-                      ["languages", "Languages", "en,hi — {stream.languages}"],
-                      ["subtitles", "Subtitle languages", "en — {stream.subtitles}"],
-                      ["network", "Network", "Netflix — {stream.network}"],
-                    ].map(([key, label, hint, kind, options]) => kind === "select" ? scenarioSelect(key, label, options) : scenarioInput(key, label, hint))
-                    : [
-                        scenarioSelect("requestType", "Request type", [["movie", "Movie"], ["series", "Series"]]),
-                        scenarioInput("requestId", "IMDb id", "Series: tt0903747:2:5 fills season 2 · episode 5"),
-                      ],
-                  ),
-                  scenarioPreview != null && typeof scenarioPreview === "object" && scenarioPreview.ok && Array.isArray(scenarioPreview.samples) && scenarioPreview.samples.length
-                      ? h("div", { className: "formatter-preview" },
-                          !formatterName.trim() && !formatterDescription.trim()
-                            ? h("p", { style: { margin: "0 0 8px", color: "var(--muted)", fontSize: "0.78rem" } }, "Default PhoeniX format for this scenario — rendered by the built-in card formatter.")
-                            : null,
-                          scenarioPreview.samples.map((sample) =>
-                            h("div", { key: sample.label, className: "stream-card" },
-                              h("div", { className: "stream-card-head" },
-                                h("span", { className: "stream-card-badge" }, sample.label),
-                                sample.error ? h("span", { className: "stream-card-error" }, sample.error) : null,
-                              ),
-                              sample.name ? h("div", { className: "stream-card-name" }, sample.name) : null,
-                              sample.description ? h("div", { className: "stream-card-desc" }, sample.description) : null,
-                            ),
-                          ),
-                        )
-                      : typeof scenarioPreview === "string"
-                        ? h("p", { style: { margin: "10px 0 0", color: "var(--danger)", fontSize: "0.78rem" } }, scenarioPreview)
-                        : !formatterName.trim() && !formatterDescription.trim()
-                          ? h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Default preset — rendering the built-in PhoeniX format for this scenario…")
-                          : null,
-                ) : null,
               ),
             ),
             h("div", { className: "stack" },

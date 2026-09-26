@@ -115,7 +115,8 @@ console.log("== 5. >8 samples capped; empty templates = native default look ==")
   // builder (StreamResolver.buildName/buildTitle), so the card shows the
   // classic look: '🐦‍🔥 PhoeniX · …' name + multi-line native description.
   const empty = await post({ name: "", description: "", samples: [REMUX] });
-  ok(empty.ok === true && empty.defaults && typeof empty.defaults.name === "string" && empty.defaults.description === "", "empty templates → defaults present (empty preset)");
+  // Task 103: the Default preset's template text is the native pass-through pair
+  ok(empty.ok === true && empty.defaults && empty.defaults.name === "{stream.provider}" && empty.defaults.description === "{stream.fullTitle}", "empty templates → defaults present (native pass-through pair)");
   const s = empty.samples?.[0];
   ok(s && typeof s.name === "string" && s.name.startsWith("🐦‍🔥 PhoeniX"), "empty templates → native builder name", JSON.stringify(s?.name));
   ok(s && typeof s.description === "string" && s.description.includes("\n") && s.description.includes("🔗"), "empty templates → native multi-line description", JSON.stringify(s?.description?.slice(0, 80)));
