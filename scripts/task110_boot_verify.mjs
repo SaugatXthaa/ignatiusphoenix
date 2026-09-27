@@ -37,7 +37,7 @@ if (registry.isNuvioRouted('purstream') || registry.isNuvioRouted('nxsha')) bad+
 // 2. Seed integrity: NUVIO routed set size + spot checks
 console.log('\n── seed integrity ──');
 console.log('NUVIO routed set size:', registry.NUVIO_ROUTED_SOURCE_IDS.size);
-for (const id of ['cineby', 'atlantic', 'stellar', 'streamxtv', 'raflixnuvio', 'imdbplay', 'animotvslash', 'vixsrc', 'persianstremio']) {
+for (const id of ['cineby', 'atlantic', 'stellar', 'streamxtv', 'raflixnuvio', 'imdbplay', 'animotvslash', 'vixsrc', 'persianstremio', 'videasyto']) {
   if (!registry.isNuvioRouted(id)) { console.log(`SEED MISSING nuvio: ${id} ✗`); bad++; }
 }
 console.log('anime-only set size:', registry.ANIME_ONLY_SOURCE_IDS.size);

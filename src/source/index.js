@@ -82,6 +82,7 @@ import { ZXCStream } from './ZXCStream.js';
 import { AnimeZeY } from './AnimeZeY.js';
 import { UHDMovies } from './UHDMovies.js';
 // Nuvio provider sources — Batch 2 (each has its own dedicated source file)
+import { VidEasy } from './VidEasy.js';
 import { AnikotoTV } from './AnikotoTV.js';
 import { AnimesDigital } from './AnimesDigital.js';
 // itachi.tv — anime-only sub+dub via VidHawk REST API + MegaPlay fallback
@@ -109,6 +110,10 @@ import { DesiFlix } from './DesiFlix.js';
 // Task 97: RESTORED at user request — the vercel.app CF gate has cleared
 //   (user confirms it works perfectly); zero code drift vs pre-Task-96.
 import { PersianStremio } from './PersianStremio.js';
+// videasy.to — movies/TV via Playwright headless browser (speedracelight API)
+//   9 providers, direct playable HLS/MP4 up to 4K with subtitles
+//   SEPARATE from 'videasy' (which uses player.videasy.net without Playwright)
+import { VideasyTo } from './VideasyTo.js';
 // kmmovies REMOVED 2026-09 (Task 96) — w3.magiclinks.lol CF-gates Render's
 //   egress at the resolve step (Tasks 86→88, egress IP never rotated);
 //   zero deliveries from prod since Task 86.
@@ -230,6 +235,8 @@ export const createSources = (fetcher) => {
     // uhdmovies — movies-only (googleusercontent, 4K/1080p)
     new UHDMovies(fetcher),
     // ─── Nuvio provider sources — Batch 2 ───
+    // videasy — movies/TV HLS (moon.ironwallnet.net, 10 speedracelight servers, Referer: vidking.net, up to 4K)
+    new VidEasy(fetcher),
     // anikototv — anime-only sub+dub (megap.akirax.buzz, Referer: megaplay.buzz)
     new AnikotoTV(fetcher),
     // animeworldindia REMOVED 2026-09 (user request): infrastructure closed to
@@ -292,6 +299,8 @@ export const createSources = (fetcher) => {
     new VixSrc(fetcher),
     // allwish — anime via all-wish.me (AnimeSuge-like, megaplay.buzz backend)
     new AllWish(fetcher),
+    // videasy.to — movies/TV via speedracelight API (9 providers, up to 4K, subtitles)
+    new VideasyTo(fetcher),
     // kmmovies REMOVED 2026-09 (Task 96) — magiclinks.lol CF-gates Render egress.
     // atlantic.st — movies/TV/anime via Aphrodite (4K, signed) + Artemis
     // (Orbit 4K multi-audio / Nova muxed), granite+natsuki subtitles, all

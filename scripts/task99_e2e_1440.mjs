@@ -33,7 +33,7 @@ console.log('── manifest + registry ──');
 {
   // The exact config shape the NEW UI builds (all six tiers explicit).
   const config = {
-    source_vidlink2: 'on', source_stellar: 'on',
+    source_videasyto: 'on', source_stellar: 'on',
     res_2160: 'on', res_1440: 'off', res_1080: 'on', res_720: 'on', res_480: 'on', res_360: 'off',
   };
   const { status, body } = await j(`${BASE}/${encodeURIComponent(seg(config))}/manifest.json`);
@@ -43,18 +43,18 @@ console.log('── manifest + registry ──');
   const { status, body } = await j(`${BASE}/sources.json`);
   const tags = Object.fromEntries((body || []).map(s => [s.id, s.tags || []]));
   ok('QHD-capable sources tagged 1440p',
-    tags.vidlink2?.includes('1440p') && tags.stellar?.includes('1440p') && tags.vidlink2?.includes('1440p'),
+    tags.vidlink2?.includes('1440p') && tags.stellar?.includes('1440p') && tags.videasyto?.includes('1440p'),
     `vidlink2=${JSON.stringify(tags.vidlink2)}`);
 }
 
-console.log('── 1440 tier filtering (real /stream, isolated vidlink2) ──');
+console.log('── 1440 tier filtering (real /stream, isolated videasyto) ──');
 {
-  const w = await j(`${BASE}/stream/movie/tt1375666.json?sources=vidlink2`);
-  ok('warmup vidlink2', w.status === 200, `${w.body?.streams?.length} cards`);
+  const w = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto`);
+  ok('warmup videasyto', w.status === 200, `${w.body?.streams?.length} cards`);
 }
 {
   // 1440-only whitelist → every labeled card must drop (source has no QHD now)
-  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?sources=vidlink2&res_1440=on`);
+  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto&res_1440=on`);
   const streams = body?.streams || [];
   ok('res_1440-only whitelist strictly filters (0 known-height cards)',
     status === 200 && streams.every(s => !RES_TOKEN.test(s.name || '')),
@@ -62,15 +62,15 @@ console.log('── 1440 tier filtering (real /stream, isolated vidlink2) ──
 }
 {
   // 4K+1440 whitelist with 1080 deselected → 1080p cards must drop
-  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?sources=vidlink2&res_2160=on&res_1440=on&res_1080=off&res_720=off&res_480=off&res_360=off`);
+  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto&res_2160=on&res_1440=on&res_1080=off&res_720=off&res_480=off&res_360=off`);
   const streams = body?.streams || [];
   const labels = [...new Set(streams.map(s => heightLabel(s.name)))];
   ok('whitelist {4K,1440p} hides 1080p tier', status === 200 && labels.every(l => l === '4K' || l === '1440p' || l === 'unknown'), `${streams.length} cards, labels=${labels.join(',')}`);
 }
 {
   // A/B: legacy install shape vs new install shape — 1080p behavior identical.
-  const legacy = await j(`${BASE}/${encodeURIComponent(seg({ source_vidlink2: 'on', res_1080: 'on' }))}/stream/movie/tt1375666.json`);
-  const modern = await j(`${BASE}/${encodeURIComponent(seg({ source_vidlink2: 'on', res_1440: 'off', res_1080: 'on' }))}/stream/movie/tt1375666.json`);
+  const legacy = await j(`${BASE}/${encodeURIComponent(seg({ source_videasyto: 'on', res_1080: 'on' }))}/stream/movie/tt1375666.json`);
+  const modern = await j(`${BASE}/${encodeURIComponent(seg({ source_videasyto: 'on', res_1440: 'off', res_1080: 'on' }))}/stream/movie/tt1375666.json`);
   const lc = legacy.body?.streams?.length ?? -1, mc = modern.body?.streams?.length ?? -2;
   ok('legacy (no res_1440 key) and modern res_1440=off resolve identically', lc >= 0 && lc === mc, `legacy=${lc} modern=${mc}`);
 }
@@ -78,13 +78,13 @@ console.log('── 1440 tier filtering (real /stream, isolated vidlink2) ──
   // legacy inheritance: res_1080=on WITHOUT res_1440 key must admit QHD cards
   // (unit-proven heights=[1440,1080]) — here we prove the segment path wires it.
   const cfg = normalizeProbe();
-  function normalizeProbe() { return seg({ source_vidlink2: 'on', res_1080: 'on' }); }
+  function normalizeProbe() { return seg({ source_videasyto: 'on', res_1080: 'on' }); }
   const r = await j(`${BASE}/${encodeURIComponent(cfg)}/stream/movie/tt1375666.json`);
   ok('legacy segment resolves (QHD inheritance armed upstream)', r.status === 200 && Array.isArray(r.body?.streams), `${r.body?.streams?.length} cards`);
 }
 {
   // per-source 1440 cap parses and runs (no QHD cards live → no-op, no crash)
-  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?sources=vidlink2&res_1440=on&res_1080=on&res_720=on&res_480=on&res_360=on&res_2160=on&quality_limit_vidlink2_1440=0`);
+  const { status, body } = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto&res_1440=on&res_1080=on&res_720=on&res_480=on&res_360=on&res_2160=on&quality_limit_videasyto_1440=0`);
   ok('quality_limit_<src>_1440 accepted end-to-end', status === 200 && Array.isArray(body?.streams), `${body?.streams?.length} cards`);
 }
 
@@ -92,7 +92,7 @@ console.log('── formatter on REAL streams (the user ask: verify format is ho
 const NAME_TPL = 'PX {stream.resolution::exists["[{stream.resolution}]"||"[?]"]} {stream.source}';
 const DESC_TPL = 'SZ{stream.size::exists["={stream.size}"||"=none"]} · {stream.source}';
 {
-  const r = await j(`${BASE}/${encodeURIComponent(seg({ source_vidlink2: 'on', formatter_name: NAME_TPL, formatter_description: DESC_TPL }))}/stream/movie/tt1375666.json`);
+  const r = await j(`${BASE}/${encodeURIComponent(seg({ source_videasyto: 'on', formatter_name: NAME_TPL, formatter_description: DESC_TPL }))}/stream/movie/tt1375666.json`);
   const streams = r.body?.streams || [];
   const nameRe = /^PX \[(4K|2160p|1440p|1080p|720p|480p|360p|\?)\] .+/;
   const descRe = /^SZ=(.+|none) · .+/;
@@ -102,7 +102,7 @@ const DESC_TPL = 'SZ{stream.size::exists["={stream.size}"||"=none"]} · {stream.
   ok('every REAL card description rendered per the description template', badDesc === 0, `${badDesc} bad — e.g. "${(streams[0]?.title || '').split('\n')[0]}"`);
   // default-name cross-check: the [res] in the formatted name must equal the
   // resolution label the same card carries in its default naming (run w/o formatter).
-  const d = await j(`${BASE}/stream/movie/tt1375666.json?sources=vidlink2`);
+  const d = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto`);
   const dLabels = (d.body?.streams || []).map(s => heightLabel(s.name)).sort();
   // Task 100: the formatter emits the AIOStreams canonical form ('2160p'),
   // while default card naming uses '4K' — same tier, both documented.
@@ -114,14 +114,14 @@ const DESC_TPL = 'SZ{stream.size::exists["={stream.size}"||"=none"]} · {stream.
 {
   // malformed template → fail-open to the original card naming
   const BAD = '{stream.resolution::exists["unterminated';
-  const r = await j(`${BASE}/${encodeURIComponent(seg({ source_vidlink2: 'on', formatter_name: BAD }))}/stream/movie/tt1375666.json`);
+  const r = await j(`${BASE}/${encodeURIComponent(seg({ source_videasyto: 'on', formatter_name: BAD }))}/stream/movie/tt1375666.json`);
   const streams = r.body?.streams || [];
   const junk = streams.filter(s => /\{stream\.|PX \[/.test(s.name || '')).length;
   ok('malformed template fails open (no template junk on cards)', streams.length > 0 && junk === 0, `${junk} junked — e.g. "${streams[0]?.name?.slice(0, 40)}"`);
 }
 {
   // no formatter configured → default naming intact
-  const r = await j(`${BASE}/stream/movie/tt1375666.json?sources=vidlink2`);
+  const r = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto`);
   const streams = r.body?.streams || [];
   ok('default naming carries no formatter leakage', streams.every(s => /^🐦‍🔥 PhoeniX/.test(s.name || '')), streams[0]?.name?.slice(0, 40));
 }
@@ -152,7 +152,7 @@ console.log('── preview route parity (UI preview = server engine) ──');
 
 console.log('── group_by=quality naming set (real server) ──');
 {
-  const r = await j(`${BASE}/${encodeURIComponent(seg({ source_vidlink2: 'on', group_by: 'quality' }))}/stream/movie/tt1375666.json`);
+  const r = await j(`${BASE}/${encodeURIComponent(seg({ source_videasyto: 'on', group_by: 'quality' }))}/stream/movie/tt1375666.json`);
   const allowed = new Set(['4K', '1440p', '1080p', '720p', '480p', 'SD']);
   const names = (r.body?.streams || []).map(s => s.name || '');
   ok('grouped names all come from the quality label set (1440p included)', names.length > 0 && names.every(n => allowed.has(n)), [...new Set(names)].join(','));

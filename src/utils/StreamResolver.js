@@ -485,6 +485,7 @@ const WAVE1_SOURCE_ORDER = [
   'primeshows',    // 6 @4.0s
   'meinecloud',    // 4 @3.8s
   'raflix',        // 7 @2.1s production isolated
+  'videasy',       // 6 (proven cold lander, slower fresh)
   // Task 66: cinewave/watchseries/necro PROMOTED to the wave-0 front
   // (see comment at vegamovies) — the tail slot starved them on cold
   // 0.1-CPU resolves. Entries kept here as documentation anchors only.
@@ -545,7 +546,7 @@ const BACKGROUND_ONLY_SOURCE_IDS = new Set([
   // in-request under the 40s client budget)
   // persianstremio REMOVED Task 61: promoted to wave-2 (measured 21 cards
   // @11.3s isolated — inside the 40s budget, was invisible as background-only)
-  // videasyto REMOVED (Task 114, user request — source deleted)
+  'videasyto',      // Playwright headless 30-60s
   'verhdlink', 'movix',
 ]);
 export const ANIME_ONLY_SOURCE_IDS = sourceRegistry.ANIME_ONLY_SOURCE_IDS;

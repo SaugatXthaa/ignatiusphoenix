@@ -16,19 +16,17 @@ const ok = (name, cond, extra = '') => {
 
 console.log('── 1. sourceRegistry seed integrity (legacy sets byte-equivalent) ──');
 const registry = require_('/home/z/my-project/phoenix-analysis/src/utils/sourceRegistry.cjs');
-const legacyNuvio = ['cineby','hindmoviez','movies4u','playimdb','anikototv','animesalt','animesdigital','anichan','zinkmovies','oneembed','zxcstream','animezey','uhdmovies','moviesdrive','framextv','cinejoyaio','nikastream','animesuge','streamxtv','atlantic','cinebyrocks','stellar','raflix','raflixnuvio','raflixvidstorm','desiflix','hindmovie','hdhub4uv2','movieshuntv2','moviesdrivev2','vixsrc','persianstremio','imdbplay','animotvslash'];
-ok('NUVIO routed seed complete (34 legacy ids)', legacyNuvio.every(id => registry.isNuvioRouted(id)), `${registry.NUVIO_ROUTED_SOURCE_IDS.size} ids in set`);
+const legacyNuvio = ['cineby','hindmoviez','movies4u','playimdb','videasy','anikototv','animesalt','animesdigital','anichan','zinkmovies','oneembed','zxcstream','animezey','uhdmovies','moviesdrive','framextv','cinejoyaio','nikastream','animesuge','streamxtv','atlantic','cinebyrocks','stellar','raflix','raflixnuvio','raflixvidstorm','desiflix','hindmovie','hdhub4uv2','movieshuntv2','moviesdrivev2','vixsrc','persianstremio','videasyto','imdbplay','animotvslash'];
+ok('NUVIO routed seed complete (36 legacy ids)', legacyNuvio.every(id => registry.isNuvioRouted(id)), `${registry.NUVIO_ROUTED_SOURCE_IDS.size} ids in set`);
 const legacyAnime = ['animeflix','anikoto','anikage','anibd','2dhive','anidoor','animegg','hianime','animekai','animesdigital','itachi','anikototv','animezey','animotvslash','allwish','animesuge','reanime','nikastream','anichan'];
 ok('anime-only seed complete (19 legacy ids)', legacyAnime.every(id => registry.isAnimeOnly(id)), `${registry.ANIME_ONLY_SOURCE_IDS.size} ids in set`);
 
 console.log('── 2. Task 111 removals + Task 112 nxsha re-add: registry truth ──');
 const { createSources } = await import('/home/z/my-project/phoenix-analysis/src/source/index.js');
 const sources = createSources({});
-ok('67 sources boot (69 - videasy - videasyto, user removal Task 114)', sources.length === 67, `got ${sources.length}`);
+ok('69 sources boot (70 - purstream - dahmermovies4k + nxsha re-added)', sources.length === 69, `got ${sources.length}`);
 ok('purstream absent from registry', !registry.isNuvioRouted('purstream'));
 ok('dahmermovies4k absent from registry', !registry.isNuvioRouted('dahmermovies4k'));
-ok('videasy absent from registry (Task 114 user removal)', !registry.isNuvioRouted('videasy') && !sources.some(s => s.id === 'videasy'));
-ok('videasyto absent from registry (Task 114 user removal)', !registry.isNuvioRouted('videasyto') && !sources.some(s => s.id === 'videasyto'));
 ok('purstream gated hosts unregistered', !registry.isGatedSourceHost('a.111477.xyz'));
 ok('no purstream/dahmer instance in createSources', !sources.some(s => s.id === 'purstream' || s.id === 'dahmermovies4k'));
 ok('nxsha RE-ADDED (Task 112 multi-server aggregator, curl+got-scraping ladder)', registry.isNuvioRouted('nxsha') && sources.some(s => s.id === 'nxsha'));
@@ -82,12 +80,12 @@ try {
   ok('/sources.json has NO purstream row (deletion synced)', !src.some(s => s.id === 'purstream'));
   ok('/sources.json has NO dahmermovies4k row (deletion synced)', !src.some(s => s.id === 'dahmermovies4k'));
   ok('/sources.json carries the re-added nxsha row', src.some(s => s.id === 'nxsha'));
-  ok('/sources.json count = 67', src.length === 67, `got ${src.length}`);
+  ok('/sources.json count = 69', src.length === 69, `got ${src.length}`);
   ok('contentTypes exposed (provider-order grouping)', c?.contentTypes?.includes('movie') && c?.contentTypes?.includes('series'));
 
   const st = await (await fetch(`${BASE}/status/data`)).json();
   const kinds = Object.fromEntries(st.sources.map(s => [s.id, s.kinds]));
-  ok('/status/data serves 67 rows', st.sources.length === 67, `got ${st.sources.length}`);
+  ok('/status/data serves 69 rows', st.sources.length === 69, `got ${st.sources.length}`);
   ok('status kinds: castle = Movies+Series', JSON.stringify(kinds.castle) === JSON.stringify(['Movies', 'Series']));
   ok('status has NO purstream row (deletion synced)', !(st.sources.some(s => s.id === 'purstream')));
   ok('status carries the re-added nxsha row', (st.sources.some(s => s.id === 'nxsha')));

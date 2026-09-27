@@ -65,7 +65,7 @@ const providerKey = (id) => `source_${id}`;
 const PRESETS_BY_ID = {
   dev: { id: "dev", label: "Developer's Choice", ids: ["4khdhub", "moviebox", "cinebyrocks", "hdhub4uv2", "cinewave"] },
   "4k": { id: "4k", label: "4K Cinema", ids: ["4khdhub", "fourkhdhubone", "cinefreak", "moviesdrivev2", "bollyflix"] },
-  fast: { id: "fast", label: "Fast & Light", ids: ["moviebox", "vidfast", "vidlink2"] },
+  fast: { id: "fast", label: "Fast & Light", ids: ["moviebox", "vidfast", "vidlink2", "videasyto"] },
   regional: { id: "regional", label: "Regional / South Asian", ids: ["vegamovies2", "hdhub4uv2", "desiflix", "hindmoviez", "bollyflix", "persianstremio"] },
   anime: { id: "anime", label: "Anime", ids: ["hianime", "anikoto", "animekai", "animegg", "reanime", "4khdhub"] },
 };

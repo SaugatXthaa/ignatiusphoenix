@@ -36,15 +36,14 @@
 // Seed = the previous NUVIO_SOURCE_IDS set (src/extractor/NuvioExtractor.js).
 const NUVIO_ROUTED_SOURCE_IDS = new Set([
   'cineby', 'hindmoviez', 'movies4u', 'playimdb',
-  'anikototv', 'animesalt', 'animesdigital',
+  'videasy', 'anikototv', 'animesalt', 'animesdigital',
   'anichan', 'zinkmovies', 'oneembed',
   'zxcstream', 'animezey', 'uhdmovies', 'moviesdrive', 'framextv', 'cinejoyaio',
   'nikastream', 'animesuge', 'streamxtv', 'atlantic', 'cinebyrocks', 'stellar',
   'raflix', 'raflixnuvio', 'raflixvidstorm', 'desiflix',
   'hindmovie', 'hdhub4uv2', 'movieshuntv2', 'moviesdrivev2',
-  'vixsrc', 'persianstremio', 'imdbplay', 'animotvslash',
-  // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip removed;
-  //  videasy + videasyto removed per user request — see Task 114)
+  'vixsrc', 'persianstremio', 'videasyto', 'imdbplay', 'animotvslash',
+  // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip removed)
 ]);
 
 // ── Anime-only sources (skipped on movie requests — Task 69) ────────────────
