@@ -30,7 +30,9 @@ import { HUB_HOST_PATTERN } from '../utils/index.js';
 
 // Embed/player PAGE hosts (HTML SPA players — not media files). Nuvio sources
 // that emit third-party embed fallbacks (StreamXTV: vidsrc-embed.ru /
-// vidking.net / player.vidzee.wtf / player.videasy.net; anime: megaplay.buzz
+// vidking.net / player.vidzee.wtf / player.videasy.net (third-party sites embed
+// videasy players — PrimeShows SRV_MAP — the guard is host-vocabulary, not our
+// deleted source); anime: megaplay.buzz
 // /stream sub-dub pages, vidnest.fun) must NOT ship those pages raw — a raw
 // HTML page URL is a guaranteed "[mpv] unrecognized file format" card.
 // Returning [] here (same pattern as the HUB_HOST block below) lets the

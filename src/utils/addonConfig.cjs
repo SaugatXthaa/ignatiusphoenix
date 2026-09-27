@@ -48,8 +48,6 @@ const SOURCE_TAGS = {
   'vidsrcsbs':      ['HLS', '1080p', 'Mainstream'],
   'watchseries':    ['HLS', '1080p', 'Series', 'Classic TV'],
   'necro':          ['HLS', '1080p', 'Multi-Source'],
-  'videasy':        ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles'],
-  'videasyto':      ['HLS', '4K', '1440p', '1080p', 'Multi-Server', 'Subtitles'],
   'cineby':         ['HLS', '4K', '1080p', 'Multi-Server', 'Anime'],
   'cinebyrocks':    ['HLS', '4K', '1080p', 'Multi-Server', 'Anime'],
   'zxcstream':      ['Player page', '1080p', 'Mainstream'],

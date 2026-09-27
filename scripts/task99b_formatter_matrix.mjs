@@ -112,15 +112,14 @@ const GLYPHS = {
 const MOVIE = 'tt1375666';            // Inception
 const SERIES = 'tt0903747:1:1';       // Breaking Bad S1E1
 const COMBOS = [
-  { id: 'videasyto', sources: ['videasyto'], type: 'movie', title: MOVIE, note: 'QHD·HLS single' },
   { id: 'stellar', sources: ['stellar'], type: 'movie', title: MOVIE, note: 'QHD single' },
   { id: 'vidlink2', sources: ['vidlink2'], type: 'movie', title: MOVIE, note: 'QHD single' },
   { id: '4khdhub', sources: ['4khdhub'], type: 'movie', title: MOVIE, note: 'direct MKV big files' },
   { id: 'uhdmovies', sources: ['uhdmovies'], type: 'movie', title: MOVIE, note: 'huge sizes' },
   { id: 'antarctica', sources: ['antarctica'], type: 'movie', title: MOVIE, note: 'direct TorBox' },
-  { id: 'merged4', sources: ['videasyto', 'stellar', '4khdhub', 'uhdmovies'], type: 'movie', title: MOVIE, note: 'merged multi' },
-  { id: 'videasyto-series', sources: ['videasyto'], type: 'series', title: SERIES, note: 'episode cards' },
-  { id: 'merged3-series', sources: ['videasyto', 'stellar', '4khdhub'], type: 'series', title: SERIES, note: 'merged episodes' },
+  { id: 'merged4', sources: ['vidlink2', 'stellar', '4khdhub', 'uhdmovies'], type: 'movie', title: MOVIE, note: 'merged multi' },
+  { id: 'vidlink2-series', sources: ['vidlink2'], type: 'series', title: SERIES, note: 'episode cards' },
+  { id: 'merged3-series', sources: ['vidlink2', 'stellar', '4khdhub'], type: 'series', title: SERIES, note: 'merged episodes' },
 ];
 const caseId = (c, p) => `${c.id}×${p}`;
 const want = (id) => !ONLY || ONLY.split(',').includes(id);
@@ -299,7 +298,7 @@ try {
   console.log('\n── regression: malformed template still fails open ──');
   {
     const BAD = '{stream.resolution::exists["unterminated';
-    const cfg = { source_videasyto: 'on', formatter_name: BAD };
+    const cfg = { source_vidlink2: 'on', formatter_name: BAD };
     const r = await j(`${BASE}/${encodeURIComponent(seg(cfg))}/stream/movie/${MOVIE}.json`);
     const streams = r.body?.streams || [];
     const junk = streams.filter(s => /\{stream\./.test(s.name || '')).length;
