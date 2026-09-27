@@ -121,12 +121,19 @@ function decodeSegment(segment) {
 
 // Parse the query params Stremio appends (config values ride as params).
 // Returns the raw key/value map (strings). Absent → {}.
+// Task 115: EMPTY/whitespace-only values are DROPPED — clients that save an
+// addon through their native configure screen store untouched TEXT fields as
+// "" and echo them on EVERY resource request (checkboxes are saved on/off and
+// stay harmless). An empty echo previously CLOBBERED the path-segment's
+// formatter templates (query-wins merge) — the exact "preview shows my
+// format, Stremio/Nuvio show native cards" report. An empty param is
+// indistinguishable from an untouched field, so it must never override.
 function configFromQuery(query) {
   const out = {};
   if (!query) return out;
   for (const [k, v] of Object.entries(query)) {
-    if (typeof v === 'string') out[k] = v;
-    else if (Array.isArray(v) && typeof v[0] === 'string') out[k] = v[0];
+    if (typeof v === 'string') { if (v.trim() !== '') out[k] = v; }
+    else if (Array.isArray(v) && typeof v[0] === 'string' && v[0].trim() !== '') out[k] = v[0];
   }
   return out;
 }

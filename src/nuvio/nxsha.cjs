@@ -76,11 +76,21 @@ const { fetchWithCurlStatus, SHORT_UA } = require('../utils/cf-fetch.cjs');
 const { resolveDownloadUrl } = require('./hub_extractor.cjs');
 
 const BASE = process.env.NXSHA_BASE || 'https://nxsha.space';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+// Full-Chrome UA for CDN sniffs (matches the real player; Task 114)
+const SNIFF_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/147.0.0.0 Safari/537.36';
+// Task 114 (user's reference file ported): the site's own player calls
+// /api/sources with POST and plays CDN streams with Referer
+// https://web.nxsha.app/ — the API ships `headers: {}` (measured), and the
+// wts.itsnitrox.tech CDN family 403s any playback without a Referer. Cards
+// therefore carry the site's own UA + web.nxsha.app Referer unless the API
+// provides real headers.
+const CARD_REFERER = process.env.NXSHA_CARD_REFERER || 'https://web.nxsha.app/';
+const DEFAULT_CARD_HEADERS = { 'User-Agent': UA, 'Referer': CARD_REFERER };
 // Player AES key (extracted verbatim from the embed bundle chunk
 // 0fo9av_cihir0.js: String.fromCharCode(83,56,120,…)). Rotating it only
 // requires re-extracting this constant — everything else is protocol.
 const AES_KEY = process.env.NXSHA_AES_KEY || String.fromCharCode(83, 56, 120, 33, 74, 107, 52, 90, 80, 49, 117, 71, 56, 36, 109, 121);
-const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const TIMEOUT_MS = Number(process.env.NXSHA_TIMEOUT_MS || 9000);
 const SERVER_PARALLELISM = 17; // 34 servers → 2 waves; wrapper-class servers sit LAST in API order and were deadline-starved at 11
 const ALIVE_TTL_MS = 10 * 60 * 1000;
@@ -228,6 +238,24 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
 }
 
 async function apiGet(path, queryObj) {
+  // Task 114: /api/sources — the site's own player POSTs { q } (user's
+  // reference file). Plain-fetch POST first (proven 200 live), then the GET
+  // ladder (also accepted by the API — both verified live).
+  if (path === '/api/sources') {
+    try {
+      const r = await fetch(`${BASE}${path}`, {
+        method: 'POST',
+        headers: { 'User-Agent': UA, 'Content-Type': 'application/json', Accept: 'application/json', Referer: `${BASE}/` },
+        body: JSON.stringify({ q: encodeData(queryObj) }),
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (r.ok) {
+        const j = JSON.parse(await r.text());
+        const dec = decodeData(j?._hash);
+        if (dec) return dec;
+      } else warnOnce(`POST ${r.status} on ${path}`);
+    } catch (e) { warnOnce(`POST error on ${path}: ${String(e.message).slice(0, 100)}`); }
+  }
   const url = `${BASE}${path}?q=${encodeURIComponent(encodeData(queryObj))}`;
   const text = await ladderText(url);
   const j = JSON.parse(text);
@@ -325,7 +353,7 @@ function buildResolvedCard(job, direct) {
     quality: height ? `${height}p` : 'Auto',
     title: titleBits.join(' · '),
     name: lang || 'HubCloud',
-    headers: {},
+    headers: { ...DEFAULT_CARD_HEADERS },
     size: sizeTxt || undefined,
     _height: height || 0,
     _lang: lang,
@@ -382,7 +410,7 @@ function curlSniff(url, { insecure = false } = {}) {
     const tmp = fspath.join(os.tmpdir(), `nxsha_sniff_${process.pid}_${Math.random().toString(36).slice(2, 8)}.bin`);
     let child;
     try {
-      child = spawn('curl', ['-sS', '-o', tmp, '-w', '%{http_code}|%{content_type}', '--max-time', '8', '-L', '--compressed', '-r', '0-262143', '-A', SHORT_UA, '-H', `Referer: ${BASE}/`, ...(insecure ? ['-k'] : []), url]);
+      child = spawn('curl', ['-sS', '-o', tmp, '-w', '%{http_code}|%{content_type}', '--max-time', '8', '-L', '--compressed', '-r', '0-262143', '-A', SNIFF_UA, '-H', `Referer: ${CARD_REFERER}`, ...(insecure ? ['-k'] : []), url]);
     } catch { resolve(null); return; }
     let wout = '';
     let iv = null;
@@ -677,12 +705,17 @@ async function getStreams(descriptor, type = 'movie', season = null, episode = n
       if (lang && lang !== 'Multi') titleBits.push(lang);
       else if (!lang && shortLabel) titleBits.push(shortLabel);
       if (height) titleBits.push(`${height}p`);
+      // Task 114: the API ships `headers: {}` and referer-gated CDNs
+      // (wts.itsnitrox.tech family) 403 playback without a Referer — cards
+      // carry the site player's own UA + web.nxsha.app Referer by default
+      // (user's reference-file semantics), real API headers win when present.
+      const cardHeaders = st?.headers && typeof st.headers === 'object' && Object.keys(st.headers).length ? st.headers : DEFAULT_CARD_HEADERS;
       per.push({
         url,
         quality: height ? `${height}p` : 'Auto',
         title: titleBits.join(' · '),
         name: nameTag ? `[${nameTag}] ${lang || serverName}`.trim() : (lang || shortLabel || serverName),
-        headers: st?.headers && typeof st.headers === 'object' && Object.keys(st.headers).length ? st.headers : {},
+        headers: cardHeaders,
         _height: height || 0,
         _lang: lang,
         _isDub: isTv && !multiAudio && !isOriginal && !isJapaneseAudio && !!lang,

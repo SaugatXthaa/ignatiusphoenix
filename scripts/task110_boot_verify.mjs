@@ -12,7 +12,7 @@ const { createSources } = await import('/home/z/my-project/phoenix-analysis/src/
 // Minimal fetcher stand-in (sources don't fetch at boot)
 const fetcher = {};
 const sources = createSources(fetcher);
-console.log('boot sources:', sources.length, '(expect 68)');
+console.log('boot sources:', sources.length, '(expect 69 — videasy + videasyto restored by the Task-115 revert)');
 
 const ids = new Set(sources.map(s => s.id));
 let bad = 0;
@@ -21,10 +21,16 @@ for (const id of ['castle']) {
   console.log(`${id}: ${present ? 'REGISTERED ✓' : 'MISSING ✗'}`);
   if (!present) bad++;
 }
-for (const id of ['purstream', 'dahmermovies4k', 'nxsha']) {
+for (const id of ['purstream', 'dahmermovies4k']) {
   const gone = !ids.has(id);
   console.log(`${id}: ${gone ? 'REMOVED ✓' : 'STILL PRESENT ✗'}`);
   if (!gone) bad++;
+}
+// nxsha: removed in Task 111, re-added in Task 112 (curl+got-scraping ladder) — must be present
+{
+  const back = ids.has('nxsha');
+  console.log(`nxsha: ${back ? 'RE-ADDED ✓' : 'MISSING ✗'}`);
+  if (!back) bad++;
 }
 
 // 1. Registry sync assertions
@@ -32,7 +38,8 @@ const castle = sources.find(s => s.id === 'castle');
 console.log('\n── auto-sync flags ──');
 console.log('castle usesNuvioExtractor:', castle.usesNuvioExtractor, '→ routed:', registry.isNuvioRouted('castle'));
 console.log('instance tags castle:', registry.instanceTagsFor('castle'));
-if (registry.isNuvioRouted('purstream') || registry.isNuvioRouted('nxsha')) bad++;
+if (registry.isNuvioRouted('purstream') || registry.isNuvioRouted('dahmermovies4k')) bad++;
+if (!registry.isNuvioRouted('nxsha')) { console.log('nxsha nuvio-routing MISSING ✗'); bad++; }
 
 // 2. Seed integrity: NUVIO routed set size + spot checks
 console.log('\n── seed integrity ──');
@@ -59,7 +66,7 @@ await import('/home/z/my-project/phoenix-analysis/src/index.js');
 await new Promise(r => setTimeout(r, 3500));
 
 const src = await (await fetch('http://127.0.0.1:7155/sources.json')).json();
-console.log('/sources.json count:', src.length, '(expect 68)');
+console.log('/sources.json count:', src.length, '(expect 69 — Task-115 revert restored videasy + videasyto)');
 const c = src.find(s => s.id === 'castle');
 const p = src.find(s => s.id === 'purstream');
 const d = src.find(s => s.id === 'dahmermovies4k');
@@ -67,8 +74,8 @@ const n = src.find(s => s.id === 'nxsha');
 console.log('castle:', JSON.stringify(c));
 console.log('purstream (expect undefined):', JSON.stringify(p));
 console.log('dahmer (expect undefined):', JSON.stringify(d));
-console.log('nxsha (expect undefined):', JSON.stringify(n));
-if (src.length !== 68 || p || d || n) bad++;
+console.log('nxsha (re-added Task 112 — expect a row):', JSON.stringify(n));
+if (src.length !== 69 || p || d || !n) bad++;
 const man = await (await fetch('http://127.0.0.1:7155/manifest.json')).json();
 console.log('manifest:', man.name, '| resources:', (man.resources || []).map(r => r.name).join(','));
 

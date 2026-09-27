@@ -188,10 +188,22 @@ app.get('/stream/:type/:id.json', async (req, res) => {
 
   // Task 98: configured installs carry their settings as query params
   // (Stremio appends every config key to every resource request) and/or as
-  // the decoded /<segment>/ prefix (req.rawConfig). Query wins. The
+  // the decoded /<segment>/ prefix (req.rawConfig).
+  // Task 115: the SEGMENT now WINS over query params. The /<segment>/ URL is
+  // what the custom configure UI generates — it is the single authoritative
+  // config for a configured install. Query params, by contrast, are whatever
+  // the client app last saved: Stremio/Nuvio echo their own stale snapshot
+  // (and empty strings for untouched text fields) on EVERY request, which
+  // previously overwrote the segment's formatter templates — the exact
+  // "preview shows my format, Stremio/Nuvio show native cards" report.
+  // Segment-wins also kills the stale non-empty echo class (e.g. a size
+  // filter configured once in the client's native screen resurrecting after
+  // the user reconfigures through the UI). Keys the segment does not define
+  // still come from query (legacy Task-94 installs and future keys), and
+  // query-only installs (no segment) behave exactly as before. The
   // normalized config rides ctx.addonConfig into the resolver; an empty
   // config is a no-op (legacy installs stay byte-identical).
-  const rawAddonConfig = { ...(req.rawConfig || {}), ...configFromQuery(req.query) };
+  const rawAddonConfig = { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
   const normalizedAddonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
   ctx.addonConfig = normalizedAddonConfig;
 
