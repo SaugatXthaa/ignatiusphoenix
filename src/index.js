@@ -2021,29 +2021,38 @@ app.get('/sources.json', (req, res) => {
 // Fully-empty templates still take the native endpoint path (a cleared
 // editor is a safe backstop, not a broken state).
 const FORMATTER_DEFAULTS = { name: '{stream.provider}', description: '{stream.fullTitle}' };
+// Editor-tab samples — mirrored on the reference page's preview-input richness
+// (service + filename + size + seeders + indexer + age + duration), so
+// templates that read those fields (Torrentio/TorBox/GDrive class) render
+// FULL cards instead of mostly-empty ones. stream.name/title stay native —
+// they feed the Default pass-through preview and the template path's
+// stream text (byte-exact with real cards).
 const FORMATTER_SAMPLES = [
   {
     label: '4K Remux',
-    meta: { height: 2160, bytes: 51_611_776_512, sourceLabel: '4KHDHub', serverName: '10Gbps', countryCodes: ['en', 'hi'], format: 'mp4', title: 'Dune Part Two', sourceType: 'BluRay Remux', codec: 'HEVC', audioCodec: 'TrueHD', audioChannels: '5.1', hdr: 'DV,HDR10', releaseGroup: 'FRAM' },
+    meta: { height: 2160, bytes: 51_611_776_512, folderSize: 51_611_776_512, sourceLabel: '4KHDHub', serverName: '10Gbps', countryCodes: ['en', 'hi'], format: 'mp4', title: 'Dune Part Two', year: '2024', sourceType: 'BluRay Remux', codec: 'HEVC', audioCodec: 'TrueHD', audioChannels: '5.1', hdr: 'DV,HDR10', releaseGroup: 'FRAM', filename: 'Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.DV.HDR10.TrueHD.5.1-GROUP.mkv', folderName: 'Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.DV.HDR10.TrueHD.5.1-GROUP', indexer: 'RARBG', seeders: 125, age: '10d', duration: 9_120_000 },
     stream: { name: '🐦‍🔥 PhoeniX · 4K · 4KHDHub · 10Gbps', title: 'Dune Part Two · 2024 · HDR · DTS-HD MA 5.1 · 48.1 GB' },
+    service: { id: 'realdebrid', cached: true },
     url: 'https://dl.example.com/Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.mkv', requestType: 'movie', requestId: 'tt15239678',
   },
   {
     label: '1080p Web-DL',
-    meta: { height: 1080, bytes: 3_221_225_472, sourceLabel: 'HDHub4u', serverName: '', countryCodes: ['hi', 'en'], format: 'mp4', title: 'The Batman', sourceType: 'Web-DL', codec: 'AVC', audioCodec: 'DD+', audioChannels: '5.1', releaseGroup: 'HDHub4u' },
+    meta: { height: 1080, bytes: 3_221_225_472, folderSize: 3_221_225_472, sourceLabel: 'HDHub4u', serverName: '', countryCodes: ['hi', 'en'], format: 'mp4', title: 'The Batman', year: '2022', sourceType: 'Web-DL', codec: 'AVC', audioCodec: 'DD+', audioChannels: '5.1', releaseGroup: 'HDHub4u', filename: 'The.Batman.2022.1080p.WEB-DL.DD5.1.H.264-HDHub4u.mp4', folderName: 'The.Batman.2022.1080p.WEB-DL.DD5.1.H.264-HDHub4u', indexer: 'RARBG', seeders: 42, age: '2d', duration: 10_800_000 },
     stream: { name: '🐦‍🔥 PhoeniX · 1080p · HDHub4u', title: 'The Batman · 2022 · WEB-DL · DD5.1 · 3.0 GB' },
+    service: { id: 'realdebrid', cached: true },
     url: 'https://cdn.example/The.Batman.2022.1080p.WEB-DL.mp4', requestType: 'movie', requestId: 'tt1877830',
   },
   {
     label: '1440p QHD',
-    meta: { height: 1440, bytes: 7_032_530_944, sourceLabel: 'VidLink', serverName: '', countryCodes: ['en'], format: 'hls', title: 'Interstellar', sourceType: 'Web-DL', codec: 'x264', hdr: 'HDR' },
+    meta: { height: 1440, bytes: 7_032_530_944, folderSize: 7_032_530_944, sourceLabel: 'VidLink', serverName: '', countryCodes: ['en'], format: 'hls', title: 'Interstellar', year: '2014', sourceType: 'Web-DL', codec: 'x264', hdr: 'HDR', audioCodec: 'AAC', audioChannels: '5.1', filename: 'Interstellar.2014.1440p.WEB-DL.AAC.H.264-GROUP.mkv', folderName: 'Interstellar.2014.1440p.WEB-DL.AAC.H.264-GROUP', duration: 10_200_000 },
     stream: { name: '🐦‍🔥 PhoeniX · 1440p · VidLink', title: 'Interstellar · 2014 · WEB-DL · 6.5 GB' },
     url: 'https://addon.example/proxy?url=https%3A%2F%2Fcdn.example%2Finter.m3u8', requestType: 'movie', requestId: 'tt0816692',
   },
   {
     label: 'HLS Anime',
-    meta: { height: 1080, bytes: 0, sourceLabel: 'HiAnime', serverName: 'MegaPlay', countryCodes: ['ja', 'en'], format: 'hls', title: 'Sousou no Frieren', sourceType: 'Web-DL', codec: 'HEVC', audioCodec: 'AAC' },
+    meta: { height: 1080, bytes: 1_400_000_000, folderSize: 33_600_000_000, sourceLabel: 'HiAnime', serverName: 'MegaPlay', countryCodes: ['ja', 'en'], format: 'hls', title: 'Sousou no Frieren', sourceType: 'Web-DL', codec: 'HEVC', audioCodec: 'AAC', audioChannels: '2.0', filename: '[SubsPlease] Sousou.no.Frieren.S02E01.1080p.WEB-DL.AAC.HEVC-GROUP.mkv', folderName: '[SubsPlease] Sousou no Frieren (01-24) (1080p)', indexer: 'NyaaSi', seeders: 320, age: '6h', duration: 1_440_000 },
     stream: { name: '🐦‍🔥 PhoeniX · 1080p · HiAnime · MegaPlay', title: 'Sousou no Frieren · S2E1 · Sub+Dub' },
+    service: { id: 'realdebrid', cached: true },
     url: 'https://addon.example/proxy?url=https%3A%2F%2Fcdn.example%2Ffrieren.m3u8', requestType: 'series', requestId: 'tt209867:2:1',
   },
 ];
@@ -2078,6 +2087,17 @@ function previewList(value, itemCap = 120, maxItems = 8) {
     .map((v) => previewString(v, itemCap))
     .filter(Boolean)
     .slice(0, maxItems);
+}
+// Preview display tidy — template groups whose fields are absent collapse to
+// empty strings but leave their surrounding newlines behind, so cards could
+// open with 2-3 BLANK lines (the "just gaps" look) or carry trailing blanks.
+// Real-card rendering is untouched; this only shapes preview text: strip
+// leading/trailing blank lines, collapse runs of blank lines to one.
+function tidyPreviewText(value) {
+  return String(value ?? '')
+    .replace(/^[\s\n]+/, '')
+    .replace(/[\s\n]+$/, '')
+    .replace(/(?:[ \t]*\n\s*\n)[ \t\n]*/g, '\n\n');
 }
 // Scenario stream types + services (mirrors utils/formatter.cjs SCENARIO_*)
 const PREVIEW_STREAM_TYPES = new Set([
@@ -2270,7 +2290,7 @@ app.post('/api/formatter-preview', (req, res) => {
         addon: sample.addon,
         metadata: sample.metadata,
       });
-      return { label: sample.label, name: formatted.name, description: formatted.description, error: null };
+      return { label: sample.label, name: tidyPreviewText(formatted.name), description: tidyPreviewText(formatted.description), error: null };
     } catch (e) {
       return { label: sample.label, name: sample.stream.name, description: sample.stream.title, error: String(e?.message || e) };
     }

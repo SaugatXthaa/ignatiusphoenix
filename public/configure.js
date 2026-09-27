@@ -276,11 +276,14 @@ const PREVIEW_SCENARIOS = [
   },
 ];
 // A scenario replaces the whole input, so switching never leaves stale fields.
+// The scenario id itself is stamped onto the merged input — without this the
+// select (bound to previewInput.scenario) snapped back to "movie" on every
+// switch, which is exactly the stuck-dropdown bug the preview shipped with.
 function applyScenarioInput(id) {
   const base = { ...DEFAULT_PREVIEW_INPUT, parsed: { ...PREVIEW_PARSED_DEFAULTS }, metadata: { ...PREVIEW_METADATA_DEFAULTS } };
   const scenario = PREVIEW_SCENARIOS.find((s) => s.id === id);
   if (!scenario) return base;
-  const merged = { ...base, ...scenario.input };
+  const merged = { ...base, ...scenario.input, scenario: scenario.id };
   merged.parsed = { ...PREVIEW_PARSED_DEFAULTS, ...(scenario.input.parsed || {}) };
   merged.metadata = { ...PREVIEW_METADATA_DEFAULTS, ...(scenario.input.metadata || {}) };
   return merged;
@@ -661,6 +664,12 @@ function App() {
   const [formatterPreset, setFormatterPreset] = useState(() => detectFormatterPreset(savedConfig?.formatter_name || "", savedConfig?.formatter_description || ""));
   const [formatterPreview, setFormatterPreview] = useState(null);
   const formatterPreviewTimerRef = useRef(null);
+  // Monotonic sequence guards — whichever preview request the user triggered
+  // LAST owns the card. Without this, slow/out-of-order responses (cold
+  // Render boot, rapid preset clicking) could let an EARLIER request's
+  // response overwrite the newer one, freezing the preview on a stale format.
+  const formatterPreviewSeqRef = useRef(0);
+  const scenarioPreviewSeqRef = useRef(0);
   const [formatterJsonOpen, setFormatterJsonOpen] = useState(false);
   const [formatterJsonText, setFormatterJsonText] = useState("");
   const [formatterJsonError, setFormatterJsonError] = useState("");
@@ -677,8 +686,11 @@ function App() {
   const [previewFieldTab, setPreviewFieldTab] = useState("source");
   const [previewInput, setPreviewInput] = useState(() => {
     try {
+      // version 3: restores are only trusted from the fixed scenario shape
+      // (v2 entries were written while the scenario id silently stayed
+      // "movie" — trusting them would resurrect stale field mixes).
       const raw = JSON.parse(localStorage.getItem(LS.preview) || "null");
-      if (raw?.version === 2 && raw.input && typeof raw.input === "object") {
+      if (raw?.version === 3 && raw.input && typeof raw.input === "object") {
         const input = { ...applyScenarioInput(raw.input.scenario || "movie"), ...raw.input };
         input.parsed = { ...PREVIEW_PARSED_DEFAULTS, ...(raw.input.parsed || {}) };
         input.metadata = { ...PREVIEW_METADATA_DEFAULTS, ...(raw.input.metadata || {}) };
@@ -773,6 +785,7 @@ function App() {
     // Task 102: empty templates still fetch — the server renders the sample
     // cards through the native builder so the Default preset previews the
     // real pre-UI format instead of going blank.
+    const seq = ++formatterPreviewSeqRef.current;
     try {
       const response = await fetch("/api/formatter-preview", {
         method: "POST",
@@ -780,8 +793,10 @@ function App() {
         body: JSON.stringify({ name, description }),
       });
       const result = await response.json().catch(() => ({}));
+      if (seq !== formatterPreviewSeqRef.current) return; // a newer request owns the card
       setFormatterPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
     } catch {
+      if (seq !== formatterPreviewSeqRef.current) return;
       setFormatterPreview("Error: preview failed");
     }
   }
@@ -972,7 +987,7 @@ function App() {
   // Persist the edited preview input (bump the stored version when the shape
   // changes — stale entries fall back to the default movie input).
   useEffect(() => {
-    try { localStorage.setItem(LS.preview, JSON.stringify({ version: 2, input: previewInput })); } catch {}
+    try { localStorage.setItem(LS.preview, JSON.stringify({ version: 3, input: previewInput })); } catch {}
   }, [previewInput]);
   function updatePreview(partial) {
     setPreviewInput((prev) => ({ ...prev, ...partial }));
@@ -996,6 +1011,7 @@ function App() {
   async function runScenarioPreview(name, description, input, scenarioLabel) {
     // The endpoint fills stream.name/title through the REAL native builders,
     // so the Default pass-through pair previews the native look.
+    const seq = ++scenarioPreviewSeqRef.current;
     try {
       const response = await fetch("/api/formatter-preview", {
         method: "POST",
@@ -1003,8 +1019,10 @@ function App() {
         body: JSON.stringify({ name, description, samples: [buildScenarioSample(input, scenarioLabel)] }),
       });
       const result = await response.json().catch(() => ({}));
+      if (seq !== scenarioPreviewSeqRef.current) return; // a newer request owns the card
       setScenarioPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
     } catch {
+      if (seq !== scenarioPreviewSeqRef.current) return;
       setScenarioPreview("Error: preview failed");
     }
   }
