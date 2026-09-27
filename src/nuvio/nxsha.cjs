@@ -66,8 +66,21 @@ function decodeData(hash) {
   } catch { return null; }
 }
 
-async function apiGet(path, queryObj) {
+async function apiGet(path, queryObj, fetcher, ctx) {
   const url = `${BASE}${path}?q=${encodeURIComponent(encodeData(queryObj))}`;
+  // Task 111: route through the addon's Fetcher when available — its 403
+  // got-scraping fallback is the strongest transport we have (chrome TLS
+  // impersonation); nxsha.space sits behind Cloudflare. Bare fetch remains
+  // the no-fetcher fallback (local tooling).
+  if (fetcher && ctx && typeof fetcher.fetchWithTimeout === 'function') {
+    const r = await fetcher.fetchWithTimeout(ctx, new URL(url), {
+      timeout: TIMEOUT_MS,
+      headers: { 'User-Agent': UA, Referer: `${BASE}/`, Accept: 'application/json' },
+    });
+    if (r.status >= 400) throw new Error(`HTTP ${r.status} on ${path}`);
+    const data = typeof r.data === 'string' ? r.data : JSON.stringify(r.data ?? {});
+    return decodeData((JSON.parse(data))?._hash);
+  }
   const res = await fetch(url, {
     headers: { 'User-Agent': UA, Referer: `${BASE}/`, Accept: 'application/json' },
     signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -102,7 +115,7 @@ async function getStreams(descriptor, type = 'movie', season = null, episode = n
     const payload = await apiGet('/api/servers', {
       tmdbId, imdb_id: descriptor?.imdbId || '', type: isTv ? 'tv' : 'movie',
       season: isTv ? String(season || '') : '', episode: isTv ? String(episode || '') : '',
-    });
+    }, descriptor?.fetcher, descriptor?.ctx);
     servers = Array.isArray(payload?.servers) ? payload.servers : [];
   } catch (e) { log(`servers error: ${e.message}`); return []; }
   const server = servers.find(s => s?.scraper === SCRAPER && s?.web_support !== false);
@@ -116,7 +129,7 @@ async function getStreams(descriptor, type = 'movie', season = null, episode = n
       ex_lang: false, provider: SCRAPER, tmdbId, imdb_id: descriptor?.imdbId || '',
       type: isTv ? 'tv' : 'movie',
       season: isTv ? String(season || '') : '', episode: isTv ? String(episode || '') : '',
-    });
+    }, descriptor?.fetcher, descriptor?.ctx);
     sources = Array.isArray(payload?.sources) ? payload.sources : [];
   } catch (e) { log(`sources error: ${e.message}`); return []; }
   if (!Array.isArray(sources) || sources.length === 0) { log('no sources'); return []; }

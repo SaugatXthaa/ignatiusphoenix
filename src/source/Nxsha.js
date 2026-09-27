@@ -61,7 +61,9 @@ export class Nxsha extends Source {
     if (!mod || typeof mod.getStreams !== 'function') return [];
 
     // nxsha's API is keyed by the numeric TMDB id — no search/match step.
-    const descriptor = { title: name, year, tmdbId: String(tmdbId.id) };
+    // fetcher+ctx ride the descriptor so the provider can route through the
+    // addon's Fetcher (got-scraping CF fallback — strongest transport).
+    const descriptor = { title: name, year, tmdbId: String(tmdbId.id), fetcher: this.fetcher, ctx };
 
     let streams;
     try {
