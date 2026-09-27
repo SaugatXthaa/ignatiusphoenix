@@ -42,6 +42,7 @@ const WandIcon = (p) => _ic(["m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 
 const FilterIcon = (p) => _ic(["M22 3H2l8 9.46V19l4 2v-8.54L22 3z"], p);
 const Settings2 = (p) => _ic(["M20 7H4", "M20 12H4", "M20 17H4"], p);
 const Zap = (p) => _ic(["M13 2 3 14h9l-1 8 10-12h-9l1-8z"], p);
+const Bookmark = (p) => _ic(["m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"], p);
 
 const ICON = "public/logo.png";
 const LS = {
@@ -259,6 +260,10 @@ const PREVIEW_SCENARIOS = [
     id: "season-pack", label: "Season pack",
     input: {
       filename: "Series.Title.S02.COMPLETE.2160p.WEB-DL.DV.HDR10.DDP5.1.H.265-GROUP",
+      // Task 107: season packs get their OWN folder name — the base (movie)
+      // input's folderName used to leak into this scenario, so a season-pack
+      // card would show a MOVIE release folder under {stream.folderName}.
+      folderName: "Series.Title.S02.2160p.WEB-DL.DV.HDR10.DDP5.1.H.265-GROUP",
       size: 84000000000, folderSize: 84000000000, duration: "", type: "p2p",
       seeders: 42,
       parsed: {
@@ -679,6 +684,16 @@ function App() {
   const [templateLabel, setTemplateLabel] = useState("");
   const [templateLibraryMsg, setTemplateLibraryMsg] = useState("");
   const importFileRef = useRef(null);
+  // Task 107: Save-beside-Export flow. Tapping Save in the Editor opens a
+  // naming dialog; the confirmed entry lands in the Saved tab already
+  // applied. activeTemplateId tracks WHICH saved format is currently applied
+  // so the Saved list can show a real selected state (any hand edit,
+  // preset chip, Default reset or JSON import clears it).
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [saveDialogName, setSaveDialogName] = useState("");
+  const [saveDialogError, setSaveDialogError] = useState("");
+  const [activeTemplateId, setActiveTemplateId] = useState(null);
+  const saveDialogInputRef = useRef(null);
   // Task 101: formatter sub-tabs + scenario-driven preview (AIOStreams-style).
   // Task 103: one previewInput object (reference PreviewInput shape) + the
   // "Used only" filter. Versioned localStorage restore (bump → fresh defaults).
@@ -686,11 +701,11 @@ function App() {
   const [previewFieldTab, setPreviewFieldTab] = useState("source");
   const [previewInput, setPreviewInput] = useState(() => {
     try {
-      // version 3: restores are only trusted from the fixed scenario shape
-      // (v2 entries were written while the scenario id silently stayed
-      // "movie" — trusting them would resurrect stale field mixes).
+      // version 4: season-pack no longer inherits the base folderName —
+      // trusting v3 entries would resurrect the old movie folderName under
+      // the Season pack scenario.
       const raw = JSON.parse(localStorage.getItem(LS.preview) || "null");
-      if (raw?.version === 3 && raw.input && typeof raw.input === "object") {
+      if (raw?.version === 4 && raw.input && typeof raw.input === "object") {
         const input = { ...applyScenarioInput(raw.input.scenario || "movie"), ...raw.input };
         input.parsed = { ...PREVIEW_PARSED_DEFAULTS, ...(raw.input.parsed || {}) };
         input.metadata = { ...PREVIEW_METADATA_DEFAULTS, ...(raw.input.metadata || {}) };
@@ -828,6 +843,7 @@ function App() {
     setFormatterName(DEFAULT_FORMATTER_TEMPLATES.name);
     setFormatterDescription(DEFAULT_FORMATTER_TEMPLATES.description);
     setFormatterPreset("default");
+    setActiveTemplateId(null);
     setFormatterPreview(null);
     scheduleFormatterPreview({ name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description });
   }
@@ -838,6 +854,7 @@ function App() {
     setFormatterName(preset.name);
     setFormatterDescription(preset.description);
     setFormatterPreset(presetKey);
+    setActiveTemplateId(null);
     scheduleFormatterPreview({ name: preset.name, description: preset.description });
   }
 
@@ -853,6 +870,7 @@ function App() {
       setFormatterName(name);
       setFormatterDescription(description);
       setFormatterPreset(null);
+      setActiveTemplateId(null);
       setFormatterJsonError("");
       setFormatterJsonOpen(false);
       setFormatterJsonText("");
@@ -879,11 +897,17 @@ function App() {
 
   // ── Task 100: saved-template library (no limit) ──
   useEffect(() => {
+    let list = [];
     try {
       const raw = localStorage.getItem(LS.savedTemplates);
-      const list = raw ? JSON.parse(raw) : [];
-      setSavedTemplates(Array.isArray(list) ? list.filter((t) => t && typeof t.name === "string" && typeof t.description === "string") : []);
-    } catch { setSavedTemplates([]); }
+      list = raw ? JSON.parse(raw) : [];
+      list = Array.isArray(list) ? list.filter((t) => t && typeof t.name === "string" && typeof t.description === "string") : [];
+    } catch { list = []; }
+    setSavedTemplates(list);
+    // Task 107: if the restored config's templates exactly match a saved
+    // format, that format starts out as the applied/selected one.
+    const hit = list.find((t) => t.name === formatterName && t.description === formatterDescription);
+    if (hit) setActiveTemplateId(hit.id);
   }, []);
   function persistTemplates(list) {
     setSavedTemplates(list);
@@ -901,8 +925,40 @@ function App() {
       savedAt: new Date().toISOString(),
     };
     persistTemplates([...savedTemplates, entry]);
+    setActiveTemplateId(entry.id);
     setTemplateLabel("");
     setTemplateLibraryMsg(`Saved "${entry.label}" (${savedTemplates.length + 1} stored).`);
+  }
+  // Task 107: Save beside Export JSON — opens the naming dialog for the
+  // CURRENT editor templates. One flow for saving: tap Save → name it →
+  // the format is stored, applied, and shown selected in the Saved tab.
+  function openSaveDialog() {
+    if (!formatterName.trim() && !formatterDescription.trim()) {
+      setTemplateLibraryMsg("Nothing to save — both templates are empty.");
+      return;
+    }
+    setSaveDialogName(templateLabel.trim());
+    setSaveDialogError("");
+    setSaveDialogOpen(true);
+  }
+  function confirmSaveDialog() {
+    const label = saveDialogName.trim();
+    if (!label) {
+      setSaveDialogError("Give this format a name first.");
+      saveDialogInputRef.current?.focus();
+      return;
+    }
+    const entry = {
+      id: `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
+      label, name: formatterName, description: formatterDescription,
+      savedAt: new Date().toISOString(),
+    };
+    persistTemplates([...savedTemplates, entry]);
+    setActiveTemplateId(entry.id);
+    setTemplateLabel("");
+    setSaveDialogOpen(false);
+    setFormatterUiTab("saved");
+    setTemplateLibraryMsg(`Saved "${label}" — applied and selected in your saved formats.`);
   }
   function loadTemplate(id) {
     const entry = savedTemplates.find((t) => t.id === id);
@@ -910,8 +966,9 @@ function App() {
     setFormatterName(entry.name || "");
     setFormatterDescription(entry.description || "");
     setFormatterPreset(null);
+    setActiveTemplateId(id);
     scheduleFormatterPreview({ name: entry.name || "", description: entry.description || "" });
-    setTemplateLibraryMsg(`Loaded "${entry.label}".`);
+    setTemplateLibraryMsg(`Applied "${entry.label}" — this format is now active.`);
   }
   function deleteTemplate(id) {
     const entry = savedTemplates.find((t) => t.id === id);
@@ -926,6 +983,8 @@ function App() {
     if (!id) return;
     const entry = savedTemplates.find((t) => t.id === id);
     persistTemplates(savedTemplates.filter((t) => t.id !== id));
+    // A deleted format can no longer be the applied one.
+    setActiveTemplateId((current) => (current === id ? null : current));
     setTemplateLibraryMsg(entry ? `Deleted "${entry.label ?? label}".` : "Template deleted.");
   }
   function exportTemplatesFile() {
@@ -987,7 +1046,7 @@ function App() {
   // Persist the edited preview input (bump the stored version when the shape
   // changes — stale entries fall back to the default movie input).
   useEffect(() => {
-    try { localStorage.setItem(LS.preview, JSON.stringify({ version: 3, input: previewInput })); } catch {}
+    try { localStorage.setItem(LS.preview, JSON.stringify({ version: 4, input: previewInput })); } catch {}
   }, [previewInput]);
   function updatePreview(partial) {
     setPreviewInput((prev) => ({ ...prev, ...partial }));
@@ -1423,6 +1482,18 @@ function App() {
     color: "var(--text)",
     resize: "vertical",
   };
+  // Task 107: naming dialog input (Save-beside-Export flow).
+  const inputModalStyle = {
+    width: "100%",
+    boxSizing: "border-box",
+    padding: "9px 12px",
+    fontSize: "0.9rem",
+    border: "1px solid var(--line)",
+    borderRadius: "8px",
+    background: "var(--surface)",
+    color: "var(--text)",
+    font: "inherit",
+  };
 
   // ── loading gate (sources registry) ──
   if (!sourcesReady || !selectedSources) {
@@ -1658,15 +1729,16 @@ function App() {
                     : null,
                   h("div", { style: { margin: "12px 0 4px" } },
                     h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Name Template"),
-                    h("textarea", { value: formatterName, onChange: (e) => { setFormatterName(e.target.value); setFormatterPreset(null); setFormatterPreview(null); }, rows: 4, spellCheck: false, placeholder: "Enter a template for the stream name", style: textareaStyle }),
+                    h("textarea", { value: formatterName, onChange: (e) => { setFormatterName(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 4, spellCheck: false, placeholder: "Enter a template for the stream name", style: textareaStyle }),
                   ),
                   h("div", { style: { margin: "12px 0 4px" } },
                     h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Description Template"),
-                    h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); }, rows: 4, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
+                    h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 4, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
                   ),
                   h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "10px" } },
                     h("button", { className: "clear-button", type: "button", onClick: () => { setFormatterJsonOpen((v) => !v); setFormatterJsonError(""); } }, "Import JSON"),
                     h("button", { className: "clear-button", type: "button", onClick: exportFormatterFile, title: "Download the current templates as formatter.json" }, "Export JSON"),
+                    h("button", { className: "preset-chip", type: "button", onClick: openSaveDialog, title: "Save these templates to your Saved formats — you'll pick a name" }, h(Bookmark, { size: 13 }), "Save"),
                     h("button", { className: "clear-button", type: "button", onClick: handleUseDefaultFormatter, title: "Restore the built-in PhoeniX format" }, "Reset to Default"),
                   ),
                   h("div", { className: "preset-bar", role: "group", "aria-label": "Formatter template", style: { marginTop: "10px" } },
@@ -1695,9 +1767,13 @@ function App() {
                       ? h("p", { style: { margin: "10px 0 0", color: "var(--danger)", fontSize: "0.78rem" } }, formatterPreview)
                       : null,
                 ) : null,
-                // ── Saved tab — unlimited personal templates ──
+                // ── Saved tab — unlimited personal formats. Task 107: the
+                // list is SELECTABLE — the applied format carries an active
+                // highlight, and selecting one applies it to the editor AND
+                // the addon config (formatter_name/description ride the
+                // autosave + install URL). ──
                 formatterUiTab === "saved" ? h("div", null,
-                  h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Save as many templates as you like — there is no limit. Load one any time, and move them between devices with Export/Import file."),
+                  h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Save as many formats as you like — there is no limit. Select one to apply it to your addon, and move them between devices with Export/Import file."),
                   h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", marginTop: "10px" } },
                     h("input", { value: templateLabel, onChange: (e) => setTemplateLabel(e.target.value), placeholder: "Name this template…", "aria-label": "Template name", style: { flex: "1 1 160px", minWidth: "140px", padding: "6px 10px", fontSize: "0.82rem" } }),
                     h("button", { type: "button", className: "preset-chip", onClick: saveCurrentTemplate }, "Save current"),
@@ -1706,13 +1782,16 @@ function App() {
                     h("input", { ref: importFileRef, type: "file", accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", onChange: importTemplatesFile }),
                   ),
                   savedTemplates.length
-                    ? h("div", { className: "preset-bar", role: "list", "aria-label": "Saved templates" },
-                        savedTemplates.map((t) => h("span", { key: t.id, role: "listitem", style: { display: "inline-flex", alignItems: "center", gap: "4px", border: "1px solid var(--line)", borderRadius: "6px", padding: "2px 4px 2px 10px", background: "var(--surface-2)" } },
-                          h("button", { type: "button", className: "preset-chip", style: { padding: "2px 6px" }, title: "Load this template", onClick: () => loadTemplate(t.id) }, t.label),
-                          h("button", { type: "button", className: "clear-button", style: { padding: "2px 6px", fontSize: "0.72rem" }, "aria-label": `Delete ${t.label}`, title: "Delete", onClick: () => deleteTemplate(t.id) }, "✕"),
-                        )),
+                    ? h("div", { className: "preset-bar", role: "listbox", "aria-label": "Saved formats", "aria-activedescendant": activeTemplateId || undefined },
+                        savedTemplates.map((t) => {
+                          const isActive = activeTemplateId === t.id;
+                          return h("span", { key: t.id, role: "option", "aria-selected": isActive, style: { display: "inline-flex", alignItems: "center", gap: "4px", border: isActive ? "1px solid var(--accent)" : "1px solid var(--line)", borderRadius: "6px", padding: "2px 4px 2px 10px", background: isActive ? "var(--surface-3)" : "var(--surface-2)" } },
+                            h("button", { type: "button", className: `preset-chip${isActive ? " is-active" : ""}`, style: { padding: "2px 6px" }, title: isActive ? "Applied — this format is active" : "Apply this format", onClick: () => loadTemplate(t.id) }, isActive ? "✓ " : "", t.label),
+                            h("button", { type: "button", className: "clear-button", style: { padding: "2px 6px", fontSize: "0.72rem" }, "aria-label": `Delete ${t.label}`, title: "Delete", onClick: () => deleteTemplate(t.id) }, "✕"),
+                          );
+                        }),
                       )
-                    : h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.76rem" } }, "No saved templates yet — set templates in the Editor tab and press Save current, or Import a file."),
+                    : h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.76rem" } }, "No saved formats yet — set templates in the Editor tab and press Save, or Import a file."),
                   templateLibraryMsg ? h("p", { style: { margin: "6px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, templateLibraryMsg) : null,
                 ) : null,
                 // ── Preview tab — scenario configuration, same-to-same with
@@ -1999,6 +2078,26 @@ function App() {
             h("div", { className: "install-modal-actions" },
               h("button", { className: "button", type: "button", onClick: () => setDeleteConfirm(null) }, "Cancel"),
               h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeleteTemplate }, "Delete"),
+            ),
+          ),
+        ) : null,
+        // Task 107: Save beside Export JSON opens this naming dialog. The
+        // confirmed format is stored in the saved library, applied to the
+        // editor + addon config, and shown selected in the Saved tab.
+        saveDialogOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setSaveDialogOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "save-modal-title", style: { maxWidth: "440px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "save-modal-title", className: "install-modal-title" }, "Save this format"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setSaveDialogOpen(false) }, "Cancel"),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, "Name your custom formatter — it will be saved to your Saved formats and applied to your addon."),
+              h("input", { ref: saveDialogInputRef, autoFocus: true, value: saveDialogName, onChange: (e) => { setSaveDialogName(e.target.value); setSaveDialogError(""); }, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmSaveDialog(); } if (e.key === "Escape") setSaveDialogOpen(false); }, placeholder: "e.g. My Torrentio look", "aria-label": "Format name", style: inputModalStyle }),
+              saveDialogError ? h("p", { style: { margin: "8px 0 0", color: "var(--danger)", fontSize: "0.8rem" } }, saveDialogError) : null,
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button", type: "button", onClick: () => setSaveDialogOpen(false) }, "Cancel"),
+              h("button", { className: "button primary", type: "button", onClick: confirmSaveDialog }, "Save format"),
             ),
           ),
         ) : null,

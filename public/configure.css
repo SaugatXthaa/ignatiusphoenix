@@ -1553,7 +1553,11 @@
       .header-save--idle:hover { color: var(--text); border-color: var(--line-strong); background: var(--surface-2); }
       .header-save--error { background: var(--danger); color: #fff; }
       .header-save--error:hover { background: #ff4444; }
-      .content { flex: 1; padding: 28px 24px 28px; max-width: 1100px; width: 100%; margin: 0 auto; }
+      /* Task 107: 1100px kept every tab (Formatter's Editor/Saved/Preview
+         included) squeezed on wide screens — the content column now opens up
+         to 1680px, so the Formatter sections span the same full width as
+         Filtering and both breathe on large monitors. */
+      .content { flex: 1; padding: 28px 24px 28px; max-width: 1680px; width: 100%; margin: 0 auto; }
       .tab-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
       .tab-head h2 { margin: 0; font-size: 1.35rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
       .tab-head p { margin: 6px 0 0; color: var(--muted); font-size: 0.88rem; line-height: 1.5; max-width: 60ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

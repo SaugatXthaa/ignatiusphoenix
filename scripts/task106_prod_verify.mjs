@@ -102,10 +102,11 @@ async function main() {
   ok(!js.includes('return PREVIEW_SCENARIOS.map((scenario) =>'), 'old all-options builder is gone');
   ok(js.includes('gridTemplateColumns: "1fr"'), 'formatter grid is full-width');
   ok(js.includes('Rendering the selected scenario through the live engine'), 'placeholder copy matches the selected-scenario contract');
-  // JSX order: inside the Preview tab block the scenario select precedes the
-  // preview cards (the Editor tab has its own formatter-preview earlier in
-  // the file, so the search starts at the preview-tab marker)
-  const prevTab = js.indexOf('formatterUiTab === "preview"');
+  // JSX order: inside the Preview tab render block the scenario select
+  // precedes the preview cards. Anchor on the render ternary (the bare
+  // `formatterUiTab === "preview"` comparison also appears in an effect far
+  // earlier, and the Editor tab has its own formatter-preview).
+  const prevTab = js.indexOf('formatterUiTab === "preview" ? h("div"');
   const selIdx = js.indexOf('"Preview scenario"', prevTab);
   const cardIdx = js.indexOf('"formatter-preview"', prevTab);
   ok(prevTab > 0 && selIdx > 0 && cardIdx > 0 && selIdx < cardIdx, 'scenario selector JSX precedes the preview cards JSX');

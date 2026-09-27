@@ -142,11 +142,11 @@ console.log("== 3. per-scenario inputs: each selected option renders ITS OWN sce
     ["movie", /Movie\.Title\.2023\.2160p/, /Series\.Title\.S02\.|\[SubsPlease\]/],
     ["series", /Series\.Title\.S02\.|Series\.Title\.S02E05/, /Sample\.Movie|Movie\.Title\.2023|\[SubsPlease\]/],
     ["anime", /\[SubsPlease\]/, /Sample\.Movie|Movie\.Title\.2023|Series\.Title\.S02\./],
-    // season-pack: the reference (AIOStreams) omits folderName in its
-    // season-pack scenario too, so the BASE input's folderName is inherited
-    // same-to-same — it is base-input inheritance, not another scenario's
-    // scenario-specific input; foreign scope checks episode/movie/anime files
-    ["season-pack", /COMPLETE\.2160p\.WEB-DL/, /Sample\.Movie|\[SubsPlease\]|S02E05/],
+    // season-pack: Task 107 — the scenario now carries its OWN season-pack
+    // folderName (user-requested change of the reference's base-inheritance
+    // quirk), so the probe must see the S02 pack folder and NEVER the movie
+    // base folderName; foreign scope checks episode/movie/anime files
+    ["season-pack", /COMPLETE\.2160p\.WEB-DL/, /Sample\.Movie|\[SubsPlease\]|S02E05|Movie\.Title\.2023/],
   ];
   for (const [id, own, foreign] of ownForeign) {
     const { json } = await post({ name: probe.name, description: probe.description, samples: scenarioPreviewSamples(applyScenarioInput(id)) });
@@ -158,6 +158,12 @@ console.log("== 3. per-scenario inputs: each selected option renders ITS OWN sce
   const sp = await post({ name: prism.name, description: prism.description, samples: scenarioPreviewSamples(applyScenarioInput("season-pack")) });
   ok(/⚠️ P2P|p2p|🌱/.test(`${sp.json.samples?.[0]?.description || ""}${sp.json.samples?.[0]?.name || ""}`) || (sp.json.samples?.[0]?.description || "").length > 0,
     "season pack card renders its p2p input");
+  // Task 107: season pack carries its OWN folderName — the S02 pack folder —
+  // and the base (movie) folderName can never leak into the scenario anymore
+  const spProbe = await post({ name: probe.name, description: probe.description, samples: scenarioPreviewSamples(applyScenarioInput("season-pack")) });
+  const spText = `${spProbe.json.samples?.[0]?.name || ""}\n${spProbe.json.samples?.[0]?.description || ""}`;
+  ok(/FN Series\.Title\.S02\.2160p\.WEB-DL/.test(spText), "season pack shows its own season-pack folderName", spText.slice(0, 140));
+  ok(!/Movie\.Title\.2023/.test(spText), "season pack no longer inherits the base movie folderName");
   // series input via Torrentio shows the series folderName
   const tor = PRESETS.torrentio;
   const ser = await post({ name: tor.name, description: tor.description, samples: scenarioPreviewSamples(applyScenarioInput("series")) });
