@@ -129,7 +129,7 @@ console.log("== 5. season pack folderName: own value, no base inheritance ==");
 }
 
 console.log("== 6. shipped asset references ==");
-ok(html.includes("configure.css?v=112") && html.includes("configure.js?v=112"), "configure.html serves v=110 assets");
+ok(html.includes("configure.css?v=113") && html.includes("configure.js?v=113"), "configure.html serves v=113 assets");
 
 console.log("== 7. live API: the season-pack card renders the pack folder, movie card unchanged ==");
 {

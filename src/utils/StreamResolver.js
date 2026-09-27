@@ -23,6 +23,10 @@ import { createRequire } from 'module';
 // and animes carry the same subtitle set on every card (user requirement).
 const require_ = createRequire(import.meta.url);
 const { fetchUnifiedSubs, mergeSubtitleTracks } = require_('./siteSubtitles.cjs');
+// Task 110: anime-only classification lives in the shared sourceRegistry
+// (seeded with this file's previous hardcoded set; future sources declaring
+// `animeOnly: true` self-register at boot — no edit needed here).
+const sourceRegistry = require_('./sourceRegistry.cjs');
 // Task 98: custom stream name/description template engine (configure UI's
 // "Custom formatter"). Only invoked when a configured install ships
 // formatter_name / formatter_description.
@@ -485,6 +489,16 @@ const WAVE1_SOURCE_ORDER = [
   // Task 66: cinewave/watchseries/necro PROMOTED to the wave-0 front
   // (see comment at vegamovies) — the tail slot starved them on cold
   // 0.1-CPU resolves. Entries kept here as documentation anchors only.
+  // ─── Task 110: Nuvio-repo providers (user-requested) — measured-fast
+  // cold landers promoted to wave-0 so their cards land INSIDE the 40s
+  // budget on first rounds (Task-43 missing-source class). Isolated
+  // fresh: castle 1-3 cards @0.5-1.3s (multi-language subs+audio),
+  // purstream 1 card @0.8-2.0s (FR/EN multi-audio up to 4K), and
+  // dahmermovies4k 5 cards @0.5-4.9s (2160p BluRay MKV, 4K-first).
+  // All three delivered in every isolated probe; as unclassified
+  // wave-1 entries they started too late and missed cold r1 exactly
+  // like the Task 66/70 promotion classes before them.
+  'castle', 'purstream', 'dahmermovies4k',
 ];
 const WAVE2_SOURCE_IDS = new Set([
   // measured 8-16s solo — partial cold landing, rest cached in background
@@ -535,13 +549,7 @@ const BACKGROUND_ONLY_SOURCE_IDS = new Set([
   'videasyto',      // Playwright headless 30-60s
   'verhdlink', 'movix',
 ]);
-export const ANIME_ONLY_SOURCE_IDS = new Set([
-  'animeflix', 'anikoto', 'anikage', 'anibd', '2dhive',
-  'anidoor', 'animegg', 'hianime', 'animekai', 'animesdigital',
-  'itachi', 'anikototv', 'animezey', 'animotvslash',
-  'allwish', 'animesuge', 'reanime', 'nikastream', 'anichan',
-  // (anineko + animeworldindia REMOVED 2026-09 — dead upstreams, user request)
-]);
+export const ANIME_ONLY_SOURCE_IDS = sourceRegistry.ANIME_ONLY_SOURCE_IDS;
 // Task 69: anime-only sources are episode-scrapers — on MOVIE requests
 // they are guaranteed zero-yield (production-measured: all 21 returned 0
 // on every probed movie while queuing 26-39s behind the real sources).
@@ -1388,7 +1396,11 @@ export class StreamResolver {
       // are handled by the hasProxyHeaders block below.
       const needsProxy = /valentine|fukggl|fileserver|animeheaven|pixel\.hubcloud|gpdl\.hubcloud|img1\.|ngcorp\.dad|valhallastream/.test(finalUrl.hostname);
 
-      if (!isAlreadyProxied && !hasProxyHeaders && needsProxy) {
+      if (!isAlreadyProxied && !hasProxyHeaders && needsProxy
+        // Task 110: sources can assert direct-play with meta.directPreferred
+        // (castle's img1.*.com hosts answer 200 with any headers — the img1\.
+        // pattern above exists for RiveStream's connection-reset Citadel).
+        && urlResult.meta?.directPreferred !== true) {
         const proxyUrl = new URL('/proxy', ctx.hostUrl);
         proxyUrl.searchParams.set('url', finalUrl.href);
         // Add Referer for HubCloud CDN (pixel.hubcloud.cx → workers.dev redirect chain)

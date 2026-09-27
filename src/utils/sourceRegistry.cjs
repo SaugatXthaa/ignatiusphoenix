@@ -1,0 +1,135 @@
+// src/utils/sourceRegistry.cjs
+// ─── Task 110: single source-of-truth routing registry (auto-sync) ──────────
+//
+// PROBLEM IT SOLVES (user requirement): "all new sources and deleted sources
+// should sync with providers orders, sources list and status and other that
+// are connected to configuration ui, every time when added or deleted."
+//
+// Before this module, adding/removing a source required touching FOUR
+// hand-maintained lists (source/index.js + NuvioExtractor.NUVIO_SOURCE_IDS +
+// StreamResolver.ANIME_ONLY_SOURCE_IDS + addonConfig.SOURCE_TAGS). Missing
+// one caused the Task-25/48 failure classes (cards silently dropped —
+// "matched NO extractor") or wrong tags/anime classification in the UI.
+//
+// NOW: a source declares its own capabilities on the instance:
+//
+//   this.usesNuvioExtractor = true;   // cards route through NuvioExtractor
+//   this.animeOnly = true;            // anime-only (skipped on movie requests)
+//   this.gatedHosts = ['host.xyz'];   // CF/datacenter-gated file hosts — the
+//                                     // liveness gate never 'dead's them
+//   this.tags = ['HLS', '4K'];        // configure-UI tags (/sources.json)
+//
+// and createSources() (src/source/index.js) registers EVERY instantiated
+// source here at boot. Add a file + one registry line → everything else
+// (provider order, sources list, tags, status kinds, extractor routing,
+// gating) picks the source up automatically. Delete the line → it all
+// disappears together.
+//
+// The sets below are SEEDED with the exact pre-Task-110 hardcoded values so
+// existing sources behave byte-identically (they don't all declare flags).
+// Seeded entries win nothing and lose nothing — they're the same data that
+// used to live in NuvioExtractor.js / StreamResolver.js.
+
+'use strict';
+
+// ── Sources whose cards route through NuvioExtractor (meta.nuvioProvider) ──
+// Seed = the previous NUVIO_SOURCE_IDS set (src/extractor/NuvioExtractor.js).
+const NUVIO_ROUTED_SOURCE_IDS = new Set([
+  'cineby', 'hindmoviez', 'movies4u', 'playimdb',
+  'videasy', 'anikototv', 'animesalt', 'animesdigital',
+  'anichan', 'zinkmovies', 'oneembed',
+  'zxcstream', 'animezey', 'uhdmovies', 'moviesdrive', 'framextv', 'cinejoyaio',
+  'nikastream', 'animesuge', 'streamxtv', 'atlantic', 'cinebyrocks', 'stellar',
+  'raflix', 'raflixnuvio', 'raflixvidstorm', 'desiflix',
+  'hindmovie', 'hdhub4uv2', 'movieshuntv2', 'moviesdrivev2',
+  'vixsrc', 'persianstremio', 'videasyto', 'imdbplay', 'animotvslash',
+  // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip removed)
+]);
+
+// ── Anime-only sources (skipped on movie requests — Task 69) ────────────────
+// Seed = the previous ANIME_ONLY_SOURCE_IDS set (src/utils/StreamResolver.js).
+const ANIME_ONLY_SOURCE_IDS = new Set([
+  'animeflix', 'anikoto', 'anikage', 'anibd', '2dhive',
+  'anidoor', 'animegg', 'hianime', 'animekai', 'animesdigital',
+  'itachi', 'anikototv', 'animezey', 'animotvslash',
+  'allwish', 'animesuge', 'reanime', 'nikastream', 'anichan',
+  // (anineko + animeworldindia REMOVED 2026-09 — dead upstreams)
+]);
+
+// ── Extra gated hosts declared by sources (Task 110) ────────────────────────
+// streamGate's own GATED_HOST_RE keeps its hardcoded hosts; sources add more
+// via `this.gatedHosts`. Suffix semantics: registering '111477.xyz' gates
+// 'a.111477.xyz', 'p.111477.xyz', '111477.xyz', …
+const GATED_SOURCE_HOSTS = new Set();
+
+// ── Per-source tag overrides declared on instances (Task 110) ───────────────
+// /sources.json tag precedence: addonConfig.SOURCE_TAGS (curated) →
+// instance-declared tags (this map) → derived-from-contentTypes fallback.
+const SOURCE_INSTANCE_TAGS = new Map();
+
+function registerSourceCapabilities(source) {
+  if (!source || !source.id) return;
+  if (source.usesNuvioExtractor === true) NUVIO_ROUTED_SOURCE_IDS.add(source.id);
+  if (source.animeOnly === true) ANIME_ONLY_SOURCE_IDS.add(source.id);
+  if (Array.isArray(source.gatedHosts)) {
+    for (const h of source.gatedHosts) {
+      if (typeof h === 'string' && h.trim()) GATED_SOURCE_HOSTS.add(h.trim().toLowerCase());
+    }
+  }
+  if (Array.isArray(source.tags) && source.tags.length > 0) {
+    SOURCE_INSTANCE_TAGS.set(source.id, source.tags.slice());
+  }
+}
+
+// Register EVERY source in an array (createSources calls this once at boot —
+// before any request can observe the sets, so ordering races are impossible).
+function registerSourceCapabilitiesAll(sources) {
+  for (const s of (Array.isArray(sources) ? sources : [])) registerSourceCapabilities(s);
+}
+
+function isNuvioRouted(sourceId) {
+  return NUVIO_ROUTED_SOURCE_IDS.has(sourceId);
+}
+function isAnimeOnly(sourceId) {
+  return ANIME_ONLY_SOURCE_IDS.has(sourceId);
+}
+function isGatedSourceHost(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  if (!h) return false;
+  for (const suffix of GATED_SOURCE_HOSTS) {
+    if (h === suffix || h.endsWith(`.${suffix}`)) return true;
+  }
+  return false;
+}
+function instanceTagsFor(sourceId) {
+  return SOURCE_INSTANCE_TAGS.get(sourceId) || null;
+}
+
+// Honest fallback tags for sources with no curated/instance tags — derived
+// from what the source itself declares, so even a barebones future source
+// shows meaningful classification in the configure UI / provider order.
+function deriveTagsFor(source, { animeOnly } = {}) {
+  if (!source) return [];
+  const tags = [];
+  const types = Array.isArray(source.contentTypes) ? source.contentTypes : [];
+  if (animeOnly || (types.length === 1 && types[0] === 'anime')) tags.push('Anime');
+  else {
+    if (types.includes('movie') && types.includes('series')) tags.push('Multi');
+    else if (types.includes('movie')) tags.push('Movies Only');
+    else if (types.includes('series')) tags.push('Series Only');
+  }
+  return tags;
+}
+
+module.exports = {
+  NUVIO_ROUTED_SOURCE_IDS,
+  ANIME_ONLY_SOURCE_IDS,
+  GATED_SOURCE_HOSTS,
+  registerSourceCapabilities,
+  registerSourceCapabilitiesAll,
+  isNuvioRouted,
+  isAnimeOnly,
+  isGatedSourceHost,
+  instanceTagsFor,
+  deriveTagsFor,
+};

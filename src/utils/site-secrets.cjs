@@ -77,12 +77,28 @@ function reanimeSegmentKey() {
 // (extracted via deobfuscation of nuvio/anikototv.cjs)
 const ANIKO_TVDB_KEY = env('ANIKO_TVDB_KEY', '777140fb-de92-440a-aec2-95eb51e2d7ab');
 
+// ── Task 110 — Nuvio-repo providers (deobfuscated → readable ports) ─────────
+// castle (api.hlowb.com) — APK signature key replayed in every getVideo2 POST
+// body (extracted from the deobfuscated Nuvio provider, com.external.castle;
+// consumer: src/nuvio/castle.cjs). The AES key-derivation salt "T!BgJB" and
+// the endpoint/package/channel constants are env-overridable there too.
+const CASTLE_APK_SIGN_KEY = env('CASTLE_APK_SIGN_KEY', 'ED0955EB04E67A1D9F3305B95454FED485261475');
+
+// purstream — TMDB v3 key the provider replays for its fr-FR/en-US metadata
+// lookups (previously "registered only — consumer obfuscated"; NOW WIRED via
+// the readable port src/nuvio/purstream.cjs — the registry note above is
+// satisfied for this value).
+const PURSTREAM_TMDB_KEY = env('PURSTREAM_TMDB_KEY', 'f3d757824f08ea2cff45eb8f47ca3a1e');
+
 module.exports = {
+  env, // exported for Task 110 nuvio ports (castle/purstream/dahmermovies)
   // Class A
   TMDB_PRIMARY, TMDB_SECONDARY, TMDB_TERTIARY,
   // Class B (wired)
   VIDZEE_AES_SEED, STELLAR_GDN_KEY, NOWHDTIME_API_KEY, ZXC_SALT,
   HINDMOVIE_TOKEN, OTAKU_XOR_KEY, reanimeSegmentKey,
+  // Task 110 (Nuvio-repo providers, readable ports)
+  CASTLE_APK_SIGN_KEY, PURSTREAM_TMDB_KEY,
   // Class B (registered — consumers obfuscated)
   ANIKO_TVDB_KEY,
 };

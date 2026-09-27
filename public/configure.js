@@ -1735,7 +1735,10 @@ function App() {
                   h("div", { className: "segmented", role: "tablist", "aria-label": "Formatter sections" },
                     [
                       ["editor", "Editor"],
-                      ["saved", savedTemplates.length ? `Saved (${savedTemplates.length})` : "Saved"],
+                      // Task 110: the count suffix ("Saved (2)") is noise — the
+                      // numbered rows in the tab itself already show how many
+                      // formats exist. Plain "Saved" at all times.
+                      ["saved", "Saved"],
                       ["preview", "Preview"],
                     ].map(([tabId, label]) => h("button", { type: "button", key: tabId, role: "tab", "aria-selected": formatterUiTab === tabId, className: `segmented-btn${formatterUiTab === tabId ? " is-active" : ""}`, onClick: () => setFormatterUiTab(tabId) }, label)),
                   ),

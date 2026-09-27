@@ -38,6 +38,10 @@ import { ANIME_ONLY_SOURCE_IDS } from './utils/StreamResolver.js';
 import { startSourceMonitor, getMonitorStatus, getMonitorInfo } from './utils/SourceMonitor.js';
 import addonConfig from './utils/addonConfig.cjs';
 const { decodeSegment, configFromQuery, normalizeConfig, SOURCE_TAGS } = addonConfig;
+// Task 110: capability registry — single source of truth for per-source
+// routing/classification. /sources.json tags resolve curated → instance →
+// derived so new/deleted sources sync the configure UI automatically.
+const sourceRegistry = createRequire(import.meta.url)('./utils/sourceRegistry.cjs');
 const formatter = createRequire(import.meta.url)('./utils/formatter.cjs');
 
 const __filename = fileURLToPath(import.meta.url);
@@ -2000,13 +2004,24 @@ app.get('/api/status', (req, res) => {
 // curated display tags. The page's provider order + provider cards read this.
 app.get('/sources.json', (req, res) => {
   res.setHeader('Cache-Control', 'public, max-age=600');
-  res.json(sources.map(s => ({
-    id: s.id,
-    label: s.label || s.id,
-    contentTypes: s.contentTypes || [],
-    animeOnly: ANIME_ONLY_SOURCE_IDS.has(s.id),
-    tags: SOURCE_TAGS[s.id] || [],
-  })));
+  res.json(sources.map(s => {
+    const animeOnly = sourceRegistry.isAnimeOnly(s.id) ||
+      (Array.isArray(s.contentTypes) && s.contentTypes.length === 1 && s.contentTypes[0] === 'anime');
+    // Task 110 tag precedence: curated (addonConfig) → instance-declared
+    // (source.tags via the registry) → derived from contentTypes. A new or
+    // deleted source therefore ALWAYS shows correct classification here —
+    // the configure UI's Sources list + provider order inherit it as-is.
+    const tags = SOURCE_TAGS[s.id]
+      || sourceRegistry.instanceTagsFor(s.id)
+      || sourceRegistry.deriveTagsFor(s, { animeOnly });
+    return {
+      id: s.id,
+      label: s.label || s.id,
+      contentTypes: s.contentTypes || [],
+      animeOnly,
+      tags,
+    };
+  }));
 });
 
 // Live formatter preview — the configure UI debounces template edits here and

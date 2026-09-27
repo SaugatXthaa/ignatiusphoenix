@@ -95,7 +95,7 @@ console.log('── subtitles resource ──');
 console.log('── status/data backward compat (guard baseline) ──');
 {
   const r = await j(`${BASE}/status/data`);
-  ok('status/data still serves', r.status === 200 && Array.isArray(r.body?.sources) && r.body.sources.length === 67);
+  ok('status/data still serves', r.status === 200 && Array.isArray(r.body?.sources) && r.body.sources.length === 70);
 }
 
 console.log(`\nRESULT: ${pass} PASS / ${fail} FAIL`);

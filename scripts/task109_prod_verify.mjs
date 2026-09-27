@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Task 109 — prod verify. Gates:
-//   1. configure.html serves v=112 assets (cache-busted Task 109 bundle).
+//   1. configure.html serves v=113 assets (cache-busted Task 109 bundle).
 //   2. Served JS ships the redesigned Saved tab: numbered provider-order-style
 //      rows (row buttons ↑/↓/✎/export/✕), per-format exportTemplateFile, and
 //      the REMOVAL of the old Saved-tab controls (Name this template / Save
@@ -23,20 +23,20 @@ async function get(path) {
   return { status: r.status, text: await r.text() };
 }
 
-console.log(`── gate: v=112 served at ${BASE} ──`);
+console.log(`── gate: v=113 served at ${BASE} ──`);
 let html = "", js = "", css = "", ready = false;
 for (let i = 0; i < 60; i++) {
   try {
     const h = await get("/configure");
-    if (h.status === 200 && h.text.includes("v=112")) { html = h.text; ready = true; break; }
+    if (h.status === 200 && h.text.includes("v=113")) { html = h.text; ready = true; break; }
   } catch {}
   await new Promise((r) => setTimeout(r, 5000));
 }
-ok(ready, "configure.html serves v=112 assets (deploy picked up)");
+ok(ready, "configure.html serves v=113 assets (deploy picked up)");
 if (!ready) { console.log(`RESULT: ${pass} PASS / ${fail} FAIL (deploy gate not reached)`); process.exit(1); }
 
-const jsRes = await get("/public/configure.js?v=112");
-const cssRes = await get("/public/configure.css?v=112");
+const jsRes = await get("/public/configure.js?v=113");
+const cssRes = await get("/public/configure.css?v=113");
 js = jsRes.text; css = cssRes.text;
 ok(jsRes.status === 200 && js.includes("exportTemplateFile"), "served JS: per-format exportTemplateFile shipped");
 ok(jsRes.status === 200 && cssRes.status === 200, "served assets reachable (js + css)");

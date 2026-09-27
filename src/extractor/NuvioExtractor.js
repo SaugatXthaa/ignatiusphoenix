@@ -18,6 +18,13 @@
 // by meta.sourceId and route through /proxy with the correct Referer.
 
 import { Format } from '../types.js';
+// Task 110: the per-source routing set moved to the shared sourceRegistry
+// (single source of truth — sources register via their `usesNuvioExtractor`
+// flag at boot). This import keeps the SAME seeded values, so behavior is
+// byte-identical for existing sources; NEW sources with the flag now
+// self-register instead of needing this file edited (the old silent-drop
+// failure class when a source was added without touching this set is gone).
+import registry from '../utils/sourceRegistry.cjs';
 import { Extractor } from './Extractor.js';
 import { HUB_HOST_PATTERN } from '../utils/index.js';
 
@@ -43,115 +50,9 @@ const EMBED_PAGE_HOST_PATTERN = /(^|\.)(vidsrc-embed\.ru|vidking\.net|vidzee\.wt
 // page shape, same funnel); hardcoding the TLD re-created the poison class.
 const DOWNLOAD_PAGE_HOST_PATTERN = /(^|\.)hblinks\.[a-z]{2,}$/i;
 
-// Nuvio source IDs handled by this extractor
-const NUVIO_SOURCE_IDS = new Set([
-  'cineby', 'hindmoviez',
-  'movies4u', 'playimdb',
-  // Batch 2: videasy, anikototv, animesalt,
-  // animesdigital (animeworldindia REMOVED 2026-09 — dead upstream, user request)
-  'videasy', 'anikototv',
-  'animesalt', 'animesdigital',
-  // AniChan — anime sub+dub HLS via AniList ID + anichan.net API
-  'anichan',
-  // ZinkMovies — movies/series via gemma416okl.com API, HLS on rasta428jem.com
-  'zinkmovies',
-  // 1Embed — movies/TV HLS via 1embed.cc API, requires Referer: 1embed.cc
-  'oneembed',
-  // Re-added sources (from uploaded Nuvio scrapers):
-  // zxcstream — embed URLs from player.zxcstream.xyz (route through /proxy)
-  // animezey — anime HLS from workers.dev (direct)
-  // uhdmovies — movies from googleusercontent (Referer: driveseed.org)
-  // moviesdrive — direct googleusercontent URLs (resolved via hub_extractor)
-  // NOTE: hdhub4u is NOT here — its hubcdn/hubcloud URLs are handled by
-  // HubExtractor/HubCloud downstream, not NuvioExtractor.
-  // NOTE: 'cinejoy' (the old v1 source) was deleted — only 'cinejoyaio' remains.
-  'zxcstream', 'animezey', 'uhdmovies', 'moviesdrive', 'framextv', 'cinejoyaio',
-  // nikastream — anime sub+dub HLS via Anivexa API (kryntal.top needs Referer)
-  'nikastream',
-  // animesuge — anime sub/dub HLS via megaplay.buzz getSourcesNew. Since the
-  // 2026-09 megaplay encryption change the decrypted m3u8 lives on
-  // fetch.nexabloom.top which hard-403s datacenter IPs — NuvioExtractor's
-  // NO_REFERER_HOSTS (nuvioHelpers) routes it as a direct player-IP fetch.
-  // Without joining this set the m3u8 would match NO extractor and be dropped.
-  'animesuge',
-  // streamxtv — streamxtv.sbs direct HLS via api.framextv.tech (20 providers,
-  // up to 4K). Per-CDN Referer (player.videasy.to / yesmovies.ag / …) MUST be
-  // routed through /proxy or the CDNs return 403.
-  'streamxtv',
-  // atlantic — atlantic.st (Task 48 RE): peraspera.nbsycfzrpa4.workers.dev +
-  // totallyacdn.org m3u8-proxy payloads are Origin/Referer-gated (200 text/html
-  // decoys without Origin: atlantic.st) → nuvioReferer/nuvioOrigin/nuvioForceHls
-  // route through /proxy with whole-tree auth. Without joining this set every
-  // card matched NO extractor and was silently dropped (Task 25 failure class).
-  'atlantic',
-  // cinebyrocks — movies/TV/anime via VidRock API (multi-CDN direct m3u8/mp4)
-  'cinebyrocks',
-  // stellar — movies/TV/anime via PoW + AES-GCM (HLS gated behind
-  //   Origin/Referer: stellar.gdn since 2026-09-11 upstream change — routed
-  //   through /proxy with origin= + referer=; see src/source/Stellar.js)
-  'stellar',
-  // raflixnuvio — Raflix's server-resolved CinePro streams (sourceId is a
-  // dedicated pseudo-ID so ONLY those streams route through here — /proxy
-  // with whole-tree Referer rewriting; Raflix's raw embed results keep
-  // flowing through the normal extractor registry as sourceId 'raflix')
-  'raflixnuvio',
-  // raflixvidstorm — Task 63: Raflix's server-resolved vidstorm.ru streams
-  //   (AES-GCM token decrypt + playlist validation). Ships ALREADY self-proxied
-  //   /proxy URLs (origin=vidstorm.ru baked in) — the early passthrough below
-  //   ships them unchanged. Under the plain 'raflix' id they matched NO
-  //   extractor and were silently dropped (0 VidStorm cards in /stream).
-  'raflixvidstorm',
-  // desiflix — movies/TV/anime via manifest.desitvhub.eu.org Stremio addon
-  //   Streams are direct URLs (flixsix.com MP4, manifest proxy HLS/MP4) with
-  //   no Referer needed — NuvioExtractor passes them through as direct URLs.
-  'desiflix',
-  // V2 Nuvio-helper sources — use buildStreamResults from nuvioHelpers.js
-  // which sets meta.nuvioProvider = true. These don't currently set
-  // nuvioReferer (URLs are direct-playable), so NuvioExtractor routes them
-  // as direct URLs (the "else" fallback). Adding them here ensures that if
-  // they ever start returning Referer headers, the extractor will handle
-  // them correctly instead of silently dropping the Referer.
-  //   - hindmovie: GDShine workers.dev (direct MKV, no Referer)
-  //   - hdhub4uv2: GDrive googleusercontent + acek-cdn/dramiyos-cdn HLS
-  //   - movieshuntv2: hubcloud R2 + pixeldrain + GDrive (no Referer)
-  //   - moviesdrivev2: GDrive googleusercontent (no Referer, /range-proxy)
-  'hindmovie', 'hdhub4uv2', 'movieshuntv2', 'moviesdrivev2',
-  // vixsrc — Task 51 revival: playlist API URL ships DIRECT with
-  // Referer/Origin: vixsrc.to (meta.nuvioDirectWithHeaders) — vixsrc.to
-  // CF-blocks datacenter IPs so /proxy can never work; the player's
-  // residential IP with proxyHeaders is the only viable path (peraspera
-  // precedent). Without joining this set the playlist URL matched NO
-  // extractor and was silently dropped.
-  'vixsrc',
-  // persianstremio — Persian dual-audio direct MP4/MKV (needs Referer:
-  // persianstremio.vercel.app for cinamadownload.top / aslmd.sbs URLs)
-  // Task 97: RESTORED at user request (Task 96 removal reverted for this
-  //   source only; kmmovies/nowhdtime stay deleted).
-  'persianstremio',
-  // Orphan Nuvio sources (registered in batch) — all use buildStreamResults
-  //   - videasyto: speedracelight API (direct playable, no Referer)
-  //   (kmmovies removed Task 96 — source deleted, magiclinks CF gate)
-  //   (dahmermovies + dahmermovies4k removed Task 50 — user request)
-  'videasyto',
-  // Task 25 ground-truth audit: both sources scrape fine but their results
-  // matched NO extractor → silently dropped at StreamResolver's extraction
-  // stage (0 cards in every /stream response despite healthy scrapes).
-  //   - imdbplay: returns ALREADY-PROXIED self /proxy URLs (ctx.hostUrl) —
-  //     NuvioExtractor's no-Referer passthrough ships them unchanged
-  //     (mirrors 'playimdb', which was already in this set)
-  //   (stellarrip was in this set — REMOVED 2026-09, dead upstream)
-  'imdbplay',
-  // animotvslash — anime hardsub/softsub via animotvslash.org (Task 28).
-  //   Streams: rumble.com HLS (Referer: animotvslash.org), videas.fr HLS
-  //   (Origin-gated, INVERTED hotlink gate — 403 WITH Referer; ships
-  //   nuvioOrigin only), videas.fr MP4 tiers, VidHide hls2/hls3 masters
-  //   (Referer from embed origin), Vidara API HLS (Referer), megaplay
-  //   fetch.nexabloom.top (NO_REFERER_HOSTS → direct player-IP fetch, same
-  //   as animesuge). Without joining this set every URL matched NO extractor
-  //   and was silently dropped at StreamResolver's extraction stage.
-  'animotvslash',
-  // (antarctica was here — REMOVED 2026-09, user request, source deleted)
-]);
+// Nuvio source IDs handled by this extractor — LIVE registry view (seeded
+// with the pre-Task-110 list + extended at boot by source-declared flags).
+const NUVIO_SOURCE_IDS = registry.NUVIO_ROUTED_SOURCE_IDS;
 
 // Detect if URL is clearly HLS (m3u8 file or /playlist path)
 function isHlsUrl(url) {

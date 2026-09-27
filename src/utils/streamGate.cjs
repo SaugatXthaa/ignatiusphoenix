@@ -86,6 +86,10 @@ const MAX_CONCURRENT = 6;       // probe chains in flight (fire-and-forget CPU g
 //   its signed links are ONE-TIME/short-lived; a probe would consume the token
 //   and break real playback (Task 54: fresh link 200 video/mkv direct).
 const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)animeapps\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)lh3\.googleusercontent\.com$/i;
+// Task 110: sources can declare extra gated hosts via `this.gatedHosts`
+// (sourceRegistry) — e.g. dahmermovies4k's a/p.111477.xyz CF-challenge class.
+// Suffix semantics: a source declaring '111477.xyz' gates every subdomain.
+const { GATED_SOURCE_HOSTS } = require('./sourceRegistry.cjs');
 const VIDEO_EXT_RE = /\.(mkv|mp4|webm|avi|ts|m2ts|mov|flv|wmv|mpg|mpeg|m4v)(?:[?#]|$)/i;
 const ARCHIVE_EXT_RE = /\.(zip|rar|7z|tar|gz|001)(?:[?#]|$)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
@@ -134,7 +138,27 @@ function gateHostOf(href) {
 }
 
 function isGatedHost(hostname) {
-  return GATED_HOST_RE.test(hostname || '');
+  const h = String(hostname || '').toLowerCase();
+  if (GATED_HOST_RE.test(h)) return true;
+  for (const suffix of GATED_SOURCE_HOSTS) {
+    if (h === suffix || h.endsWith(`.${suffix}`)) return true;
+  }
+  return false;
+}
+
+// Set-only check (no hardcoded RE): TRUE only for source-declared gated hosts.
+// Semantics differ from GATED_HOST_RE membership: declared hosts are the
+// "server egress is IP-class-blocked, the player's residential IP decides"
+// class (dahmermovies4k: p.111477.xyz CF-managed-challenge 403s datacenter
+// probes; the upstream Nuvio provider ships this exact flow to devices) —
+// their 403 verdicts must stay 'unknown' (never feed the circuit breaker).
+function isSourceGatedHost(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  if (!h) return false;
+  for (const suffix of GATED_SOURCE_HOSTS) {
+    if (h === suffix || h.endsWith(`.${suffix}`)) return true;
+  }
+  return false;
 }
 
 // Concurrency gate so a burst of gated cards cannot stampede upstream/CPU.
@@ -286,6 +310,14 @@ async function fetchHlsLevel(url, headers = {}) {
   // device IP decides (Task 65 lh3-hotlink-block precedent).
   if (status === 403 && /(^|\.)nexabloom\.top$|(^|\.)vyrnex\.top$/i.test(new URL(url).hostname)) {
     return { state: 'unknown', status, ct, note: 'nexabloom-ipclass-gate' };
+  }
+  // Task 110: source-declared IP-class gates (this.gatedHosts →
+  // sourceRegistry.GATED_SOURCE_HOSTS — e.g. dahmermovies4k's 111477.xyz
+  // Cloudflare managed-challenge). Same nexabloom contract: the datacenter
+  // 403 is the DESIGN (direct card routing, no server-side proxy possible);
+  // 'unknown' ships the card and the device's residential IP decides.
+  if (status === 403 && isSourceGatedHost(new URL(url).hostname)) {
+    return { state: 'unknown', status, ct, note: 'source-declared-ipclass-gate' };
   }
   if (status === 403 || status === 410 || status === 404) return { state: 'dead', status, ct };
   if (status < 200 || status >= 400) return { state: 'unknown', status, ct };
@@ -463,4 +495,4 @@ function pdVideoOk(pixeldrainUrl) {
   return probe(pixeldrainUrl).then(s => s === 'alive');
 }
 
-module.exports = { isGatedHost, gateHostOf, kick, verdict, probe, pdVideoOk, pendingCount, pendingSettled };
+module.exports = { isGatedHost, isSourceGatedHost, gateHostOf, kick, verdict, probe, pdVideoOk, pendingCount, pendingSettled };

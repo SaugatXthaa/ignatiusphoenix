@@ -353,6 +353,14 @@ export function buildStreamResults({ streams, title, sourceId, sourceLabel, coun
       ...(fileSize && { bytes: fileSize }),
       // Nuvio-specific flags read by NuvioExtractor
       nuvioProvider: true,
+      // Task 110: source-asserted "this URL plays DIRECT — never wrap it in
+      // the StreamResolver needsProxy hop" (castle: img1.*.com CDN hosts
+      // verified 200 with ANY headers from a datacenter IP, while the
+      // resolver's generic img1\. pattern exists for RiveStream's
+      // connection-reset Citadel class — same hostname shape, different
+      // behavior; proxying castle's 1200+ segment playlists through Render
+      // would burn bandwidth for no benefit).
+      ...(s.directPreferred === true && { directPreferred: true }),
       ...(referer && !skipReferer && { nuvioReferer: referer }),
       ...(userAgent && { nuvioUserAgent: userAgent }),
       ...(origin && { nuvioOrigin: origin }),

@@ -1,6 +1,12 @@
 // src/source/index.js
 // Ported from research/webstreamr-mbg/src/source/index.ts
 
+import { createRequire } from 'module';
+// Task 110: capability auto-registration — every instantiated source declares
+// its routing/classification/tags on the instance; this registry line makes
+// /sources.json tags, NuvioExtractor routing, anime-only classification and
+// gated hosts all sync automatically when sources are added or deleted.
+const registry = createRequire(import.meta.url)('../utils/sourceRegistry.cjs');
 import { CineWave } from './CineWave.js';
 import { AnimeFlix } from './AnimeFlix.js';
 import { AcerMovies } from './AcerMovies.js';
@@ -124,13 +130,22 @@ import { CineHDPlus } from './CineHDPlus.js';
 import { Vidzee } from './Vidzee.js';
 import { VixSrc } from './VixSrc.js';
 import { AllWish } from './AllWish.js';
+// ─── Task 110: Nuvio-repo providers (deobfuscated + live-verified) ────
+// castle — api.hlowb.com AES-CBC API: multi-language AUDIO tracks + external
+//   multi-language VTT subtitle files, direct HLS (ceiling FHD 1080p)
+import { Castle } from './Castle.js';
+// purstream — French-multi HLS (VF/VOSTFR/Multi audio groups), up to 4K
+import { PurStream } from './PurStream.js';
+// dahmermovies4k — open-directory 2160p BluRay MKVs (direct, CF-gated finals
+//   for datacenter egress → GATED_HOST treatment, direct play on devices)
+import { DahmerMovies4K } from './DahmerMovies4K.js';
 
 export { Source } from './Source.js';
 
 export const createSources = (fetcher) => {
   const disabledSources = (process.env.DISABLED_SOURCES || '').split(',').filter(Boolean);
 
-  return [
+  const sources = [
     // multi
     new FourKHDHub(fetcher),
     // cinefreak.net — movies/series with direct googleusercontent MKV
@@ -282,6 +297,23 @@ export const createSources = (fetcher) => {
     // googleusercontent MKV via KiteCloud (dual/multi embedded audio,
     // embedded ESub, up to 1080p upstream — Task 58)
     new MovieLinkBD(fetcher),
+    // ─── Task 110: Nuvio-repo providers (user-requested sources) ───
+    // castle — multi-language audio + multi-language subtitle FILES,
+    //   direct HLS; anime rides the TV path (TMDB)
+    new Castle(fetcher),
+    // purstream — FR/EN multi-audio HLS up to 4K (VF/VOSTFR/Multi)
+    new PurStream(fetcher),
+    // dahmermovies4k — 2160p BluRay MKV open directory (direct play)
+    new DahmerMovies4K(fetcher),
     // antarctica REMOVED 2026-09 (user request) — source + provider deleted.
   ].filter(source => !disabledSources.includes(source.id));
+
+  // Task 110: auto-sync — every source's declared capabilities (Nuvio
+  // routing, anime-only, gated hosts, tags) land in the shared registry
+  // BEFORE any request/status/manifest can observe the sets. Adding or
+  // deleting a source now updates the providers order, sources list, tags,
+  // status kinds and extractor routing in one step.
+  registry.registerSourceCapabilitiesAll(sources);
+
+  return sources;
 };

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Task 108 prod verify — wait for the v=111 deployment, then verify on the
+// Task 108 prod verify — wait for the v=113 deployment, then verify on the
 // live service:
-//   1. configure.html serves v=111 assets (css + js)
+//   1. configure.html serves v=113 assets (css + js)
 //   2. served CSS: overflow-x clip guard + tab-head shrink fix (root causes
 //      of the iPhone horizontal slide)
 //   3. served JS: rename + reorder saved formats (openRenameDialog /
@@ -29,12 +29,12 @@ async function waitForV111() {
     try {
       const { text } = await get('/configure');
       last = text;
-      if (text.includes('configure.css?v=111') && text.includes('configure.js?v=111')) return true;
+      if (text.includes('configure.css?v=113') && text.includes('configure.js?v=113')) return true;
     } catch {}
-    console.log(`  waiting for v=111 … (${new Date().toISOString().slice(11, 19)})`);
+    console.log(`  waiting for v=113 … (${new Date().toISOString().slice(11, 19)})`);
     await sleep(30000);
   }
-  ok(false, 'v=111 deployment detected within 10 minutes', last.slice(0, 200));
+  ok(false, 'v=113 deployment detected within 10 minutes', last.slice(0, 200));
   return false;
 }
 
@@ -48,10 +48,10 @@ async function postPreview(body) {
 
 (async () => {
   if (!(await waitForV111())) { console.log(`\ntask108_prod_verify: ${pass} PASS / ${fail} FAIL`); process.exit(1); }
-  ok(true, 'v=111 deployment detected');
+  ok(true, 'v=113 deployment detected');
 
-  const { text: js, status: jsStatus } = await get('/public/configure.js?v=111');
-  const { text: css } = await get('/public/configure.css?v=111');
+  const { text: js, status: jsStatus } = await get('/public/configure.js?v=113');
+  const { text: css } = await get('/public/configure.css?v=113');
   ok(jsStatus === 200 && js.length > 100000, 'served configure.js fetched', `status=${jsStatus} len=${js.length}`);
 
   console.log('== no horizontal slide (served CSS) ==');
