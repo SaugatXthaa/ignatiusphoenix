@@ -1,9 +1,8 @@
 // Task 111 — config-sync + source add/delete assertion suite (supersedes the
 // Task 110 list; same gate name kept so the regression roster stays stable).
 // Covers: sourceRegistry auto-sync (boot registration, seed integrity),
-// Task 111 removals (purstream + dahmermovies4k deleted everywhere, zero
-// ghost references), the nxsha addition (registry presence, instance flags,
-// wave-0, tags), SubtitleCat provider wiring, streamGate source-gated hosts
+// Task 111 removals (purstream + dahmermovies4k + nxsha deleted everywhere,
+// zero ghost references), SubtitleCat provider wiring, streamGate source-gated hosts
 // (synthetic — no source declares one anymore), and the Saved-label change.
 import { createRequire } from 'module';
 const require_ = createRequire(import.meta.url);
@@ -25,18 +24,16 @@ ok('anime-only seed complete (19 legacy ids)', legacyAnime.every(id => registry.
 console.log('── 2. Task 111 removals: purstream + dahmermovies4k gone everywhere ──');
 const { createSources } = await import('/home/z/my-project/phoenix-analysis/src/source/index.js');
 const sources = createSources({});
-ok('69 sources boot (70 - 2 removals + 1 nxsha)', sources.length === 69, `got ${sources.length}`);
+ok('68 sources boot (70 - purstream - dahmermovies4k - nxsha)', sources.length === 68, `got ${sources.length}`);
 ok('purstream absent from registry', !registry.isNuvioRouted('purstream'));
 ok('dahmermovies4k absent from registry', !registry.isNuvioRouted('dahmermovies4k'));
 ok('purstream gated hosts unregistered', !registry.isGatedSourceHost('a.111477.xyz'));
 ok('no purstream/dahmer instance in createSources', !sources.some(s => s.id === 'purstream' || s.id === 'dahmermovies4k'));
+ok('nxsha absent (CF edge-blocks Render egress — Task 111 keep-or-remove)', !registry.isNuvioRouted('nxsha') && !sources.some(s => s.id === 'nxsha'));
 
-console.log('── 3. Task 111 addition: nxsha self-registers everywhere ──');
-ok('nxsha registered → Nuvio-routed', registry.isNuvioRouted('nxsha'));
-const nxshaSrc = sources.find(s => s.id === 'nxsha');
-ok('nxsha instance exists', Boolean(nxshaSrc));
-ok('nxsha declares tags (instance)', JSON.stringify(registry.instanceTagsFor('nxsha')) === JSON.stringify(nxshaSrc?.tags), JSON.stringify(registry.instanceTagsFor('nxsha')));
-ok('castle still registered (Task 110 survivor)', registry.isNuvioRouted('castle'));
+console.log('── 3. Task 110 survivor: castle still self-registered ──');
+ok('castle registered → Nuvio-routed', registry.isNuvioRouted('castle'));
+ok('castle instance exists', Boolean(sources.find(s => s.id === 'castle')));
 const castleSrc = sources.find(s => s.id === 'castle');
 ok('castle declares tags (instance)', JSON.stringify(registry.instanceTagsFor('castle')) === JSON.stringify(castleSrc?.tags));
 ok('registry never gates unrelated hosts', !registry.isGatedSourceHost('example.com'));
@@ -53,15 +50,7 @@ const castle = require_('/home/z/my-project/phoenix-analysis/src/nuvio/castle.cj
 const keyIv = castle.deriveKeyIv('ZkpBVG0qa2dmSg==');
 ok('keyIv derivation (base64 key + salt, 16B)', keyIv.length === 16 && keyIv.toString('utf8') === 'fJATm*kgfJT!BgJB', keyIv.toString('utf8'));
 
-console.log('── 6. NxSHA codec known-answers (RE\x27d protocol) ──');
-const nxsha = require_('/home/z/my-project/phoenix-analysis/src/nuvio/nxsha.cjs');
-const rt = nxsha.decodeData(nxsha.encodeData({ provider: 'rive-citadel', tmdbId: '693134' }));
-ok('AES encode→decode roundtrip preserves payload', rt?.provider === 'rive-citadel' && rt?.tmdbId === '693134');
-ok('_req_ts/_req_salt stripped on decode', !('_req_ts' in (rt || {})) && !('_req_salt' in (rt || {})));
-ok('URL-safe base64 (no +/= chars)', !/[+/=]/.test(nxsha.encodeData({ x: 1 })));
-ok('label parse "720p | Hindi"', JSON.stringify(nxsha.parseLabel('720p | Hindi')) === JSON.stringify({ height: 720, lang: 'Hindi' }));
-
-console.log('── 7. SubtitleCat wiring (Task 111 unified subs) ──');
+console.log('── 6. SubtitleCat wiring (Task 111 unified subs) ──');
 const siteSubs = require_('/home/z/my-project/phoenix-analysis/src/utils/siteSubtitles.cjs');
 ok('fetchSubtitleCatSubs exported', typeof siteSubs.fetchSubtitleCatSubs === 'function');
 // fail-open + wrong-content: an unmatched title must return [] (no rows ship)
@@ -72,32 +61,31 @@ const ordered = orderSourcesForRequest(sources, 'movie');
 const firstWaveIndex = (id) => ordered.findIndex(s => s.id === id);
 const wave2Probe = firstWaveIndex('vidzee');
 ok('castle scheduled in wave-0 block (before wave-2)', firstWaveIndex('castle') !== -1 && firstWaveIndex('castle') < wave2Probe, `index ${firstWaveIndex('castle')} < ${wave2Probe}`);
-ok('nxsha scheduled in wave-0 block (before wave-2)', firstWaveIndex('nxsha') !== -1 && firstWaveIndex('nxsha') < wave2Probe);
+ok('no nxsha wave-0 entry (removed)', firstWaveIndex('nxsha') === -1);
 
-console.log('── 8. Saved label: count suffix removed (Task 109 contract) ──');
+console.log('── 7. Saved label: count suffix removed (Task 109 contract) ──');
 import { readFileSync } from 'fs';
 const cfgJs = readFileSync('/home/z/my-project/phoenix-analysis/public/configure.js', 'utf8');
 ok('sub-tab renders plain "Saved" always', cfgJs.includes('["saved", "Saved"]'));
 ok('old count template gone', !cfgJs.includes('`Saved (${savedTemplates.length})`'));
 
-console.log('── 9. live API: /sources.json + /status/data sync (auto-sync proof) ──');
+console.log('── 8. live API: /sources.json + /status/data sync (auto-sync proof) ──');
 try {
   const src = await (await fetch(`${BASE}/sources.json`)).json();
   const c = src.find(s => s.id === 'castle');
-  const n = src.find(s => s.id === 'nxsha');
   ok('/sources.json carries castle with instance tags', c && JSON.stringify(c.tags) === JSON.stringify(['HLS', 'Multi-Audio', 'Subtitles', '1080p']), JSON.stringify(c?.tags));
-  ok('/sources.json carries nxsha with Anime Sub+Dub tag', n && n.tags.includes('Anime Sub+Dub') && n.tags.includes('Multi-Audio'), JSON.stringify(n?.tags));
   ok('/sources.json has NO purstream row (deletion synced)', !src.some(s => s.id === 'purstream'));
   ok('/sources.json has NO dahmermovies4k row (deletion synced)', !src.some(s => s.id === 'dahmermovies4k'));
-  ok('/sources.json count = 69', src.length === 69, `got ${src.length}`);
+  ok('/sources.json has NO nxsha row (deletion synced)', !src.some(s => s.id === 'nxsha'));
+  ok('/sources.json count = 68', src.length === 68, `got ${src.length}`);
   ok('contentTypes exposed (provider-order grouping)', c?.contentTypes?.includes('movie') && c?.contentTypes?.includes('series'));
 
   const st = await (await fetch(`${BASE}/status/data`)).json();
   const kinds = Object.fromEntries(st.sources.map(s => [s.id, s.kinds]));
-  ok('/status/data serves 69 rows', st.sources.length === 69, `got ${st.sources.length}`);
+  ok('/status/data serves 68 rows', st.sources.length === 68, `got ${st.sources.length}`);
   ok('status kinds: castle = Movies+Series', JSON.stringify(kinds.castle) === JSON.stringify(['Movies', 'Series']));
-  ok('status kinds: nxsha = Movies+Series (anime rides series)', JSON.stringify(kinds.nxsha) === JSON.stringify(['Movies', 'Series']));
   ok('status has NO purstream row (deletion synced)', !(st.sources.some(s => s.id === 'purstream')));
+  ok('status has NO nxsha row (deletion synced)', !(st.sources.some(s => s.id === 'nxsha')));
   ok('status kinds: anime-only legacy row keeps Anime kind', (kinds.animezey || []).includes('Anime'));
 } catch (e) {
   ok('live API reachable (BASE server)', false, e.message);

@@ -140,9 +140,10 @@ import { Castle } from './Castle.js';
 //   is double-gated (directory listing 403s Render egress AND file delivery
 //   CF-challenges datacenter IPs). Source+provider files deleted; registry,
 //   waves and UI all auto-sync via sourceRegistry.
-// nxsha — nxsha.space AES-encrypted embed API (rive-citadel server):
-//   per-language direct HLS incl. anime sub(JP)+dub audio (Task 111)
-import { Nxsha } from './Nxsha.js';
+// nxsha — nxsha.space embed API (RE'd + playable from the sandbox) REMOVED
+//   in the same task: its Cloudflare edge 403s Render's egress IP class
+//   site-wide (rawfetch 403 in 40ms; Fetcher got-scraping ladder also
+//   failed) — zero deliveries on the real deployment, same purstream class.
 
 export { Source } from './Source.js';
 
@@ -305,9 +306,6 @@ export const createSources = (fetcher) => {
     // castle — multi-language audio + multi-language subtitle FILES,
     //   direct HLS; anime rides the TV path (TMDB)
     new Castle(fetcher),
-    // nxsha — nxsha.space embed API, per-language direct HLS (incl. anime
-    //   Japanese SUB + English/Hindi/Tamil/Telugu DUB audio)
-    new Nxsha(fetcher),
     // antarctica REMOVED 2026-09 (user request) — source + provider deleted.
   ].filter(source => !disabledSources.includes(source.id));
 

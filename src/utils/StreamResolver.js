@@ -489,10 +489,11 @@ const WAVE1_SOURCE_ORDER = [
   // Task 66: cinewave/watchseries/necro PROMOTED to the wave-0 front
   // (see comment at vegamovies) — the tail slot starved them on cold
   // 0.1-CPU resolves. Entries kept here as documentation anchors only.
-  // Task 111: purstream + dahmermovies4k REMOVED (user keep-or-remove rule
-  // — both prod-verified zero-delivery: egress-gated upstreams). castle stays
-  // (playable on prod). nxsha joins as a measured-fast multi-language lander.
-  'castle', 'nxsha',
+  // Task 111: purstream + dahmermovies4k + nxsha REMOVED (user
+  // keep-or-remove rule — all prod-verified zero-delivery via egress IP-class
+  // gates: purstream API 403s, dahmer double-gated, nxsha CF edge-blocked
+  // site-wide). castle stays (playable on prod).
+  'castle',
 ];
 const WAVE2_SOURCE_IDS = new Set([
   // measured 8-16s solo — partial cold landing, rest cached in background
