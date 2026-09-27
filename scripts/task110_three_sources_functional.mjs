@@ -29,9 +29,8 @@ await probe('castle', 'movie', 'tmdb:27205', 'Inception');
 await probe('castle', 'series', 'tmdb:1396:1:1', 'Breaking Bad S01E01');
 
 // PurStream: movie + series
-await probe('purstream', 'movie', 'tmdb:27205', 'Inception');
-await probe('purstream', 'series', 'tmdb:1396:1:1', 'Breaking Bad S01E01');
+await probe('nxsha', 'movie', 'tmdb:27205', 'Inception');
+await probe('nxsha', 'series', 'tmdb:1396:1:1', 'Breaking Bad S01E01');
 
 // Dahmer: movie (4K first)
-await probe('dahmermovies4k', 'movie', 'tmdb:27205', 'Inception');
-await probe('dahmermovies4k', 'series', 'tmdb:1396:1:1', 'Breaking Bad S01E01');
+await probe('nxsha', 'series', 'tmdb:95479:1:1', 'Jujutsu Kaisen S01E01 (anime SUB+DUB)');

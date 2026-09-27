@@ -39,20 +39,21 @@ console.log('── live /sources.json (auto-sync surface) ──');
 const src = await get('/sources.json', true);
 ok('/sources.json 200', src.status === 200);
 const ids = (src.body || []).map(s => s.id);
-ok('70 sources live', src.body?.length === 70, `got ${src.body?.length}`);
-for (const id of ['castle', 'purstream', 'dahmermovies4k']) {
+ok('69 sources live (Task 111: -purstream -dahmermovies4k +nxsha)', src.body?.length === 69, `got ${src.body?.length}`);
+for (const id of ['castle', 'nxsha']) {
   const s = (src.body || []).find(x => x.id === id);
   ok(`${id} in live registry`, Boolean(s), s ? `tags=${JSON.stringify(s.tags)}` : '');
 }
 ok('castle tags = instance tags', JSON.stringify((src.body || []).find(x => x.id === 'castle')?.tags) === JSON.stringify(['HLS', 'Multi-Audio', 'Subtitles', '1080p']));
-ok('purstream 4K + Français tags', (src.body || []).find(x => x.id === 'purstream')?.tags?.includes('4K'));
-ok('dahmermovies4k Direct + 4K tags', (src.body || []).find(x => x.id === 'dahmermovies4k')?.tags?.includes('4K'));
+ok('nxsha Anime Sub+Dub + Multi-Audio tags', (src.body || []).find(x => x.id === 'nxsha')?.tags?.includes('Anime Sub+Dub'));
+ok('purstream absent from live registry (deletion synced)', !(src.body || []).some(x => x.id === 'purstream'));
+ok('dahmermovies4k absent from live registry (deletion synced)', !(src.body || []).some(x => x.id === 'dahmermovies4k'));
 ok('legacy source intact (4khdhub curated tags survive)', JSON.stringify((src.body || []).find(x => x.id === '4khdhub')?.tags) === JSON.stringify(['4K', '1080p', 'Mainstream', 'Classics', 'Series', 'Direct']));
 
 console.log('── live /status/data (kind classification) ──');
 const st = await get('/status/data', true);
 ok('/status/data 200', st.status === 200);
-ok('70 status rows', st.body?.sources?.length === 70, `got ${st.body?.sources?.length}`);
+ok('69 status rows', st.body?.sources?.length === 69, `got ${st.body?.sources?.length}`);
 const kinds = Object.fromEntries((st.body?.sources || []).map(s => [s.id, s.kinds]));
 ok('castle kinds = Movies+Series', JSON.stringify(kinds.castle) === JSON.stringify(['Movies', 'Series']));
 ok('animezey keeps Anime kind (seed intact)', (kinds.animezey || []).includes('Anime'));
@@ -74,7 +75,7 @@ for (let attempt = 1; attempt <= 2 && streams.length === 0; attempt++) {
     await fetch(BASE + '/stream/movie/tmdb:27205.json', { signal: AbortSignal.timeout(150000) }).catch(() => {});
   }
 }
-const hits = streams.filter(s => /castle|purstream|dahmer/i.test(s.name || ''));
+const hits = streams.filter(s => /castle|nxsha/i.test(s.name || ''));
 ok('Inception prod: >=3 cards from the new sources', hits.length >= 3, `${hits.length} cards (of ${streams.length} total)`);
 const castleCard = hits.find(s => /castle/i.test(s.name || ''));
 ok('castle card carries subtitle tracks', castleCard && Array.isArray(castleCard.subtitles) && castleCard.subtitles.length > 0, castleCard ? `${castleCard.subtitles.length} tracks` : '');

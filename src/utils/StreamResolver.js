@@ -489,16 +489,10 @@ const WAVE1_SOURCE_ORDER = [
   // Task 66: cinewave/watchseries/necro PROMOTED to the wave-0 front
   // (see comment at vegamovies) — the tail slot starved them on cold
   // 0.1-CPU resolves. Entries kept here as documentation anchors only.
-  // ─── Task 110: Nuvio-repo providers (user-requested) — measured-fast
-  // cold landers promoted to wave-0 so their cards land INSIDE the 40s
-  // budget on first rounds (Task-43 missing-source class). Isolated
-  // fresh: castle 1-3 cards @0.5-1.3s (multi-language subs+audio),
-  // purstream 1 card @0.8-2.0s (FR/EN multi-audio up to 4K), and
-  // dahmermovies4k 5 cards @0.5-4.9s (2160p BluRay MKV, 4K-first).
-  // All three delivered in every isolated probe; as unclassified
-  // wave-1 entries they started too late and missed cold r1 exactly
-  // like the Task 66/70 promotion classes before them.
-  'castle', 'purstream', 'dahmermovies4k',
+  // Task 111: purstream + dahmermovies4k REMOVED (user keep-or-remove rule
+  // — both prod-verified zero-delivery: egress-gated upstreams). castle stays
+  // (playable on prod). nxsha joins as a measured-fast multi-language lander.
+  'castle', 'nxsha',
 ];
 const WAVE2_SOURCE_IDS = new Set([
   // measured 8-16s solo — partial cold landing, rest cached in background

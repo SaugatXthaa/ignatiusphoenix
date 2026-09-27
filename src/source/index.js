@@ -134,11 +134,15 @@ import { AllWish } from './AllWish.js';
 // castle — api.hlowb.com AES-CBC API: multi-language AUDIO tracks + external
 //   multi-language VTT subtitle files, direct HLS (ceiling FHD 1080p)
 import { Castle } from './Castle.js';
-// purstream — French-multi HLS (VF/VOSTFR/Multi audio groups), up to 4K
-import { PurStream } from './PurStream.js';
-// dahmermovies4k — open-directory 2160p BluRay MKVs (direct, CF-gated finals
-//   for datacenter egress → GATED_HOST treatment, direct play on devices)
-import { DahmerMovies4K } from './DahmerMovies4K.js';
+// purstream + dahmermovies4k REMOVED (Task 111, user keep-or-remove rule):
+//   prod-verified zero deliveries — purstream's API 403s Render's egress IP
+//   class on every search (zero cards on the real deployment); dahmermovies4k
+//   is double-gated (directory listing 403s Render egress AND file delivery
+//   CF-challenges datacenter IPs). Source+provider files deleted; registry,
+//   waves and UI all auto-sync via sourceRegistry.
+// nxsha — nxsha.space AES-encrypted embed API (rive-citadel server):
+//   per-language direct HLS incl. anime sub(JP)+dub audio (Task 111)
+import { Nxsha } from './Nxsha.js';
 
 export { Source } from './Source.js';
 
@@ -301,10 +305,9 @@ export const createSources = (fetcher) => {
     // castle — multi-language audio + multi-language subtitle FILES,
     //   direct HLS; anime rides the TV path (TMDB)
     new Castle(fetcher),
-    // purstream — FR/EN multi-audio HLS up to 4K (VF/VOSTFR/Multi)
-    new PurStream(fetcher),
-    // dahmermovies4k — 2160p BluRay MKV open directory (direct play)
-    new DahmerMovies4K(fetcher),
+    // nxsha — nxsha.space embed API, per-language direct HLS (incl. anime
+    //   Japanese SUB + English/Hindi/Tamil/Telugu DUB audio)
+    new Nxsha(fetcher),
     // antarctica REMOVED 2026-09 (user request) — source + provider deleted.
   ].filter(source => !disabledSources.includes(source.id));
 

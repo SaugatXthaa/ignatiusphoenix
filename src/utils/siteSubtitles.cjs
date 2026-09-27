@@ -16,6 +16,15 @@
 //              wrapped through the addon's own /proxy (referer+origin params)
 //              so any player can fetch them. The proxy params are part of the
 //              URL, so the SAME wrapped URL works on ANY source's card.
+//   subtitlecat — subtitlecat.com (Task 111): title-keyed SRT site with
+//              MACHINE-TRANSLATED versions in ~60 languages per release.
+//              GET /index.php?search=<title> → subs/<id>/<name>.html detail
+//              pages → per-language /subs/<id>/<name>-<lang>.srt direct
+//              downloads (200 UA-only, verified). Fills the languages
+//              granite/natsuki miss (exotic langs, 4K-release variants).
+//              TV: search "<name> SxxEyy" first — only episode-matched rows
+//              ship when present (wrong-episode timing is worse than fewer
+//              languages); movies: "<title> <year>".
 //
 // This module is the SHARED copy of that stack (atlantic.cjs keeps its own
 // inline copy — untouched for zero-breakage; both were verified identical in
@@ -35,6 +44,9 @@ const GRANITE_API = 'https://sub.vdrk.site/v1';
 // at natsuki.hls.lol/subs). Same API shape.
 const NATSUKI_API = 'https://natsuki.hls.lol/subs';
 const ATLANTIC_ORIGIN = 'https://atlantic.st';
+// Task 111: subtitlecat.com — third unified provider (multi-language SRT).
+const SUBTITLECAT_BASE = 'https://subtitlecat.com';
+const MAX_SUBTITLECAT_SUBS = 18;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const HEADERS = {
@@ -238,10 +250,148 @@ async function probeSubFile(url, fetcher, ctx) {
   } catch { return false; }
 }
 
-function mergeSubs(granite, natsuki) {
+// ─── SubtitleCat (Task 111) ───────────────────────────────────────────────────
+
+// ISO-639-1 code → display name for the ~60 languages subtitlecat emits.
+// Unknown codes display as the raw code (still selectable in players).
+const SUBCAT_LANG_NAMES = {
+  en: 'English', fr: 'French', es: 'Spanish', de: 'German', it: 'Italian',
+  pt: 'Portuguese', nl: 'Dutch', ru: 'Russian', ja: 'Japanese', ko: 'Korean',
+  zh: 'Chinese', ar: 'Arabic', hi: 'Hindi', tr: 'Turkish', pl: 'Polish',
+  sv: 'Swedish', no: 'Norwegian', da: 'Danish', fi: 'Finnish', el: 'Greek',
+  he: 'Hebrew', iw: 'Hebrew', th: 'Thai', vi: 'Vietnamese', id: 'Indonesian',
+  cs: 'Czech', hu: 'Hungarian', ro: 'Romanian', uk: 'Ukrainian', bg: 'Bulgarian',
+  hr: 'Croatian', sr: 'Serbian', sk: 'Slovak', sl: 'Slovenian', et: 'Estonian',
+  lv: 'Latvian', lt: 'Lithuanian', fa: 'Farsi', bn: 'Bengali', ta: 'Tamil',
+  te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', mr: 'Marathi', pa: 'Punjabi',
+  ms: 'Malay', tl: 'Tagalog', ur: 'Urdu', ka: 'Georgian', hy: 'Armenian',
+  az: 'Azerbaijani', kk: 'Kazakh', uz: 'Uzbek', ne: 'Nepali', si: 'Sinhala',
+  my: 'Burmese', km: 'Khmer', lo: 'Lao', sw: 'Swahili', af: 'Afrikaans',
+  sq: 'Albanian', be: 'Belarusian', mk: 'Macedonian', mt: 'Maltese',
+  is: 'Icelandic', ga: 'Irish', cy: 'Welsh', eu: 'Basque', gl: 'Galician',
+  ca: 'Catalan', bs: 'Bosnian', am: 'Amharic', so: 'Somali', ps: 'Pashto',
+  sd: 'Sindhi', as: 'Assamese', or: 'Odia', gu: 'Gujarati', mn: 'Mongolian',
+  la: 'Latin', eo: 'Esperanto', lb: 'Luxembourgish', fo: 'Faroese', yi: 'Yiddish',
+  // regional variants subtitlecat emits ("-pt-BR.srt" style suffixes)
+  'pt-br': 'Portuguese (Brazil)', 'zh-cn': 'Chinese (Simplified)',
+  'zh-tw': 'Chinese (Traditional)', 'pt-pt': 'Portuguese', 'es-mx': 'Spanish (Latin America)',
+  'fr-ca': 'French (Canada)', 'en-us': 'English', 'en-gb': 'English',
+};
+
+// "Dune.Part.Two.2024.720p" → "dune part two 2024 720p"
+const normTitle = (s) => String(s || '')
+  .replace(/\.(srt|html?)$/i, '')
+  .toLowerCase()
+  .replace(/[_\-+()\[\]]+/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+const pad2 = (n) => String(n || 1).padStart(2, '0');
+
+async function fetchSubtitleCatSubs({ title, year, tv, season, episode, fetcher, ctx }) {
+  try {
+    if (!title) return [];
+    // SubtitleCat normalizes titles to dot-separated names — colons/apostrophes
+    // confuse its search (verified live: "Dune: Part Two" → 0 rows) — strip them.
+    const name = String(title).trim().replace(/[:'’!,]/g, ' ').replace(/\s+/g, ' ').trim();
+    // Movies: "<title> <year>" sharpens the match; TV: episode-pattern first.
+    const queries = tv
+      ? [`${name} S${pad2(season)}E${pad2(episode)}`, name]
+      : [`${name}${year ? ` ${year}` : ''}`];
+    const normName = normTitle(name);
+    const epTag = `s${pad2(season)}e${pad2(episode)}`;
+
+    for (const q of queries.slice(0, 2)) {
+      const searchUrl = `${SUBTITLECAT_BASE}/index.php?search=${encodeURIComponent(q.slice(0, 60))}`;
+      const r = await transportGet(searchUrl, { headers: { 'User-Agent': UA }, timeoutMs: SUBS_TIMEOUT_MS, tag: 'subcat', fetcher, ctx });
+      if (!r.ok || typeof r.data !== 'string' || r.data.length < 500) continue;
+
+      // Result rows: href="subs/<id>/<name>.html" — RELATIVE without a
+      // leading slash (verified live; absolute forms tolerated too).
+      const rows = [];
+      const seenHref = new Set();
+      const re = /href="([^"]*subs\/[^"]+\.html)"/g;
+      let m;
+      while ((m = re.exec(r.data)) !== null) {
+        let href = m[1].replace(/&amp;/g, '&');
+        if (href.startsWith('http')) { /* absolute as-is */ }
+        else if (href.startsWith('/')) href = SUBTITLECAT_BASE + href;
+        else href = `${SUBTITLECAT_BASE}/${href}`;
+        if (seenHref.has(href)) continue;
+        seenHref.add(href);
+        const pageName = decodeURIComponent(href.split('/').pop().replace(/\.html$/i, ''));
+        rows.push({ href, pageName });
+      }
+      if (rows.length === 0) continue;
+
+      // Title-similarity gate — wrong-content protection (a natsuki-poisoning
+      // class here would put another show's timing on every card).
+      let pool = rows.filter(x => normTitle(x.pageName).includes(normName));
+      if (pool.length === 0) continue; // never fall through to unmatched rows
+      if (tv) {
+        // Only episode-matched pages when the search exposed any (correct
+        // timing beats coverage); the bare-name retry gives plain matches.
+        const epMatched = pool.filter(x => {
+          const t = normTitle(x.pageName).replace(/\s+/g, '');
+          return t.includes(`s${pad2(season)}e${pad2(episode)}`);
+        });
+        if (q !== queries[0]) pool = pool.slice(0, 8);
+        else if (epMatched.length > 0) pool = epMatched;
+        else if (rows.some(x => normTitle(x.pageName).replace(/\s+/g, '').includes(epTag))) continue; // episode rows existed elsewhere → these are wrong-episode
+        else pool = pool.slice(0, 6); // no episode-tagged rows anywhere: best-effort title matches
+      }
+      pool = pool.slice(0, 2);
+
+      // Fetch detail pages in PARALLEL, harvest per-language SRT links.
+      const pages = await Promise.all(pool.map(async (p) => {
+        const pr = await transportGet(p.href, { headers: { 'User-Agent': UA }, timeoutMs: SUBS_TIMEOUT_MS, tag: 'subcat', fetcher, ctx });
+        if (!pr.ok || typeof pr.data !== 'string') return [];
+        const out = [];
+        const sre = /href="([^"]+?-[A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?(?:\.orig)?\.srt)"/g;
+        let sm;
+        while ((sm = sre.exec(pr.data)) !== null) {
+          let href = sm[1].replace(/&amp;/g, '&');
+          if (href.startsWith('/')) href = SUBTITLECAT_BASE + href;
+          else if (!href.startsWith('http')) href = `${SUBTITLECAT_BASE}/${href}`;
+          // "-pt-BR.srt" → "pt-br"; "-en.orig.srt" → "en"
+          const raw = (href.match(/-([A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?)(?:\.orig)?\.srt/i) || [])[1] || '';
+          const langCode = raw.toLowerCase();
+          if (!langCode) continue;
+          const display = SUBCAT_LANG_NAMES[langCode]
+            || SUBCAT_LANG_NAMES[langCode.split('-')[0]]
+            || raw.toUpperCase();
+          out.push({ url: href, code: langCode, display });
+        }
+        return out;
+      }));
+
+      // Dedupe by language across pages (first page's link wins per lang).
+      const perLang = new Map();
+      for (const list of pages) {
+        for (const item of list) {
+          if (!perLang.has(item.code)) perLang.set(item.code, item);
+        }
+      }
+      if (perLang.size === 0) continue;
+
+      const tracks = [...perLang.values()].slice(0, MAX_SUBTITLECAT_SUBS).map((item, i) => ({
+        id: `sc-${item.code}-${i}`,
+        url: item.url,
+        lang: item.display,
+      }));
+      // Sample-validate one file — a dead/CF-gated subtitlecat window must
+      // not ship 18 dead tracks (natsuki probe precedent).
+      const ok = await probeSubFile(tracks[0].url, fetcher, ctx);
+      if (!ok) { console.log('[UnifiedSubs] subtitlecat sample probe failed — dropped'); continue; }
+      return tracks;
+    }
+    return [];
+  } catch { return []; }
+}
+
+function mergeSubs(granite, natsuki, subtitlecat) {
   const out = [...granite];
   const seen = new Set(granite.map(s => s.lang.toLowerCase()));
-  for (const s of natsuki) {
+  for (const s of [...natsuki, ...subtitlecat]) {
     if (out.length >= MAX_SUBS) break;
     const key = String(s.lang || '').toLowerCase().replace(/\s*\(hi\)$/i, '');
     if (seen.has(key)) continue;
@@ -286,11 +436,25 @@ async function fetchUnifiedSubs({ tmdbId, imdbId, type, season, episode, hostUrl
   if (running) return running;
 
   const p = (async () => {
-    const [granite, natsuki] = await Promise.all([
+    // Task 111: subtitlecat is TITLE-keyed (granite/natsuki are TMDB-keyed).
+    // Resolve the display name + year once through the shared tmdb helper
+    // (module-level cache; failure → subtitlecat returns [] silently).
+    let subcatTitle = null, subcatYear = null;
+    try {
+      const { getTmdbNameAndYear } = await import('./tmdb.js');
+      const pseudo = { id: tmdbId, ...(tv ? { season: s } : {}) };
+      const [n, y] = await getTmdbNameAndYear(fetcher, ctx, pseudo);
+      if (n) { subcatTitle = n; subcatYear = y; }
+    } catch { /* no TMDB mapping — subtitlecat skipped, granite+natsuki still run */ }
+
+    const [granite, natsuki, subtitlecat] = await Promise.all([
       fetchGraniteSubs(tmdbId, tv ? 'tv' : 'movie', s, e, fetcher, ctx),
       fetchNatsukiSubs(tmdbId, imdbId, tv ? 'tv' : 'movie', s, e, hostUrl, fetcher, ctx),
+      subcatTitle
+        ? fetchSubtitleCatSubs({ title: subcatTitle, year: subcatYear, tv, season: s, episode: e, fetcher, ctx })
+        : Promise.resolve([]),
     ]);
-    const merged = mergeSubs(granite, natsuki);
+    const merged = mergeSubs(granite, natsuki, subtitlecat);
     // Task 62: cache only GUARDED fetches (imdbId present). An unguarded
     // fetch (tmdb:-keyed debug calls) cannot wrong-content-check natsuki,
     // and its cached tracks would bypass the guard for every later tt-
@@ -335,4 +499,4 @@ function mergeSubtitleTracks(primary, secondary, cap = MAX_SUBS) {
   return out;
 }
 
-module.exports = { fetchUnifiedSubs, mergeSubtitleTracks };
+module.exports = { fetchUnifiedSubs, mergeSubtitleTracks, fetchSubtitleCatSubs };

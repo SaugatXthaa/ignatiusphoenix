@@ -20,7 +20,7 @@ async function merged(type, id, label) {
   const newSources = {};
   for (const s of streams) {
     const nm = s.name || '';
-    const src = /castle/i.test(nm) ? 'castle' : /purstream/i.test(nm) ? 'purstream' : /dahmer/i.test(nm) ? 'dahmermovies4k' : null;
+    const src = /castle/i.test(nm) ? 'castle' : /nxsha/i.test(nm) ? 'nxsha' : null;
     if (src) (newSources[src] ||= []).push(s);
   }
   console.log('new-source cards:', Object.fromEntries(Object.entries(newSources).map(([k, v]) => [k, v.length])));

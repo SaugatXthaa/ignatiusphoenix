@@ -32,7 +32,8 @@ const TMDB_TERTIARY = env('TMDB_API_KEY_3', '1c29a5198ee1854bd5eb45dbe8d17d92');
 // Registered only — consumed inside obfuscated/readable Gen-3 modules not yet
 // wired here (rotation requires editing those modules directly today):
 //   d80ba92b… (animeworld.cjs), 68e09469… (animesdigital.cjs, playimdb.cjs),
-//   1865f43a… (cineby.cjs, uhdmovies.cjs), f3d75782… (purstream.cjs)
+//   1865f43a… (cineby.cjs, uhdmovies.cjs)
+//   (f3d75782… purstream.cjs entry retired — purstream deleted in Task 111)
 
 // ── Class B — site-extracted secrets (the real rotation watch-list) ─────────
 
@@ -84,21 +85,19 @@ const ANIKO_TVDB_KEY = env('ANIKO_TVDB_KEY', '777140fb-de92-440a-aec2-95eb51e2d7
 // the endpoint/package/channel constants are env-overridable there too.
 const CASTLE_APK_SIGN_KEY = env('CASTLE_APK_SIGN_KEY', 'ED0955EB04E67A1D9F3305B95454FED485261475');
 
-// purstream — TMDB v3 key the provider replays for its fr-FR/en-US metadata
-// lookups (previously "registered only — consumer obfuscated"; NOW WIRED via
-// the readable port src/nuvio/purstream.cjs — the registry note above is
-// satisfied for this value).
-const PURSTREAM_TMDB_KEY = env('PURSTREAM_TMDB_KEY', 'f3d757824f08ea2cff45eb8f47ca3a1e');
+// purstream's TMDB v3 key (f3d757824f08ea2cff45eb8f47ca3a1e) retired with the
+// source in Task 111 (prod-verified zero-delivery egress gate). Re-add via
+// env('PURSTREAM_TMDB_KEY', …) if the source ever returns.
 
 module.exports = {
-  env, // exported for Task 110 nuvio ports (castle/purstream/dahmermovies)
+  env, // exported for Nuvio ports (castle; purstream/dahmermovies deleted Task 111)
   // Class A
   TMDB_PRIMARY, TMDB_SECONDARY, TMDB_TERTIARY,
   // Class B (wired)
   VIDZEE_AES_SEED, STELLAR_GDN_KEY, NOWHDTIME_API_KEY, ZXC_SALT,
   HINDMOVIE_TOKEN, OTAKU_XOR_KEY, reanimeSegmentKey,
   // Task 110 (Nuvio-repo providers, readable ports)
-  CASTLE_APK_SIGN_KEY, PURSTREAM_TMDB_KEY,
+  CASTLE_APK_SIGN_KEY,
   // Class B (registered — consumers obfuscated)
   ANIKO_TVDB_KEY,
 };
