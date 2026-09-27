@@ -158,7 +158,9 @@ async function findPurstreamId(endpoint, candidates, year) {
         || items[0];
       if (matched?.id != null) return matched;
     } catch (e) {
-      log(`search "${query}" failed:`, e.message);
+      // Task 110: ALWAYS log (not debug-gated) — /debug/source telemetry is
+      // the only window into Render egress failures (the prod IP-gate class).
+      console.log(`[purstream] search "${query}" failed: ${e.message}`);
     }
   }
   return null;

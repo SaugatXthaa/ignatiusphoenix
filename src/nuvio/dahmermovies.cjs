@@ -101,10 +101,11 @@ async function fetchDirectory(path, refererPath) {
       headers: { 'User-Agent': LISTING_UA, ...(refererPath ? { Referer: `${DAHMER_BASE}${refererPath}` } : {}) },
       signal: AbortSignal.timeout(12000),
     });
-    if (!res.ok) { log(`listing ${path} → HTTP ${res.status}`); return null; }
+    if (!res.ok) { console.log(`[dahmermovies4k] listing ${path} → HTTP ${res.status}`); return null; }
     return { html: await res.text(), baseUrl: url };
   } catch (e) {
-    log(`listing ${path} failed:`, e.message);
+    // Task 110: always-on — Render egress diagnostics (IP-gate class)
+    console.log(`[dahmermovies4k] listing ${path} failed: ${e.message}`);
     return null;
   }
 }
