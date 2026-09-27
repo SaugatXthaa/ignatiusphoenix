@@ -1008,20 +1008,16 @@ function App() {
     // default movie scenario), not just the current scenario's edits.
     setPreviewInput(applyScenarioInput("movie"));
   }
-  // Every scenario option gets its own live card, and every card is rendered
-  // through the real engine with the editor's CURRENT templates — the preset
-  // chip selected in the Editor tab, a hand edit, or an imported template all
-  // flow through unchanged (they only ever arrive here as formatterName /
-  // formatterDescription; nothing picks a fixed template). The selected
-  // scenario's card renders the live edited input; the other options render
-  // their own default inputs, so switching the dropdown re-renders that
-  // option's card from the same selected format.
+  // Only the SELECTED scenario gets a preview card — Movies selected shows
+  // the Movies preview, Series / Anime / Season pack likewise — and that card
+  // is rendered through the real engine with the editor's CURRENT templates:
+  // preset chip, hand edit, saved load or imported template all flow through
+  // unchanged (they only ever arrive here as formatterName /
+  // formatterDescription; nothing picks a fixed template). Switching the
+  // dropdown re-renders the newly selected scenario from the same format.
   function scenarioPreviewSamples(selectedInput) {
-    const activeId = selectedInput?.scenario || "movie";
-    return PREVIEW_SCENARIOS.map((scenario) => {
-      const input = scenario.id === activeId ? selectedInput : applyScenarioInput(scenario.id);
-      return buildScenarioSample(input, scenario.label);
-    });
+    const scenario = PREVIEW_SCENARIOS.find((s) => s.id === (selectedInput?.scenario || "movie")) || PREVIEW_SCENARIOS[0];
+    return [buildScenarioSample(selectedInput, scenario.label)];
   }
   async function runScenarioPreview(name, description, input) {
     // The endpoint fills stream.name/title through the REAL native builders,
@@ -1631,7 +1627,10 @@ function App() {
           h("div", { className: "tab-head" },
             h("div", null, h("h2", null, "Formatter"), h("p", { style: { whiteSpace: "nowrap" } }, "Pick a preset, tune its templates, save your own, and preview the result.")),
           ),
-          h("div", { className: "overview-grid" },
+          // Task 106: full-width like the other sections — the single-stack
+        // grid kept the formatter squeezed into the 1.2fr column with an
+        // empty 0.8fr column beside it (Editor + Preview looked narrow).
+        h("div", { className: "overview-grid", style: { gridTemplateColumns: "1fr" } },
             h("div", { className: "stack" },
               h("section", { className: "section" },
                 h("div", { className: "section-header" },
@@ -1717,8 +1716,23 @@ function App() {
                   templateLibraryMsg ? h("p", { style: { margin: "6px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, templateLibraryMsg) : null,
                 ) : null,
                 // ── Preview tab — scenario configuration, same-to-same with
-                // the reference page (no usenet scenario) ──
+                // the reference page (no usenet scenario). Task 106: the
+                // scenario selector sits on top and the format preview renders
+                // BELOW it (only the selected scenario's card), so switching
+                // options and reading the result is one glance away. ──
                 formatterUiTab === "preview" ? h("div", null,
+                  h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", justifyContent: "space-between", marginTop: "12px", padding: "10px", border: "1px solid var(--line)", borderRadius: "8px", background: "var(--surface-2)" } },
+                    h("div", { style: { display: "flex", alignItems: "center", gap: "8px", minWidth: 0 } },
+                      h("span", { style: { fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--subtle)" } }, "Scenario"),
+                      h("select", { value: previewInput.scenario, "aria-label": "Preview scenario", onChange: (e) => applyScenario(e.target.value), style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
+                        PREVIEW_SCENARIOS.map((scenario) => h("option", { key: scenario.id, value: scenario.id }, scenario.label)),
+                      ),
+                    ),
+                    h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
+                      h("button", { type: "button", className: `clear-button${onlyUsed ? " is-active" : ""}`, "aria-pressed": onlyUsed, onClick: () => setOnlyUsed((v) => !v), title: "Show only the fields this formatter reads" }, `Used only · ${usedFields.size}`),
+                      h("button", { type: "button", className: "clear-button", onClick: resetPreview, disabled: previewIsDefault, title: "Reset all preview inputs", style: { opacity: previewIsDefault ? 0.45 : 1 } }, "Reset"),
+                    ),
+                  ),
                   scenarioPreview != null && typeof scenarioPreview === "object" && scenarioPreview.ok && Array.isArray(scenarioPreview.samples) && scenarioPreview.samples.length
                     ? h("div", { className: "formatter-preview" },
                         scenarioPreview.samples.map((sample) =>
@@ -1734,19 +1748,7 @@ function App() {
                       )
                     : typeof scenarioPreview === "string"
                       ? h("p", { style: { margin: "10px 0 0", color: "var(--danger)", fontSize: "0.78rem" } }, scenarioPreview)
-                      : h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Rendering every scenario through the live engine with the selected format…"),
-                  h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", justifyContent: "space-between", marginTop: "12px", padding: "10px", border: "1px solid var(--line)", borderRadius: "8px", background: "var(--surface-2)" } },
-                    h("div", { style: { display: "flex", alignItems: "center", gap: "8px", minWidth: 0 } },
-                      h("span", { style: { fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--subtle)" } }, "Scenario"),
-                      h("select", { value: previewInput.scenario, "aria-label": "Preview scenario", onChange: (e) => applyScenario(e.target.value), style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
-                        PREVIEW_SCENARIOS.map((scenario) => h("option", { key: scenario.id, value: scenario.id }, scenario.label)),
-                      ),
-                    ),
-                    h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
-                      h("button", { type: "button", className: `clear-button${onlyUsed ? " is-active" : ""}`, "aria-pressed": onlyUsed, onClick: () => setOnlyUsed((v) => !v), title: "Show only the fields this formatter reads" }, `Used only · ${usedFields.size}`),
-                      h("button", { type: "button", className: "clear-button", onClick: resetPreview, disabled: previewIsDefault, title: "Reset all preview inputs", style: { opacity: previewIsDefault ? 0.45 : 1 } }, "Reset"),
-                    ),
-                  ),
+                      : h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Rendering the selected scenario through the live engine with the selected format…"),
                   h("div", { className: "segmented", style: { marginTop: "10px" }, role: "tablist", "aria-label": "Scenario fields" },
                     visiblePreviewTabs
                       .map(([tabId, label]) => h("button", { type: "button", key: tabId, role: "tab", "aria-selected": previewFieldTab === tabId, className: `segmented-btn${previewFieldTab === tabId ? " is-active" : ""}`, onClick: () => setPreviewFieldTab(tabId) }, label)),

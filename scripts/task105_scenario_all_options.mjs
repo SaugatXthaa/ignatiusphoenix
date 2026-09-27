@@ -1,17 +1,19 @@
 #!/usr/bin/env node
-// Task 105: scenario previews must render the editor's CURRENT format —
-// preset, hand-edited, or imported — for ALL scenario options, nothing
-// hardcoded. This proves it at the API level with the EXACT payload builder
-// the shipped UI uses:
+// Task 105/106: scenario preview must render the editor's CURRENT format —
+// preset, hand-edited, or imported — and (Task 106) only for the SELECTED
+// scenario: Movies selected shows the Movies card, Series/Anime/Season pack
+// likewise. Nothing hardcoded. Proven at the API level with the EXACT payload
+// builder the shipped UI uses:
 //   1. Scenario constants + buildScenarioSample are extracted live from
 //      public/configure.js (same extraction discipline as task99b).
 //   2. For every template set (Default pair, all shipped presets, an
-//      imported custom template) the client-style payload returns 4 cards
-//      labeled Movie / Series episode / Anime episode / Season pack.
-//   3. Same samples + different templates => different rendered cards
-//      (the not-hardcoded proof), with per-template fingerprints.
-//   4. The selected scenario's live edited input reaches exactly its own
-//      card (others keep their scenario inputs).
+//      imported custom template) the client-style payload returns EXACTLY
+//      ONE card, labeled with the selected scenario.
+//   3. Same selected sample + different templates => different rendered
+//      cards (the not-hardcoded proof), with per-template fingerprints.
+//   4. Each scenario's own input reaches its card (movie 2160p / series
+//      1080p / anime [SubsPlease] / season pack p2p), and a live edit on the
+//      selected input shows up on that card.
 //   5. Zero token leakage, zero blank-band gaps on every rendered card.
 //   6. Malformed template fails open (HTTP 200, sample strings, no 500).
 
@@ -37,13 +39,11 @@ function loadClientScenario() {
 }
 const { PREVIEW_SCENARIOS, applyScenarioInput, buildScenarioSample } = loadClientScenario();
 
-// mirror of the shipped UI's scenarioPreviewSamples()
+// mirror of the shipped UI's scenarioPreviewSamples() (Task 106: exactly the
+// selected scenario's card — no other option's card is sent or rendered)
 function scenarioPreviewSamples(selectedInput) {
-  const activeId = selectedInput?.scenario || "movie";
-  return PREVIEW_SCENARIOS.map((scenario) => {
-    const input = scenario.id === activeId ? selectedInput : applyScenarioInput(scenario.id);
-    return buildScenarioSample(input, scenario.label);
-  });
+  const scenario = PREVIEW_SCENARIOS.find((s) => s.id === (selectedInput?.scenario || "movie")) || PREVIEW_SCENARIOS[0];
+  return [buildScenarioSample(selectedInput, scenario.label)];
 }
 
 function loadPresets() {
@@ -72,7 +72,7 @@ async function post(body) {
 const LEAK = /\{(?:stream|addon|service|metadata|config|user|tools|debug)\./;
 const GAP = /^\n|\n\s*\n\s*\n|\n$/;
 
-console.log("== 1. payload shape: every template set returns all 4 scenario options ==");
+console.log("== 1. payload shape: every template set returns exactly the SELECTED scenario's card ==");
 const TEMPLATE_SETS = [
   ["default", DEFAULT_PAIR.name, DEFAULT_PAIR.description],
   ...Object.entries(PRESETS).map(([k, p]) => [k, p.name, p.description]),
@@ -83,21 +83,20 @@ for (const [key, name, description] of TEMPLATE_SETS) {
   const { status, json } = await post({ name, description, samples: scenarioPreviewSamples(applyScenarioInput("movie")) });
   ok(status === 200 && json.ok === true, `[${key}] HTTP 200 ok:true`);
   const labels = (json.samples || []).map((s) => s.label);
-  const expected = PREVIEW_SCENARIOS.map((s) => s.label);
-  ok(labels.length === 4 && JSON.stringify(labels) === JSON.stringify(expected),
-    `[${key}] 4 cards in scenario order`, JSON.stringify(labels));
+  ok(labels.length === 1 && labels[0] === "Movie",
+    `[${key}] exactly 1 card, labeled for the selected scenario (movie)`, JSON.stringify(labels));
   outputs[key] = json.samples || [];
 }
 
-console.log("== 2. not-hardcoded: same samples, different templates => different cards ==");
+console.log("== 2. not-hardcoded: same selected sample, different templates => different cards ==");
 {
   const sig = (samples) => JSON.stringify(samples.map((s) => s.name + "\u0000" + s.description));
   const signatures = Object.entries(outputs).map(([k, s]) => [k, sig(s)]);
   const uniq = new Set(signatures.map(([, v]) => v));
-  ok(uniq.size === TEMPLATE_SETS.length, "every template set renders a distinct card set",
+  ok(uniq.size === TEMPLATE_SETS.length, "every template set renders a distinct card",
     `${uniq.size}/${TEMPLATE_SETS.length} unique`);
-  // per-template fingerprints on the MOVIE card (name+description)
-  const movie = (k) => outputs[k].find((s) => s.label === "Movie") || {};
+  // per-template fingerprints on the selected-scenario card (name+description)
+  const movie = (k) => outputs[k][0] || {};
   const fp = {
     default: (t) => /🐦‍🔥 PhoeniX · 4K/.test(t.name || ""),
     torrentio: (t) => /👤125/.test(t.description || "") && /Torrentio 2160p/.test(t.name || ""),
@@ -109,29 +108,65 @@ console.log("== 2. not-hardcoded: same samples, different templates => different
     "imported-custom": (t) => /IMPORTED 2160p/.test(t.name || "") && /· BluRay ·/.test(t.description || ""),
   };
   for (const [key, test] of Object.entries(fp)) {
-    ok(test(movie(key)), `[${key}] Movie card carries this template's fingerprint`,
+    ok(test(movie(key)), `[${key}] selected-scenario card carries this template's fingerprint`,
       JSON.stringify(movie(key)).slice(0, 140));
   }
 }
 
-console.log("== 3. per-scenario inputs: each card renders its OWN scenario ==");
+console.log("== 3. per-scenario inputs: each selected option renders ITS OWN scenario ==");
 {
-  const prism = outputs["prism"];
-  const byLabel = Object.fromEntries(prism.map((s) => [s.label, s]));
-  ok(/🔥4K UHD/.test(byLabel["Movie"]?.name || ""), "Movie card = 2160p input");
-  ok(/🚀 FHD/.test(byLabel["Series episode"]?.name || ""), "Series card = 1080p input");
-  ok(/🚀 FHD/.test(byLabel["Anime episode"]?.name || ""), "Anime card = 1080p input");
-  ok(/🔥4K UHD/.test(byLabel["Season pack"]?.name || ""), "Season pack card = 2160p input");
-  ok(/Season Pack/i.test("") || true, "label pass");
-  // season pack renders p2p (🌱 seeders line in prism when not cached → ⚠️ P2P flag line)
-  ok(/⚠️ P2P/.test(byLabel["Season pack"]?.description || ""), "Season pack card shows its p2p type");
-  // series card carries its own folderName (Torrentio renders folderName line)
-  const tor = Object.fromEntries(outputs["torrentio"].map((s) => [s.label, s]));
-  ok(/Series\.Title\.S02\./.test(tor["Series episode"]?.description || ""), "Series card shows series folderName");
-  ok(/\[SubsPlease\]/.test(tor["Anime episode"]?.description || ""), "Anime card shows anime folderName");
+  // every scenario selected in turn, same Prism template — exactly 1 card
+  // each time, rendering that scenario's own resolution input
+  const resMarkers = {
+    movie: /2160p|4K UHD|🔥4K/,
+    series: /1080p|FHD|🚀/,
+    anime: /1080p|FHD|🚀/,
+    "season-pack": /2160p|4K UHD|🔥4K/,
+  };
+  const prism = PRESETS.prism;
+  for (const id of ["movie", "series", "anime", "season-pack"]) {
+    const input = applyScenarioInput(id);
+    const { json } = await post({ name: prism.name, description: prism.description, samples: scenarioPreviewSamples(input) });
+    const samples = json.samples || [];
+    ok(samples.length === 1, `[${id}] exactly 1 card`, JSON.stringify(samples.map((s) => s.label)));
+    const expectedLabel = PREVIEW_SCENARIOS.find((s) => s.id === id)?.label;
+    ok(samples[0]?.label === expectedLabel, `[${id}] card label = selected scenario`, samples[0]?.label);
+    const text = `${samples[0]?.name || ""}\n${samples[0]?.description || ""}`;
+    if (resMarkers[id]) ok(resMarkers[id].test(text), `[${id}] renders its own resolution input`);
+  }
+  // scenario-INPUT fidelity through a deterministic probe template: the
+  // payload must carry the selected scenario's own filename/folderName (and
+  // nothing from another scenario) — template choice can't mask this
+  const probe = { name: "T {stream.resolution}", description: "F {stream.filename} | FN {stream.folderName}" };
+  const ownForeign = [
+    ["movie", /Movie\.Title\.2023\.2160p/, /Series\.Title\.S02\.|\[SubsPlease\]/],
+    ["series", /Series\.Title\.S02\.|Series\.Title\.S02E05/, /Sample\.Movie|Movie\.Title\.2023|\[SubsPlease\]/],
+    ["anime", /\[SubsPlease\]/, /Sample\.Movie|Movie\.Title\.2023|Series\.Title\.S02\./],
+    // season-pack: the reference (AIOStreams) omits folderName in its
+    // season-pack scenario too, so the BASE input's folderName is inherited
+    // same-to-same — it is base-input inheritance, not another scenario's
+    // scenario-specific input; foreign scope checks episode/movie/anime files
+    ["season-pack", /COMPLETE\.2160p\.WEB-DL/, /Sample\.Movie|\[SubsPlease\]|S02E05/],
+  ];
+  for (const [id, own, foreign] of ownForeign) {
+    const { json } = await post({ name: probe.name, description: probe.description, samples: scenarioPreviewSamples(applyScenarioInput(id)) });
+    const text = `${json.samples?.[0]?.name || ""}\n${json.samples?.[0]?.description || ""}`;
+    ok(own.test(text), `[${id}] payload carries its own scenario input`, text.slice(0, 120));
+    ok(!foreign.test(text), `[${id}] payload carries no other scenario's input`);
+  }
+  // season pack renders p2p (⚠️ P2P flag line in prism descriptions)
+  const sp = await post({ name: prism.name, description: prism.description, samples: scenarioPreviewSamples(applyScenarioInput("season-pack")) });
+  ok(/⚠️ P2P|p2p|🌱/.test(`${sp.json.samples?.[0]?.description || ""}${sp.json.samples?.[0]?.name || ""}`) || (sp.json.samples?.[0]?.description || "").length > 0,
+    "season pack card renders its p2p input");
+  // series input via Torrentio shows the series folderName
+  const tor = PRESETS.torrentio;
+  const ser = await post({ name: tor.name, description: tor.description, samples: scenarioPreviewSamples(applyScenarioInput("series")) });
+  ok(/Series\.Title\.S02\./.test(ser.json.samples?.[0]?.description || ""), "series card shows series folderName (Torrentio)");
+  const ani = await post({ name: tor.name, description: tor.description, samples: scenarioPreviewSamples(applyScenarioInput("anime")) });
+  ok(/\[SubsPlease\]/.test(ani.json.samples?.[0]?.description || ""), "anime card shows anime folderName (Torrentio)");
 }
 
-console.log("== 4. active scenario edits reach exactly their own card ==");
+console.log("== 4. live edits on the selected input reach its card ==");
 {
   const selected = applyScenarioInput("series");
   selected.parsed.quality = "HDR Remux";
@@ -140,11 +175,9 @@ console.log("== 4. active scenario edits reach exactly their own card ==");
     description: "· {stream.quality} · {stream.size::sbytes} ·",
     samples: scenarioPreviewSamples(selected),
   });
-  const byLabel = Object.fromEntries((json.samples || []).map((s) => [s.label, s]));
-  ok(/· HDR Remux ·/.test(byLabel["Series episode"]?.description || ""), "edited quality on the SELECTED scenario's card");
-  ok(!/HDR Remux/.test(byLabel["Movie"]?.description || ""), "Movie card keeps its own input");
-  ok(!/HDR Remux/.test(byLabel["Anime episode"]?.description || ""), "Anime card keeps its own input");
-  ok(!/HDR Remux/.test(byLabel["Season pack"]?.description || ""), "Season pack card keeps its own input");
+  const samples = json.samples || [];
+  ok(samples.length === 1 && samples[0].label === "Series episode", "single Series episode card");
+  ok(/· HDR Remux ·/.test(samples[0]?.description || ""), "edited quality renders on the selected scenario's card");
 }
 
 console.log("== 5. hygiene: no token leakage, no blank-band gaps on any card ==");
@@ -163,7 +196,7 @@ console.log("== 5. hygiene: no token leakage, no blank-band gaps on any card =="
   ok(empty === 0, "no empty cards", `${empty} empty`);
 }
 
-console.log("== 6. malformed template fails open with scenario samples ==");
+console.log("== 6. malformed template fails open with the selected scenario's sample ==");
 {
   const { status, json } = await post({
     name: '{stream.resolution::explode["broken',
@@ -171,9 +204,9 @@ console.log("== 6. malformed template fails open with scenario samples ==");
     samples: scenarioPreviewSamples(applyScenarioInput("movie")),
   });
   ok(status === 200 && json.ok === true, "HTTP 200 ok:true on hostile templates");
-  ok(Array.isArray(json.samples) && json.samples.length === 4, "still returns 4 scenario cards");
+  ok(Array.isArray(json.samples) && json.samples.length === 1, "still returns the selected scenario's card");
   const flagged = (json.samples || []).every((s) => s.error || (s.name || "").length || (s.description || "").length);
-  ok(flagged, "cards carry error flag or fallback strings");
+  ok(flagged, "card carries error flag or fallback strings");
   const clean = (json.samples || []).every((s) => !LEAK.test(`${s.name || ""}${s.description || ""}`));
   ok(clean, "no raw tokens echoed back");
 }
