@@ -134,16 +134,24 @@ import { AllWish } from './AllWish.js';
 // castle — api.hlowb.com AES-CBC API: multi-language AUDIO tracks + external
 //   multi-language VTT subtitle files, direct HLS (ceiling FHD 1080p)
 import { Castle } from './Castle.js';
+// nxsha — nxsha.space multi-server aggregator (curl+got-scraping ladder,
+//   validated direct HLS/files up to 4K, OpenSubtitles multi-language subs)
+import { Nxsha } from './Nxsha.js';
 // purstream + dahmermovies4k REMOVED (Task 111, user keep-or-remove rule):
 //   prod-verified zero deliveries — purstream's API 403s Render's egress IP
 //   class on every search (zero cards on the real deployment); dahmermovies4k
 //   is double-gated (directory listing 403s Render egress AND file delivery
 //   CF-challenges datacenter IPs). Source+provider files deleted; registry,
 //   waves and UI all auto-sync via sourceRegistry.
-// nxsha — nxsha.space embed API (RE'd + playable from the sandbox) REMOVED
-//   in the same task: its Cloudflare edge 403s Render's egress IP class
-//   site-wide (rawfetch 403 in 40ms; Fetcher got-scraping ladder also
-//   failed) — zero deliveries on the real deployment, same purstream class.
+// nxsha — RE-ADDED Task 112 as a full multi-server aggregator (34 servers,
+//   16 web_support): curl → got-scraping → fetch transport ladder (the
+//   Task-111 removal was decided off a got-scraping/fetch-only probe — curl
+//   was never tried; curl passes the TLS-fingerprint gates that node's
+//   handshake fails, measured on the nitro CDN class), per-server curl
+//   sniff validation (no dead cards — the rive-citadel auth_key went
+//   sign-expired within a day, so nothing is hardcoded), direct HLS +
+//   direct-file cards up to 4K, OpenSubtitles multi-language subtitle
+//   files for all, anime [SUB]/[DUB]/multi-audio in-band.
 
 export { Source } from './Source.js';
 
@@ -306,6 +314,11 @@ export const createSources = (fetcher) => {
     // castle — multi-language audio + multi-language subtitle FILES,
     //   direct HLS; anime rides the TV path (TMDB)
     new Castle(fetcher),
+    // nxsha — multi-server aggregator (34 servers / 16 web_support): direct
+    //   HLS + direct-file cards up to 4K, per-server curl-sniff validation,
+    //   OpenSubtitles multi-language subtitle files on every card,
+    //   anime [SUB]/[DUB] (Task 112 re-add with curl+got-scraping ladder)
+    new Nxsha(fetcher),
     // antarctica REMOVED 2026-09 (user request) — source + provider deleted.
   ].filter(source => !disabledSources.includes(source.id));
 

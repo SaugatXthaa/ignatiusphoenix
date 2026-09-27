@@ -21,15 +21,18 @@ ok('NUVIO routed seed complete (36 legacy ids)', legacyNuvio.every(id => registr
 const legacyAnime = ['animeflix','anikoto','anikage','anibd','2dhive','anidoor','animegg','hianime','animekai','animesdigital','itachi','anikototv','animezey','animotvslash','allwish','animesuge','reanime','nikastream','anichan'];
 ok('anime-only seed complete (19 legacy ids)', legacyAnime.every(id => registry.isAnimeOnly(id)), `${registry.ANIME_ONLY_SOURCE_IDS.size} ids in set`);
 
-console.log('── 2. Task 111 removals: purstream + dahmermovies4k gone everywhere ──');
+console.log('── 2. Task 111 removals + Task 112 nxsha re-add: registry truth ──');
 const { createSources } = await import('/home/z/my-project/phoenix-analysis/src/source/index.js');
 const sources = createSources({});
-ok('68 sources boot (70 - purstream - dahmermovies4k - nxsha)', sources.length === 68, `got ${sources.length}`);
+ok('69 sources boot (70 - purstream - dahmermovies4k + nxsha re-added)', sources.length === 69, `got ${sources.length}`);
 ok('purstream absent from registry', !registry.isNuvioRouted('purstream'));
 ok('dahmermovies4k absent from registry', !registry.isNuvioRouted('dahmermovies4k'));
 ok('purstream gated hosts unregistered', !registry.isGatedSourceHost('a.111477.xyz'));
 ok('no purstream/dahmer instance in createSources', !sources.some(s => s.id === 'purstream' || s.id === 'dahmermovies4k'));
-ok('nxsha absent (CF edge-blocks Render egress — Task 111 keep-or-remove)', !registry.isNuvioRouted('nxsha') && !sources.some(s => s.id === 'nxsha'));
+ok('nxsha RE-ADDED (Task 112 multi-server aggregator, curl+got-scraping ladder)', registry.isNuvioRouted('nxsha') && sources.some(s => s.id === 'nxsha'));
+const nxshaSrc = sources.find(s => s.id === 'nxsha');
+ok("nxsha declares the user's coverage tags", nxshaSrc && JSON.stringify(nxshaSrc.tags) === JSON.stringify(['HLS', '4K', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime Sub+Dub']), JSON.stringify(nxshaSrc?.tags));
+ok('nxsha covers movies+series (anime rides TV)', nxshaSrc && nxshaSrc.contentTypes.includes('movie') && nxshaSrc.contentTypes.includes('series'));
 
 console.log('── 3. Task 110 survivor: castle still self-registered ──');
 ok('castle registered → Nuvio-routed', registry.isNuvioRouted('castle'));
@@ -61,7 +64,7 @@ const ordered = orderSourcesForRequest(sources, 'movie');
 const firstWaveIndex = (id) => ordered.findIndex(s => s.id === id);
 const wave2Probe = firstWaveIndex('vidzee');
 ok('castle scheduled in wave-0 block (before wave-2)', firstWaveIndex('castle') !== -1 && firstWaveIndex('castle') < wave2Probe, `index ${firstWaveIndex('castle')} < ${wave2Probe}`);
-ok('no nxsha wave-0 entry (removed)', firstWaveIndex('nxsha') === -1);
+ok('nxsha scheduled in wave-0 block (with castle)', firstWaveIndex('nxsha') !== -1 && firstWaveIndex('nxsha') < wave2Probe, `index ${firstWaveIndex('nxsha')} < ${wave2Probe}`);
 
 console.log('── 7. Saved label: count suffix removed (Task 109 contract) ──');
 import { readFileSync } from 'fs';
@@ -76,16 +79,16 @@ try {
   ok('/sources.json carries castle with instance tags', c && JSON.stringify(c.tags) === JSON.stringify(['HLS', 'Multi-Audio', 'Subtitles', '1080p']), JSON.stringify(c?.tags));
   ok('/sources.json has NO purstream row (deletion synced)', !src.some(s => s.id === 'purstream'));
   ok('/sources.json has NO dahmermovies4k row (deletion synced)', !src.some(s => s.id === 'dahmermovies4k'));
-  ok('/sources.json has NO nxsha row (deletion synced)', !src.some(s => s.id === 'nxsha'));
-  ok('/sources.json count = 68', src.length === 68, `got ${src.length}`);
+  ok('/sources.json carries the re-added nxsha row', src.some(s => s.id === 'nxsha'));
+  ok('/sources.json count = 69', src.length === 69, `got ${src.length}`);
   ok('contentTypes exposed (provider-order grouping)', c?.contentTypes?.includes('movie') && c?.contentTypes?.includes('series'));
 
   const st = await (await fetch(`${BASE}/status/data`)).json();
   const kinds = Object.fromEntries(st.sources.map(s => [s.id, s.kinds]));
-  ok('/status/data serves 68 rows', st.sources.length === 68, `got ${st.sources.length}`);
+  ok('/status/data serves 69 rows', st.sources.length === 69, `got ${st.sources.length}`);
   ok('status kinds: castle = Movies+Series', JSON.stringify(kinds.castle) === JSON.stringify(['Movies', 'Series']));
   ok('status has NO purstream row (deletion synced)', !(st.sources.some(s => s.id === 'purstream')));
-  ok('status has NO nxsha row (deletion synced)', !(st.sources.some(s => s.id === 'nxsha')));
+  ok('status carries the re-added nxsha row', (st.sources.some(s => s.id === 'nxsha')));
   ok('status kinds: anime-only legacy row keeps Anime kind', (kinds.animezey || []).includes('Anime'));
 } catch (e) {
   ok('live API reachable (BASE server)', false, e.message);
