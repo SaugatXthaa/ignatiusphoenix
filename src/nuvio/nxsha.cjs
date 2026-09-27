@@ -154,14 +154,27 @@ function gotScrapingFn() {
 // Mirror rungs — third-party fetchers whose egress nxsha.space does not
 // block (the API host IP-gates Render's ranges specifically; measured 403
 // CF-block page via /debug/rawfetch on the Task 112 prod deploy).
+// Task 116 re-probe (fresh Render IP 74.220.48.71, same gate): allorigins/
+// codetabs/corsproxy still relay the block page (their own datacenter egress
+// is gated too) and r.jina.ai now needs auth + blocks Render as well. The
+// ONLY live relay found: api.cors.lol delivered the real nxsha.space
+// homepage + API JSON — but with a tight per-IP quota (429 after a handful
+// of calls). So cors-lol leads the mirror list under a 15-min 429 cooldown;
+// the laggards stay behind it (they cost one fast 403 each).
+const MIRROR_429_COOLDOWN_MS = 15 * 60 * 1000;
+const _mirror429Until = new Map();
 function apiMirrors(url) {
   if (process.env.NXSHA_MIRRORS === 'off') return [];
   const e = encodeURIComponent(url);
-  return [
+  const now = Date.now();
+  const candidates = [
+    `https://api.cors.lol/?url=${e}`,
     `https://api.allorigins.win/raw?url=${e}`,
     `https://api.codetabs.com/v1/proxy?quest=${e}`,
     `https://api.corsproxy.io/?url=${e}`,
   ];
+  // skip relays that just rate-limited us (their quota window is minutes+)
+  return candidates.filter((u) => (_mirror429Until.get(u) || 0) <= now);
 }
 
 function warnOnce(msg) { console.warn(`[nxsha] ${msg}`); }
@@ -179,6 +192,7 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
     for (const murl of apiMirrors(url)) {
       try {
         const r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
+        if (r.status === 429) { _mirror429Until.set(murl, Date.now() + MIRROR_429_COOLDOWN_MS); warnOnce(`mirror 429 on ${path} — cooldown ${MIRROR_429_COOLDOWN_MS / 60000}min`); continue; }
         if (r.ok) {
           const body = await r.text();
           if (body && body.trim().startsWith('{')) return body;
@@ -223,6 +237,7 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
     for (const murl of apiMirrors(url)) {
       try {
         const r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
+        if (r.status === 429) { _mirror429Until.set(murl, Date.now() + MIRROR_429_COOLDOWN_MS); warnOnce(`mirror 429 on ${path} — cooldown ${MIRROR_429_COOLDOWN_MS / 60000}min`); continue; }
         if (r.ok) {
           const body = await r.text();
           if (body && body.trim().startsWith('{')) {

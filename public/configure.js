@@ -1215,6 +1215,26 @@ function App() {
     : hasMinSize ? `≥ ${parsedMinSizeGb} GB` : hasMaxSize ? `≤ ${parsedMaxSizeGb} GB` : "Any";
   const activeFilterCount = (hasMinSize ? 1 : 0) + (hasMaxSize ? 1 : 0);
 
+  // Task 116: live config fingerprint — mirrors the server's manifest
+  // description fingerprint (sha1 of the segment JSON, first 6 hex). Rendered
+  // in the install panel so the user can compare it with the Config # shown
+  // in their player's addon details and SEE whether the installed addon
+  // carries the current settings (the #1 "my format doesn't apply" cause is
+  // a stale install, since players never sync config from this page).
+  const [configFp, setConfigFp] = useState("");
+  const configFpInput = JSON.stringify(buildConfig());
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const buf = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(configFpInput));
+        const hex = [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+        if (alive) setConfigFp(hex.slice(0, 6));
+      } catch {}
+    })();
+    return () => { alive = false; };
+  }, [configFpInput]);
+
   function buildConfig() {
     const config = {};
     for (const provider of providers()) {
@@ -1608,6 +1628,7 @@ function App() {
               h("section", { className: "section" },
                 h("div", { className: "summary-title" }, h(Play, { size: 14 }), "Install PhoeniX"),
                 h("p", { className: status === "Configuration ready." ? "status-line" : "status-line is-warning", style: { marginTop: 0 } }, status),
+                canGenerate ? h("p", { style: { margin: "6px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, "Current config: ", h("strong", { style: { color: "var(--text)", fontFamily: "var(--mono, monospace)" } }, `#${configFp || "…"}`)) : null,
                 h("div", { className: "action-row" },
                   h("button", { className: "button primary", type: "button", disabled: !canGenerate, onClick: () => setInstallModalOpen(true) }, h(Play, { size: 17, fill: "currentColor" }), "Install PhoeniX"),
                   h("div", { style: { display: "flex", gap: "8px" } },
@@ -1617,6 +1638,8 @@ function App() {
                 ),
                 h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
                   "Your settings autosave in this browser and ride inside the install URL — reinstalling with a new selection replaces the old one."),
+                h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
+                  "Changed your format or any setting? Your player keeps the OLD addon until you re-install from the new URL — it never syncs from this page. After installing, open the addon's details in your player: the description ends with a Config # fingerprint (and “custom format on”) that matches this page's current state."),
               ),
               h("section", { className: "section" },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(SlidersHorizontal, { size: 14 }), "Quick stats")),

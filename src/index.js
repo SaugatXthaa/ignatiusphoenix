@@ -11,6 +11,7 @@ import { createExtractors, ExtractorRegistry } from './extractor/index.js';
 import { StreamResolver } from './utils/StreamResolver.js';
 import { ImdbId, TmdbId } from './utils/id.js';
 import { createRequire } from 'module';
+import { createHash } from 'crypto';
 // Task 49: shared subtitle module — used by the /debug/subs diagnostic.
 const { fetchUnifiedSubs } = createRequire(import.meta.url)('./utils/siteSubtitles.cjs');
 import { reanimeSegmentKey } from './utils/site-secrets.cjs';
@@ -140,11 +141,29 @@ app.get('/manifest.json', (req, res) => {
   ];
   res.setHeader('Content-Type', 'application/json');
   res.setHeader('Cache-Control', 'public, max-age=3600');
+  // Task 116: configured installs get a short config fingerprint in the
+  // description — the player's addon detail view shows it, so the user can
+  // VERIFY that the installed addon carries the current configure-UI state
+  // ("changed the format but Stremio shows the same cards" is almost always
+  // a stale install: the player keeps the OLD URL; settings ride INSIDE the
+  // install URL, they never sync from the web UI). Legacy installs (no
+  // segment) keep the exact static description byte-identical.
+  let description = 'Stream movies, series and anime in HD.';
+  if (manifestCfg.hasAny) {
+    const fp = createHash('sha1')
+      .update(JSON.stringify(req.rawConfig || {}))
+      .digest('hex').slice(0, 6);
+    const bits = [`Config #${fp}`];
+    if (manifestCfg.formatterName || manifestCfg.formatterDescription) bits.push('custom format on');
+    else bits.push('native format');
+    if (Array.isArray(manifestCfg.sourceIds) && manifestCfg.sourceIds.length) bits.push(`${manifestCfg.sourceIds.length} sources`);
+    description += ` · ${bits.join(' · ')}`;
+  }
   res.json({
     id: 'community.phoenix.addon',
     version: VERSION,
     name: ADDON_NAME,
-    description: 'Stream movies, series and anime in HD.',
+    description,
     logo: `${hostUrl}/public/logo.png?v=${VERSION}`,
     resources,
     types: ['movie', 'series'],
