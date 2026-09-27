@@ -147,11 +147,18 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
       } catch (e) { warnOnce(`mirror error on ${path}: ${String(e.message).slice(0, 100)}`); }
     }
   }
-  // 1) curl — passes TLS-fingerprint gates that node's handshake fails
+  // 1) curl — passes TLS-fingerprint gates that node's handshake fails.
+  // NXSHA_PROXY (or the standard HTTPS_PROXY/HTTPS_PROXY envs, which curl
+  // honors natively) routes the rung through an outbound proxy — the ONLY
+  // transport that can reach nxsha.space from an IP-class-blocked host:
+  // measured on the Task-112 prod deploy: curl 403 + got 403 + fetch 403
+  // (CF block page) + all 3 public mirrors also IP-blocked (they relayed
+  // the same 403 HTML). The zone allowlists residential/sandbox egress only.
+  const proxyArgs = process.env.NXSHA_PROXY ? ['-x', process.env.NXSHA_PROXY] : [];
   try {
-    const { status, text } = await fetchWithCurlStatus(url, { headers: shortUaHeaders, maxTimeSec: Math.ceil(timeoutMs / 1000) });
+    const { status, text } = await fetchWithCurlStatus(url, { headers: shortUaHeaders, maxTimeSec: Math.ceil(timeoutMs / 1000), extraArgs: proxyArgs });
     if (status === 200 && text) return text;
-    warnOnce(`curl ${status} on ${path}`);
+    warnOnce(`curl ${status} on ${path}${proxyArgs.length ? ' (via proxy)' : ''}`);
   } catch (e) { warnOnce(`curl error on ${path}: ${String(e.message).slice(0, 110)}`); }
   // 2) got-scraping — Chrome TLS impersonation
   const gs = gotScrapingFn();

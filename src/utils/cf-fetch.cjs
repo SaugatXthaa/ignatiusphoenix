@@ -39,10 +39,15 @@ const SHORT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
  * @param {boolean} [opts.head]     HEAD request
  * @param {string} [opts.userAgent] default SHORT_UA
  * @param {string} [opts.outFile]   write body to file instead of stdout
+ * @param {string[]} [opts.extraArgs] raw curl flags appended before the URL
+ *                                   (e.g. ['-x', 'http://proxy:8080'] for
+ *                                   NXSHA_PROXY outbound-proxy support —
+ *                                   Task 112). Nothing else may use this to
+ *                                   inject a second URL; callers are internal.
  * @returns {string[]} argv
  */
 function curlArgsFor(url, opts = {}) {
-  const { headers = {}, maxTimeSec = 30, head = false, userAgent = SHORT_UA, outFile } = opts;
+  const { headers = {}, maxTimeSec = 30, head = false, userAgent = SHORT_UA, outFile, extraArgs = [] } = opts;
   const args = ['-sL', '--max-time', String(maxTimeSec), '--compressed', '-H', `User-Agent: ${userAgent}`];
   for (const [k, v] of Object.entries(headers)) {
     if (String(k).toLowerCase() === 'user-agent') continue;
@@ -50,6 +55,7 @@ function curlArgsFor(url, opts = {}) {
   }
   if (head) args.push('-I');
   if (outFile) args.push('-o', outFile);
+  args.push(...extraArgs);
   args.push(url);
   return args;
 }

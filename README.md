@@ -103,7 +103,9 @@ Each provider returns "preview streams" — stream objects with `needsResolution
 | `HTTP_111477_BULK_BASE_URL` | `https://p.111477.xyz/bulk` | 111477 streaming CDN host |
 | `TMDB_API_KEY` | (none) | TMDB API key (optional — Cinemeta works without auth) |
 | `FLARESOLVERR_URL` | (none) | FlareSolverr base URL (e.g. `https://your-flare.onrender.com`) |
-| `ALL_PROXY` | (none) | SOCKS5/HTTPS proxy URL |
+| `ALL_PROXY` | (none) | SOCKS5/HTTPS proxy URL (honored natively by every curl-transport rung) |
+| `NXSHA_PROXY` | (none) | Per-source outbound proxy for NxSHA only (`http://user:pass@host:port`) — nxsha.space allowlists residential/sandbox egress and Cloudflare-blocks datacenter IP classes incl. Render's; without a proxy the source fails open (0 cards, other sources unaffected) and self-heals if Render's egress IP rotates to an unblocked class |
+| `NXSHA_MIRRORS` | `on` | Set `off` to disable NxSHA's public mirror rungs |
 | `ENABLE_HTTP_STREAM_LAZY_LOAD` | `true` | Return preview streams without validation |
 | `CINEMETA_CACHE_TTL_MS` | `3600000` | Cinemeta cache TTL (1 hour) |
 | `RESOLVE_CACHE_TTL_MS` | `900000` | Resolve cache TTL (15 min) |
