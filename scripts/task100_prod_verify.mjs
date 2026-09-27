@@ -33,7 +33,7 @@ let PRESETS = null;
   const keys = Object.keys(PRESETS).join(',');
   ok('7 authentic presets shipped', keys === 'torrentio,torbox,gdrive,lightgdrive,minimalisticgdrive,prism,tamtaro', keys);
   ok('presets usenet-free', !/usenet|nzb/i.test(Object.values(PRESETS).map(p => p.name + p.description).join('')));
-  ok('saved-library UI shipped (Export file / Import file)', js.includes('"Export file"') && js.includes('"Import file"') && js.includes('phoenix-formatter-templates'));
+  ok('saved-library UI shipped (per-format export + Import file)', js.includes('function exportTemplateFile(id) {') && js.includes('"Import file"') && js.includes('phoenix-formatter-templates'));
 }
 
 console.log('── prod real-stream formatter checks ──');

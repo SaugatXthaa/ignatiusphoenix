@@ -89,7 +89,7 @@ console.log("== 4. saved formats selectable + applying ==");
   ok(js.includes('const [activeTemplateId, setActiveTemplateId] = useState(null);'), "activeTemplateId tracks the applied format");
   ok(js.includes('role: "listbox", "aria-label": "Saved formats"'), "Saved list is a real listbox");
   ok(js.includes('"aria-selected": isActive'), "each entry exposes aria-selected");
-  ok(js.includes('preset-chip${isActive ? " is-active" : ""}'), "applied entry gets the active chip style");
+  ok(js.includes('fontWeight: isActive ? 700 : 500'), "applied entry gets the bold active label (Task 109 numbered rows)");
   ok(js.includes('isActive ? "1px solid var(--accent)" : "1px solid var(--line)"'), "applied entry gets the accent border");
   ok(js.includes('isActive ? "✓ " : ""'), "applied entry is marked with ✓");
   ok(js.includes('title: isActive ? "Applied — this format is active" : "Apply this format"'), "tooltips explain select = apply");
@@ -129,7 +129,7 @@ console.log("== 5. season pack folderName: own value, no base inheritance ==");
 }
 
 console.log("== 6. shipped asset references ==");
-ok(html.includes("configure.css?v=110") && html.includes("configure.js?v=110"), "configure.html serves v=110 assets");
+ok(html.includes("configure.css?v=112") && html.includes("configure.js?v=112"), "configure.html serves v=110 assets");
 
 console.log("== 7. live API: the season-pack card renders the pack folder, movie card unchanged ==");
 {

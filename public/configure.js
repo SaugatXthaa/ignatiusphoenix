@@ -43,6 +43,7 @@ const FilterIcon = (p) => _ic(["M22 3H2l8 9.46V19l4 2v-8.54L22 3z"], p);
 const Settings2 = (p) => _ic(["M20 7H4", "M20 12H4", "M20 17H4"], p);
 const Zap = (p) => _ic(["M13 2 3 14h9l-1 8 10-12h-9l1-8z"], p);
 const Bookmark = (p) => _ic(["m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"], p);
+const Download = (p) => _ic(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M7 10l5 5 5-5", "M12 15V3"], p);
 
 const ICON = "public/logo.png";
 const LS = {
@@ -681,7 +682,6 @@ function App() {
   // Task 100: saved-template library — unlimited entries in localStorage,
   // with file export/import so setups can move between browsers/devices.
   const [savedTemplates, setSavedTemplates] = useState([]);
-  const [templateLabel, setTemplateLabel] = useState("");
   const [templateLibraryMsg, setTemplateLibraryMsg] = useState("");
   const importFileRef = useRef(null);
   // Task 107: Save-beside-Export flow. Tapping Save in the Editor opens a
@@ -916,21 +916,30 @@ function App() {
     setSavedTemplates(list);
     try { localStorage.setItem(LS.savedTemplates, JSON.stringify(list)); } catch {}
   }
-  function saveCurrentTemplate() {
-    if (!formatterName.trim() && !formatterDescription.trim()) {
-      setTemplateLibraryMsg("Nothing to save — both templates are empty.");
-      return;
-    }
-    const entry = {
-      id: `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
-      label: templateLabel.trim() || `Template ${savedTemplates.length + 1}`,
-      name: formatterName, description: formatterDescription,
-      savedAt: new Date().toISOString(),
+  // Task 109: the Saved tab no longer carries its own inline save controls
+  // (the old label input + quick-save button are gone) — the ONE saving flow
+  // is the Save button beside Export JSON in the Editor, which opens the
+  // naming dialog. Export moved into each saved row (⤓ beside ✎), one file
+  // per format, so the old bulk-export button is gone too.
+  function exportTemplateFile(id) {
+    const entry = savedTemplates.find((t) => t.id === id);
+    if (!entry) return;
+    const payload = {
+      app: "PhoeniX", kind: "formatter-templates", version: 1,
+      exportedAt: new Date().toISOString(),
+      templates: [{ id: entry.id, label: entry.label, name: entry.name, description: entry.description, savedAt: entry.savedAt }],
     };
-    persistTemplates([...savedTemplates, entry]);
-    setActiveTemplateId(entry.id);
-    setTemplateLabel("");
-    setTemplateLibraryMsg(`Saved "${entry.label}" (${savedTemplates.length + 1} stored).`);
+    const safe = (entry.label || "format").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "format";
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `phoenix-format-${safe}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    setTemplateLibraryMsg(`Exported "${entry.label}" as a JSON file.`);
   }
   // Task 107: Save beside Export JSON — opens the naming dialog for the
   // CURRENT editor templates. One flow for saving: tap Save → name it →
@@ -941,7 +950,7 @@ function App() {
       return;
     }
     setRenameDialogId(null);
-    setSaveDialogName(templateLabel.trim());
+    setSaveDialogName("");
     setSaveDialogError("");
     setSaveDialogOpen(true);
   }
@@ -990,7 +999,6 @@ function App() {
     };
     persistTemplates([...savedTemplates, entry]);
     setActiveTemplateId(entry.id);
-    setTemplateLabel("");
     setSaveDialogOpen(false);
     setFormatterUiTab("saved");
     setTemplateLibraryMsg(`Saved "${label}" — applied and selected in your saved formats.`);
@@ -1021,23 +1029,6 @@ function App() {
     // A deleted format can no longer be the applied one.
     setActiveTemplateId((current) => (current === id ? null : current));
     setTemplateLibraryMsg(entry ? `Deleted "${entry.label ?? label}".` : "Template deleted.");
-  }
-  function exportTemplatesFile() {
-    const payload = {
-      app: "PhoeniX", kind: "formatter-templates", version: 1,
-      exportedAt: new Date().toISOString(),
-      templates: savedTemplates.map(({ id, label, name, description, savedAt }) => ({ id, label, name, description, savedAt })),
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "phoenix-formatter-templates.json";
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setTemplateLibraryMsg(`Exported ${savedTemplates.length} template${savedTemplates.length === 1 ? "" : "s"}.`);
   }
   function normalizeTemplateEntry(raw, index) {
     const name = typeof raw?.name === "string" ? raw.name : "";
@@ -1808,25 +1799,25 @@ function App() {
                 // the addon config (formatter_name/description ride the
                 // autosave + install URL). ──
                 formatterUiTab === "saved" ? h("div", null,
-                  h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Save as many formats as you like — there is no limit. Select one to apply it to your addon, and move them between devices with Export/Import file."),
-                  h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", marginTop: "10px" } },
-                    h("input", { value: templateLabel, onChange: (e) => setTemplateLabel(e.target.value), placeholder: "Name this template…", "aria-label": "Template name", style: { flex: "1 1 160px", minWidth: "140px", padding: "6px 10px", fontSize: "0.82rem" } }),
-                    h("button", { type: "button", className: "preset-chip", onClick: saveCurrentTemplate }, "Save current"),
-                    h("button", { type: "button", className: "clear-button", onClick: exportTemplatesFile, disabled: savedTemplates.length === 0, style: { opacity: savedTemplates.length === 0 ? 0.45 : 1 } }, "Export file"),
+                  h("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "8px", flexWrap: "wrap", marginTop: "12px" } },
+                    h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5, flex: "1 1 240px", minWidth: 0 } }, "Save as many formats as you like — there is no limit. Select one to apply it to your addon; each row can be renamed, exported to a file, or deleted."),
                     h("button", { type: "button", className: "clear-button", onClick: () => importFileRef.current?.click() }, "Import file"),
                     h("input", { ref: importFileRef, type: "file", accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", onChange: importTemplatesFile }),
                   ),
                   savedTemplates.length
-                    ? h("div", { className: "preset-bar", role: "listbox", "aria-label": "Saved formats", "aria-activedescendant": activeTemplateId || undefined },
+                    ? h("div", { role: "listbox", "aria-label": "Saved formats", "aria-activedescendant": activeTemplateId || undefined, style: { display: "grid", gap: "6px", marginTop: "10px" } },
                         savedTemplates.map((t, i) => {
                           const isActive = activeTemplateId === t.id;
-                          const miniBtn = { padding: "2px 6px", fontSize: "0.72rem" };
-                          return h("span", { key: t.id, role: "option", "aria-selected": isActive, "aria-label": `${t.label}${isActive ? " (applied)" : ""}`, style: { display: "inline-flex", alignItems: "center", gap: "4px", border: isActive ? "1px solid var(--accent)" : "1px solid var(--line)", borderRadius: "6px", padding: "2px 4px 2px 10px", background: isActive ? "var(--surface-3)" : "var(--surface-2)" } },
-                            h("button", { type: "button", className: `preset-chip${isActive ? " is-active" : ""}`, style: { padding: "2px 6px" }, title: isActive ? "Applied — this format is active" : "Apply this format", onClick: () => loadTemplate(t.id) }, isActive ? "✓ " : "", t.label),
-                            h("button", { type: "button", className: "clear-button", style: { ...miniBtn, opacity: i === 0 ? 0.35 : 1 }, disabled: i === 0, "aria-label": `Move ${t.label} left`, title: "Move left", onClick: () => moveTemplate(t.id, -1) }, "←"),
-                            h("button", { type: "button", className: "clear-button", style: { ...miniBtn, opacity: i === savedTemplates.length - 1 ? 0.35 : 1 }, disabled: i === savedTemplates.length - 1, "aria-label": `Move ${t.label} right`, title: "Move right", onClick: () => moveTemplate(t.id, 1) }, "→"),
-                            h("button", { type: "button", className: "clear-button", style: miniBtn, "aria-label": `Rename ${t.label}`, title: "Rename", onClick: () => openRenameDialog(t.id) }, "✎"),
-                            h("button", { type: "button", className: "clear-button", style: miniBtn, "aria-label": `Delete ${t.label}`, title: "Delete", onClick: () => deleteTemplate(t.id) }, "✕"),
+                          const rowBtn = { padding: "4px 10px", fontSize: "0.82rem" };
+                          return h("div", { key: t.id, role: "option", "aria-selected": isActive, "aria-label": `${t.label}${isActive ? " (applied)" : ""}`, style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", padding: "8px 12px", border: isActive ? "1px solid var(--accent)" : "1px solid var(--line)", borderRadius: "8px", background: isActive ? "var(--surface-3)" : "var(--surface-2)" } },
+                            h("button", { type: "button", title: isActive ? "Applied — this format is active" : "Apply this format", onClick: () => loadTemplate(t.id), style: { flex: "1 1 auto", minWidth: 0, textAlign: "left", background: "none", border: "none", padding: 0, color: "var(--text)", fontSize: "0.9rem", cursor: "pointer", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontWeight: isActive ? 700 : 500 } }, `${i + 1}. ${isActive ? "✓ " : ""}${t.label}`),
+                            h("span", { style: { display: "flex", gap: "4px", flexShrink: 0 } },
+                              h("button", { type: "button", className: "clear-button", style: { ...rowBtn, opacity: i === 0 ? 0.4 : 1 }, disabled: i === 0, "aria-label": `Move ${t.label} up`, title: "Move up", onClick: () => moveTemplate(t.id, -1) }, "↑"),
+                              h("button", { type: "button", className: "clear-button", style: { ...rowBtn, opacity: i === savedTemplates.length - 1 ? 0.4 : 1 }, disabled: i === savedTemplates.length - 1, "aria-label": `Move ${t.label} down`, title: "Move down", onClick: () => moveTemplate(t.id, 1) }, "↓"),
+                              h("button", { type: "button", className: "clear-button", style: rowBtn, "aria-label": `Rename ${t.label}`, title: "Rename", onClick: () => openRenameDialog(t.id) }, "✎"),
+                              h("button", { type: "button", className: "clear-button", style: rowBtn, "aria-label": `Export ${t.label}`, title: "Export this format as a JSON file", onClick: () => exportTemplateFile(t.id) }, h(Download, { size: 14 })),
+                              h("button", { type: "button", className: "clear-button", style: rowBtn, "aria-label": `Delete ${t.label}`, title: "Delete", onClick: () => deleteTemplate(t.id) }, "✕"),
+                            ),
                           );
                         }),
                       )

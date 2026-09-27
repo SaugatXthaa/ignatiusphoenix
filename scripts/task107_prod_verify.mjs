@@ -91,7 +91,7 @@ async function waitForV110() {
   console.log('== selectable saved formats ==');
   ok(js.includes('const [activeTemplateId, setActiveTemplateId] = useState(null);'), 'activeTemplateId state');
   ok(js.includes('role: "listbox", "aria-label": "Saved formats"'), 'Saved list is a listbox');
-  ok(js.includes('"aria-selected": isActive') && js.includes('preset-chip${isActive ? " is-active" : ""}'), 'aria-selected + active chip style');
+  ok(js.includes('"aria-selected": isActive') && js.includes('fontWeight: isActive ? 700 : 500'), 'aria-selected + bold active label (Task 109 numbered rows)');
   ok(js.includes('isActive ? "1px solid var(--accent)" : "1px solid var(--line)"'), 'accent border on the applied entry');
   ok(js.includes('isActive ? "✓ " : ""'), '✓ marker on the applied entry');
   ok((js.match(/setActiveTemplateId\(null\)/g) || []).length === 5, 'edits/preset/default/import clear the applied state');
