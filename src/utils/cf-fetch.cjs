@@ -83,4 +83,40 @@ async function fetchWithCurl(url, opts = {}) {
   });
 }
 
-module.exports = { SHORT_UA, curlArgsFor, fetchWithCurl };
+
+/**
+ * Task 110: status-aware curl fetch — same subprocess as fetchWithCurl but
+ * resolves { status, text } by appending curl's %{http_code} write-out.
+ * Needed by scraper fallback ladders that must distinguish a real response
+ * (200 JSON/HTML) from an upstream block page (403 challenge) WITHOUT
+ * guessing from the body shape.
+ *
+ * @param {string} url
+ * @param {object} [opts] same as fetchWithCurl
+ * @returns {Promise<{status: number, text: string, bytes: Buffer}>}
+ */
+function fetchWithCurlStatus(url, opts = {}) {
+  const { maxBufferMB = 50, timeoutMs, ...argOpts } = opts;
+  const maxTimeSec = argOpts.maxTimeSec || 30;
+  return new Promise((resolve, reject) => {
+    let body;
+    try {
+      body = execFileSync('curl', [...curlArgsFor(url, argOpts), '-w', '\n__CURL_STATUS__%{http_code}'], {
+        encoding: 'buffer',
+        maxBuffer: maxBufferMB * 1024 * 1024,
+        timeout: timeoutMs || maxTimeSec * 1000 + 15000,
+      });
+    } catch (e) {
+      return reject(new Error(`curl failed: ${(e.message || String(e)).slice(0, 120)}`));
+    }
+    const text = body.toString('utf8');
+    const m = text.match(/\n__CURL_STATUS__(\d{3})\s*$/);
+    if (!m) return reject(new Error('curl status tail missing'));
+    const status = parseInt(m[1], 10);
+    const payload = text.slice(0, text.length - m[0].length);
+    resolve({ status, text: payload, bytes: Buffer.from(payload, 'utf8') });
+  });
+}
+
+module.exports = { SHORT_UA, curlArgsFor, fetchWithCurl, fetchWithCurlStatus };
+

@@ -83,6 +83,57 @@ async function detectPurstreamEndpoint() {
   return _endpointPromise;
 }
 
+
+// ── Transport ladder (Task 110) ──────────────────────────────────────────────
+// PROD EVIDENCE: plain fetch 403s from Render's egress (api.purstream.club
+// serves the API 200 from the sandbox but 403s Render's IP class — CF
+// WAF/IP-rule). Ladder per guide §4.4: got-scraping (Chrome TLS + header
+// generator) → curl (different TLS fingerprint again) → plain fetch.
+// First NON-4xx response wins; the ladder is shared by every API call.
+let _got = null;
+async function loadGot() {
+  if (_got !== null) return _got;
+  try { const m = await import('got-scraping'); _got = m.gotScraping || m.default || m.got; }
+  catch { _got = false; }
+  return _got;
+}
+let _curlStatus = null;
+async function loadCurlStatus() {
+  if (_curlStatus !== null) return _curlStatus;
+  try { _curlStatus = require('../utils/cf-fetch.cjs').fetchWithCurlStatus; }
+  catch { _curlStatus = false; }
+  return _curlStatus;
+}
+
+const LADDER_TIMEOUT = 12000;
+
+async function fetchJsonSmart(url, referer) {
+  const headers = { 'User-Agent': UA, Accept: 'application/json' };
+  if (referer) headers.Referer = referer;
+  // 1. got-scraping — Chrome header generator + TLS
+  const gs = await loadGot();
+  if (gs) {
+    try {
+      const res = await gs(url, { headers, timeout: { request: LADDER_TIMEOUT }, throwHttpErrors: false, http2: false, retry: { limit: 0 } });
+      if (res.statusCode < 400) {
+        return { status: res.statusCode, json: (typeof res.body === 'string' ? JSON.parse(res.body) : res.body) };
+      }
+    } catch { /* fall through */ }
+  }
+  // 2. curl — second TLS fingerprint
+  const curlStatus = await loadCurlStatus();
+  if (curlStatus) {
+    try {
+      const r = await curlStatus(url, { headers, maxTimeSec: Math.ceil(LADDER_TIMEOUT / 1000) });
+      if (r.status < 400) return { status: r.status, json: JSON.parse(r.text) };
+    } catch { /* fall through */ }
+  }
+  // 3. plain fetch (sandbox-verified baseline)
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(LADDER_TIMEOUT) });
+  const json = await res.json();
+  return { status: res.status, json };
+}
+
 function headersFor(endpoint) {
   return { 'User-Agent': UA, Referer: endpoint.referer };
 }
@@ -132,11 +183,8 @@ function cleanTitle(s) {
 }
 
 async function searchPurstream(endpoint, query) {
-  const res = await fetch(`${endpoint.api}/search-bar/search/${encodeURIComponent(query).slice(0, 90)}`, {
-    headers: headersFor(endpoint), signal: AbortSignal.timeout(10000),
-  });
-  if (!res.ok) throw new Error(`search HTTP ${res.status}`);
-  const json = await res.json();
+  const { status, json } = await fetchJsonSmart(`${endpoint.api}/search-bar/search/${encodeURIComponent(query).slice(0, 90)}`, endpoint.referer);
+  if (status >= 400) throw new Error(`search HTTP ${status}`);
   const items = json?.data?.items?.movies?.items
     || json?.data?.items?.tv?.items
     || json?.data?.items?.animes?.items
@@ -167,16 +215,14 @@ async function findPurstreamId(endpoint, candidates, year) {
 }
 
 async function fetchMovieSources(endpoint, id) {
-  const res = await fetch(`${endpoint.api}/media/${id}/sheet`, { headers: headersFor(endpoint), signal: AbortSignal.timeout(12000) });
-  if (!res.ok) throw new Error(`sheet HTTP ${res.status}`);
-  const json = await res.json();
+  const { status, json } = await fetchJsonSmart(`${endpoint.api}/media/${id}/sheet`, endpoint.referer);
+  if (status >= 400) throw new Error(`sheet HTTP ${status}`);
   return json?.data?.items?.urls || [];
 }
 
 async function fetchEpisodeSources(endpoint, id, season, episode) {
-  const res = await fetch(`${endpoint.api}/stream/${id}/episode?season=${season || 1}&episode=${episode || 1}`, { headers: headersFor(endpoint), signal: AbortSignal.timeout(12000) });
-  if (!res.ok) throw new Error(`episode HTTP ${res.status}`);
-  const json = await res.json();
+  const { status, json } = await fetchJsonSmart(`${endpoint.api}/stream/${id}/episode?season=${season || 1}&episode=${episode || 1}`, endpoint.referer);
+  if (status >= 400) throw new Error(`episode HTTP ${status}`);
   return json?.data?.items?.sources || [];
 }
 

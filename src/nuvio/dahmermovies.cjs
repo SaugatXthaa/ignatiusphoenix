@@ -94,15 +94,52 @@ function fileSizeLabel(text) {
 }
 
 // ── listing fetch ────────────────────────────────────────────────────────────
+
+// ── Transport ladder (Task 110) ──────────────────────────────────────────────
+// PROD EVIDENCE: a.111477.xyz answers its directory 200 from the sandbox but
+// 403s Render's egress IP class (CF IP-rule). Ladder per guide §4.4:
+// got-scraping (Chrome TLS + header generator) → curl → plain fetch.
+let _got = null;
+async function loadGot() {
+  if (_got !== null) return _got;
+  try { const m = await import('got-scraping'); _got = m.gotScraping || m.default || m.got; }
+  catch { _got = false; }
+  return _got;
+}
+let _curlStatus = null;
+async function loadCurlStatus() {
+  if (_curlStatus !== null) return _curlStatus;
+  try { _curlStatus = require('../utils/cf-fetch.cjs').fetchWithCurlStatus; }
+  catch { _curlStatus = false; }
+  return _curlStatus;
+}
+
+async function fetchTextSmart(url, headers) {
+  const timeout = 12000;
+  const gs = await loadGot();
+  if (gs) {
+    try {
+      const res = await gs(url, { headers, timeout: { request: timeout }, throwHttpErrors: false, http2: false, retry: { limit: 0 } });
+      if (res.statusCode < 400) return { status: res.statusCode, text: res.body };
+    } catch { /* fall through */ }
+  }
+  const curlStatus = await loadCurlStatus();
+  if (curlStatus) {
+    try {
+      const r = await curlStatus(url, { headers, maxTimeSec: Math.ceil(timeout / 1000) });
+      if (r.status < 400) return { status: r.status, text: r.text };
+    } catch { /* fall through */ }
+  }
+  const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
+  return { status: res.status, text: await res.text() };
+}
+
 async function fetchDirectory(path, refererPath) {
   const url = `${DAHMER_BASE}${path}`;
   try {
-    const res = await fetch(url, {
-      headers: { 'User-Agent': LISTING_UA, ...(refererPath ? { Referer: `${DAHMER_BASE}${refererPath}` } : {}) },
-      signal: AbortSignal.timeout(12000),
-    });
-    if (!res.ok) { console.log(`[dahmermovies4k] listing ${path} → HTTP ${res.status}`); return null; }
-    return { html: await res.text(), baseUrl: url };
+    const { status, text } = await fetchTextSmart(url, { 'User-Agent': LISTING_UA, ...(refererPath ? { Referer: `${DAHMER_BASE}${refererPath}` } : {}) });
+    if (status >= 400) { console.log(`[dahmermovies4k] listing ${path} → HTTP ${status}`); return null; }
+    return { html: text, baseUrl: url };
   } catch (e) {
     // Task 110: always-on — Render egress diagnostics (IP-gate class)
     console.log(`[dahmermovies4k] listing ${path} failed: ${e.message}`);
