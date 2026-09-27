@@ -61,9 +61,20 @@ console.log("== 3. naming dialog: tap Save → name it → saved + applied ==");
   ok(js.includes('autoFocus: true, value: saveDialogName'), "name input autofocused and bound to the dialog state");
   ok(js.includes('if (e.key === "Enter") { e.preventDefault(); confirmSaveDialog(); }'), "Enter confirms the dialog");
   ok(js.includes('if (e.key === "Escape") setSaveDialogOpen(false);'), "Escape cancels the dialog");
-  ok(js.includes('onClick: confirmSaveDialog }, "Save format")'), "Save format button wires confirmSaveDialog");
+  ok(js.includes('onClick: confirmSaveDialog }, renameDialogId ? "Rename" : "Save format")'), "Save/Rename button wires confirmSaveDialog (Task 108: same dialog doubles as rename)");
   ok(js.includes('setSaveDialogError("Give this format a name first.");'), "empty name is rejected with a visible error");
   ok(js.includes('placeholder: "e.g. My Torrentio look"'), "placeholder suggests a name");
+  // Task 108: rename + reorder wiring on the saved-format chips
+  ok(js.includes("function openRenameDialog(id) {"), "openRenameDialog exists");
+  ok(js.includes("function moveTemplate(id, dir) {"), "moveTemplate exists");
+  ok(js.includes('renameDialogId ? "Rename this format" : "Save this format"'), "dialog title switches save↔rename");
+  ok(js.includes('"aria-label": `Rename ${t.label}`'), "rename button wired per saved chip");
+  ok(js.includes("onClick: () => moveTemplate(t.id, -1)"), "move-left button wired");
+  ok(js.includes("onClick: () => moveTemplate(t.id, 1)"), "move-right button wired");
+  ok(js.includes("disabled: i === 0"), "move-left disabled on the first entry");
+  ok(js.includes("disabled: i === savedTemplates.length - 1"), "move-right disabled on the last entry");
+  ok(js.includes("persistTemplates(savedTemplates.map((t) => (t.id === renameDialogId ? { ...t, label } : t)))"), "rename persists through persistTemplates");
+  ok(js.includes("[list[index], list[target]] = [list[target], list[index]];"), "reorder swaps adjacent entries in place");
   // confirmSaveDialog body: persists, marks active, closes, lands on Saved
   const fnStart = js.indexOf("function confirmSaveDialog() {");
   const fnBody = js.slice(fnStart, js.indexOf("\n  }", fnStart));

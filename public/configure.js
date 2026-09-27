@@ -694,6 +694,9 @@ function App() {
   const [saveDialogError, setSaveDialogError] = useState("");
   const [activeTemplateId, setActiveTemplateId] = useState(null);
   const saveDialogInputRef = useRef(null);
+  // Task 108: the SAME naming dialog doubles as Rename — when renameDialogId
+  // is set, confirm renames that saved format instead of saving a new one.
+  const [renameDialogId, setRenameDialogId] = useState(null);
   // Task 101: formatter sub-tabs + scenario-driven preview (AIOStreams-style).
   // Task 103: one previewInput object (reference PreviewInput shape) + the
   // "Used only" filter. Versioned localStorage restore (bump → fresh defaults).
@@ -937,15 +940,47 @@ function App() {
       setTemplateLibraryMsg("Nothing to save — both templates are empty.");
       return;
     }
+    setRenameDialogId(null);
     setSaveDialogName(templateLabel.trim());
     setSaveDialogError("");
     setSaveDialogOpen(true);
+  }
+  // Task 108: rename a saved format in place — same dialog, prefilled with
+  // the entry's current name; the templates themselves are untouched.
+  function openRenameDialog(id) {
+    const entry = savedTemplates.find((t) => t.id === id);
+    if (!entry) return;
+    setRenameDialogId(id);
+    setSaveDialogName(entry.label);
+    setSaveDialogError("");
+    setSaveDialogOpen(true);
+  }
+  // Task 108: reorder saved formats — moves an entry one slot left/right
+  // (the Saved list renders in array order). Ids and the applied selection
+  // are untouched, so an applied format stays applied after a move.
+  function moveTemplate(id, dir) {
+    const index = savedTemplates.findIndex((t) => t.id === id);
+    const target = index + dir;
+    if (index < 0 || target < 0 || target >= savedTemplates.length) return;
+    const list = [...savedTemplates];
+    [list[index], list[target]] = [list[target], list[index]];
+    persistTemplates(list);
   }
   function confirmSaveDialog() {
     const label = saveDialogName.trim();
     if (!label) {
       setSaveDialogError("Give this format a name first.");
       saveDialogInputRef.current?.focus();
+      return;
+    }
+    if (renameDialogId) {
+      const entry = savedTemplates.find((t) => t.id === renameDialogId);
+      if (entry) {
+        persistTemplates(savedTemplates.map((t) => (t.id === renameDialogId ? { ...t, label } : t)));
+        setTemplateLibraryMsg(`Renamed "${entry.label}" to "${label}".`);
+      }
+      setRenameDialogId(null);
+      setSaveDialogOpen(false);
       return;
     }
     const entry = {
@@ -1783,11 +1818,15 @@ function App() {
                   ),
                   savedTemplates.length
                     ? h("div", { className: "preset-bar", role: "listbox", "aria-label": "Saved formats", "aria-activedescendant": activeTemplateId || undefined },
-                        savedTemplates.map((t) => {
+                        savedTemplates.map((t, i) => {
                           const isActive = activeTemplateId === t.id;
-                          return h("span", { key: t.id, role: "option", "aria-selected": isActive, style: { display: "inline-flex", alignItems: "center", gap: "4px", border: isActive ? "1px solid var(--accent)" : "1px solid var(--line)", borderRadius: "6px", padding: "2px 4px 2px 10px", background: isActive ? "var(--surface-3)" : "var(--surface-2)" } },
+                          const miniBtn = { padding: "2px 6px", fontSize: "0.72rem" };
+                          return h("span", { key: t.id, role: "option", "aria-selected": isActive, "aria-label": `${t.label}${isActive ? " (applied)" : ""}`, style: { display: "inline-flex", alignItems: "center", gap: "4px", border: isActive ? "1px solid var(--accent)" : "1px solid var(--line)", borderRadius: "6px", padding: "2px 4px 2px 10px", background: isActive ? "var(--surface-3)" : "var(--surface-2)" } },
                             h("button", { type: "button", className: `preset-chip${isActive ? " is-active" : ""}`, style: { padding: "2px 6px" }, title: isActive ? "Applied — this format is active" : "Apply this format", onClick: () => loadTemplate(t.id) }, isActive ? "✓ " : "", t.label),
-                            h("button", { type: "button", className: "clear-button", style: { padding: "2px 6px", fontSize: "0.72rem" }, "aria-label": `Delete ${t.label}`, title: "Delete", onClick: () => deleteTemplate(t.id) }, "✕"),
+                            h("button", { type: "button", className: "clear-button", style: { ...miniBtn, opacity: i === 0 ? 0.35 : 1 }, disabled: i === 0, "aria-label": `Move ${t.label} left`, title: "Move left", onClick: () => moveTemplate(t.id, -1) }, "←"),
+                            h("button", { type: "button", className: "clear-button", style: { ...miniBtn, opacity: i === savedTemplates.length - 1 ? 0.35 : 1 }, disabled: i === savedTemplates.length - 1, "aria-label": `Move ${t.label} right`, title: "Move right", onClick: () => moveTemplate(t.id, 1) }, "→"),
+                            h("button", { type: "button", className: "clear-button", style: miniBtn, "aria-label": `Rename ${t.label}`, title: "Rename", onClick: () => openRenameDialog(t.id) }, "✎"),
+                            h("button", { type: "button", className: "clear-button", style: miniBtn, "aria-label": `Delete ${t.label}`, title: "Delete", onClick: () => deleteTemplate(t.id) }, "✕"),
                           );
                         }),
                       )
@@ -2084,20 +2123,24 @@ function App() {
         // Task 107: Save beside Export JSON opens this naming dialog. The
         // confirmed format is stored in the saved library, applied to the
         // editor + addon config, and shown selected in the Saved tab.
+        // Task 108: the same dialog doubles as Rename when opened from a
+        // saved chip's ✎ button (title, copy and confirm label switch).
         saveDialogOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setSaveDialogOpen(false); } },
           h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "save-modal-title", style: { maxWidth: "440px" } },
             h("div", { className: "install-modal-header" },
-              h("h2", { id: "save-modal-title", className: "install-modal-title" }, "Save this format"),
+              h("h2", { id: "save-modal-title", className: "install-modal-title" }, renameDialogId ? "Rename this format" : "Save this format"),
               h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setSaveDialogOpen(false) }, "Cancel"),
             ),
             h("div", { className: "install-modal-state" },
-              h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, "Name your custom formatter — it will be saved to your Saved formats and applied to your addon."),
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, renameDialogId
+                ? "Give this saved format a new name — its templates stay exactly as they are."
+                : "Name your custom formatter — it will be saved to your Saved formats and applied to your addon."),
               h("input", { ref: saveDialogInputRef, autoFocus: true, value: saveDialogName, onChange: (e) => { setSaveDialogName(e.target.value); setSaveDialogError(""); }, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmSaveDialog(); } if (e.key === "Escape") setSaveDialogOpen(false); }, placeholder: "e.g. My Torrentio look", "aria-label": "Format name", style: inputModalStyle }),
               saveDialogError ? h("p", { style: { margin: "8px 0 0", color: "var(--danger)", fontSize: "0.8rem" } }, saveDialogError) : null,
             ),
             h("div", { className: "install-modal-actions" },
               h("button", { className: "button", type: "button", onClick: () => setSaveDialogOpen(false) }, "Cancel"),
-              h("button", { className: "button primary", type: "button", onClick: confirmSaveDialog }, "Save format"),
+              h("button", { className: "button primary", type: "button", onClick: confirmSaveDialog }, renameDialogId ? "Rename" : "Save format"),
             ),
           ),
         ) : null,

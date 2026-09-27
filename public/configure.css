@@ -56,6 +56,16 @@
         background: var(--bg);
       }
 
+      /* Task 108: nothing may ever pan the page sideways. On iPhone the
+         Formatter tab slid 137px (Playback 6px) because a tab-head subtitle
+         line measured ~511px against a 358px viewport — sections looked cut
+         off and "too narrow" next to Filtering. Root causes are fixed in
+         .tab-head; this is the hard guard. `clip` (unlike `hidden`) does not
+         create a scroll container, so sticky/positioned children keep working. */
+      html, body {
+        overflow-x: clip;
+      }
+
       button,
       input {
         font: inherit;
@@ -1559,8 +1569,12 @@
          Filtering and both breathe on large monitors. */
       .content { flex: 1; padding: 28px 24px 28px; max-width: 1680px; width: 100%; margin: 0 auto; }
       .tab-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
+      /* Task 108: the title cell must be allowed to shrink — without
+         min-width:0 the subtitle's 60ch cap (~511px) widened the cell past
+         narrow viewports and panned the whole page sideways. */
+      .tab-head > div:first-child { min-width: 0; max-width: 100%; }
       .tab-head h2 { margin: 0; font-size: 1.35rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1; }
-      .tab-head p { margin: 6px 0 0; color: var(--muted); font-size: 0.88rem; line-height: 1.5; max-width: 60ch; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .tab-head p { margin: 6px 0 0; color: var(--muted); font-size: 0.88rem; line-height: 1.5; max-width: min(60ch, 100%); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .tab-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
       .kpi-grid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-bottom: 16px; }
       .kpi-card { padding: 14px 16px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); display: grid; gap: 6px; }

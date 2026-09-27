@@ -2074,7 +2074,17 @@ function previewNumber(value) {
 function previewCodes(value) {
   if (!Array.isArray(value)) return [];
   return value
-    .map((c) => previewString(c, 12).toLowerCase())
+    .map((c) => {
+      // Task 108: the UI's buildScenarioSample sends subtitle tracks as
+      // objects ({ lang: 'en' }) while legacy/built-in samples send plain
+      // strings. Stringifying the object produced "[object Object]", which
+      // the regex below discarded — so {stream.subtitles},
+      // {stream.subtitleEmojis}, {stream.uSmallSubtitleCodes} & friends were
+      // permanently empty in previews no matter what the user typed into
+      // "Subtitle languages". Unwrap both shapes.
+      if (c && typeof c === 'object') c = c.lang ?? c.code ?? c.id ?? '';
+      return previewString(c, 12).toLowerCase();
+    })
     .filter((c) => c && /^[a-z][a-z-]{1,11}$/.test(c))
     .slice(0, 8);
 }
