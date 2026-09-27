@@ -111,15 +111,48 @@ function gotScrapingFn() {
   return _gotScraping;
 }
 
-async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS } = {}) {
+// Mirror rungs — third-party fetchers whose egress nxsha.space does not
+// block (the API host IP-gates Render's ranges specifically; measured 403
+// CF-block page via /debug/rawfetch on the Task 112 prod deploy).
+function apiMirrors(url) {
+  if (process.env.NXSHA_MIRRORS === 'off') return [];
+  const e = encodeURIComponent(url);
+  return [
+    `https://api.allorigins.win/raw?url=${e}`,
+    `https://api.codetabs.com/v1/proxy?quest=${e}`,
+    `https://api.corsproxy.io/?url=${e}`,
+  ];
+}
+
+function warnOnce(msg) { console.warn(`[nxsha] ${msg}`); }
+
+// Latch: once the direct rungs all fail and a mirror succeeds, flip to
+// mirrors-first for the rest of the process — saves ~3 wasted rungs × N
+// calls on IP-gated deployments (Render) and keeps the deadline budget.
+let mirrorMode = false;
+
+async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirrors = true } = {}) {
   const hh = { 'User-Agent': UA, Referer: `${BASE}/`, Accept: 'application/json,text/html,*/*', ...headers };
   const shortUaHeaders = { ...hh, 'User-Agent': SHORT_UA };
+  const path = new URL(url).pathname;
+  if (mirrorMode && allowMirrors) {
+    for (const murl of apiMirrors(url)) {
+      try {
+        const r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
+        if (r.ok) {
+          const body = await r.text();
+          if (body && body.trim().startsWith('{')) return body;
+          warnOnce(`mirror non-JSON on ${path}`);
+        } else warnOnce(`mirror ${r.status} on ${path}`);
+      } catch (e) { warnOnce(`mirror error on ${path}: ${String(e.message).slice(0, 100)}`); }
+    }
+  }
   // 1) curl — passes TLS-fingerprint gates that node's handshake fails
   try {
     const { status, text } = await fetchWithCurlStatus(url, { headers: shortUaHeaders, maxTimeSec: Math.ceil(timeoutMs / 1000) });
     if (status === 200 && text) return text;
-    log(`curl ${status} on ${new URL(url).pathname}`);
-  } catch (e) { log(`curl error: ${String(e.message).slice(0, 90)}`); }
+    warnOnce(`curl ${status} on ${path}`);
+  } catch (e) { warnOnce(`curl error on ${path}: ${String(e.message).slice(0, 110)}`); }
   // 2) got-scraping — Chrome TLS impersonation
   const gs = gotScrapingFn();
   if (gs) {
@@ -129,13 +162,32 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS } = {}) {
         timeout: { request: timeoutMs }, retry: { limit: 0 }, followRedirect: true,
       });
       if (r.statusCode === 200 && r.body) return typeof r.body === 'string' ? r.body : r.body.toString();
-      log(`got-scraping ${r.statusCode} on ${new URL(url).pathname}`);
-    } catch (e) { log(`got-scraping error: ${String(e.message).slice(0, 90)}`); }
+      warnOnce(`got-scraping ${r.statusCode} on ${path}`);
+    } catch (e) { warnOnce(`got-scraping error on ${path}: ${String(e.message).slice(0, 110)}`); }
   }
   // 3) plain fetch
-  const r = await fetch(url, { headers: hh, signal: AbortSignal.timeout(timeoutMs) });
-  if (!r.ok) throw new Error(`HTTP ${r.status} on ${new URL(url).pathname}`);
-  return r.text();
+  try {
+    const r = await fetch(url, { headers: hh, signal: AbortSignal.timeout(timeoutMs) });
+    if (r.ok) return r.text();
+    warnOnce(`fetch ${r.status} on ${path}`);
+  } catch (e) { warnOnce(`fetch error on ${path}: ${String(e.message).slice(0, 110)}`); }
+  // 4) mirrors — raw-body third-party proxies (their egress is not IP-gated)
+  if (allowMirrors) {
+    for (const murl of apiMirrors(url)) {
+      try {
+        const r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
+        if (r.ok) {
+          const body = await r.text();
+          if (body && body.trim().startsWith('{')) {
+            if (!mirrorMode) { mirrorMode = true; warnOnce(`direct egress blocked for ${BASE} — latched to mirror transports`); }
+            return body;
+          }
+          warnOnce(`mirror non-JSON on ${path}`);
+        } else warnOnce(`mirror ${r.status} on ${path}`);
+      } catch (e) { warnOnce(`mirror error on ${path}: ${String(e.message).slice(0, 100)}`); }
+    }
+  }
+  throw new Error(`all transports failed on ${path}`);
 }
 
 async function apiGet(path, queryObj) {
