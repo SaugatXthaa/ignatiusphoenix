@@ -107,11 +107,26 @@ async function loadCurlStatus() {
 
 const LADDER_TIMEOUT = 12000;
 
+
+// Strike circuit: upstream IP-gates (CF WAF) can't be solved by transports.
+// After 3 consecutive ladder failures skip got-scraping/curl for 10 minutes
+// (bounds wave-0 slot cost; a single success resets immediately → self-heals).
+let _gateStrikes = 0;
+let _gateUntil = 0;
+const GATE_STRIKES = 3;
+const GATE_COOLDOWN_MS = 10 * 60 * 1000;
+function ladderEnabled() { return Date.now() >= _gateUntil; }
+function noteLadderFailure() {
+  if (++_gateStrikes >= GATE_STRIKES) { _gateUntil = Date.now() + GATE_COOLDOWN_MS; _gateStrikes = 0; }
+}
+function noteLadderSuccess() { _gateStrikes = 0; _gateUntil = 0; }
+
 async function fetchJsonSmart(url, referer) {
   const headers = { 'User-Agent': UA, Accept: 'application/json' };
   if (referer) headers.Referer = referer;
+  const useLadder = ladderEnabled();
   // 1. got-scraping — Chrome header generator + TLS
-  const gs = await loadGot();
+  const gs = useLadder ? await loadGot() : null;
   if (gs) {
     try {
       const res = await gs(url, { headers, timeout: { request: LADDER_TIMEOUT }, throwHttpErrors: false, http2: false, retry: { limit: 0 } });
@@ -130,7 +145,9 @@ async function fetchJsonSmart(url, referer) {
   }
   // 3. plain fetch (sandbox-verified baseline)
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(LADDER_TIMEOUT) });
-  const json = await res.json();
+  let json = null;
+  try { json = await res.json(); noteLadderSuccess(); }
+  catch { noteLadderFailure(); throw new Error(`purstream API returned non-JSON (status ${res.status}) — egress-gated class`); }
   return { status: res.status, json };
 }
 

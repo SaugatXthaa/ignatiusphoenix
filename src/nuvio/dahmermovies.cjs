@@ -114,9 +114,23 @@ async function loadCurlStatus() {
   return _curlStatus;
 }
 
+
+// Strike circuit: upstream IP-gates (CF WAF) can't be solved by transports.
+// After 3 consecutive ladder failures skip got-scraping/curl for 10 minutes
+// (bounds wave-0 slot cost; a single success resets immediately → self-heals).
+let _gateStrikes = 0;
+let _gateUntil = 0;
+const GATE_STRIKES = 3;
+const GATE_COOLDOWN_MS = 10 * 60 * 1000;
+function ladderEnabled() { return Date.now() >= _gateUntil; }
+function noteLadderFailure() {
+  if (++_gateStrikes >= GATE_STRIKES) { _gateUntil = Date.now() + GATE_COOLDOWN_MS; _gateStrikes = 0; }
+}
+function noteLadderSuccess() { _gateStrikes = 0; _gateUntil = 0; }
+
 async function fetchTextSmart(url, headers) {
   const timeout = 12000;
-  const gs = await loadGot();
+  const gs = ladderEnabled() ? await loadGot() : null;
   if (gs) {
     try {
       const res = await gs(url, { headers, timeout: { request: timeout }, throwHttpErrors: false, http2: false, retry: { limit: 0 } });
@@ -131,7 +145,9 @@ async function fetchTextSmart(url, headers) {
     } catch { /* fall through */ }
   }
   const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
-  return { status: res.status, text: await res.text() };
+  const text = await res.text();
+  if (res.status < 400) noteLadderSuccess(); else noteLadderFailure();
+  return { status: res.status, text };
 }
 
 async function fetchDirectory(path, refererPath) {
