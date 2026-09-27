@@ -73,12 +73,16 @@ export class Nxsha extends Source {
 
     let streams;
     try {
+      // Task 113: budgets raised to cover the bounded hubcloud resolution
+      // phase (deadline 26s inside the scraper; retry-if-empty only fires
+      // below maxTotalMs/2 = 14.5s, so an empty full-deadline round never
+      // pays a second attempt).
       streams = await Promise.race([
         withRetryOnEmpty(
           () => mod.getStreams(descriptor, isTv ? 'tv' : 'movie', tmdbId.season || null, tmdbId.episode || null),
-          { maxTotalMs: 24000, tag: 'nxsha' },
+          { maxTotalMs: 29000, tag: 'nxsha' },
         ),
-        new Promise(r => setTimeout(() => r(null), 26000)),
+        new Promise(r => setTimeout(() => r(null), 31000)),
       ]);
     } catch (e) {
       console.error(`[nxsha] getStreams error: ${e?.message || e}`);

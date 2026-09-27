@@ -29,10 +29,21 @@
 //     • proven direct-file proxies     → direct play (streamflix's
 //       *.workers.dev file relay answers 200 video/x-matroska, 1.5 GB
 //       verified; moviesdrive's googleusercontent answers 206 MKV)
-//   Skipped: isEmbed player pages, DASH (.mpd — not Stremio direct-play),
-//   and page-wrapper hosts (HubCloud/HubDrive/HubCdn/pixeldrain/linkmove/
-//   /xbm relays) — those are the dedicated sources' job, shipping them raw
-//   would be dead cards.
+//     • SIGNED R2 OBJECT STORAGE       → direct play (Task 113: hdhub4u's
+//       *.r2.cloudflarestorage.com pre-signed URLs answer 206
+//       application/octet-stream with MKV/EBML magic — direct 4K files,
+//       no resolver needed)
+//     • HUBCLOUD DRIVE PAGES           → resolved then direct play
+//       (Task 113: hubcloud.*/drive/<id> sources — the 4K 33.8 GB BluRay
+//       class — resolve through the shared hub_extractor to
+//       video-downloads.googleusercontent.com URLs that answer 200
+//       video/mkv; each resolved URL is curl-sniffed before shipping)
+//   Skipped (measured dead/flaky, honestly dropped — no dead cards):
+//     isEmbed player pages, DASH (.mpd), pixel.hubcloud.*/?id= pages
+//     (single-use tokens: 200 → 400 → 500 on consecutive fetches),
+//     hubcdn.wiki/file ("No URL found" error page), pixeldrain files
+//     404ing upstream, linkmove.mbaccess.site (NXDOMAIN), /xbm and ?url=
+//     relays (427/HTML).
 //
 // VALIDATION (no dead cards): media hosts drift fast (rive-citadel went
 //   200→"Sign expired" within one day; vidking's 4K path CF-challenges
@@ -60,6 +71,9 @@ const dns = require('dns').promises;
 const crypto = require('crypto');
 const CryptoJS = require('crypto-js');
 const { fetchWithCurlStatus, SHORT_UA } = require('../utils/cf-fetch.cjs');
+// Task 113: hubcloud drive-page resolver (shared with hdhub4u/moviesdrive
+// sources — got-scraping + curl + fetch internal ladder, 5-min resolve cache)
+const { resolveDownloadUrl } = require('./hub_extractor.cjs');
 
 const BASE = process.env.NXSHA_BASE || 'https://nxsha.space';
 // Player AES key (extracted verbatim from the embed bundle chunk
@@ -68,12 +82,28 @@ const BASE = process.env.NXSHA_BASE || 'https://nxsha.space';
 const AES_KEY = process.env.NXSHA_AES_KEY || String.fromCharCode(83, 56, 120, 33, 74, 107, 52, 90, 80, 49, 117, 71, 56, 36, 109, 121);
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const TIMEOUT_MS = Number(process.env.NXSHA_TIMEOUT_MS || 9000);
-const SERVER_PARALLELISM = 11;
-const VALIDATE_TTL_MS = 10 * 60 * 1000;
+const SERVER_PARALLELISM = 17; // 34 servers → 2 waves; wrapper-class servers sit LAST in API order and were deadline-starved at 11
+const ALIVE_TTL_MS = 10 * 60 * 1000;
+const DEAD_TTL_MS = 90 * 1000; // dead verdicts re-sniff after 90s — upstream sign-expiry (rive family) is URL-level and must not poison the host for 10 min
+const VALIDATE_TTL_MS = ALIVE_TTL_MS; // legacy name used by the validator
 const CARDS_PER_SERVER_CAP = 6;
 const TOTAL_CARD_CAP = 60;
 const SUB_CAP = 40;
-const GLOBAL_DEADLINE_MS = Number(process.env.NXSHA_DEADLINE_MS || 22000);
+const GLOBAL_DEADLINE_MS = Number(process.env.NXSHA_DEADLINE_MS || 30000);
+// Task 113 — hubcloud drive-page resolution budget ("make it work for all"):
+// wrapper sources are the ONLY streams some servers offer (the 4K BluRay
+// class), so they get a bounded resolution phase inside the global deadline.
+// hubcloud.ist multi-hop resolves measure 5-15s live, so per-URL budget is
+// 12s; anything the request deadline couldn't resolve keeps resolving in a
+// fire-and-forget background warmer and lands in resolvedCache — the next
+// /stream round (Stremio re-polls on open/retry) ships those cards instantly.
+const WRAPPER_RESOLVE_RE = /^https?:\/\/hubcloud\.[a-z]+\/drive\//i;
+const RESOLVE_CONCURRENCY = 5;
+const RESOLVE_PER_URL_MS = Number(process.env.NXSHA_RESOLVE_MS || 12000);
+const RESOLVE_TOTAL_CAP = 8;
+const RESOLVE_GUARD_MS = 3000; // stop resolving once this close to the deadline
+const RESOLVED_CACHE_TTL_MS = 5 * 60 * 1000; // matches hub_extractor's own cache
+const WARM_PER_URL_MS = 20000;
 
 function log(...a) { if (process.env.DEBUG_SCRAPERS) console.log('[nxsha]', ...a); }
 
@@ -246,6 +276,9 @@ function parseLabel(label, url = '') {
 // ─── Source classification ───────────────────────────────────────────────────
 const MEDIA_EXT = /\.(m3u8|mp4|mkv|webm|avi|mov|ts|m4v)(\?|$)/i;
 const WRAPPER_HOST = /hubcloud|hubcdn|gdflix|pixeldrain|drive\./i;
+// Pre-signed R2 object-storage files (hdhub4u class): verified 206
+// application/octet-stream + MKV/EBML magic, Range-honoring (Task 113).
+const R2_SIGNED_RE = /^https?:\/\/[^/]+\.r2\.cloudflarestorage\.com\//i;
 // Proven direct-file relays: streamflix's workers.dev file proxy answers
 // 200 video/x-matroska (1.5 GB verified) — keep; /xbm and ?url= page relays
 // (bkl.itsnitrox.tech, noxtv, valhallastream) answered 427/HTML → skip.
@@ -254,6 +287,7 @@ function classify(url) {
   if (/\.mpd(\?|$)/i.test(u)) return 'dash';
   if (/\.m3u8(\?|$)/i.test(u)) return 'hls';
   if (/\.(mp4|mkv|webm|avi|mov|ts|m4v)(\?|$)/i.test(u)) return 'file';
+  if (R2_SIGNED_RE.test(u)) return 'file'; // signed direct file (206 MKV verified)
   if (/video-downloads\.googleusercontent\.com/i.test(u)) return 'file'; // 206 video/x-matroska verified
   if (/\.workers\.dev\//i.test(u) && !/\?(url|id)=/i.test(u)) return 'file';
   if (/\.workers\.dev\//i.test(u) && /\?url=.*\.(mp4|mkv)/i.test(u)) return 'file'; // direct-file relay
@@ -266,55 +300,180 @@ function classify(url) {
 // ─── Host liveness (DNS + per-host validation cache, in-flight deduped) ─────
 const hostState = new Map(); // host → { verdict: 'alive'|'dead', ts }
 const hostInflight = new Map(); // host → Promise<boolean> (concurrent sniffs)
+// Task 113 — wrapper URL → fully-shaped resolved card { card, ts } filled by
+// the in-request pool AND the background warmer; 5-min TTL (gdrive signed
+// URLs live for hours; re-resolving on expiry keeps honesty).
+const resolvedCache = new Map();
+
+function cachedResolvedCard(url) {
+  const hit = resolvedCache.get(url);
+  if (!hit) return null;
+  if (Date.now() - hit.ts > RESOLVED_CACHE_TTL_MS) { resolvedCache.delete(url); return null; }
+  return hit.card;
+}
+
+function buildResolvedCard(job, direct) {
+  const { height, lang, isMulti } = parseLabel(job.st?.label || '', direct);
+  const sizeM = String(job.st?.label || '').match(/(\d+(?:\.\d+)?)\s*(GB|MB|GiB|MiB)/i);
+  const sizeTxt = sizeM ? `${sizeM[1]} ${sizeM[2].replace(/GiB/i, 'GB').replace(/MiB/i, 'MB')}` : '';
+  const titleBits = [job.serverName];
+  if (lang && lang !== 'Multi') titleBits.push(lang);
+  if (height) titleBits.push(height >= 2160 ? '4K' : `${height}p`);
+  if (sizeTxt) titleBits.push(sizeTxt);
+  return {
+    url: direct,
+    quality: height ? `${height}p` : 'Auto',
+    title: titleBits.join(' · '),
+    name: lang || 'HubCloud',
+    headers: {},
+    size: sizeTxt || undefined,
+    _height: height || 0,
+    _lang: lang,
+    _isDub: false,
+    _isMulti: isMulti,
+    _server: job.serverName,
+    _resolved: true,
+  };
+}
+
+// Fire-and-forget warmer — resolves whatever the request deadline could not,
+// uncapped by the request, storing into resolvedCache for the next round.
+function warmWrapperResolutions(jobs) {
+  if (!jobs.length) return;
+  let idx = 0;
+  async function warmWorker() {
+    while (idx < jobs.length) {
+      const job = jobs[idx++];
+      try {
+        const direct = await Promise.race([
+          Promise.resolve(resolveDownloadUrl(job.url)),
+          new Promise((_, rej) => setTimeout(() => rej(new Error('warm timeout')), WARM_PER_URL_MS)),
+        ]);
+        if (direct && typeof direct === 'string' && /^https?:\/\//.test(direct) && (await sniffPlayable(direct))) {
+          resolvedCache.set(job.url, { card: buildResolvedCard(job, direct), ts: Date.now() });
+          log(`warmed ${job.serverName}: ${String(direct).slice(0, 60)}…`);
+        }
+      } catch { /* warmer is best-effort */ }
+    }
+  }
+  Promise.all(Array.from({ length: Math.min(RESOLVE_CONCURRENCY, jobs.length) }, warmWorker))
+    .catch(() => { });
+}
 
 async function dnsAlive(host) {
   const st = hostState.get(host);
-  if (st && st.verdict === 'dead' && Date.now() - st.ts < VALIDATE_TTL_MS) return false;
+  if (st && st.verdict === 'dead' && Date.now() - st.ts < DEAD_TTL_MS) return false;
   if (st && st.verdict === 'alive') return true;
   try { await dns.lookup(host); hostState.set(host, { verdict: 'alive', ts: Date.now() }); return true; }
   catch { log(`dns dead: ${host}`); hostState.set(host, { verdict: 'dead', ts: Date.now() }); return false; }
 }
 
-// curl sniff: HLS → body must start with #EXTM3U; file → 200/206 + video ct/magic
-async function sniffPlayable(url) {
-  const { execFileSync } = require('child_process');
-  try {
-    const out = execFileSync('curl', ['-sS', '-o', '-', '-w', '\n__CURL_STATUS__%{http_code}|%{content_type}', '--max-time', '8', '-L', '--compressed', '-r', '0-262143', '-A', SHORT_UA, '-H', `Referer: ${BASE}/`, url], {
-      encoding: 'buffer', timeout: 12000, maxBuffer: 64 * 1024 * 1024,
+// curl sniff: HLS → body must start with #EXTM3U; file → 200/206 + video ct/magic.
+// Task 113 v2: spawn-based with a 256 KiB size-watch kill — googleusercontent-
+// class hosts IGNORE the Range header and previously streamed >64 MB inside the
+// sniff window (blew execFileSync maxBuffer → every resolved card silently
+// died). Cert-expired media CDNs get ONE insecure retry (curl exit 60).
+function curlSniff(url, { insecure = false } = {}) {
+  const { spawn } = require('child_process');
+  const os = require('os');
+  const fspath = require('path');
+  const fs = require('fs');
+  return new Promise((resolve) => {
+    const tmp = fspath.join(os.tmpdir(), `nxsha_sniff_${process.pid}_${Math.random().toString(36).slice(2, 8)}.bin`);
+    let child;
+    try {
+      child = spawn('curl', ['-sS', '-o', tmp, '-w', '%{http_code}|%{content_type}', '--max-time', '8', '-L', '--compressed', '-r', '0-262143', '-A', SHORT_UA, '-H', `Referer: ${BASE}/`, ...(insecure ? ['-k'] : []), url]);
+    } catch { resolve(null); return; }
+    let wout = '';
+    let iv = null;
+    child.stdout.on('data', d => { wout += d.toString(); });
+    child.on('error', () => { if (iv) clearInterval(iv); resolve(null); });
+    // Range-ignoring hosts can stream GBs in the 8s window — kill curl once
+    // the temp file holds 256 KiB (magic bytes are already in).
+    iv = setInterval(() => {
+      try { if (fs.statSync(tmp).size > 262144) child.kill('SIGKILL'); } catch { }
+    }, 100);
+    child.on('close', (code) => {
+      if (iv) clearInterval(iv);
+      let status = 0, ct = '';
+      const m = wout.match(/^(\d{3})\|(.*)$/);
+      if (m) { status = parseInt(m[1], 10); ct = m[2]; }
+      let body = Buffer.alloc(0);
+      try {
+        const fd = fs.openSync(tmp, 'r');
+        const buf = Buffer.alloc(262144);
+        const n = fs.readSync(fd, buf, 0, 262144, 0);
+        fs.closeSync(fd);
+        body = buf.subarray(0, n);
+      } catch { }
+      try { fs.unlinkSync(tmp); } catch { }
+      resolve({ status, ct, body, code, size: body.length });
     });
-    const text = out.toString('utf8');
-    const m = text.match(/\n__CURL_STATUS__(\d{3})\|([^\n]*)$/);
-    const status = m ? parseInt(m[1], 10) : 0;
-    const ct = m ? m[2] : '';
-    const body = m ? Buffer.from(text.slice(0, text.length - m[0].length), 'utf8') : Buffer.alloc(0);
-    if (status !== 200 && status !== 206) return false;
-    if (/\.m3u8(\?|$)/i.test(url)) return body.slice(0, 7).toString() === '#EXTM3U';
-    if (/video|octet-stream|matroska|mp2t|force-download/i.test(ct)) return true;
-    if (body.length > 11 && body.slice(4, 8).toString() === 'ftyp') return true;
-    if (body.length > 4 && body[0] === 0x1a && body[1] === 0x45) return true; // EBML/MKV
-    return false;
-  } catch (e) { log(`sniff error ${new URL(url).host}: ${String(e.message).slice(0, 80)}`); return false; }
+  });
 }
 
-async function validateServer(sources) {
-  const first = sources.find(s => s && typeof s.url === 'string' && /^https?:\/\//.test(s.url));
-  if (!first) return false;
-  let host;
-  try { host = new URL(first.url).host; } catch { return false; }
-  const st = hostState.get(host);
-  if (st && st.verdict === 'alive' && Date.now() - st.ts < VALIDATE_TTL_MS) return true;
-  if (st && st.verdict === 'dead' && Date.now() - st.ts < VALIDATE_TTL_MS) return false;
-  if (!(await dnsAlive(host))) return false;
-  // in-flight dedupe — several servers share one CDN host (wts.itsnitrox.tech
-  // fronts nitro/bdxs/primevids/vidking; img1.*.com fronts the rive family)
-  let inflight = hostInflight.get(host);
-  if (!inflight) {
-    inflight = sniffPlayable(first.url)
-      .then(ok => { hostState.set(host, { verdict: ok ? 'alive' : 'dead', ts: Date.now() }); log(`validate ${host}: ${ok ? 'ALIVE' : 'dead'}`); hostInflight.delete(host); return ok; })
-      .catch(() => { hostInflight.delete(host); return false; });
-    hostInflight.set(host, inflight);
+function bodyIsVideo(url, ct, body, size) {
+  if (/\.m3u8(\?|$)/i.test(url)) return body.slice(0, 7).toString() === '#EXTM3U';
+  if (/video|octet-stream|matroska|mp2t|force-download/i.test(ct)) return true;
+  // server ignored Range and streamed ≥256 KiB of binary content — real media
+  // (HTML/JSON/XML responses start with < { [ and are excluded). NOTE: the
+  // size-watch read caps at exactly 262144, so the boundary is >= (off-by-one
+  // here silently killed every resolved googleusercontent card in r1).
+  if (size >= 262144 && body.length > 0 && body[0] !== 0x3c && body[0] !== 0x7b && body[0] !== 0x5b) return true;
+  if (body.length > 11 && body.slice(4, 8).toString() === 'ftyp') return true;
+  if (body.length > 4 && body[0] === 0x1a && body[1] === 0x45) return true; // EBML/MKV
+  return false;
+}
+
+async function sniffPlayable(url) {
+  let r = await curlSniff(url);
+  if (r && r.code === 60) { // SSL cert problem — one insecure retry
+    r = await curlSniff(url, { insecure: true });
+    if (r && r.status === 200 && bodyIsVideo(url, r.ct, r.body, r.size)) { log(`insecure-TLS alive: ${(() => { try { return new URL(url).host; } catch { return '?'; } })()}`); return true; }
+    return false;
   }
-  return inflight;
+  if (!r) return false;
+  if (r.status === 200 || r.status === 206) return bodyIsVideo(url, r.ct, r.body, r.size);
+  // size-watch SIGKILL loses the -w string (status 0) — judge by the body
+  // (the kill fires only after >256 KiB of real transfer, so HTML/JSON error
+  // pages can never reach this branch with a video verdict)
+  if (r.status === 0) return bodyIsVideo(url, '', r.body, r.size);
+  return false;
+}
+
+async function validateServer(sources, deadline = Infinity) {
+  // Task 113: sample up to 3 candidate URLs (distinct hosts first) — some
+  // servers list a flaky page wrapper FIRST and a direct file second
+  // (k4khdhub: pixel page + R2 workers.dev); first-URL-only validation
+  // wrongly killed the whole batch. Deadline-checked between candidates:
+  // an unbounded validation tail used to run up to 12s past the workers
+  // phase and starve the wrapper-resolution window entirely.
+  const candidates = sources
+    .filter(s => s && typeof s.url === 'string' && /^https?:\/\//.test(s.url))
+    .slice(0, 3);
+  if (!candidates.length) return false;
+  for (const cand of candidates) {
+    if (Date.now() > deadline - 8000) return false;
+    let host;
+    try { host = new URL(cand.url).host; } catch { continue; }
+    const st = hostState.get(host);
+    if (st && st.verdict === 'alive' && Date.now() - st.ts < ALIVE_TTL_MS) return true;
+    if (st && st.verdict === 'dead' && Date.now() - st.ts < DEAD_TTL_MS) continue;
+    if (!(await dnsAlive(host))) continue;
+    // in-flight dedupe — several servers share one CDN host (wts.itsnitrox.tech
+    // fronts nitro/bdxs/primevids/vidking; img1.*.com fronts the rive family)
+    let inflight = hostInflight.get(host);
+    if (!inflight) {
+      inflight = Promise.race([
+        sniffPlayable(cand.url),
+        new Promise(res => setTimeout(() => res(false), Math.max(1500, Math.min(9000, deadline - Date.now() - 1000)))),
+      ]).then(ok => { hostState.set(host, { verdict: ok ? 'alive' : 'dead', ts: Date.now() }); log(`validate ${host}: ${ok ? 'ALIVE' : 'dead'}`); hostInflight.delete(host); return ok; })
+        .catch(() => { hostInflight.delete(host); return false; });
+      hostInflight.set(host, inflight);
+    }
+    if (await inflight) return true;
+  }
+  return false;
 }
 
 // ─── OpenSubtitles language names ────────────────────────────────────────────
@@ -406,7 +565,7 @@ async function getStreams(descriptor, type = 'movie', season = null, episode = n
         if (sources.length) {
           const batch = { server: s, sources };
           perServer.set(scraper, batch);
-          validations.push(validateServer(sources).then(ok => ({ b: batch, ok })));
+          validations.push(validateServer(sources, deadline).then(ok => ({ b: batch, ok })));
         }
       } catch (e) { log(`sources[${scraper}]: ${e.message}`); }
     }
@@ -415,8 +574,80 @@ async function getStreams(descriptor, type = 'movie', season = null, episode = n
 
   // 4) build cards from validated batches (validation ran pipelined above)
   const cards = [];
-  const validated = await Promise.all(validations);
 
+  // Task 113 — collect hubcloud drive-page wrappers from ALL fetched batches
+  // (including servers whose direct sources failed validation: wrapper-only
+  // servers like the 4K BluRay class resolve to fresh direct URLs that get
+  // their own curl sniff — the wrapper-page sniff verdict must not gate them).
+  const wrapperJobs = [];
+  const resolveSeen = new Set();
+  for (const [, b] of perServer) {
+    const serverName = b.server?.name || b.server?.scraper || 'NxSHA';
+    for (const st of b.sources) {
+      const url = typeof st?.url === 'string' ? st.url : '';
+      if (!/^https?:\/\//.test(url) || resolveSeen.has(url)) continue;
+      if (classify(url) === 'wrapper' && WRAPPER_RESOLVE_RE.test(url)) {
+        resolveSeen.add(url);
+        wrapperJobs.push({ serverName, st, url });
+      }
+    }
+  }
+  if (wrapperJobs.length) log(`wrapper jobs: ${wrapperJobs.length} (hubcloud drive class)`);
+
+  const perByServer = new Map();
+
+  // Task 113: OVERLAP the wrapper-resolution phase with the validation tail —
+  // running them sequentially blew the deadline on slow-sniff rounds and
+  // starved the 4K resolved cards entirely (measured: 23.3s round, 0 resolved).
+  const validatedP = Promise.all(validations);
+
+  const resolvedP = (async () => {
+    const resolvedCards = [];
+    const finalSeen = new Set();
+    const settledJobUrls = new Set();
+    if (wrapperJobs.length) {
+      // 5a) warmed hits are instant (background warmer from a previous round)
+      const pending = [];
+      for (const job of wrapperJobs.slice(0, RESOLVE_TOTAL_CAP)) {
+        const hit = cachedResolvedCard(job.url);
+        if (hit && !finalSeen.has(hit.url)) { finalSeen.add(hit.url); settledJobUrls.add(job.url); resolvedCards.push(hit); log(`cache-hit ${job.serverName}`); }
+        else pending.push(job);
+      }
+      // 5b) in-request pool for the rest
+      if (pending.length && Date.now() < deadline - RESOLVE_GUARD_MS) {
+        let ridx = 0;
+        async function resolveWorker() {
+          while (ridx < pending.length && Date.now() < deadline - RESOLVE_GUARD_MS) {
+            const job = pending[ridx++];
+            try {
+              const resolveBudget = Math.max(1500, Math.min(RESOLVE_PER_URL_MS, deadline - RESOLVE_GUARD_MS - Date.now()));
+              const direct = await Promise.race([
+                Promise.resolve(resolveDownloadUrl(job.url)),
+                new Promise((_, rej) => setTimeout(() => rej(new Error('resolve timeout')), resolveBudget)),
+              ]);
+              if (!direct || typeof direct !== 'string' || !/^https?:\/\//.test(direct) || finalSeen.has(direct)) continue;
+              const sniffBudget = Math.max(1000, Math.min(5000, deadline - 800 - Date.now()));
+              if (!(await Promise.race([sniffPlayable(direct), new Promise(res => setTimeout(() => res(false), sniffBudget))]))) { log(`resolved sniff dead: ${job.serverName} …${String(job.url).slice(-16)}`); continue; }
+              finalSeen.add(direct);
+              settledJobUrls.add(job.url);
+              const card = buildResolvedCard(job, direct);
+              resolvedCache.set(job.url, { card, ts: Date.now() });
+              resolvedCards.push(card);
+              log(`resolved ${job.serverName}: ${card._height || '?'}p ${card.size || ''}`);
+            } catch (e) { log(`resolve ${job.serverName}: ${e.message}`); }
+          }
+        }
+        await Promise.all(Array.from({ length: Math.max(1, Math.min(RESOLVE_CONCURRENCY, pending.length)) }, resolveWorker));
+      }
+      // 5c) whatever is still missing keeps resolving in the background for
+      // the NEXT round (warmer never rejects into the request path)
+      const unresolved = wrapperJobs.filter(j => !settledJobUrls.has(j.url));
+      warmWrapperResolutions(unresolved.slice(0, RESOLVE_TOTAL_CAP));
+    }
+    return resolvedCards;
+  })();
+
+  const validated = await validatedP;
   for (const { b, ok } of validated) {
     if (!ok) continue;
     const serverName = b.server?.name || b.server?.scraper || 'NxSHA';
@@ -459,6 +690,16 @@ async function getStreams(descriptor, type = 'movie', season = null, episode = n
         _server: serverName,
       });
     }
+    perByServer.set(serverName, per);
+  }
+
+  // merge resolved cards into their servers' lists, then apply the caps
+  const resolvedCards = await resolvedP;
+  for (const rc of resolvedCards) {
+    if (!perByServer.has(rc._server)) perByServer.set(rc._server, []);
+    perByServer.get(rc._server).push(rc);
+  }
+  for (const [, per] of perByServer) {
     per.sort((a, b) => (b._height || 0) - (a._height || 0));
     cards.push(...per.slice(0, CARDS_PER_SERVER_CAP));
   }
@@ -473,4 +714,4 @@ async function getStreams(descriptor, type = 'movie', season = null, episode = n
   return out;
 }
 
-module.exports = { getStreams, encodeData, decodeData, parseLabel, classify };
+module.exports = { getStreams, encodeData, decodeData, parseLabel, classify, sniffPlayable };
