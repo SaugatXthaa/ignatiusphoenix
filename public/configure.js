@@ -1008,7 +1008,22 @@ function App() {
     // default movie scenario), not just the current scenario's edits.
     setPreviewInput(applyScenarioInput("movie"));
   }
-  async function runScenarioPreview(name, description, input, scenarioLabel) {
+  // Every scenario option gets its own live card, and every card is rendered
+  // through the real engine with the editor's CURRENT templates — the preset
+  // chip selected in the Editor tab, a hand edit, or an imported template all
+  // flow through unchanged (they only ever arrive here as formatterName /
+  // formatterDescription; nothing picks a fixed template). The selected
+  // scenario's card renders the live edited input; the other options render
+  // their own default inputs, so switching the dropdown re-renders that
+  // option's card from the same selected format.
+  function scenarioPreviewSamples(selectedInput) {
+    const activeId = selectedInput?.scenario || "movie";
+    return PREVIEW_SCENARIOS.map((scenario) => {
+      const input = scenario.id === activeId ? selectedInput : applyScenarioInput(scenario.id);
+      return buildScenarioSample(input, scenario.label);
+    });
+  }
+  async function runScenarioPreview(name, description, input) {
     // The endpoint fills stream.name/title through the REAL native builders,
     // so the Default pass-through pair previews the native look.
     const seq = ++scenarioPreviewSeqRef.current;
@@ -1016,7 +1031,7 @@ function App() {
       const response = await fetch("/api/formatter-preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, samples: [buildScenarioSample(input, scenarioLabel)] }),
+        body: JSON.stringify({ name, description, samples: scenarioPreviewSamples(input) }),
       });
       const result = await response.json().catch(() => ({}));
       if (seq !== scenarioPreviewSeqRef.current) return; // a newer request owns the card
@@ -1030,9 +1045,8 @@ function App() {
     const name = overrides?.name ?? formatterName;
     const description = overrides?.description ?? formatterDescription;
     const input = overrides?.input ?? previewInput;
-    const scenarioLabel = PREVIEW_SCENARIOS.find((s) => s.id === input.scenario)?.label || "Preview";
     if (scenarioPreviewTimerRef.current) clearTimeout(scenarioPreviewTimerRef.current);
-    scenarioPreviewTimerRef.current = setTimeout(() => runScenarioPreview(name, description, input, scenarioLabel), 400);
+    scenarioPreviewTimerRef.current = setTimeout(() => runScenarioPreview(name, description, input), 400);
   }
   // ── scenario field components (reference labels; each binds to one
   // PreviewInput path via a setter) ──
@@ -1720,7 +1734,7 @@ function App() {
                       )
                     : typeof scenarioPreview === "string"
                       ? h("p", { style: { margin: "10px 0 0", color: "var(--danger)", fontSize: "0.78rem" } }, scenarioPreview)
-                      : h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Rendering this scenario through the live engine…"),
+                      : h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } }, "Rendering every scenario through the live engine with the selected format…"),
                   h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", justifyContent: "space-between", marginTop: "12px", padding: "10px", border: "1px solid var(--line)", borderRadius: "8px", background: "var(--surface-2)" } },
                     h("div", { style: { display: "flex", alignItems: "center", gap: "8px", minWidth: 0 } },
                       h("span", { style: { fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--subtle)" } }, "Scenario"),
