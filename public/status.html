@@ -469,7 +469,7 @@
   <body>
     <div id="root"></div>
     <script type="module">
-      import React, { useEffect, useMemo, useState } from "https://esm.sh/react@18.3.1";
+      import React, { useEffect, useMemo, useState, useRef } from "https://esm.sh/react@18.3.1";
       import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
       import {
         Activity,
@@ -578,6 +578,13 @@
         const [status, setStatus] = useState(null);
         const [filter, setFilter] = useState("all");
         const [refreshing, setRefreshing] = useState(false);
+        // Task 131: true while a user-forced LIVE re-check runs. The ↻ button
+        // no longer just re-renders cached telemetry — it kicks the server's
+        // forced sweep (POST /api/status/refresh) which probes EVERY source
+        // back-to-back, and keeps polling /api/status while `sweeping` is
+        // true so each provider's row updates the moment its probe lands.
+        const [sweeping, setSweeping] = useState(false);
+        const sweepPollRef = useRef(null);
 
         useEffect(() => {
           document.documentElement.dataset.theme = theme;
@@ -600,10 +607,45 @@
           }
         }
 
+        // Task 131: the ↻ button = REAL live re-check of every source.
+        // POST /api/status/refresh starts the fast sequential probe sweep on
+        // the server; while it runs (`sweeping:true` on /api/status) we poll
+        // every 4s so statuses flip live per source. Falls back to a plain
+        // refresh if the endpoint is unavailable (older backend).
+        async function liveRecheck() {
+          if (sweeping) return;
+          setSweeping(true);
+          try {
+            const r = await fetch("/api/status/refresh", { method: "POST" });
+            const body = await r.json().catch(() => ({}));
+            if (body && body.ok) {
+              if (sweepPollRef.current) window.clearInterval(sweepPollRef.current);
+              sweepPollRef.current = window.setInterval(async () => {
+                try {
+                  const s = await fetch("/api/status", { cache: "no-store" });
+                  const data = await s.json();
+                  setStatus(data);
+                  if (!data.sweeping) {
+                    window.clearInterval(sweepPollRef.current);
+                    sweepPollRef.current = null;
+                    setSweeping(false);
+                  }
+                } catch { /* transient network blip — keep polling */ }
+              }, 4_000);
+              return;
+            }
+          } catch { /* fall through to plain refresh */ }
+          await load();
+          setSweeping(false);
+        }
+
         useEffect(() => {
           load();
           const interval = window.setInterval(load, 30_000);
-          return () => window.clearInterval(interval);
+          return () => {
+            window.clearInterval(interval);
+            if (sweepPollRef.current) window.clearInterval(sweepPollRef.current);
+          };
         }, []);
 
         const providers = useMemo(() => {
@@ -648,10 +690,10 @@
                 children: theme === "dark" ? h(Sun, { size: 18 }) : h(Moon, { size: 18 }),
               }),
               IconButton({
-                label: "Refresh status",
-                onClick: load,
-                spinning: refreshing,
-                disabled: refreshing,
+                label: sweeping ? "Live re-check running — probing every source…" : "Live re-check of every source",
+                onClick: liveRecheck,
+                spinning: refreshing || sweeping,
+                disabled: sweeping,
                 children: h(RefreshCw, { size: 17 }),
               }),
               h("a", { className: "button", href: "/" }, "Configure"),
@@ -692,7 +734,10 @@
               "div",
               { className: "section-header" },
               h("h1", { className: "section-title" }, h(Clock3, { size: 20 }), "Provider status"),
-              h("span", { className: "section-meta" }, `Updated ${lastUpdated}`),
+              h("span", { className: "section-meta" },
+                status?.sweeping
+                  ? "Live re-check running — probing every source…"
+                  : `Updated ${lastUpdated}`),
             ),
             h(
               "div",

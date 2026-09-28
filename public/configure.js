@@ -53,6 +53,7 @@ const LS = {
   config: "phoenix-config",
   sidebar: "phoenix-sidebar",
   versions: "phoenix-versions",
+  activeVersion: "phoenix-active-version",
   syncId: "phoenix-sync-id",
 };
 
@@ -843,8 +844,19 @@ function App() {
   const [versionRenameId, setVersionRenameId] = useState(null);
   const versionDialogInputRef = useRef(null);
   const [versionDeleteConfirm, setVersionDeleteConfirm] = useState(null);
-  const [activatedVersionId, setActivatedVersionId] = useState(null);
+  // Task 131: the Activated marker is REAL state, not a 2.5s flash — it is
+  // persisted (survives reloads) and stays on the version whose settings are
+  // currently live. It clears itself the moment the config diverges from the
+  // activated snapshot (a manual edit) or the version is deleted, so the
+  // label always answers "which version is active right now?".
+  const [activatedVersionId, setActivatedVersionId] = useState(() => {
+    try { return localStorage.getItem(LS.activeVersion) || null; } catch { return null; }
+  });
   const activatePushRef = useRef(false);
+  function clearActivatedVersion() {
+    setActivatedVersionId(null);
+    try { localStorage.removeItem(LS.activeVersion); } catch {}
+  }
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -1489,6 +1501,27 @@ function App() {
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
   }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
 
+  // Task 131: keep the Activated marker honest. Whenever the live config
+  // changes for any reason OTHER than the activation itself, compare it with
+  // the activated version's saved snapshot (order-independent value compare,
+  // sync_id excluded) — on divergence the marker clears, so "Activated ✓"
+  // always names the version whose settings are actually live. A manual edit
+  // clears it; booting with an untouched config keeps it.
+  const prevActiveIdRef = useRef(null);
+  useEffect(() => {
+    if (!sourcesReady || !selectedSources) return;
+    const justActivated = prevActiveIdRef.current !== activatedVersionId;
+    prevActiveIdRef.current = activatedVersionId;
+    if (!activatedVersionId) return;
+    if (justActivated) return; // the run triggered by the activation click / boot restore
+    const version = localVersions.find((v) => v.id === activatedVersionId);
+    if (!version || !version.config) { clearActivatedVersion(); return; }
+    const stableString = (cfg) => JSON.stringify(Object.keys(cfg).sort().map((k) => [k, cfg[k]]));
+    const live = buildConfig(); delete live.sync_id;
+    const saved = { ...version.config }; delete saved.sync_id;
+    if (stableString(live) !== stableString(saved)) clearActivatedVersion();
+  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady, activatedVersionId, localVersions]);
+
   function toggleSource(key) {
     setSelectedSources((value) => ({ ...value, [key]: !value[key] }));
   }
@@ -1731,10 +1764,35 @@ function App() {
       setVersionError("Could not build that version's link.");
     }
   }
+  // Task 131: push one config payload into the store under SEVERAL sync ids.
+  // Activation uses this so EVERY install the user has ever made from this
+  // browser follows the activation — the Overview install (device sync id)
+  // AND any addon added from a version-row link (that install's segment
+  // carries the version id, so without this push it would stay pinned to the
+  // version's save-time snapshot and never see activations).
+  function pushConfigToSyncIds(config, ids) {
+    const seen = new Set();
+    for (const raw of ids) {
+      const sid = String(raw || "").trim();
+      if (!sid || !/^[a-zA-Z0-9_-]{4,48}$/.test(sid) || seen.has(sid)) continue;
+      seen.add(sid);
+      try {
+        fetch(`/api/config/${sid}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...(config || {}), sync_id: sid }),
+          keepalive: true,
+        }).then(trackSync).catch(trackSyncError);
+      } catch {}
+    }
+  }
   // Activate = restore EVERY saved option/source/format into the live UI and
   // sync the installed addon to it. Task 130: "Activated ✓" feedback + an
   // immediate store push (via activatePushRef in the autosave effect, because
   // the state setters above apply asynchronously).
+  // Task 131: the Activated marker is PERSISTENT (survives reloads, clears on
+  // divergence), and the activation is pushed under EVERY known sync id so
+  // installs made from version links follow activations too.
   function activateVersion(id) {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
@@ -1742,7 +1800,11 @@ function App() {
     applyServerConfig(version.config);
     activatePushRef.current = true;
     setActivatedVersionId(id);
-    window.setTimeout(() => setActivatedVersionId((current) => (current === id ? null : current)), 2500);
+    try { localStorage.setItem(LS.activeVersion, id); } catch {}
+    // The snapshot IS the restored config (applyServerConfig just applied it);
+    // the autosave effect pushes it under the device id after the state flush,
+    // this covers every version id as well.
+    pushConfigToSyncIds(version.config, localVersions.map((v) => v.id));
   }
   // Task 130: deleting a version always asks first (same rule as templates).
   function requestDeleteVersion(id) {
@@ -1752,6 +1814,8 @@ function App() {
   }
   function confirmDeleteVersion() {
     if (!versionDeleteConfirm) return;
+    // Task 131: deleting the ACTIVE version clears the Activated marker too.
+    if (activatedVersionId === versionDeleteConfirm.id) clearActivatedVersion();
     persistVersions(localVersions.filter((v) => v.id !== versionDeleteConfirm.id));
     setVersionDeleteConfirm(null);
   }

@@ -1,6 +1,8 @@
 // Task 124 — E2E: auto-sync config store over the REAL server.
 // 1. POST /api/config/:sid → 200; GET returns it
-// 2. /<embedded-with-sync_id>/manifest.json — store config WINS (description fingerprint + live-sync marker)
+// 2. /<embedded-with-sync_id>/manifest.json — Task 130/131 stable-manifest
+//    contract: the description is STATIC (kills Stremio's "install the new
+//    configuration" nag), so the store-win proof moved to the STREAM output
 // 3. stream route: formatter from the STORE applies (not the bootstrap)
 // 4. store miss → embedded bootstrap survives (install never breaks)
 // 5. pure s<id> segment works
@@ -79,12 +81,11 @@ try {
   };
   const seg = encodeSegment(bootstrap);
   const man = await (await fetch(`${BASE}/${seg}/manifest.json`)).json();
-  t('manifest sees live-sync', man.description.includes('live-sync on'), man.description);
-  t('manifest description carries sid marker', man.description.includes('live-sync'), man.description);
-  // fingerprint of the MERGED config (server semantics: {...bootstrap, ...stored})
-  const merged = { ...bootstrap, ...storeConfig };
-  const fpStore = createHash('sha1').update(JSON.stringify(merged)).digest('hex').slice(0, 6);
-  t('manifest fingerprint = merged (store wins) config', man.description.includes(`Config #${fpStore}`), man.description);
+  const STATIC_DESC = 'Stream movies, series and anime in HD.';
+  // Task 130/131 stable-manifest contract: description is byte-static, so
+  // Stremio never sees a changed manifest → no "install new configuration".
+  t('manifest description is byte-static (no reinstall nag)', man.description === STATIC_DESC, man.description);
+  t('manifest carries no per-config fingerprint', !man.description.includes('Config #') && !man.description.includes('live-sync'), man.description);
 
   // 2b. THE AUTO-SYNC PROOF: change ONLY the server store, keep the SAME
   // install URL → the manifest (and every stream request) now reflects the
@@ -96,9 +97,7 @@ try {
     body: JSON.stringify(updatedConfig),
   });
   const man1b = await (await fetch(`${BASE}/${seg}/manifest.json`)).json();
-  const merged1b = { ...bootstrap, ...updatedConfig };
-  const fp1b = createHash('sha1').update(JSON.stringify(merged1b)).digest('hex').slice(0, 6);
-  t('same URL, new fingerprint after store update', man1b.description.includes(`Config #${fp1b}`) && fp1b !== fpStore, man1b.description);
+  t('same URL, manifest unchanged after store update (stable contract)', man1b.description === STATIC_DESC, man1b.description);
   const stream1u = await (await fetch(`${BASE}/${seg}/stream/movie/tt1375666.json`)).json();
   const updatedCards = (stream1u.streams || []).filter((s) => String(s.name).includes('UPDATED-FORMAT'));
   t('same URL, stream uses UPDATED formatter (live sync)', (stream1u.streams || []).length === 0 || updatedCards.length > 0, `total=${(stream1u.streams || []).length} updated=${updatedCards.length}`);
@@ -124,20 +123,23 @@ try {
   const bootstrap2 = { sync_id: sid2, formatter_name: 'MISS-FORMAT · {stream.title}' };
   const seg2 = encodeSegment(bootstrap2);
   const man2 = await (await fetch(`${BASE}/${seg2}/manifest.json`)).json();
-  t('miss manifest flags store miss', man2.description.includes('sync: store miss'), man2.description);
+  t('miss manifest also serves the static description', man2.description === STATIC_DESC, man2.description);
   const stream2 = await (await fetch(`${BASE}/${seg2}/stream/movie/tt1375666.json`)).json();
   const missCards = (stream2.streams || []).filter((s) => String(s.name).includes('MISS-FORMAT'));
   t('miss stream falls back to embedded bootstrap', (stream2.streams || []).length === 0 || missCards.length > 0, `total=${(stream2.streams || []).length} miss=${missCards.length}`);
 
-  // 5. pure s<id> segment (store-only install) — store holds UPDATED config
+  // 5. pure s<id> segment (store-only install) — the STORE formatter must
+  //    drive the stream output (the manifest is static by design)
   const man3 = await (await fetch(`${BASE}/s${SID}/manifest.json`)).json();
-  const fp3 = createHash('sha1').update(JSON.stringify(updatedConfig)).digest('hex').slice(0, 6);
-  t('pure s<id> manifest uses store', man3.description.includes(`Config #${fp3}`) && man3.description.includes('live-sync on'), man3.description);
+  t('pure s<id> manifest serves static description', man3.description === STATIC_DESC, man3.description);
+  const stream3s = await (await fetch(`${BASE}/s${SID}/stream/movie/tt1375666.json`)).json();
+  const sIdCards = (stream3s.streams || []).filter((s) => String(s.name).includes('UPDATED-FORMAT'));
+  t('pure s<id> stream uses STORE config (live sync)', (stream3s.streams || []).length === 0 || sIdCards.length > 0, `total=${(stream3s.streams || []).length} store=${sIdCards.length}`);
 
   // 6. legacy segment (no sync_id): unchanged legacy behaviour
   const legacySeg = encodeSegment({ formatter_name: 'LEGACY-FORMAT' });
   const man4 = await (await fetch(`${BASE}/${legacySeg}/manifest.json`)).json();
-  t('legacy manifest has no sync marker', !man4.description.includes('live-sync') && !man4.description.includes('store miss'), man4.description);
+  t('legacy manifest serves the same static description', man4.description === STATIC_DESC, man4.description);
   const stream3 = await (await fetch(`${BASE}/${legacySeg}/stream/movie/tt1375666.json`)).json();
   const legacyCards = (stream3.streams || []).filter((s) => String(s.name).includes('LEGACY-FORMAT'));
   t('legacy stream uses embedded formatter', (stream3.streams || []).length === 0 || legacyCards.length > 0, `total=${(stream3.streams || []).length} legacy=${legacyCards.length}`);
