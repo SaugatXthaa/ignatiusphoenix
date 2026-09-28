@@ -190,11 +190,11 @@ async function waitWhilePlayback(maxWaitMs = 60_000) {
   await playbackGate.quiet(maxWaitMs, 1_500);
 }
 
-async function runSweep(sources, animeOnlyIds) {
+async function runSweep(sources, animeOnlyIds, isAborted = () => false) {
   sweepCount++;
   lastSweepStartedAt = new Date().toISOString();
   for (const source of sources) {
-    if (!started) return; // shut down mid-sweep
+    if (!started || isAborted()) return; // shut down mid-sweep / yield to a forced sweep
     const isAnimeOnly = animeOnlyIds.has(source.id);
     let primary, secondary;
     if (isAnimeOnly) {
@@ -206,13 +206,13 @@ async function runSweep(sources, animeOnlyIds) {
     }
     try {
       await waitWhilePlayback();
-      if (!started) return;
+      if (!started || isAborted()) return;
       await probeWithFallback(source, primary, secondary);
     } catch {
       // probeSource already records errors; a throw here must never kill the loop
     }
     // gap between probes — keeps average load at ~one scrape per 25s
-    for (let waited = 0; started && waited < GAP_BETWEEN_PROBES_MS; waited += 2_500) {
+    for (let waited = 0; started && !isAborted() && waited < GAP_BETWEEN_PROBES_MS; waited += 2_500) {
       await new Promise(r => setTimeout(r, 2_500));
     }
   }
@@ -230,9 +230,13 @@ export function startSourceMonitor(sources, animeOnlyIds) {
   monitorTimer = setTimeout(() => {
     (async () => {
       while (started) {
-        await runSweep(sources, set);
+        // Task 130: a user-forced sweep has priority — defer to it entirely
+        // so two probers can never run at once (sequential-load safety rule).
+        if (forcedRunning) { await sleep(2_000); continue; }
+        await runSweep(sources, set, () => forcedRunning);
+        if (forcedRunning) continue; // forced sweep started mid-run — skip the rest
         // inter-sweep rest
-        for (let waited = 0; started && waited < 60_000; waited += 5_000) {
+        for (let waited = 0; started && waited < 60_000 && !forcedRunning; waited += 5_000) {
           await new Promise(r => setTimeout(r, 5_000));
         }
       }
@@ -245,6 +249,50 @@ export function stopSourceMonitor() {
   started = false;
   if (monitorTimer) { clearTimeout(monitorTimer); monitorTimer = null; }
 }
+
+// ── Task 130: user-forced sweep ──
+// The configure UI's refresh button must do a REAL live re-check of every
+// source, not just re-render cached telemetry. requestForcedSweep probes all
+// sources back-to-back with a short 1.2s gap (~69 sources ≈ 3-6 min instead
+// of the ~28 min background cadence), yielding to playback as always. The
+// background loop defers while a forced sweep runs (see startSourceMonitor),
+// preserving the monitor's strictly-sequential load rule. Statuses update
+// per-source as each probe lands; the UI polls /api/status meanwhile.
+let forcedRunning = false;
+let lastForcedSweepStartedAt = null;
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+export function requestForcedSweep(sources, animeOnlyIds) {
+  if (!started) return { ok: false, started: false, reason: 'monitor-disabled' };
+  if (forcedRunning) return { ok: true, started: false, reason: 'already-running' };
+  const list = Array.isArray(sources) ? sources : [];
+  if (!list.length) return { ok: false, started: false, reason: 'no-sources' };
+  const set = animeOnlyIds instanceof Set ? animeOnlyIds : new Set(animeOnlyIds || []);
+  forcedRunning = true;
+  lastForcedSweepStartedAt = new Date().toISOString();
+  (async () => {
+    try {
+      sweepCount++;
+      for (const source of list) {
+        if (!started) break;
+        const isAnimeOnly = set.has(source.id);
+        const probes = isAnimeOnly ? ANIME_PROBES : MOVIE_PROBES;
+        const primary = probes[sweepCount % probes.length];
+        const secondary = probes[(sweepCount + 1) % probes.length];
+        try {
+          await waitWhilePlayback(10_000);
+          if (!started) break;
+          await probeWithFallback(source, primary, secondary);
+        } catch { /* recorded by probeSource */ }
+        await sleep(1_200); // short inter-probe gap — forced sweeps should finish in minutes
+      }
+      lastSweepFinishedAt = new Date().toISOString();
+    } finally {
+      forcedRunning = false;
+    }
+  })().catch(() => { forcedRunning = false; });
+  return { ok: true, started: true };
+}
+export function isForcedSweepRunning() { return forcedRunning; }
 
 // Reference-compatible /api/status payload. Sources not yet probed this boot have
 // status:null → served as "unknown" (amber) — honest, never guessed.
@@ -272,6 +320,7 @@ export function getMonitorStatus() {
     lastUpdated: lastSweepFinishedAt || lastSweepStartedAt,
     sweepCount,
     monitoring: started,
+    sweeping: forcedRunning,
   };
 }
 

@@ -819,6 +819,10 @@ function App() {
   // Real-time status for every source (monitor + passive telemetry), 30s poll
   const [statusData, setStatusData] = useState(null);
   const [statusRefreshing, setStatusRefreshing] = useState(false);
+  // Task 130: true while a user-forced live re-check runs — the Zap button
+  // spins for the whole sweep and statuses refresh as each probe lands.
+  const [sweepRunning, setSweepRunning] = useState(false);
+  const statusPollRef = useRef(null);
 
   // Local config versions (Account tab) — real snapshots, real links.
   const [localVersions, setLocalVersions] = useState(() => {
@@ -830,6 +834,17 @@ function App() {
   });
   const [copiedVersion, setCopiedVersion] = useState(null);
   const [versionError, setVersionError] = useState("");
+  // Task 130: versions get the formatter section's save UX — a NAMING dialog
+  // (same flow also doubles as Rename), a delete confirmation, and an
+  // "Activated ✓" feedback on the Activate action.
+  const [versionDialogOpen, setVersionDialogOpen] = useState(false);
+  const [versionDialogName, setVersionDialogName] = useState("");
+  const [versionDialogError, setVersionDialogError] = useState("");
+  const [versionRenameId, setVersionRenameId] = useState(null);
+  const versionDialogInputRef = useRef(null);
+  const [versionDeleteConfirm, setVersionDeleteConfirm] = useState(null);
+  const [activatedVersionId, setActivatedVersionId] = useState(null);
+  const activatePushRef = useRef(false);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -881,6 +896,41 @@ function App() {
       setStatusRefreshing(false);
     }
   }, []);
+
+  // Task 130: the refresh button must trigger a REAL live re-check of every
+  // source — not just re-render cached telemetry. POSTs /api/status/refresh
+  // (server starts a fast sequential probe sweep) and keeps polling
+  // /api/status every 4s while `sweeping` is true, so statuses update live
+  // per source as each probe lands. Spins until the sweep finishes.
+  const forceRefreshStatus = useCallback(async () => {
+    if (sweepRunning) return;
+    setSweepRunning(true);
+    try {
+      const r = await fetch("/api/status/refresh", { method: "POST" });
+      const body = await r.json().catch(() => ({}));
+      if (body && body.ok) {
+        if (statusPollRef.current) window.clearInterval(statusPollRef.current);
+        statusPollRef.current = window.setInterval(async () => {
+          try {
+            const s = await fetch("/api/status", { cache: "no-store" });
+            const data = await s.json();
+            setStatusData(data);
+            if (!data.sweeping) {
+              window.clearInterval(statusPollRef.current);
+              statusPollRef.current = null;
+              setSweepRunning(false);
+            }
+          } catch { /* transient network blip — keep polling */ }
+        }, 4_000);
+        return;
+      }
+    } catch { /* fall through to plain refresh */ }
+    try {
+      const response = await fetch("/api/status", { cache: "no-store" });
+      setStatusData(await response.json());
+    } catch {}
+    setSweepRunning(false);
+  }, [sweepRunning]);
 
   useEffect(() => {
     loadStatus();
@@ -1412,7 +1462,16 @@ function App() {
     }
     if (!sourcesReady) return;
     saveToLocalStorage();
-    queueServerSync();
+    // Task 130: an activation restores many states at once — when that
+    // happens, push the restored config to the store IMMEDIATELY (no 1.2s
+    // debounce) so the installed addon switches to the activated version
+    // right away. Normal edits keep the debounced path.
+    if (activatePushRef.current) {
+      activatePushRef.current = false;
+      pushServerSyncNow();
+    } else {
+      queueServerSync();
+    }
   }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
 
   // Task 124: precompute the install URL on every config change so the Copy
@@ -1562,20 +1621,47 @@ function App() {
     setLocalVersions(list);
     try { localStorage.setItem(LS.versions, JSON.stringify(list)); } catch {}
   }
-  function saveCurrentAsVersion() {
-    setVersionError("");
+  // Task 130: versions get the formatter section's save UX — the SAME naming
+  // dialog handles Save (empty name) and Rename (prefilled).
+  function openVersionSaveDialog() {
+    setVersionRenameId(null);
+    setVersionDialogName("");
+    setVersionDialogError("");
+    setVersionDialogOpen(true);
+  }
+  function openVersionRenameDialog(id) {
+    const version = localVersions.find((v) => v.id === id);
+    if (!version) return;
+    setVersionRenameId(id);
+    setVersionDialogName(version.label);
+    setVersionDialogError("");
+    setVersionDialogOpen(true);
+  }
+  function confirmVersionSaveDialog() {
+    const label = versionDialogName.trim();
+    if (!label) {
+      setVersionDialogError("Give this version a name first.");
+      versionDialogInputRef.current?.focus();
+      return;
+    }
+    if (versionRenameId) {
+      const entry = localVersions.find((v) => v.id === versionRenameId);
+      if (entry) {
+        persistVersions(localVersions.map((v) => (v.id === versionRenameId ? { ...v, label } : v)));
+      }
+      setVersionRenameId(null);
+      setVersionDialogOpen(false);
+      return;
+    }
     const config = buildConfig();
-    const n = localVersions.length + 1;
     const version = {
-      id: `v${Date.now().toString(36)}`,
-      label: `v${n}`,
+      id: `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      label,
       createdAt: new Date().toISOString(),
       config,
     };
-    // Task 124: each saved version gets its OWN sync id (its entry id), so a
-    // version's install link live-syncs to that version's config — pushing a
-    // re-saved version updates every device that installed it, and the link
-    // works cross-device (the store holds the config for anyone who opens it).
+    // Task 124 semantics kept: the version's OWN sync id, so its install
+    // link live-syncs to that version's config, cross-device.
     version.config = { ...config, sync_id: version.id };
     try {
       fetch(`/api/config/${version.id}`, {
@@ -1586,6 +1672,7 @@ function App() {
       }).catch(() => {});
     } catch {}
     persistVersions([...localVersions, version]);
+    setVersionDialogOpen(false);
   }
   function installVersionLink(id) {
     setVersionError("");
@@ -1644,16 +1731,29 @@ function App() {
       setVersionError("Could not build that version's link.");
     }
   }
-  // Activate = load the snapshot back into the live UI (and autosave it).
+  // Activate = restore EVERY saved option/source/format into the live UI and
+  // sync the installed addon to it. Task 130: "Activated ✓" feedback + an
+  // immediate store push (via activatePushRef in the autosave effect, because
+  // the state setters above apply asynchronously).
   function activateVersion(id) {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
     if (!version || !version.config) { setVersionError("That version is gone."); return; }
     applyServerConfig(version.config);
+    activatePushRef.current = true;
+    setActivatedVersionId(id);
+    window.setTimeout(() => setActivatedVersionId((current) => (current === id ? null : current)), 2500);
   }
-  function deleteVersion(id) {
-    setVersionError("");
-    persistVersions(localVersions.filter((v) => v.id !== id));
+  // Task 130: deleting a version always asks first (same rule as templates).
+  function requestDeleteVersion(id) {
+    const version = localVersions.find((v) => v.id === id);
+    if (!version) return;
+    setVersionDeleteConfirm({ id, label: version.label });
+  }
+  function confirmDeleteVersion() {
+    if (!versionDeleteConfirm) return;
+    persistVersions(localVersions.filter((v) => v.id !== versionDeleteConfirm.id));
+    setVersionDeleteConfirm(null);
   }
 
   // Apply a flat config map (a saved version) back into UI state — the local
@@ -1810,7 +1910,7 @@ function App() {
         ),
         h("div", { className: "top-actions" },
           IconButton({ label: theme === "dark" ? "Use light mode" : "Use dark mode", onClick: () => setTheme(theme === "dark" ? "light" : "dark"), children: theme === "dark" ? h(Sun, { size: 18 }) : h(Moon, { size: 18 }) }),
-          IconButton({ label: "Refresh status", onClick: loadStatus, spinning: statusRefreshing, disabled: statusRefreshing, children: h(Zap, { size: 17 }) }),
+          IconButton({ label: sweepRunning ? "Live re-check running…" : "Refresh status (live re-check of every source)", onClick: forceRefreshStatus, spinning: statusRefreshing || sweepRunning, disabled: sweepRunning, children: h(Zap, { size: 17 }) }),
         ),
       ),
       h("div", { className: "content" },
@@ -2270,9 +2370,9 @@ function App() {
               h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Settings2, { size: 14 }), "Config versions")),
               h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" } },
                 h("strong", { style: { fontSize: "0.92rem" } }, "Snapshots"),
-                h("button", { className: "clear-button", type: "button", onClick: saveCurrentAsVersion }, "Save current as new"),
+                h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
-              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full snapshot with its own install link. Activating a version loads it back into the page; installing it applies it to your player."),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back to your configuration; the installed addon syncs to it automatically."),
               versionError ? h("div", { className: "auth-error", role: "alert" }, versionError) : null,
               localVersions.length === 0
                 ? h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.82rem" } }, "No saved versions yet.")
@@ -2285,8 +2385,9 @@ function App() {
                       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
                         h("button", { className: "clear-button", type: "button", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
                         h("button", { className: "clear-button", type: "button", onClick: () => installVersionLink(version.id) }, "Install"),
-                        h("button", { className: "clear-button", type: "button", onClick: () => activateVersion(version.id) }, "Activate"),
-                        h("button", { className: "clear-button", type: "button", style: { color: "var(--danger)" }, onClick: () => deleteVersion(version.id) }, "Delete"),
+                        h("button", { className: "clear-button", type: "button", style: activatedVersionId === version.id ? { color: "var(--success)", fontWeight: 700 } : null, onClick: () => activateVersion(version.id) }, activatedVersionId === version.id ? "Activated ✓" : "Activate"),
+                        h("button", { className: "clear-button", type: "button", onClick: () => openVersionRenameDialog(version.id) }, "Rename"),
+                        h("button", { className: "clear-button", type: "button", style: { color: "var(--danger)" }, onClick: () => requestDeleteVersion(version.id) }, "Delete"),
                       ),
                     ),
                   ),
@@ -2340,6 +2441,44 @@ function App() {
             h("div", { className: "install-modal-actions" },
               h("button", { className: "button", type: "button", onClick: () => setSaveDialogOpen(false) }, "Cancel"),
               h("button", { className: "button primary", type: "button", onClick: confirmSaveDialog }, renameDialogId ? "Rename" : "Save format"),
+            ),
+          ),
+        ) : null,
+        // Task 130: config versions get the same naming dialog UX — Save
+        // current as new asks for a name; Rename prefills and relabels.
+        versionDialogOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setVersionDialogOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "version-modal-title", style: { maxWidth: "440px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "version-modal-title", className: "install-modal-title" }, versionRenameId ? "Rename this version" : "Name this version"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setVersionDialogOpen(false) }, "Cancel"),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, versionRenameId
+                ? "Give this saved version a new name — its stored configuration stays exactly as it is."
+                : "The current configuration — every option, source and format — is saved as one named version."),
+              h("input", { ref: versionDialogInputRef, autoFocus: true, value: versionDialogName, onChange: (e) => { setVersionDialogName(e.target.value); setVersionDialogError(""); }, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmVersionSaveDialog(); } if (e.key === "Escape") setVersionDialogOpen(false); }, placeholder: "e.g. Anime setup", "aria-label": "Version name", style: inputModalStyle }),
+              versionDialogError ? h("p", { style: { margin: "8px 0 0", color: "var(--danger)", fontSize: "0.8rem" } }, versionDialogError) : null,
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button", type: "button", onClick: () => setVersionDialogOpen(false) }, "Cancel"),
+              h("button", { className: "button primary", type: "button", onClick: confirmVersionSaveDialog }, versionRenameId ? "Rename" : "Save version"),
+            ),
+          ),
+        ) : null,
+        // Task 130: deleting a saved version always asks first — a mistapped
+        // Delete can never wipe a snapshot (same rule as saved templates).
+        versionDeleteConfirm ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setVersionDeleteConfirm(null); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "version-delete-modal-title", style: { maxWidth: "400px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "version-delete-modal-title", className: "install-modal-title" }, "Delete version?"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setVersionDeleteConfirm(null) }, "Cancel"),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, `"${versionDeleteConfirm.label}" will be removed from your saved versions. This cannot be undone.`),
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button", type: "button", onClick: () => setVersionDeleteConfirm(null) }, "Cancel"),
+              h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeleteVersion }, "Delete"),
             ),
           ),
         ) : null,

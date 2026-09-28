@@ -46,6 +46,7 @@
   .urlbox {
     flex: 1; min-width: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px;
     color: var(--text); font-size: .78rem; padding: 8px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    -webkit-user-select: all; user-select: all;
   }
   button {
     background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 9px;
@@ -91,25 +92,48 @@
     return n;
   }
 
+  // Task 130 fix: the previous copy failed on iOS Safari — a bare
+  // execCommand on a plain textarea is refused there (readonly/selection
+  // rules) and clipboard.writeText alone is permission-gated. Port of the
+  // configure page's PROVEN copyTextSync: iOS-hardened textarea (inside the
+  // viewport, contentEditable on iOS, 16px font, focus + setSelectionRange)
+  // runs FIRST inside the click gesture; the async Clipboard API backs it up.
+  // If both fail, the URL box itself is user-select:all — one tap selects the
+  // whole link and the system copy bar appears.
+  function copyTextSync(text) {
+    var legacyOk = false;
+    try {
+      var isIOS = /iP(hone|ad|od)/.test(navigator.userAgent || "")
+        || (/Mac/.test(navigator.platform || "") && "ontouchend" in document);
+      var input = document.createElement("textarea");
+      input.value = text;
+      if (isIOS) { input.contentEditable = "true"; input.readOnly = false; }
+      else input.setAttribute("readonly", "");
+      input.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.01;border:none;padding:0;font-size:16px;";
+      document.body.appendChild(input);
+      if (input.focus) { try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); } }
+      input.select();
+      try { input.setSelectionRange(0, text.length); } catch (e) {}
+      legacyOk = document.execCommand("copy");
+      input.remove();
+    } catch (e) { legacyOk = false; }
+    var asyncOk = null;
+    try {
+      asyncOk = (navigator.clipboard && navigator.clipboard.writeText)
+        ? navigator.clipboard.writeText(text).then(function () { return true; }, function () { return false; })
+        : Promise.resolve(false);
+    } catch (e) { asyncOk = Promise.resolve(false); }
+    return { legacyOk: legacyOk, asyncOk: asyncOk };
+  }
+
   function copyText(text, btn) {
     var done = function (ok) {
-      btn.textContent = ok ? "Copied" : "Copy failed";
-      setTimeout(function () { btn.textContent = "Copy"; }, 1600);
+      btn.textContent = ok ? "Copied" : "Tap link to select";
+      setTimeout(function () { btn.textContent = "Copy"; }, 2200);
     };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(legacy(text)); });
-    } else done(legacy(text));
-  }
-  function legacy(text) {
-    try {
-      var ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed"; ta.style.opacity = "0";
-      document.body.appendChild(ta); ta.select();
-      var ok = document.execCommand("copy");
-      ta.remove();
-      return ok;
-    } catch (e) { return false; }
+    var res = copyTextSync(text);
+    if (res.legacyOk) { done(true); return; }
+    res.asyncOk.then(function (ok) { done(ok); });
   }
 
   function addItem(file) {

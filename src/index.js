@@ -11,7 +11,7 @@ import { createExtractors, ExtractorRegistry } from './extractor/index.js';
 import { StreamResolver } from './utils/StreamResolver.js';
 import { ImdbId, TmdbId } from './utils/id.js';
 import { createRequire } from 'module';
-import { createHash, randomBytes } from 'crypto';
+import { randomBytes } from 'crypto';
 // Task 49: shared subtitle module — used by the /debug/subs diagnostic.
 const { fetchUnifiedSubs } = createRequire(import.meta.url)('./utils/siteSubtitles.cjs');
 import { reanimeSegmentKey } from './utils/site-secrets.cjs';
@@ -36,7 +36,7 @@ import { ANIME_ONLY_SOURCE_IDS } from './utils/StreamResolver.js';
 // Task 98: same-to-same configure UI — addon config layer (URL-segment
 // decode + query normalization), real-time per-source health monitor
 // (background prober feeding /api/status), and the custom formatter engine.
-import { startSourceMonitor, getMonitorStatus, getMonitorInfo } from './utils/SourceMonitor.js';
+import { startSourceMonitor, getMonitorStatus, getMonitorInfo, requestForcedSweep } from './utils/SourceMonitor.js';
 import addonConfig from './utils/addonConfig.cjs';
 const { decodeSegment, configFromQuery, normalizeConfig, SOURCE_TAGS } = addonConfig;
 // Task 110: capability registry — single source of truth for per-source
@@ -160,49 +160,32 @@ app.use(segmentConfigMiddleware);
 // ============== MANIFEST ==============
 app.get('/manifest.json', (req, res) => {
   const hostUrl = `https://${req.headers.host}`;
-  // Task 102 BUGFIX: the configure UI's "Hide subtitles" toggle promises a
-  // manifest WITHOUT the subtitles resource — the comment below claimed it,
-  // the tooltip promises it, and per-card stripping honors it, but this
-  // route never consulted the config segment. Honor it now (the segment is
-  // part of the URL path, so per-config caching stays correct).
-  const manifestCfg = normalizeConfig(req.rawConfig || {});
+  // Task 130: STABLE MANIFEST (pengu-style auto sync). The manifest used to
+  // vary per config — the description carried a live config fingerprint and
+  // the subtitles resource was toggled by subtitles_disabled. Every setting
+  // change therefore produced a DIFFERENT manifest for the same install URL,
+  // and when the player re-fetched it (revalidate / app open), Stremio saw a
+  // changed manifest for an installed addon and offered "install the new
+  // configuration" — exactly the re-install nag the store-based auto sync was
+  // supposed to remove. The store (sync_id resolution) already applies every
+  // change server-side; the manifest itself must be BYTE-STABLE so the
+  // player never sees an "update" at all. Per-config behavior (subtitle
+  // stripping, formats, sources) stays fully live via the store — only the
+  // advertised manifest no longer changes. One-time consequence: existing
+  // installs see a single "update available" after this deploy (stored
+  // manifest ≠ new stable one); accepting it stores the stable manifest and
+  // the prompt never appears again.
   const resources = [
     'stream',
-    // Task 98: real subtitles resource — the unified Task 49 providers
-    // (granite VTT + natsuki SRT) served standalone. The configure UI's
-    // "Disable subtitles" toggle removes this resource from configured
-    // installs and strips per-card tracks.
-    ...(!manifestCfg.subtitlesDisabled
-      ? [{ name: 'subtitles', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb:'] }]
-      : []),
+    // Always advertised for stability (Task 130). Installs configured with
+    // subtitles_disabled=on still get correct behavior — the /subtitles route
+    // short-circuits to an empty list and the resolver strips per-card tracks;
+    // the manifest just no longer mutates when the toggle flips.
+    { name: 'subtitles', types: ['movie', 'series'], idPrefixes: ['tt', 'tmdb:'] },
   ];
   res.setHeader('Content-Type', 'application/json');
-  // Task 124: 3600 → 600 — the manifest description carries the live config
-  // fingerprint; with auto-sync the player should pick up the new one (and
-  // show it in the addon detail view) within minutes, not an hour.
   res.setHeader('Cache-Control', 'public, max-age=600');
-  // Task 116: configured installs get a short config fingerprint in the
-  // description — the player's addon detail view shows it, so the user can
-  // VERIFY that the installed addon carries the current configure-UI state.
-  // Task 124: with sync_id installs the config is now RESOLVED LIVE from the
-  // server-side store (store > embedded segment), so re-configuring on the
-  // web site updates already-installed addons automatically — the fingerprint
-  // and the "live-sync on" marker below prove it in the player's addon view.
-  // Legacy installs (no segment) keep the exact static description byte-identical.
-  let description = 'Stream movies, series and anime in HD.';
-  if (manifestCfg.hasAny) {
-    const fp = createHash('sha1')
-      .update(JSON.stringify(req.rawConfig || {}))
-      .digest('hex').slice(0, 6);
-    const bits = [`Config #${fp}`];
-    // Task 124: the description surfaces live-sync so the user can VERIFY in
-    // the player that re-configuring on the web site reached this install.
-    if (req.configSyncId) bits.push(req.configSyncMiss ? 'sync: store miss' : 'live-sync on');
-    if (manifestCfg.formatterName || manifestCfg.formatterDescription) bits.push('custom format on');
-    else bits.push('native format');
-    if (Array.isArray(manifestCfg.sourceIds) && manifestCfg.sourceIds.length) bits.push(`${manifestCfg.sourceIds.length} sources`);
-    description += ` · ${bits.join(' · ')}`;
-  }
+  const description = 'Stream movies, series and anime in HD.';
   res.json({
     id: 'community.phoenix.addon',
     version: VERSION,
@@ -1980,6 +1963,17 @@ app.get('/status', (req, res) => {
 app.get('/subtitles/:type/:id.json', async (req, res) => {
   const { type, id } = req.params;
   if (type !== 'movie' && type !== 'series') return res.json({ subtitles: [] });
+  // Task 130: honor "Hide subtitles" here — the manifest advertises the
+  // subtitles resource unconditionally now (byte-stable manifest = no
+  // "install the new configuration" nag), so the toggle's behavior moved
+  // fully server-side: disabled configs get an empty list without any
+  // upstream work. Works for segment-path installs (rawConfig resolved by
+  // the middleware) and sync-store installs alike.
+  const rawDisabled = req.rawConfig?.subtitles_disabled;
+  if (rawDisabled === 'on' || rawDisabled === '1' || rawDisabled === 'true' || rawDisabled === true) {
+    res.setHeader('Cache-Control', 'public, max-age=600');
+    return res.json({ subtitles: [] });
+  }
   try {
     let parsedId;
     if (id.startsWith('tmdb:')) parsedId = TmdbId.fromString(id.replace('tmdb:', ''));
@@ -2024,6 +2018,16 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
 // Passive telemetry (Task 90) is merged at read time: a source the monitor
 // has not reached yet but that just delivered on a real user request shows
 // what actually happened instead of a stale "unknown".
+// Task 130: force a REAL live re-check of every source (the configure UI's
+// refresh button). Kicks a fast sequential sweep (short gaps, playback-
+// yielding); statuses update per-source as probes land — the UI keeps
+// polling /api/status while `sweeping` is true.
+app.post('/api/status/refresh', (req, res) => {
+  const out = requestForcedSweep(sources, ANIME_ONLY_SOURCE_IDS);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(out);
+});
+
 app.get('/api/status', (req, res) => {
   const monitor = getMonitorStatus();
   const telemetry = getSourceStatus();
