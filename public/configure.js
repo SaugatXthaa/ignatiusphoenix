@@ -1367,6 +1367,12 @@ function App() {
   const serverSyncTimerRef = useRef(null);
   const lastSyncedConfigRef = useRef("");
   const installUrlTimerRef = useRef(null);
+  // Task 129: track the last auto-sync POST outcome so the Overview card can
+  // show the pengu.uk-style status row: ✓ All changes saved / ✗ Not synced.
+  // Every config-store POST (debounced or immediate) updates it.
+  const [syncState, setSyncState] = useState("pending"); // pending | synced | failed
+  function trackSync(res) { setSyncState(res && res.ok ? "synced" : "failed"); }
+  function trackSyncError() { setSyncState("failed"); }
   function queueServerSync() {
     if (serverSyncTimerRef.current) window.clearTimeout(serverSyncTimerRef.current);
     serverSyncTimerRef.current = window.setTimeout(() => {
@@ -1381,7 +1387,7 @@ function App() {
           headers: { "Content-Type": "application/json" },
           body: json,
           keepalive: true,
-        }).catch(() => {});
+        }).then(trackSync).catch(trackSyncError);
       } catch {}
     }, 1200);
   }
@@ -1396,7 +1402,7 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: json,
         keepalive: true,
-      }).catch(() => {});
+      }).then(trackSync).catch(trackSyncError);
     } catch {}
   }
   useEffect(() => {
@@ -1813,7 +1819,16 @@ function App() {
           h("div", { className: "kpi-grid" },
             h("div", { className: "kpi-card" }, h("span", { className: "kpi-label" }, "Sources"), h("span", { className: "kpi-value" }, String(selectedProviderCount)), h("span", { className: "kpi-hint" }, `${providers().length} available`)),
             h("div", { className: "kpi-card" }, h("span", { className: "kpi-label" }, "Qualities"), h("span", { className: "kpi-value" }, String(selectedQualityCount)), h("span", { className: "kpi-hint" }, "4K → 360p")),
-            h("div", { className: "kpi-card" }, h("span", { className: "kpi-label" }, "Live sources"), h("span", { className: "kpi-value", style: { fontSize: "1rem", color: "var(--success)" } }, statusData ? `${Object.values(statusData.providers || {}).filter((p) => p.status === "up").length}/${providers().length}` : "…"), h("span", { className: "kpi-hint" }, "Real-time monitor")),
+            h("div", { className: "kpi-card" },
+              h("span", { className: "kpi-label" }, "Auto sync"),
+              h("span", { className: "kpi-value", style: { fontSize: "1rem", display: "flex", alignItems: "center", gap: "7px" } },
+                h("span", { style: { color: syncState === "failed" ? "var(--danger)" : "var(--success)", fontWeight: 700 } },
+                  syncState === "synced" ? "✓" : syncState === "failed" ? "✗" : "…"),
+                h("span", { style: { color: "var(--muted)", fontSize: "0.92rem" } },
+                  syncState === "synced" ? "All changes saved" : syncState === "failed" ? "Not synced" : "Syncing…"),
+              ),
+              h("span", { className: "kpi-hint" }, "Config store"),
+            ),
           ),
           h("div", { className: "overview-grid", style: { gridTemplateColumns: "1fr" } },
             h("div", { className: "stack" },
