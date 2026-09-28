@@ -845,18 +845,39 @@ function App() {
   const versionDialogInputRef = useRef(null);
   const [versionDeleteConfirm, setVersionDeleteConfirm] = useState(null);
   // Task 131: the Activated marker is REAL state, not a 2.5s flash — it is
-  // persisted (survives reloads) and stays on the version whose settings are
-  // currently live. It clears itself the moment the config diverges from the
-  // activated snapshot (a manual edit) or the version is deleted, so the
-  // label always answers "which version is active right now?".
+  // persisted (survives reloads) and stays on the version the user activated
+  // LAST. Task 132: editing settings does NOT clear it anymore (the old
+  // divergence auto-clear is what kept unselecting it) — instead the
+  // activated card grows a "Save this change" action while the live settings
+  // differ from its snapshot. The marker only moves when another version is
+  // activated and disappears when its own version is deleted.
   const [activatedVersionId, setActivatedVersionId] = useState(() => {
     try { return localStorage.getItem(LS.activeVersion) || null; } catch { return null; }
   });
   const activatePushRef = useRef(false);
+  const [savedVersionFlash, setSavedVersionFlash] = useState(null);
   function clearActivatedVersion() {
     setActivatedVersionId(null);
     try { localStorage.removeItem(LS.activeVersion); } catch {}
   }
+  // Keep the marker honest about EXISTENCE only: if the activated version is
+  // gone from the list (deleted), the marker goes with it.
+  useEffect(() => {
+    if (!activatedVersionId) return;
+    if (localVersions.length && !localVersions.some((v) => v.id === activatedVersionId)) clearActivatedVersion();
+  }, [activatedVersionId, localVersions]);
+  // Task 132: is the live config different from the activated version's
+  // saved snapshot? Drives the "Save this change" button (activated card
+  // only). Order-independent value compare, sync_id excluded.
+  const activatedVersionDirty = useMemo(() => {
+    if (!activatedVersionId || !sourcesReady || !selectedSources) return false;
+    const version = localVersions.find((v) => v.id === activatedVersionId);
+    if (!version || !version.config) return false;
+    const stableString = (cfg) => JSON.stringify(Object.keys(cfg).sort().map((k) => [k, cfg[k]]));
+    const live = buildConfig(); delete live.sync_id;
+    const saved = { ...version.config }; delete saved.sync_id;
+    return stableString(live) !== stableString(saved);
+  }, [activatedVersionId, localVersions, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -1501,26 +1522,11 @@ function App() {
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
   }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
 
-  // Task 131: keep the Activated marker honest. Whenever the live config
-  // changes for any reason OTHER than the activation itself, compare it with
-  // the activated version's saved snapshot (order-independent value compare,
-  // sync_id excluded) — on divergence the marker clears, so "Activated ✓"
-  // always names the version whose settings are actually live. A manual edit
-  // clears it; booting with an untouched config keeps it.
-  const prevActiveIdRef = useRef(null);
-  useEffect(() => {
-    if (!sourcesReady || !selectedSources) return;
-    const justActivated = prevActiveIdRef.current !== activatedVersionId;
-    prevActiveIdRef.current = activatedVersionId;
-    if (!activatedVersionId) return;
-    if (justActivated) return; // the run triggered by the activation click / boot restore
-    const version = localVersions.find((v) => v.id === activatedVersionId);
-    if (!version || !version.config) { clearActivatedVersion(); return; }
-    const stableString = (cfg) => JSON.stringify(Object.keys(cfg).sort().map((k) => [k, cfg[k]]));
-    const live = buildConfig(); delete live.sync_id;
-    const saved = { ...version.config }; delete saved.sync_id;
-    if (stableString(live) !== stableString(saved)) clearActivatedVersion();
-  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady, activatedVersionId, localVersions]);
+  // Task 132: keep the Activated marker on the version the user activated
+  // LAST — editing settings never unselects it. The old divergence auto-clear
+  // (which reset the marker to "Activate" on every change) is REMOVED; the
+  // activated card now offers "Save this change" instead (see
+  // activatedVersionDirty / saveChangesToVersion).
 
   function toggleSource(key) {
     setSelectedSources((value) => ({ ...value, [key]: !value[key] }));
@@ -1790,9 +1796,11 @@ function App() {
   // sync the installed addon to it. Task 130: "Activated ✓" feedback + an
   // immediate store push (via activatePushRef in the autosave effect, because
   // the state setters above apply asynchronously).
-  // Task 131: the Activated marker is PERSISTENT (survives reloads, clears on
-  // divergence), and the activation is pushed under EVERY known sync id so
-  // installs made from version links follow activations too.
+  // Task 131: the Activated marker is PERSISTENT, and the activation is
+  // pushed under EVERY known sync id so installs made from version links
+  // follow activations too.
+  // Task 132: the marker survives later edits — it only moves when another
+  // version is activated, never when settings change.
   function activateVersion(id) {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
@@ -1805,6 +1813,35 @@ function App() {
     // the autosave effect pushes it under the device id after the state flush,
     // this covers every version id as well.
     pushConfigToSyncIds(version.config, localVersions.map((v) => v.id));
+  }
+  // Task 132: "Save this change" — offered ONLY on the activated version's
+  // card while the live settings differ from its snapshot. Saves the current
+  // settings INTO that version as its new full snapshot, updates its store
+  // entry (so installs made from its link serve the update too), refreshes
+  // the cached copy link, and keeps the Activated marker on it.
+  function saveChangesToVersion(id) {
+    setVersionError("");
+    const version = localVersions.find((v) => v.id === id);
+    if (!version) return;
+    if (activatedVersionId !== id) return; // safety: activated card only
+    const config = buildConfig();
+    const updated = { ...version, config: { ...config, sync_id: version.id } };
+    persistVersions(localVersions.map((v) => (v.id === id ? updated : v)));
+    try {
+      fetch(`/api/config/${version.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(updated.config),
+        keepalive: true,
+      }).then(trackSync).catch(trackSyncError);
+    } catch {}
+    // The embed-URL changed with the config — drop the stale cached link.
+    versionUrlsRef.current.delete(version.id);
+    manifestPath(updated.config)
+      .then((path) => versionUrlsRef.current.set(version.id, new URL(path, window.location.origin).href))
+      .catch(() => {});
+    setSavedVersionFlash(id);
+    window.setTimeout(() => setSavedVersionFlash((current) => (current === id ? null : current)), 2200);
   }
   // Task 130: deleting a version always asks first (same rule as templates).
   function requestDeleteVersion(id) {
@@ -2436,12 +2473,14 @@ function App() {
                 h("strong", { style: { fontSize: "0.92rem" } }, "Snapshots"),
                 h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
-              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back to your configuration; the installed addon syncs to it automatically."),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back to your configuration; the installed addon syncs to it automatically. Change settings while a version is activated and Save this change appears on its card to store them into it."),
               versionError ? h("div", { className: "auth-error", role: "alert" }, versionError) : null,
               localVersions.length === 0
                 ? h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.82rem" } }, "No saved versions yet.")
-                : localVersions.slice().reverse().map((version) =>
-                    h("div", { key: version.id, style: { display: "grid", gap: "8px", padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--line)", background: "var(--surface-2)", marginBottom: "8px" } },
+                // Task 132: saved order preserved — newly saved versions are
+                // added AFTER the existing ones (bottom), never on top.
+                : localVersions.map((version) =>
+                    h("div", { key: version.id, style: { display: "grid", gap: "8px", padding: "10px 12px", borderRadius: "10px", border: activatedVersionId === version.id ? "1px solid var(--success)" : "1px solid var(--line)", background: "var(--surface-2)", marginBottom: "8px" } },
                       h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
                         h("strong", { style: { fontSize: "0.88rem" } }, version.label),
                         h("span", { style: { fontSize: "0.72rem", color: "var(--muted)" } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
@@ -2450,6 +2489,12 @@ function App() {
                         h("button", { className: "clear-button", type: "button", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
                         h("button", { className: "clear-button", type: "button", onClick: () => installVersionLink(version.id) }, "Install"),
                         h("button", { className: "clear-button", type: "button", style: activatedVersionId === version.id ? { color: "var(--success)", fontWeight: 700 } : null, onClick: () => activateVersion(version.id) }, activatedVersionId === version.id ? "Activated ✓" : "Activate"),
+                        // Task 132: "Save this change" lives ONLY on the
+                        // activated card, and only while its snapshot differs
+                        // from the live settings (plus a short Saved ✓ flash).
+                        activatedVersionId === version.id && (activatedVersionDirty || savedVersionFlash === version.id)
+                          ? h("button", { className: "clear-button", type: "button", style: { color: savedVersionFlash === version.id ? "var(--success)" : "var(--text)", fontWeight: 700 }, onClick: () => saveChangesToVersion(version.id) }, savedVersionFlash === version.id ? "Saved ✓" : "Save this change")
+                          : null,
                         h("button", { className: "clear-button", type: "button", onClick: () => openVersionRenameDialog(version.id) }, "Rename"),
                         h("button", { className: "clear-button", type: "button", style: { color: "var(--danger)" }, onClick: () => requestDeleteVersion(version.id) }, "Delete"),
                       ),
