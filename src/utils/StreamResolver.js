@@ -1560,7 +1560,12 @@ export class StreamResolver {
     const titleLines = [];
 
     // Line 1: Movie/show title (from source meta)
-    if (meta.title) titleLines.push(meta.title);
+    // Task 119: cleaned — the native/fail-open card must render the CONTENT
+    // title ("Inception (2010)"), never the raw release/page string
+    // ("Inception (2010) (4KHDHub 2160p) [12.4GB]", dotted filenames, site
+    // tags). Same cleaner the custom formatter's {stream.title} uses; the
+    // raw string stays reachable via meta.releaseName / {stream.releaseName}.
+    if (meta.title) titleLines.push(formatter.cleanReleaseTitle(meta.title) || meta.title);
 
     // Line 2: Technical specs — Quality · SourceType · Codec · AudioCodec · HDR · BitDepth
     const specs = [];

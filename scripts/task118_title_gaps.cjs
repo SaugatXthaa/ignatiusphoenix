@@ -22,7 +22,9 @@ t('A4 curated 4KHDHub.one displayTitle', cleanReleaseTitle('Dune (4KHDHub.one 21
 t('A5 moviesdrive rich title', cleanReleaseTitle('[MoviesDrive 2160p WebDL HEVC]Movie.Name.2023.2160p.WEB-DL.DDP5.1.H.264-HDR-GROUP — Movie.Name.2023.2160p.WEB-DL.mkv'), 'Movie Name');
 t('A6 clean title passthrough', cleanReleaseTitle('Kaiju No. 8'), 'Kaiju No. 8');
 t('A7 clean title with paren subtitle', cleanReleaseTitle('The Office (US)'), 'The Office (US)');
-t('A8 clean title with year paren', cleanReleaseTitle('Up (2009)'), 'Up');
+// Task 119 (user contract): a bare year paren is part of the DISPLAY title —
+// "Sample Movie (2024)" must survive; the user's good example keeps the year.
+t('A8 clean title with year paren', cleanReleaseTitle('Up (2009)'), 'Up (2009)');
 t('A9 year-title 1917', cleanReleaseTitle('1917.2019.2160p.BluRay.REMUX.HEVC.GROUP'), '1917');
 t('A10 year-title 2012', cleanReleaseTitle('2012.2009.1080p.BluRay.x264-GROUP'), '2012');
 t('A11 title-year inside name', cleanReleaseTitle('Blade.Runner.2049.2017.2160p.WEB-DL.DDP5.1.Atmos.HDR.HEVC-GROUP'), 'Blade Runner 2049');
@@ -31,7 +33,9 @@ t('A13 empty → null', cleanReleaseTitle(''), null);
 t('A14 null → null', cleanReleaseTitle(null), null);
 t('A15 invisible junk stripped', cleanReleaseTitle('Kaiju\u00a0No.\u200b8'), 'Kaiju No.8');
 t('A16 dotted title no stop tokens', cleanReleaseTitle('U.S.Marshals.1992.1080p.BluRay.x264-GROUP'), 'U S Marshals');
-t('A17 trailing size on non-dotted string passes through', cleanReleaseTitle('Movie Name 18.9GB'), 'Movie Name 18.9GB');
+// Task 119: trailing STRONG junk on a non-dotted string is now tail-trimmed
+// (conservative: years/SxxEyy/language words/curated '·' titles never touched).
+t('A17 trailing size on non-dotted string tail-trimmed', cleanReleaseTitle('Movie Name 18.9GB'), 'Movie Name');
 t('A18 group tag only after name', cleanReleaseTitle('Show.Name.S01.2160p.WEB-DL.DDP5.1.HDR.HEVC-GROUP'), 'Show Name');
 t('A19 hindi dubbed release', cleanReleaseTitle('Movie.Name.2024.1080p.Hindi.Dubbed.WEB-DL.H.264-ESub-GROUP'), 'Movie Name');
 t('A20 all-tag string falls back', cleanReleaseTitle('2160p.DV.HEVC'), '2160p.DV.HEVC');

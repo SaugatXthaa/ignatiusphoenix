@@ -81,7 +81,10 @@ function applyTools(out) {
 //      bidi / BOM). NBSP-only lines defeat (a), so normalise first.
 // Runs BEFORE applyTools: a line holding only the newLine sentinel is not
 // whitespace, so an intentional {tools.newLine} blank line survives.
-const INVISIBLE_CHARS = /[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
+const INVISIBLE_CHARS = /[\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
+// NOTE: \u200d (ZERO WIDTH JOINER) is deliberately NOT stripped — it composes
+// legit emoji sequences (the 🐦‍🔥 brand glyph in the Default preset and native
+// buildName needs it; stripping it degraded cards to two loose emojis 🐦🔥).
 function tidyRenderedText(out) {
   if (!out || out.indexOf('\n') === -1) {
     return typeof out === 'string' ? out.replace(INVISIBLE_CHARS, '').replace(/\u00a0/g, ' ') : out;
@@ -414,17 +417,29 @@ function parseOperand(src, pos) {
     const start = p;
     while (p < src.length && isIdentChar(src[p])) p += 1;
     const section = src.slice(start, p);
-    if (!section || src[p] !== '.') return undefined;
-    p += 1;
-    const propStart = p;
-    while (p < src.length && isIdentChar(src[p])) p += 1;
-    const property = src.slice(propStart, p);
-    if (!property) return undefined;
-    const canonical = canonicaliseField(section, property);
-    // an unknown property is not an expression at all → stays literal
-    if (!canonical) return undefined;
-    path = `${canonical[0]}.${canonical[1]}`;
-    pos = p;
+    if (!section) return undefined;
+    if (src[p] === '.') {
+      p += 1;
+      const propStart = p;
+      while (p < src.length && isIdentChar(src[p])) p += 1;
+      const property = src.slice(propStart, p);
+      if (!property) return undefined;
+      const canonical = canonicaliseField(section, property);
+      // an unknown property is not an expression at all → stays literal
+      if (!canonical) return undefined;
+      path = `${canonical[0]}.${canonical[1]}`;
+      pos = p;
+    } else {
+      // Task 119: AIOStreams-style BARE field names — {title} ≡ {stream.title},
+      // {size} ≡ {stream.size}, … AIOStreams templates carry a flat namespace,
+      // so formats imported from (or written like) AIOStreams previously stayed
+      // LITERAL ("{title}" shipped on the card). Unknown bare names still stay
+      // literal (documented "unknown fields stay literal" contract).
+      const bare = canonicaliseField('stream', section);
+      if (!bare) return undefined;
+      path = `${bare[0]}.${bare[1]}`;
+      pos = p;
+    }
   }
 
   const modifiers = [];
@@ -1379,9 +1394,25 @@ const CLEAN_TITLE_EXT = /\.(?:mkv|mp4|avi|ts|m2ts|mov|wmv|flv|webm|m4v|mpg|mpeg)
 // Quality/codec/source/size keywords that mark a parenthesised or bracketed
 // group as a TAG (not part of the title).
 const CLEAN_TITLE_TAG_GROUP = /[\[(][^\])]*?(?:(?:19|20)\d{2}|\d{3,4}[pi]\b|\b\d+k\b|\b(?:dv|dovi|hdr10?\+?|hlg|hevc|h\.?26[45]|x26[45]|avc|xvid|av1|web[ -]?(?:dl|rip)|webdl|webrip|bluray|blu[ -]?ray|bdrip|bd(?:25|50)|remux|hybrid|(?:8|10)bit|repack|proper|internal|remastered|extended|unrated|hdtv|dvdrip|hdts|cam(?:rip)?|aac|eac3|ac3|dts(?:-hd)?|truehd|atmos|ddp?\d?|flac|opus|dual[ -]?audio|dubbed|esubs?|complete[dm]?|upscale|4khdhub|moviesdrive|hdhub4u|uhdmovies|vegamovies|bollyflix|hdhub|hubcloud|hubdrive|phoenix)\b|\d+(?:\.\d+)?\s*[kmgt]b\b)[^\])]*?[\])]/gi;
-const CLEAN_TITLE_STOP = /^(?:(?:\d{3,4}[pi])|(?:19|20)\d{2}|s\d{1,2}(?:e\d{1,3})?|\d{1,2}x\d{2}|\d+(?:\.\d+)?(?:gb|mb|tb|kb)|dv|dovi|hdr10?\+?|hlg|hevc|h\.?26[45]|x26[45]|avc|xvid|av1|web-?dl|webdl|web-?rip|webrip|bluray|blu-?ray|bdrip|bd25|bd50|remux|hybrid|10bit|8bit|repack|proper|internal|remastered|extended|unrated|hdtv|dvdrip|hdts|cam|camrip|dubbed|dualaudio|multiaudio|complete[dm]?|upscale|aac|eac3|ac3|dts|truehd|atmos|ddp?\d?|flac|opus)$/i;
+// Task 119: container extensions + site/source tags that trail release
+// filenames ("Sample Movie (2024).mkv.hdhub4u") — these end the title walk.
+const CLEAN_TITLE_STOP = /^(?:(?:\d{3,4}[pi])|(?:19|20)\d{2}|s\d{1,2}(?:e\d{1,3})?|\d{1,2}x\d{2}|\d+(?:\.\d+)?(?:gb|mb|tb|kb)|dv|dovi|hdr10?\+?|hlg|hevc|h\.?26[45]|x26[45]|avc|xvid|av1|web-?dl|webdl|web-?rip|webrip|bluray|blu-?ray|bdrip|bd25|bd50|remux|hybrid|10bit|8bit|repack|proper|internal|remastered|extended|unrated|hdtv|dvdrip|hdts|cam|camrip|dubbed|dualaudio|multiaudio|complete[dm]?|upscale|aac|eac3|ac3|dts|truehd|atmos|ddp?\d?|flac|opus|mkv|mp4|avi|ts|m2ts|mov|wmv|flv|webm|m4v|mpg|mpeg|4khdhub|hdhub4u|hdhub|moviesdrive|uhdmovies|vegamovies|bollyflix|hubcloud|hubdrive|hublinks|hblinks|phoenix|mkvcage|toonshub|moviesmod|esubs?|subs?|download|fullmovie|freedownload)$/i;
+// Task 119: language words that mark a SLASH-COMPOSITE token as release junk
+// ("hindi/english", "5.1-english/esubs") — a standalone title word is never
+// slashed, and "Kiss/Kill" contains no language/stop segment, so titles with
+// slashes survive. Deliberately NOT applied to standalone tokens (a real
+// title can contain a language word: "English Vinglish", "Hindi Medium").
+const CLEAN_TITLE_LANG = /^(?:multi|hindi|english|tamil|telugu|malayalam|kannada|bengali|bangla|marathi|punjabi|gujarati|urdu|spanish|espanol|castellano|french|francais|german|deutsch|italian|korean|japanese|chinese|mandarin|cantonese|russian|arabic|turkish|portuguese|polish|dutch|swedish|danish|norwegian|finnish|greek|hebrew|persian|farsi|thai|vietnamese|indonesian|malay|filipino|tagalog|ukrainian|czech|hungarian|romanian|dual|audio|dubbed|esub?s?|subs?|fan+dubbed)$/i;
 const CLEAN_TITLE_YEAR = /^(?:19|20)\d{2}$/;
 const CLEAN_TITLE_SEPARATORS = /^[·|,\-–—]\s+|\s+[·|,\-–—]$/;
+// Task 119: STRONG junk tokens for the conservative TAIL-TRIM of strings the
+// dotted token walk never touches (no dot-letter in the raw string — e.g.
+// space-separated release tails "Name (2023) 2160p WebDL HEVC esub").
+// Deliberately excludes bare years and SxxEyy/1x99 markers (a real title or
+// curated episode label can end in those: "2012 (2009)", "Name S01E01") and
+// standalone language words ("English Vinglish (2012)"). Curated '·'-rich
+// titles keep their A12 pass-through contract (guarded by the caller).
+const CLEAN_TITLE_TAIL_JUNK = /^(?:(?:\d{3,4}[pi])|\d+(?:\.\d+)?(?:gb|mb|tb|kb)|dv|dovi|hdr10?\+?|hlg|hevc|h\.?26[45]|x26[45]|avc|xvid|av1|web-?dl|webdl|web-?rip|webrip|bluray|blu-?ray|bdrip|bd25|bd50|remux|hybrid|10bit|8bit|repack|proper|internal|remastered|extended|unrated|hdtv|dvdrip|hdts|cam|camrip|dubbed|dualaudio|multiaudio|dual|audio|complete[dm]?|upscale|aac|eac3|ac3|dts|truehd|atmos|ddp?\d?|dd|ma|flac|opus|mkv|mp4|avi|ts|m2ts|mov|wmv|flv|webm|m4v|mpg|mpeg|4khdhub|hdhub4u|hdhub|moviesdrive|uhdmovies|vegamovies|bollyflix|hubcloud|hubdrive|hublinks|hblinks|phoenix|mkvcage|toonshub|moviesmod|esubs?|subs?|download|fullmovie|freedownload)$/i;
 
 function cleanReleaseTitle(raw) {
   if (raw == null) return null;
@@ -1399,9 +1430,19 @@ function cleanReleaseTitle(raw) {
   s = s.replace(/^\s*(?:\[[^\]]*\]\s*)+/, '');
 
   // 3. Parenthesised/bracketed tag groups anywhere ("(4KHDHub 2160p)",
-  //    "[12.4GB]", "(2023)") — repeat until stable for nested neighbours.
+  //    "[12.4GB]") — repeat until stable for nested neighbours.
+  //    Task 119 (user contract): a BARE YEAR PAREN "(2024)" is part of the
+  //    display title — "Sample Movie (2024)" must survive cleaning (their
+  //    example's good line) — so protect it from the tag-group loop. Groups
+  //    with anything besides the year keep dying as tags.
+  const yearParens = [];
+  s = s.replace(/\((\s*(?:19|20)\d{2}\s*)\)/g, (m, inner) => {
+    yearParens.push(`(${inner.trim()})`);
+    return `\u0002${yearParens.length - 1}\u0002`;
+  });
   let prev;
   do { prev = s; s = s.replace(CLEAN_TITLE_TAG_GROUP, ' '); } while (s !== prev);
+  s = s.replace(/\u0002(\d+)\u0002/g, (m, i) => yearParens[Number(i)] ?? '');
   s = s.replace(/\s{2,}/g, ' ').replace(CLEAN_TITLE_SEPARATORS, '').replace(CLEAN_TITLE_SEPARATORS, '').trim();
   if (!s) return null;
 
@@ -1409,7 +1450,23 @@ function cleanReleaseTitle(raw) {
   //    (a '.' immediately followed by a letter). Curated titles use spaces
   //    and "·"/"—" separators; "12.4GB" digits keep them out of this class,
   //    so curated titles pass through without any stop-token risk.
-  if (!/\.[a-zA-Z]/.test(String(raw))) return s;
+  //    Task 119: non-dotted NON-curated strings still get a conservative
+  //    TAIL-TRIM of strong junk tokens ("Name (2023) 2160p WebDL HEVC esub"
+  //    → "Name (2023)") — never touches '·'-rich curated titles, bare years,
+  //    SxxEyy labels or standalone language words.
+  if (!/\.[a-zA-Z]/.test(String(raw))) {
+    if (!s.includes('·')) {
+      const parts = s.split(/\s+/).filter(Boolean);
+      while (parts.length > 1) {
+        const last = parts[parts.length - 1].replace(CLEAN_TITLE_SEPARATORS, '');
+        if (last && CLEAN_TITLE_TAIL_JUNK.test(last)) { parts.pop(); continue; }
+        break;
+      }
+      const trimmed = parts.join(' ').replace(CLEAN_TITLE_SEPARATORS, '').replace(CLEAN_TITLE_SEPARATORS, '').trim();
+      if (trimmed && trimmed !== s) return trimmed;
+    }
+    return s;
+  }
   // Release-ish only: a trailing standalone size / resolution is a tag.
   s = s.replace(/\s+\d+(?:\.\d+)?\s*[kmgt]b$/i, '').trim();
   s = s.replace(/\s+\d{3,4}[pi]$/i, '').trim();
@@ -1425,6 +1482,10 @@ function cleanReleaseTitle(raw) {
     const token = tokens[i];
     if (/^[-–][\w]/.test(token)) break;            // "-GROUP" release group
     const bare = token.replace(/^[-–—]+|[-–—]+$/g, '');
+    // Task 119: a slash-composite whose segments read as release junk
+    // ("hevc/hindi/english", "hindi/english") ends the title — see
+    // CLEAN_TITLE_LANG (standalone language words are NOT stops).
+    if (bare.includes('/') && bare.split('/').some((seg) => CLEAN_TITLE_STOP.test(seg) || CLEAN_TITLE_LANG.test(seg))) break;
     if (CLEAN_TITLE_STOP.test(bare)) {
       // "1917.2019.2160p" / "Blade.Runner.2049.2017.2160p": a year token
       // directly followed by ANOTHER year is part of the title — keep it.
