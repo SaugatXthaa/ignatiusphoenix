@@ -496,8 +496,18 @@ async function compactConfigSegment(json) {
     const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
     let binary = "";
     for (const byte of bytes) binary += String.fromCharCode(byte);
-    const base64url = btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-    return `z${base64url}`;
+    // Task 117: hex ("h") segments are the DEFAULT — base64url ("z") is
+    // case-sensitive, and anything between this page and the player that
+    // normalizes URL case (iOS paste flows, link previews, messaging apps,
+    // client URL normalization) silently corrupted the payload: the addon
+    // still installed but with NO config at all — native cards for every
+    // source, exactly the "applied formats never show" report. Hex digits
+    // survive lower/upper-casing, and the server decodes them after
+    // lowercasing, so the whole mangling class is neutralized. ("z" remains
+    // accepted server-side for every existing install.)
+    let hex = "";
+    for (const byte of bytes) hex += byte.toString(16).padStart(2, "0");
+    return `h${hex}`;
   } catch {
     return null;
   }
@@ -507,7 +517,7 @@ async function manifestPath(config) {
   const json = JSON.stringify(config);
   const plain = encodeURIComponent(json);
   const compact = await compactConfigSegment(json);
-  const segment = compact && compact.length < plain.length ? encodeURIComponent(compact) : plain;
+  const segment = compact && compact.length < plain.length ? compact : plain;
   return `/${segment}/manifest.json`;
 }
 

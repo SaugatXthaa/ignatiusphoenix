@@ -111,7 +111,9 @@ function manifestConfigArray() {
 // middleware chain, but the rewritten req.url no longer matches the regex,
 // so the second pass is a plain next().
 function segmentConfigMiddleware(req, res, next) {
-  const m = /^\/([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+))$/.exec(req.url.split('?')[0]);
+  // Task 117: optional trailing slash — clients/apps that append one to the
+  // install URL previously 404'd the whole configured route.
+  const m = /^\/([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+))\/?$/.exec(req.url.split('?')[0]);
   if (!m) return next();
   const raw = decodeSegment(m[1]);
   req.url = m[2] + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');

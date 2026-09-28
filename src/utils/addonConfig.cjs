@@ -102,12 +102,30 @@ const SOURCE_TAGS = {
 
 // ── Config decode ────────────────────────────────────────────────────────
 
+// Task 117: 'h' (hex) segments — CASE-PROOF config encoding.
+// The z-segments are base64url, which is CASE-SENSITIVE: anything between the
+// configure UI and the player that normalizes URL case (iOS paste flows, link
+// previews, messaging apps, client-internal URL normalization) silently
+// corrupts the payload — decodeSegment() returns null, the addon still
+// INSTALLS (manifest route treats a failed decode as no-config), and every
+// configured setting vanishes: native cards for every source and every
+// stream, exactly the "no formats show at all" report. Hex digits survive
+// both lower- and upper-casing, so the segment is decoded after a
+// toLowerCase() normalization and is immune to that entire mangling class.
+// 'z' stays accepted for every existing install.
 function decodeSegment(segment) {
   if (!segment || typeof segment !== 'string') return null;
   try {
-    if (segment.startsWith('z')) {
+    if (segment.startsWith('z') || segment.startsWith('Z')) {
       const b64 = segment.slice(1).replace(/-/g, '+').replace(/_/g, '/');
       const json = zlib.inflateRawSync(Buffer.from(b64, 'base64')).toString('utf8');
+      const parsed = JSON.parse(json);
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
+    }
+    if (segment.startsWith('h') || segment.startsWith('H')) {
+      const hex = segment.slice(1).toLowerCase();
+      if (!/^[0-9a-f]*$/.test(hex) || hex.length % 2 !== 0) return null;
+      const json = zlib.inflateRawSync(Buffer.from(hex, 'hex')).toString('utf8');
       const parsed = JSON.parse(json);
       return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
     }
