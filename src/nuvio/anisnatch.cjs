@@ -1,0 +1,588 @@
+// src/nuvio/anisnatch.cjs — AniSnatch (anisnatch.top) anime aggregator (Task 120)
+// =========================================================================
+// anisnatch.top is an anime-only streaming hub (sub + dub + soft-sub,
+// per-episode flags, multi-language soft-sub tracks) behind a fully
+// encrypted JSON API and per-server player pages.
+//
+// PROTOCOL (reverse-engineered live from the site's own bundles —
+// ajax.min.js v1.4.5, init.min.js, main.min.js; every step verified
+// against the real service end-to-end, including a full round-trip
+// through a real browser session):
+//
+//   1. SESSION  — every HTML page render carries a fresh inline config:
+//        configToken (base64), serverTime, version, <meta name="token">
+//      The client XOR-decodes configToken with (metaToken + version +
+//      serverTime) → { key: substitution charset, mark: response marker }.
+//   2. REQUEST  — xhrAjax(url, json):
+//        payload = i(hex(b64(json)), 'dec', a) + 'strSMCconvert' + a   (a ∈ 1..10)
+//        wire    = { data: 25-char chunks of i(payload,'enc',b) SHUFFLED,  (b ∈ 1..10)
+//                    key: shuffled chunk ids, token: enc(now+500),
+//                    authenticator: charcode-sum(token) }
+//        POST {url}/{floor(accurateNow)}  (accurateNow = now + (serverTime - loadTime + 60))
+//        i(str,dir,rounds): each charset char shifts ∓5 (wrap), others pass,
+//        then the whole string reverses; repeated per round.
+//   3. RESPONSE — raw bytes: [PNG-filler bytes][mark bytes][XOR(authenticator) → gzip → JSON]
+//      (yes — payloads are wrapped in a tiny PNG; the client scans for the
+//      mark bytes anywhere and decrypts the tail)
+//
+//   ENDPOINTS (all POST, encrypted):
+//     api/init    {}                      → session + proxy list
+//     api/search  {keyword, page}         → anime list (id, al = AniList id,
+//                                           title_en, dub, episodes, streamable)
+//     api/anime   {id, user}              → full metadata (title(s), synopsis,
+//                                           score, aired, banner/picture, ops)
+//     api/loadEPs {id, token}             → episodes with airDate, description,
+//                                           image, filler, sub/dub/raw flags
+//     api/loadSVs {id, ep, token}         → servers per category:
+//                                           sub / dub / soft-sub, each
+//                                           {priority, title, server, source}
+//   PLAYER — GET /video/<source> → HTML embedding either
+//     a) inline `const source = {src:{type,url} | srcs:[…], subtitles:[…],
+//        skips:[…]}`  (most families: wixmp direct HLS, z0r0.top HLS,
+//        megaup.store TS, megaup.store HLS …), or
+//     b) an <iframe id="player" src="https://host/token"> whose page embeds
+//        the same `source` blob (snatch-cdn family → as.z0r0.top).
+//     subtitles: [{file, label, default}] — VTT files incl. auto-translated
+//     multi-language tracks via translate.p1y.top (English default + bn/…).
+//
+// TRANSPORT: got-scraping (Chrome TLS + header generator) for everything,
+//   with a raw-buffer curl fallback (execFile, encoding:'buffer' — the
+//   wire body and response are BINARY-safe; string decoders corrupt them).
+//   Node fetch is not used for the API (CF/TLS gates on the HTML page).
+//
+// CARDS: [SUB] (original audio) / [DUB] / [SOFT-SUB] per server, ordered by
+//   the site's own priority. Quality comes from the master playlist
+//   RESOLUTION probe (4K-capable servers surface as 2160p). Subtitle files
+//   attach to their server's cards. Playback Referer is per family:
+//   z0r0.top CDNs 403 without a Referer — cards carry the exact headers the
+//   site's own player sends.
+//
+// ANIME MATCHING: the descriptor's AniList id (resolved by the source
+//   wrapper via GraphQL, Itachi pattern) is matched against the search
+//   result `al` field — exact, no title guessing. Fuzzy normalized-title
+//   fallback when AniList is unreachable.
+
+'use strict';
+
+const { execFile } = require('child_process');
+const zlib = require('zlib');
+// got-scraping is ESM-only in this repo — use the shared lazy loader
+const { loadGotScraping } = require('./got_scraping_helper.cjs');
+let _gs = null;
+async function gotFn() {
+  if (_gs) return _gs;
+  _gs = (await loadGotScraping()) || null;
+  return _gs;
+}
+
+const BASE = process.env.ANISNATCH_BASE || 'https://anisnatch.top';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const PAGE_TTL_MS = 30 * 60 * 1000;       // config `e` field is 1h; refresh early
+const SESSION_TTL_MS = Number(process.env.ANISNATCH_SESSION_TTL_MS || PAGE_TTL_MS);
+const GLOBAL_DEADLINE_MS = Number(process.env.ANISNATCH_DEADLINE_MS || 24000);
+const RESOLVE_CONCURRENCY = 10;           // /video/ + player fetches in flight
+const PROBE_CONCURRENCY = 6;              // parallel stream validations
+const SERVER_CAP = Number(process.env.ANISNATCH_SERVER_CAP || 10); // top-priority servers per category family
+const CARD_CAP = 40;
+const MARKER_BYTES = [0x3c, 0x68, 0x33, 0x4e, 0x74, 0x40, 0x21, 0x3e]; // <h3Nt@!> — overwritten by the live config
+const VALIDATE_TTL_MS = 10 * 60 * 1000;
+const RESOLVE_CACHE_TTL_MS = 5 * 60 * 1000; // /video/→player extraction cache (Stremio re-polls ship instantly)
+const CHUNK_SIZE = 25;
+
+function log(...a) { if (process.env.DEBUG_SCRAPERS) console.log('[anisnatch]', ...a); }
+function warn(...a) { if (process.env.DEBUG_SCRAPERS || process.env.ANISNATCH_ALWAYS_LOG) console.log('[anisnatch]', ...a); }
+
+// ─── session ─────────────────────────────────────────────────────────────────
+let _session = null; // { configToken, serverTime, version, metaToken, charset, fetchedAt, loadClock }
+let _sessionInflight = null;
+
+function decodeConfig(configTokenB64, metaToken, version, serverTime) {
+  // XOR(atob(configToken), metaToken + version + serverTime) → JSON {key, mark}
+  const raw = Buffer.from(configTokenB64, 'base64').toString('binary');
+  const key = metaToken + version + String(serverTime);
+  let out = '';
+  for (let c = 0; c < raw.length; c++) out += String.fromCharCode(raw.charCodeAt(c) ^ key.charCodeAt(c % key.length));
+  const cfg = JSON.parse(out);
+  if (!cfg.key || !Array.isArray(cfg.mark)) throw new Error('config decode: missing key/mark');
+  return cfg;
+}
+
+async function fetchPageHtml() {
+  const headers = {
+    'User-Agent': UA,
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+  };
+  // primary: got-scraping (browser TLS); fallback: raw-buffer curl
+  const gs = await gotFn();
+  if (gs) {
+    try {
+      const res = await gs({ url: BASE + '/home', headers, timeout: { request: 20000 }, retry: { limit: 1 }, headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] } });
+      if (res.statusCode === 200 && /configToken/.test(String(res.body))) return String(res.body);
+      log('page via got:', res.statusCode);
+    } catch (e) { log('page got fail:', e.message); }
+  }
+  return curlRawText(BASE + '/home', ['--compressed']);
+}
+
+// raw-buffer curl (binary-safe; string transports corrupt encrypted bytes)
+function curlRaw(url, args) {
+  return new Promise((resolve, reject) => {
+    execFile('curl', ['-s', '-m', '25', '-A', UA, ...args, url], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
+      if (err && !stdout.length) return reject(err);
+      resolve(stdout);
+    });
+  });
+}
+async function curlRawText(url, args) { return (await curlRaw(url, args || [])).toString('utf8'); }
+
+async function refreshSession() {
+  const html = await fetchPageHtml();
+  const pick = (re) => { const m = html.match(re); return m ? m[1] : null; };
+  const configToken = pick(/configToken\s*=\s*'([^']+)'/);
+  const serverTime = Number(pick(/serverTime\s*=\s*(\d+)/));
+  const version = pick(/version\s*=\s*'([^']+)'/) || '1.4.5';
+  const metaToken = pick(/<meta name="token" content="([^"]+)"/);
+  if (!configToken || !serverTime || !metaToken) throw new Error('session extract failed');
+  const cfg = decodeConfig(configToken, metaToken, version, serverTime);
+  _session = {
+    configToken, serverTime, version, metaToken,
+    charset: cfg.key, marker: Buffer.from(cfg.mark),
+    fetchedAt: Date.now(), loadClock: Date.now() / 1000,
+  };
+  log('session ok: serverTime=' + serverTime, 'charset=' + cfg.key.length);
+  return _session;
+}
+
+async function getSession() {
+  if (_session && Date.now() - _session.fetchedAt < SESSION_TTL_MS) return _session;
+  if (_sessionInflight) return _sessionInflight;
+  _sessionInflight = refreshSession().finally(() => { _sessionInflight = null; });
+  return _sessionInflight;
+}
+
+// server-adjusted clock: now + (serverTime - pageLoadTime + 60)
+function accurateNow(s) { return Date.now() / 1000 + (s.serverTime - s.loadClock + 60); }
+
+// ─── cipher (clean reimplementation, byte-verified against the site's own
+// ajax.min.js across payloads incl. unicode + 5KB bodies) ────────────────────
+function b64utf8(str) { return Buffer.from(str, 'utf8').toString('base64'); }
+function toHexNoPad(str) { let o = ''; for (let i = 0; i < str.length; i++) o += str.charCodeAt(i).toString(16); return o; }
+
+// one substitution round: shift every charset char ∓5 (wrap), others unchanged, then reverse
+function substRound(str, dir, charset) {
+  const L = charset.length;
+  let g = '';
+  for (let b = 0; b < str.length; b++) {
+    const ch = str[b];
+    const pos = charset.indexOf(ch);
+    if (pos === -1) { g += ch; continue; }
+    let w;
+    if (dir > 0) w = (charset[pos + 5] !== undefined) ? pos + 5 : 5 - (L - pos);
+    else w = (charset[pos - 5] !== undefined) ? pos - 5 : L + pos - 5;
+    g += charset[w];
+  }
+  return g.split('').reverse().join('');
+}
+function subst(str, dir, rounds, charset) {
+  let e = str;
+  for (let k = 0; k < rounds; k++) e = substRound(e, dir, charset);
+  return e;
+}
+
+function encryptPayload(str, charset) {
+  const hex = toHexNoPad(b64utf8(str));
+  const a = 1 + Math.floor(Math.random() * 10);
+  const b = 1 + Math.floor(Math.random() * 10);
+  // BOTH substitution layers run in the 'enc' (+5) direction — verified by
+  // brute-force inversion of real tokens (i(i(hex,'enc',a)+sep+a,'enc',b))
+  const inner = subst(hex, 1, a, charset) + 'strSMCconvert' + a;
+  return subst(inner, 1, b, charset);
+}
+
+function checksum(str) { let r = 0; for (let i = 0; i < str.length; i++) r += str.charCodeAt(i); return String(r); }
+
+function buildWireBody(jsonStr, session) {
+  const s = encryptPayload(jsonStr, session.charset);
+  const token = encryptPayload(String(Math.floor(accurateNow(session) + 500)), session.charset);
+  const chunks = [];
+  for (let i = 0; i < s.length; i += CHUNK_SIZE) chunks.push(s.substring(i, i + CHUNK_SIZE));
+  const pairs = chunks.map((data, id) => ({ id, data }));
+  const data = [], key = [];
+  while (pairs.length > 0) {
+    const idx = Math.floor(Math.random() * pairs.length);
+    const p = pairs.splice(idx, 1)[0];
+    data.push(p.data); key.push(p.id);
+  }
+  return JSON.stringify({ data, key, token, authenticator: checksum(token) });
+}
+
+function decryptResponse(buf, authenticator, marker) {
+  const mIdx = buf.indexOf(marker);
+  if (mIdx < 0) return { __error: 'marker not found' };
+  const tail = buf.slice(mIdx + marker.length);
+  const xored = Buffer.alloc(tail.length);
+  for (let i = 0; i < tail.length; i++) xored[i] = tail[i] ^ authenticator.charCodeAt(i % authenticator.length);
+  try { return JSON.parse(zlib.gunzipSync(xored).toString('utf8')); }
+  catch (e) {
+    try { return JSON.parse(zlib.inflateSync(xored).toString('utf8')); }
+    catch (e2) { return { __error: 'decrypt failed: ' + e2.message }; }
+  }
+}
+
+// ─── encrypted API call ──────────────────────────────────────────────────────
+async function apiCall(path, obj, { timeoutMs = 20000 } = {}) {
+  const session = await getSession();
+  const body = buildWireBody(JSON.stringify(obj), session);
+  const url = `${BASE}/${path}/${Math.floor(accurateNow(session))}`;
+  const auth = checksum(JSON.parse(body).token);
+  const headers = {
+    'Content-Type': 'application/json',
+    'User-Agent': UA,
+    'Referer': BASE + '/home',
+    'Accept-Language': 'en-US',
+  };
+  const out = await postOnce(url, body, headers, auth, session, timeoutMs);
+  if (out && out.__error) {
+    // session may have rotated mid-flight — one refresh + retry
+    await refreshSession().catch(() => { });
+    const s2 = await getSession();
+    const body2 = buildWireBody(JSON.stringify(obj), s2);
+    const url2 = `${BASE}/${path}/${Math.floor(accurateNow(s2))}`;
+    const auth2 = checksum(JSON.parse(body2).token);
+    warn('api retry', path, out.__error);
+    return postOnce(url2, body2, headers, auth2, s2, timeoutMs);
+  }
+  return out;
+}
+
+async function postOnce(url, body, headers, auth, session, timeoutMs) {
+  let buf = null;
+  const gs = await gotFn();
+  if (gs) {
+    try {
+      const res = await gs({
+        url, method: 'POST', body, headers,
+        timeout: { request: timeoutMs }, retry: { limit: 0 },
+        headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] },
+      });
+      buf = Buffer.from(res.rawBody);
+      if (res.statusCode < 200 || res.statusCode >= 300) buf = null;
+    } catch (e) { log('api got fail:', e.message); }
+  }
+  if (!buf) {
+    try {
+      buf = await curlRaw(url, ['-X', 'POST', '-H', 'Content-Type: application/json', '-H', 'Referer: ' + BASE + '/home', '--data-binary', body]);
+    } catch (e) { return { __transport: 'fail', __error: e.message }; }
+  }
+  return decryptResponse(buf, auth, session.marker);
+}
+
+// ─── anime matching ──────────────────────────────────────────────────────────
+const normalize = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+async function searchAnime(keyword) {
+  const out = await apiCall('api/search', { keyword, page: 1 });
+  if (!out || out.error || out.__error || !out.success) return [];
+  const list = (out.data && out.data.anime) || [];
+  return Array.isArray(list) ? list : [];
+}
+
+async function matchAnime({ title, year, anilistId, wantMovie }) {
+  // exact AniList id match first (search results carry `al`)
+  const attempts = [title];
+  const cleaned = String(title || '').replace(/\s*\(\d{4}\)\s*$/, '').trim();
+  if (cleaned && cleaned !== title) attempts.push(cleaned);
+  for (const kw of attempts) {
+    let list = [];
+    try { list = await searchAnime(kw); } catch (e) { warn('search fail', e.message); }
+    if (!list.length) continue;
+    if (anilistId) {
+      const byAl = list.find(a => String(a.al) === String(anilistId));
+      if (byAl) return byAl;
+    }
+    const norm = normalize(kw);
+    const scored = list.map(a => {
+      const names = [a.title_en, a.title, ...(Array.isArray(a.title_synonyms) ? a.title_synonyms : [])].map(normalize);
+      const exact = names.includes(norm);
+      const partial = names.some(n => n && (n === norm || (norm.length >= 5 && (n.startsWith(norm) || norm.startsWith(n)))));
+      return { a, exact, partial };
+    }).filter(x => x.exact || x.partial);
+    if (scored.length) {
+      scored.sort((x, y) => (y.exact - x.exact));
+      if (wantMovie) {
+        const movie = scored.find(x => String(x.a.episodes) === '1' || String(x.a.type).toLowerCase() === 'movie');
+        if (movie) return movie.a;
+      }
+      return scored[0].a;
+    }
+  }
+  return null;
+}
+
+// ─── player resolution ───────────────────────────────────────────────────────
+function parseSourceBlob(html) {
+  // `const source = {…}, animeID = …` — JS object literal: single-quoted
+  // strings + bare identifier keys (src:, thumbnails:, …) — normalize to JSON.
+  let m = html.match(/const source = (\{[\s\S]*?\})\s*,\s*animeID/)
+    || html.match(/const source = (\{[\s\S]*?\});\s*(?:<\/script>|const |var |let )/);
+  if (!m) return null;
+  let lit = m[1];
+  // single-quoted strings → double-quoted (no escapes in these literals)
+  lit = lit.replace(/'([^'\\]*)'/g, (x, s) => JSON.stringify(s));
+  // bare identifier keys → quoted ("src:" → '"src":')
+  lit = lit.replace(/([{,]\s*)([A-Za-z_$][A-Za-z0-9_$]*)\s*:/g, '$1"$2":');
+  // strip trailing commas
+  lit = lit.replace(/,(\s*[}\]])/g, '$1');
+  try { return JSON.parse(lit); } catch (e) { log('source blob parse fail:', e.message); return null; }
+}
+
+function extractIframe(html) {
+  const m = html.match(/iframe[^>]*id="player"[^>]*src="([^"]+)"/) || html.match(/iframe[^>]*src="([^"]+)"[^>]*id="player"/);
+  return m ? m[1] : null;
+}
+
+async function fetchWithReferer(url, referer) {
+  const headers = { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' };
+  if (referer) headers['Referer'] = referer;
+  const gs = await gotFn();
+  if (gs) {
+    try {
+      const res = await gs({ url, headers, timeout: { request: 12000 }, retry: { limit: 0 }, headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] } });
+      return { status: res.statusCode, body: Buffer.from(res.rawBody) };
+    } catch (e) { /* fall through to curl */ }
+  }
+  try {
+    const args = ['-X', 'GET'];
+    if (referer) args.push('-H', 'Referer: ' + referer);
+    const buf = await curlRaw(url, args);
+    return { status: 200, body: buf };
+  } catch (e) { return { status: 0, body: Buffer.alloc(0) }; }
+}
+
+// Resolve one server `source` path → {sources:[{url,type,label}], subtitles, skips, referer}
+const _resolveCache = new Map(); // sourcePath → {result, at}
+async function resolveServerSource(sourcePath) {
+  const hit = _resolveCache.get(sourcePath);
+  if (hit && Date.now() - hit.at < RESOLVE_CACHE_TTL_MS) return hit.result;
+  const result = await resolveServerSourceFresh(sourcePath);
+  if (result) _resolveCache.set(sourcePath, { result, at: Date.now() });
+  return result;
+}
+
+async function resolveServerSourceFresh(sourcePath) {
+  const pageRef = BASE + '/home';
+  const page = await fetchWithReferer(BASE + '/video/' + sourcePath, pageRef);
+  if (!page.status || page.status >= 400 || !page.body.length) return null;
+  let html = page.body.toString('utf8');
+  let blob = parseSourceBlob(html);
+  let streamReferer = pageRef;
+  if (!blob) {
+    const iframe = extractIframe(html);
+    if (iframe) {
+      const ihost = (() => { try { return new URL(iframe).origin + '/'; } catch (e) { return null; } })();
+      const ipage = await fetchWithReferer(iframe, pageRef);
+      if (ipage.status && ipage.body.length) {
+        const ihtml = ipage.body.toString('utf8');
+        const iblob = parseSourceBlob(ihtml);
+        if (iblob) { blob = iblob; streamReferer = ihost || pageRef; }
+      }
+    }
+  }
+  if (!blob) return null;
+  const sources = [];
+  const push = (url, type, label) => {
+    if (!url || typeof url !== 'string' || !/^https?:\/\//.test(url)) return;
+    sources.push({ url, type: String(type || 'hls').toLowerCase(), label: label || '' });
+  };
+  if (blob.src && blob.src.url) push(blob.src.url, blob.src.type, '');
+  if (Array.isArray(blob.srcs)) for (const s of blob.srcs) push(s && s.url, s && s.type, s && s.label);
+  const subtitles = Array.isArray(blob.subtitles)
+    ? blob.subtitles.filter(x => x && x.file).map(x => ({ file: x.file, label: x.label || 'English', def: !!x.default }))
+    : [];
+  const skips = Array.isArray(blob.skips) ? blob.skips : [];
+  if (!sources.length) return null;
+  return { sources, subtitles, skips, referer: streamReferer };
+}
+
+// ─── validation (no dead cards) ──────────────────────────────────────────────
+const _probeCache = new Map(); // url → {ok, quality, at}
+function probeKey(url, referer) { return referer + '|' + url; }
+
+function parseMasterResolutions(text) {
+  let best = 0;
+  for (const m of text.matchAll(/RESOLUTION=(\d+)x(\d+)/g)) {
+    best = Math.max(best, +m[1], +m[2]);
+  }
+  return best;
+}
+
+async function probeStream(url, referer, isHls) {
+  const key = probeKey(url, referer);
+  const hit = _probeCache.get(key);
+  if (hit && Date.now() - hit.at < VALIDATE_TTL_MS) return hit;
+  const args = ['-s', '-m', '12', '-A', UA];
+  if (referer) args.push('-H', 'Referer: ' + referer);
+  if (isHls) {
+    // master playlist only — small
+    args.push('--max-filesize', '1M');
+  } else {
+    // direct files: verify range support without a full download
+    args.push('-r', '0-262143', '--max-filesize', '1M');
+  }
+  args.push(url);
+  let ok = false, quality = '';
+  try {
+    const buf = await curlRaw(url, args);
+    const head = buf.slice(0, 4096).toString('latin1');
+    if (isHls) ok = /#EXTM3U/.test(head);
+    else ok = buf.length > 1024;
+    if (ok) {
+      const hm = head.match(/RESOLUTION=(\d+)x(\d+)/);
+      if (hm) {
+        const h = parseInt(hm[2], 10);
+        quality = h >= 2160 ? '2160p' : h >= 1080 ? '1080p' : h >= 720 ? '720p' : h >= 480 ? '480p' : '';
+      }
+    }
+  } catch (e) { ok = false; }
+  const verdict = { ok, quality, at: Date.now() };
+  _probeCache.set(key, verdict);
+  return verdict;
+}
+
+// ─── main entry ──────────────────────────────────────────────────────────────
+function qualityRank(q) {
+  const h = parseInt(String(q), 10);
+  if (h >= 2160) return 0;
+  if (h >= 1080) return 1;
+  if (h >= 720) return 2;
+  return 3;
+}
+
+async function getStreams(descriptor, _type, season, episode) {
+  const started = Date.now();
+  const deadline = started + GLOBAL_DEADLINE_MS;
+  const wantMovie = !(season != null && episode != null);
+  const ep = wantMovie ? 1 : Number(episode) || 1;
+
+  // 1. match the title on AniSnatch
+  let anime = null;
+  try { anime = await matchAnime({ title: descriptor.title, year: descriptor.year, anilistId: descriptor.anilistId, wantMovie }); } catch (e) { warn('match error', e.message); }
+  if (!anime) { log('no match for', descriptor.title); return []; }
+  const remaining = () => GLOBAL_DEADLINE_MS - (Date.now() - started);
+  if (remaining() < 4000) return [];
+
+  // 2. servers for this episode — categories sub / dub / soft-sub
+  const svs = await apiCall('api/loadSVs', { id: anime.id, ep, token: null });
+  if (!svs || svs.error || svs.__error || !svs.success || !svs.server) { log('loadSVs empty'); return []; }
+  const cats = [
+    { cat: 'sub', label: 'SUB' },
+    { cat: 'dub', label: 'DUB' },
+    { cat: 'soft-sub', label: 'SOFT-SUB' },
+  ];
+  const jobs = [];
+  for (const { cat, label } of cats) {
+    const list = Array.isArray(svs.server[cat]) ? svs.server[cat] : [];
+    list.sort((a, b) => (b.priority || 0) - (a.priority || 0));
+    for (const s of list.slice(0, SERVER_CAP)) {
+      if (!s || !s.source) continue;
+      jobs.push({ cat, label, priority: s.priority || 0, serverTitle: s.title || s.server, serverId: s.server, source: s.source });
+    }
+  }
+  if (!jobs.length) return [];
+
+  // 3. resolve player pages (bounded parallel, deadline-aware)
+  const results = [];
+  let cursor = 0;
+  async function worker() {
+    while (cursor < jobs.length && remaining() > 2500 && results.length < CARD_CAP * 2) {
+      const job = jobs[cursor++];
+      try {
+        const r = await resolveServerSource(job.source);
+        if (!r) continue;
+        for (const src of r.sources) {
+          results.push({ job, src, subtitles: r.subtitles, referer: r.referer });
+        }
+      } catch (e) { log('resolve fail', job.serverId, e.message); }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(RESOLVE_CONCURRENCY, jobs.length) }, worker));
+
+  // 4. probe + build cards — probes run in a parallel pool (the serial tail
+  //    previously pushed attempt 1 past the wrapper budget; with the pool the
+  //    first attempt lands inside the round and retries hit the caches)
+  results.sort((a, b) => (b.job.priority - a.job.priority));
+  const seenUrls = new Set();
+  const deduped = [];
+  for (const r of results) {
+    const urlKey = r.src.url.split('?')[0];
+    if (seenUrls.has(urlKey)) continue;
+    seenUrls.add(urlKey);
+    deduped.push(r);
+  }
+  const verdicts = new Map(); // idx → probe verdict
+  let pCursor = 0;
+  await Promise.all(Array.from({ length: PROBE_CONCURRENCY }, async () => {
+    while (pCursor < deduped.length && remaining() > 3500) {
+      const idx = pCursor++;
+      const r = deduped[idx];
+      const isHls = r.src.type === 'hls' || /\.m3u8(\?|$)/i.test(r.src.url);
+      try { verdicts.set(idx, await probeStream(r.src.url, r.referer || '', isHls)); }
+      catch (e) { verdicts.set(idx, { ok: false, quality: '' }); }
+    }
+  }));
+
+  const streams = [];
+  for (let i = 0; i < deduped.length; i++) {
+    if (streams.length >= CARD_CAP) break;
+    const r = deduped[i];
+    const probe = verdicts.get(i);
+    if (!probe || !probe.ok) { log('probe dead', r.src.url.slice(0, 80)); continue; }
+    const { job, src, subtitles } = r;
+    const referer = r.referer || '';
+    const isHls = src.type === 'hls' || /\.m3u8(\?|$)/i.test(src.url);
+    const quality = probe.quality || (src.label && /4k|2160/i.test(src.label) ? '2160p' : src.label && /1080/i.test(src.label) ? '1080p' : src.label && /720/i.test(src.label) ? '720p' : isHls ? 'HLS' : 'MP4');
+    const mimeType = isHls ? 'application/vnd.apple.mpegurl' : (/\.ts(\?|$)/i.test(src.url) ? 'video/mp2t' : 'video/mp4');
+    // [SUB]/[DUB]/[SOFT-SUB] ride in the SERVER name segment (NxSHA
+    // "- [Multi-Lang]" convention) — the resolver rebuilds card names from
+    // brand/quality/label/server, so the category must live inside the
+    // server segment to survive onto the wire.
+    const serverName = `${job.serverTitle} - [${job.label}]`;
+    const name = `PhoeniX · ${quality} · AniSnatch · ${serverName}`;
+    const titleLine = `${descriptor.title}${descriptor.year ? ' (' + descriptor.year + ')' : ''} — ${job.label} · ${job.serverTitle}`;
+    const card = {
+      name,
+      title: titleLine,
+      url: src.url,
+      quality,
+      type: mimeType,
+      size: '',
+      headers: { 'User-Agent': UA, ...(referer ? { Referer: referer } : {}) },
+      _height: parseInt(quality, 10) || undefined,
+      _server: serverName,
+      _lang: job.cat === 'dub' ? 'english' : 'japanese',
+      _isDub: job.cat === 'dub',
+      _isMulti: false,
+      _anisnatch: { cat: job.cat, priority: job.priority },
+    };
+    if (subtitles.length) {
+      card.subtitles = subtitles.slice(0, 40).map(x => ({
+        id: normalize(x.label) || 'en',
+        url: x.file,
+        lang: x.label,
+      }));
+    }
+    streams.push(card);
+  }
+
+  streams.sort((a, b) => (qualityRank(a.quality) - qualityRank(b.quality)) || (b._anisnatch.priority - a._anisnatch.priority));
+  log(streams.length + ' cards from ' + results.length + ' resolutions in ' + (Date.now() - started) + 'ms');
+  return streams;
+}
+
+module.exports = {
+  getStreams,
+  matchAnime,
+  getSession,
+  _internals: { decryptResponse, encryptPayload, subst, buildWireBody, parseSourceBlob, probeStream, decodeConfig },
+};

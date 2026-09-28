@@ -137,6 +137,11 @@ import { Castle } from './Castle.js';
 // nxsha — nxsha.space multi-server aggregator (curl+got-scraping ladder,
 //   validated direct HLS/files up to 4K, OpenSubtitles multi-language subs)
 import { Nxsha } from './Nxsha.js';
+// anisnatch — anisnatch.top anime hub (Task 120): encrypted-API RE (clean
+//   cipher byte-verified against the site's own bundle), ~20 servers per
+//   episode across sub/dub/soft-sub, direct HLS/TS with per-family Referer,
+//   multi-language VTT subtitles, AniList-id matching
+import { AniSnatch } from './AniSnatch.js';
 // purstream + dahmermovies4k REMOVED (Task 111, user keep-or-remove rule):
 //   prod-verified zero deliveries — purstream's API 403s Render's egress IP
 //   class on every search (zero cards on the real deployment); dahmermovies4k
@@ -319,6 +324,10 @@ export const createSources = (fetcher) => {
     //   OpenSubtitles multi-language subtitle files on every card,
     //   anime [SUB]/[DUB] (Task 112 re-add with curl+got-scraping ladder)
     new Nxsha(fetcher),
+    // anisnatch — anime hub (Task 120): [SUB]/[DUB]/[SOFT-SUB] server cards,
+    //   direct HLS/TS up to the server's ceiling, multi-language VTT subs,
+    //   AniList-id exact matching (anime movies via the movie path)
+    new AniSnatch(fetcher),
     // antarctica REMOVED 2026-09 (user request) — source + provider deleted.
   ].filter(source => !disabledSources.includes(source.id));
 

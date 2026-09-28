@@ -24,7 +24,7 @@ ok('anime-only seed complete (19 legacy ids)', legacyAnime.every(id => registry.
 console.log('── 2. Task 111 removals + Task 112 nxsha re-add: registry truth ──');
 const { createSources } = await import('/home/z/my-project/phoenix-analysis/src/source/index.js');
 const sources = createSources({});
-ok('69 sources boot (70 - purstream - dahmermovies4k + nxsha re-added)', sources.length === 69, `got ${sources.length}`);
+ok('70 sources boot (Task 120 adds anisnatch)', sources.length === 70, `got ${sources.length}`);
 ok('purstream absent from registry', !registry.isNuvioRouted('purstream'));
 ok('dahmermovies4k absent from registry', !registry.isNuvioRouted('dahmermovies4k'));
 ok('purstream gated hosts unregistered', !registry.isGatedSourceHost('a.111477.xyz'));
@@ -80,12 +80,12 @@ try {
   ok('/sources.json has NO purstream row (deletion synced)', !src.some(s => s.id === 'purstream'));
   ok('/sources.json has NO dahmermovies4k row (deletion synced)', !src.some(s => s.id === 'dahmermovies4k'));
   ok('/sources.json carries the re-added nxsha row', src.some(s => s.id === 'nxsha'));
-  ok('/sources.json count = 69', src.length === 69, `got ${src.length}`);
+  ok('/sources.json count = 70', src.length === 70, `got ${src.length}`);
   ok('contentTypes exposed (provider-order grouping)', c?.contentTypes?.includes('movie') && c?.contentTypes?.includes('series'));
 
   const st = await (await fetch(`${BASE}/status/data`)).json();
   const kinds = Object.fromEntries(st.sources.map(s => [s.id, s.kinds]));
-  ok('/status/data serves 69 rows', st.sources.length === 69, `got ${st.sources.length}`);
+  ok('/status/data serves 70 rows', st.sources.length === 70, `got ${st.sources.length}`);
   ok('status kinds: castle = Movies+Series', JSON.stringify(kinds.castle) === JSON.stringify(['Movies', 'Series']));
   ok('status has NO purstream row (deletion synced)', !(st.sources.some(s => s.id === 'purstream')));
   ok('status carries the re-added nxsha row', (st.sources.some(s => s.id === 'nxsha')));

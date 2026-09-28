@@ -204,9 +204,10 @@ async function probeMasterPlaylist(url) {
 
 // ---------------------------------------------------------------------------
 function buildStream(opts) {
-  const is4K = opts.quality === '2160p';
+  const is4K = opts.quality === '2160p' || /4k/i.test(opts.qualityLabel || '');
+  const label4K = is4K ? ' 4K' : '';
   return {
-    name: PROVIDER_NAME + ' - ' + opts.serverLabel + (is4K ? ' 4K' : ''),
+    name: PROVIDER_NAME + ' - ' + opts.serverLabel + label4K,
     title: opts.title,
     url: opts.url,
     quality: opts.quality || '1080p',
@@ -220,6 +221,58 @@ function buildStream(opts) {
       audioTracks: opts.audioTracks,
     } : {}),
   };
+}
+
+// ---------------------------------------------------------------------------
+// UPSTREAM CHANGE (Task 121, user report: "stellar.gdn added a new 4K server
+// source"): /api/resolve now returns a `qualities` array alongside the default
+// url — [{quality:'4k',url},{quality:'1080p',url},{quality:'720p',url},…].
+// Each entry is its own tokenized playlist (the 4k ladder is NOT a variant of
+// the default master). Every distinct-URL entry ships as its own card.
+const QUALITY_LABEL_MAP = { '4k': '2160p', '1080p': '1080p', '720p': '720p', '480p': '480p', '360p': '480p' };
+
+function qualityFromProbeOrLabel(probe, qualityLabel) {
+  if (probe && probe.quality) return probe.quality;
+  return QUALITY_LABEL_MAP[String(qualityLabel || '').toLowerCase()] || '1080p';
+}
+
+async function collectServerStreams(result, info, subtitles) {
+  const serverLabel = result.source || 'Default';
+  const candidates = [];
+  const seenUrls = new Set();
+  const push = (url, qualityLabel) => {
+    if (!url || typeof url !== 'string' || !/^https?:\/\//.test(url)) return;
+    if (seenUrls.has(url)) return;
+    seenUrls.add(url);
+    candidates.push({ url, qualityLabel });
+  };
+  if (Array.isArray(result.qualities) && result.qualities.length > 0) {
+    // 4k first, then descending — the probe re-verifies anyway
+    const ranked = [...result.qualities].sort((a, b) =>
+      (QUALITY_LABEL_MAP[String(a.quality).toLowerCase()] || '').localeCompare(QUALITY_LABEL_MAP[String(b.quality).toLowerCase()] || ''));
+    for (const q of ranked) push(q.url, q.quality);
+  }
+  push(result.url, result.quality);
+
+  const out = [];
+  for (const cand of candidates.slice(0, 4)) { // per-server cap: 4 quality tiers
+    const probe = await probeMasterPlaylist(cand.url);
+    const quality = qualityFromProbeOrLabel(probe, cand.qualityLabel);
+    const resStr = probe ? ' ' + probe.width + 'x' + probe.height : '';
+    const audioTracks = probe?.audioTracks || [];
+    out.push(buildStream({
+      title: `${info.title} [Stellar ${serverLabel}${resStr}${quality === '2160p' ? ' 4K' : ''}]`,
+      url: cand.url,
+      quality,
+      qualityLabel: cand.qualityLabel,
+      serverLabel,
+      bingeGroup: `stellar-${serverLabel.toLowerCase()}-${info.tmdbId}`,
+      subtitles,
+      audioTracks,
+    }));
+    console.log('[Stellar] + ' + serverLabel + ' (' + cand.qualityLabel + '→' + quality + '): ' + cand.url.slice(0, 70));
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -257,10 +310,10 @@ async function getStreams(tmdbId, type, season, episode) {
     return [];
   }
 
-  if (!result.url) { console.log('[Stellar] No stream URL'); return []; }
+  if (!result.url && !Array.isArray(result.qualities)) { console.log('[Stellar] No stream URL'); return []; }
 
-  // Probe for resolution (4K detection) + audio tracks
-  const probe = await probeMasterPlaylist(result.url);
+  // Probe for resolution (4K detection) + audio tracks on the default url
+  const probe = result.url ? await probeMasterPlaylist(result.url) : null;
   if (probe) {
     console.log('[Stellar] Master playlist: ' + probe.variants.join(', ') + ' → max=' + probe.width + 'x' + probe.height + ' (' + probe.quality + (probe.has4K ? ' 4K!' : '') + ')');
     if (probe.audioTracks?.length > 0) {
@@ -283,15 +336,23 @@ async function getStreams(tmdbId, type, season, episode) {
   const sourceLabel = result.source || 'Default';
   const audioTracks = probe?.audioTracks || [];
 
-  allStreams.push(buildStream({
+  // Task 121: default url + every distinct `qualities` entry as its own card
+  const defaultCard = {
     title: `${info.title} [Stellar ${sourceLabel}${resStr}${probe && probe.has4K ? ' 4K' : ''}]`,
     url: result.url,
     quality,
+    qualityLabel: result.quality,
     serverLabel: sourceLabel,
     bingeGroup: `stellar-${sourceLabel.toLowerCase()}-${tmdbId}`,
     subtitles,
     audioTracks,
-  }));
+  };
+  const qualityCards = await collectServerStreams(result, info, subtitles);
+  // keep the legacy first card only when the qualities loop didn't already
+  // cover its URL (it always does when a qualities array exists)
+  const covered = new Set(qualityCards.map(c => c.url));
+  if (defaultCard.url && !covered.has(defaultCard.url)) allStreams.push(buildStream(defaultCard));
+  allStreams.push(...qualityCards);
   console.log('[Stellar] + ' + sourceLabel + ' (' + quality + '): ' + result.url.slice(0, 80));
 
   // Try other available sources
@@ -301,26 +362,12 @@ async function getStreams(tmdbId, type, season, episode) {
       try {
         console.log('[Stellar] Trying source: ' + src + '...');
         const altResult = await resolveStreamUrl(mediaType, tmdbId, season, episode, src);
-        if (altResult.url) {
-          const altProbe = await probeMasterPlaylist(altResult.url);
-          const altQuality = altProbe ? altProbe.quality : '1080p';
-          const altResStr = altProbe ? ' ' + altProbe.width + 'x' + altProbe.height : '';
-          const altAudioTracks = altProbe?.audioTracks || [];
-
+        if (altResult.url || (Array.isArray(altResult.qualities) && altResult.qualities.length)) {
           // Use altResult.subtitles if present, else reuse shared subtitles from /api/subtitles
           const altSubs = (Array.isArray(altResult.subtitles) && altResult.subtitles.length > 0)
             ? altResult.subtitles : subtitles;
-
-          allStreams.push(buildStream({
-            title: `${info.title} [Stellar ${src}${altResStr}${altProbe && altProbe.has4K ? ' 4K' : ''}]`,
-            url: altResult.url,
-            quality: altQuality,
-            serverLabel: src,
-            bingeGroup: `stellar-${src.toLowerCase()}-${tmdbId}`,
-            subtitles: altSubs,
-            audioTracks: altAudioTracks,
-          }));
-          console.log('[Stellar] + ' + src + ' (' + altQuality + '): ' + altResult.url.slice(0, 80));
+          const altCards = await collectServerStreams(altResult, info, altSubs);
+          allStreams.push(...altCards);
         }
       } catch (e) {
         console.log('[Stellar]   ' + src + ' failed: ' + e.message);
