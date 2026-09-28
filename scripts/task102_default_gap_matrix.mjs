@@ -182,7 +182,7 @@ console.log('== 5. user-imported template using EVERY registry field ==');
   const everyStream = FIELDS.stream.map((f) => `{stream.${f}}`).join('');
   const everyMeta = FIELDS.metadata.map((f) => `{metadata.${f}}`).join('');
   const everyUser = FIELDS.user.map((f) => `{user.${f}}`).join('');
-  const big = `${everyStream}|${everyMeta}|${everyUser}|{addon.name}{config.addonName}{service.id}{service.cached}`;
+  const big = `${everyStream}|${everyMeta}|${everyUser}|{addon.name}{source.name}{service.id}{service.cached}`;
   const out = await postPreview({ name: big.slice(0, 20000), description: 'ok', samples: [scenarioSample(SCENARIOS[0].fields)] });
   const s = out.samples?.[0];
   ok(out.ok && !!s, 'imported every-field template renders');

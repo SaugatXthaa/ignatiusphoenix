@@ -19,7 +19,16 @@
 //   {tools.newLine} / {tools.removeLine}       → layout directives (sentinels;
 //                                                a removeLine line is dropped
 //                                                from the finished text)
-//   {addon.name} {config.addonName}            → addon identity
+//   {addon.name}                               → THIS addon's display name
+//                                                (official AIOStreams docs:
+//                                                "Display name of the addon")
+//   {source.name}                              → the provider source that
+//                                                returned the stream
+//                                                ("4KHDHub", "Videasy", …)
+//   {config.addonName}                         → REMOVED (Task 125) — use
+//                                                {addon.name}; legacy templates
+//                                                carrying it fail open to the
+//                                                native card
 //   {metadata.*} {user.*} {service.*}          → request/config/service data
 //
 // COMPARATORS (return booleans; chainable with and/or/xor):
@@ -100,7 +109,6 @@ function tidyRenderedText(out) {
 
 // ── field registry (case-insensitive lookup; unknown fields stay literal) ──
 const FIELD_REGISTRY = {
-  config: ['addonName'],
   stream: [
     'filename', 'folderName', 'size', 'bitrate', 'folderSize', 'library',
     'quality', 'resolution', 'subbed', 'dubbed', 'languages',
@@ -145,6 +153,9 @@ const FIELD_REGISTRY = {
   ],
   service: ['id', 'shortName', 'name', 'cached'],
   addon: ['name', 'presetId', 'manifestUrl'],
+  // Task 125 (USER CONTRACT, memory.md §30): the provider source that
+  // returned the stream, as its own easy-to-use section.
+  source: ['name'],
   debug: ['json', 'jsonf'],
 };
 
@@ -1797,13 +1808,15 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     sizeReadable: bytes ? humanSize(bytes) : null,
   };
   const addonLabel = String(addonName || 'PhoeniX');
-  // Task 124 (USER CONTRACT, kept in memory.md): {addon.name} is the SOURCE
-  // PROVIDER that returned this stream — the 70+ registered scraper sources
-  // ("4KHDHub", "MoviesDrive", "NxSHA", "AniSnatch", …) — NOT this addon's
-  // own brand. The AIOStreams docs define {addon.name} as "display name of
-  // the addon" because there every stream comes from an upstream addon; here
-  // the per-stream equivalent IS the source label. The addon brand stays
-  // reachable via {config.addonName} and the extension {stream.source}.
+  // Task 125 (USER CONTRACT, kept in memory.md §30): {addon.name} is THIS
+  // addon's display name — the official AIOStreams docs (Addon section:
+  // presetId / name / manifestUrl) define it as "Display name of the addon",
+  // i.e. the addon instance generating the response, not an upstream
+  // provider. The provider source that returned the stream got its own
+  // easy-to-understand code: {source.name}. {config.addonName} was removed
+  // (redundant with {addon.name}); templates still carrying it render the
+  // literal token and the card fail-opens to the native text. The provider
+  // label also stays reachable via the legacy extension {stream.source}.
   const sourceProvider = meta?.sourceLabel ? String(meta.sourceLabel).slice(0, 60) : null;
   // Task 103: scenario service/addon/metadata surfaces. Absent input keeps the
   // exact real-card shape (service all-null, metadata from the request).
@@ -1826,11 +1839,11 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     },
     addon: {
       ...sectionDefaults('addon'),
-      name: sourceProvider || addonLabel,
+      name: addonLabel,
       presetId: addonIn ? pvStr(addonIn.presetId, 120) : null,
       manifestUrl: addonIn ? pvStr(addonIn.manifestUrl, 2000) : null,
     },
-    config: { ...sectionDefaults('config'), addonName: addonLabel },
+    source: { ...sectionDefaults('source'), name: sourceProvider },
     metadata: {
       ...sectionDefaults('metadata'),
       type: mdType,
@@ -1884,7 +1897,7 @@ function humanSize(n) {
 // Output that still carries an unrendered token / engine-error marker means
 // the template itself is broken — ship the card's original text instead
 // (fail-open, same contract as before; junk can never reach a card).
-const UNRENDERED_TOKEN = /\{(?:stream|addon|service|metadata|user|config|debug|tools)\.|invalid_expression|unknown_variableType|unknown_propertyName|unknown_(?:string|number|array|boolean|object)_modifier|cannot_coerce_boolean|unrenderable_list|unable_to_compare/;
+const UNRENDERED_TOKEN = /\{(?:stream|addon|source|service|metadata|user|config|debug|tools)\.|invalid_expression|unknown_variableType|unknown_propertyName|unknown_(?:string|number|array|boolean|object)_modifier|cannot_coerce_boolean|unrenderable_list|unable_to_compare/;
 
 function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonName, config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata }) {
   const build = (tpl, fallback) => {

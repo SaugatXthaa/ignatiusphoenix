@@ -323,7 +323,13 @@ export class CineFreak extends Source {
         const buf = await fetchWithCurl(genUrl, { headers: { Referer: BASE_URL + '/' }, maxTimeSec: 12, userAgent: UA });
         html = buf ? buf.toString('utf8') : '';
       } catch { /* retry */ }
-      const m = html.match(/\bgo=(\d{9,12}\.[0-9a-fA-F]{8,40})/);
+      // Task 125 ROOT-CAUSE FIX: the site's inline JS now JSON-escapes the
+      // ampersand — `window.location.href = "/generate.php?id=…\u0026go=…"` —
+      // so the char immediately before `go=` is `6` (a word character) and the
+      // original `\bgo=` word-boundary could NEVER match (deterministic "no go
+      // token after retries", not an IP gate). Boundary-free is specific
+      // enough: 9-12 digits + '.' + 8-40 hex only exists on the go parameter.
+      const m = html.match(/go=(\d{9,12}\.[0-9a-fA-F]{8,40})/);
       if (m) goValue = m[1];
       else if (attempt === 1) await new Promise(r => setTimeout(r, 900));
     }

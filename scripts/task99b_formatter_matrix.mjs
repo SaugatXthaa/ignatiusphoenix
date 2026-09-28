@@ -171,10 +171,11 @@ function checkDescription(preset, card) {
   if (!ls.length) return { ok: false, why: 'empty description' };
   if (LEAK.test(title)) return { ok: false, why: 'token leakage' };
   if (preset === 'prism') {
-    // Task-100 authentic preset; Task 124 UPDATED: the footer badge line ends
-    // "…🔍<source label>" — {addon.name} now renders the SOURCE PROVIDER that
-    // returned the stream (user contract), so the footer names the source,
-    // validated against the live registry labels (never the addon brand).
+    // Task-100 authentic preset; Task 125 UPDATED: the footer badge line ends
+    // "…🔍<source label>" — the preset template renders {source.name}, the
+    // SOURCE PROVIDER that returned the stream (user contract; {addon.name}
+    // itself is the addon display name per the official docs), so the footer
+    // names the source, validated against the live registry labels.
     // size line "📦 <base-10 of videoSize>" (sbytes modifier).
     const last = lastNonEmpty(title);
     const fm = /🔍(.+)$/.exec(last);
@@ -187,7 +188,7 @@ function checkDescription(preset, card) {
   }
   if (preset === 'tamtaro') {
     // Task-100 authentic preset: sizes render as a bare base-10 line
-    // (sbytes), footer is a bare {addon.name} line — Task 124: that renders
+    // (sbytes), footer is a bare {source.name} line — Task 125: that renders
     // the SOURCE PROVIDER label (user contract), so require some line to END
     // with a live registry label (never the addon brand).
     if (vs) {
@@ -195,7 +196,7 @@ function checkDescription(preset, card) {
       if (!ls.some(l => l === want || l.startsWith(`${want} `) || l.startsWith(`${want}/`))) return { ok: false, why: `base-10 size line missing: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
     } else if (ls.some(l => /^\d+(?:\.\d+)? (?:GB|MB|KB|TB)$/.test(l))) return { ok: false, why: 'bare size line but card has no videoSize' };
     const foot = ls.some(l => {
-      // the footer line carries {addon.name} = source label, but optional
+      // the footer line carries {source.name} = source label, but optional
       // fields ("· 2010", "· 1080p") may follow it on the same line — so
       // CONTAINS (not ends-with), exactly like the old PhoeniX check
       for (const lab of registryLabels) if (lab && l.includes(lab)) return true;

@@ -1,6 +1,8 @@
-// Task 124 — unit battery: {addon.name} = source provider, {stream.title}
-// clean-title contract (strong-anchored mid-cut), orphan-paren cleanup,
-// AIOStreams docs parity spot-checks. Run: node scripts/task124_unit.cjs
+// Task 124/125 — unit battery: {addon.name} = addon display name (official
+// AIOStreams docs), {source.name} = provider source, {config.addonName}
+// REMOVED, {stream.title} clean-title contract (strong-anchored mid-cut),
+// orphan-paren cleanup, AIOStreams docs parity spot-checks.
+// Run: node scripts/task124_unit.cjs
 const {
   formatStream,
   cleanReleaseTitle,
@@ -24,11 +26,11 @@ function notContains(name, got, needle) {
   else { fail += 1; failures.push({ name, got, want: `without ${JSON.stringify(needle)}` }); }
 }
 
-// ── A. {addon.name} = source provider ──
+// ── A. {addon.name} = addon display name / {source.name} = provider ──
 function fmtAddon(meta, addonName = 'PhoeniX') {
   return formatStream({
-    nameTemplate: '{addon.name}',
-    descriptionTemplate: '{config.addonName}|{stream.source}',
+    nameTemplate: '{addon.name}|{source.name}',
+    descriptionTemplate: '{stream.source}',
     meta,
     stream: { name: 'native', title: 'native title' },
     addonName,
@@ -37,13 +39,21 @@ function fmtAddon(meta, addonName = 'PhoeniX') {
     url: 'https://example.com/f.mkv',
   });
 }
-t('A1 addon.name = sourceLabel', fmtAddon({ sourceLabel: '4KHDHub' }).name, '4KHDHub');
-t('A2 addon.name = MoviesDrive', fmtAddon({ sourceLabel: 'MoviesDrive' }).name, 'MoviesDrive');
-t('A3 addon.name = NxSHA', fmtAddon({ sourceLabel: 'NxSHA' }).name, 'NxSHA');
-t('A4 addon.name = AniSnatch', fmtAddon({ sourceLabel: 'AniSnatch' }).name, 'AniSnatch');
-t('A5 fallback = addon brand when no sourceLabel', fmtAddon({}).name, 'PhoeniX');
-t('A6 config.addonName stays brand', fmtAddon({ sourceLabel: '4KHDHub' }).description, 'PhoeniX|4KHDHub');
-t('A7 long sourceLabel capped 60', fmtAddon({ sourceLabel: 'X'.repeat(100) }).name, 'X'.repeat(60));
+t('A1 source.name = sourceLabel', fmtAddon({ sourceLabel: '4KHDHub' }).name, 'PhoeniX|4KHDHub');
+t('A2 source.name = MoviesDrive', fmtAddon({ sourceLabel: 'MoviesDrive' }).name, 'PhoeniX|MoviesDrive');
+t('A3 source.name = NxSHA', fmtAddon({ sourceLabel: 'NxSHA' }).name, 'PhoeniX|NxSHA');
+t('A4 source.name = AniSnatch', fmtAddon({ sourceLabel: 'AniSnatch' }).name, 'PhoeniX|AniSnatch');
+t('A5 addon.name = brand regardless of sourceLabel', fmtAddon({ sourceLabel: '4KHDHub' }).name.split('|')[0], 'PhoeniX');
+t('A6 stream.source legacy extension = provider label', fmtAddon({ sourceLabel: '4KHDHub' }).description, '4KHDHub');
+t('A7 long sourceLabel capped 60', fmtAddon({ sourceLabel: 'X'.repeat(100) }).name.split('|')[1], 'X'.repeat(60));
+t('A8 source.name absent → empty (docs: fields degrade to "")', fmtAddon({}).name.split('|')[1], '');
+t('A9 config.addonName REMOVED → literal token → fail-open to native', formatStream({
+  nameTemplate: '{config.addonName}',
+  descriptionTemplate: '',
+  meta: { sourceLabel: '4KHDHub' },
+  stream: { name: 'NATIVE', title: 't' },
+  addonName: 'PhoeniX', requestType: 'movie', url: 'https://example.com/f.mkv',
+}).name, 'NATIVE');
 
 // ── B. {stream.title} clean-title shapes (space-separated page titles) ──
 const TITLE_CASES = [
@@ -78,7 +88,7 @@ for (const [input, want] of TITLE_CASES) {
 
 // ── C. end-to-end card shapes with the user's example template ──
 const userCard = formatStream({
-  nameTemplate: '🔥 {stream.resolution::default("SD")} • {addon.name}\n🎬 {stream.title}\n📦 {stream.size::bytes2::default("?")}',
+  nameTemplate: '🔥 {stream.resolution::default("SD")} • {source.name}\n🎬 {stream.title}\n📦 {stream.size::bytes2::default("?")}',
   descriptionTemplate: '📽️ {stream.quality::default("?")} 🎞️ {stream.encode::default("?")}',
   meta: { title: 'Sample Movie (2024).dv.hevc/hindi/english.mkv.hdhub4u', height: 2160, bytes: 62_492_327_936, sourceLabel: '4KHDHub' },
   stream: { name: 'x', title: 'y' },
@@ -87,7 +97,7 @@ const userCard = formatStream({
   url: 'https://example.com/f.mkv',
 });
 contains('C1 title line clean', userCard.name, '🎬 Sample Movie (2024)');
-contains('C2 addon.name = source', userCard.name, '• 4KHDHub');
+contains('C2 source.name = provider', userCard.name, '• 4KHDHub');
 notContains('C3 no junk in name', userCard.name, 'hevc');
 notContains('C4 no junk in name 2', userCard.name, 'hdhub4u');
 

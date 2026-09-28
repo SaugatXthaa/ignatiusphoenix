@@ -90,7 +90,7 @@ try {
   // install URL → the manifest (and every stream request) now reflects the
   // new config. This is exactly "re-configure in the UI, installed addon
   // updates without re-adding".
-  const updatedConfig = { ...storeConfig, formatter_name: 'UPDATED-FORMAT · {stream.title} · {addon.name}' };
+  const updatedConfig = { ...storeConfig, formatter_name: 'UPDATED-FORMAT · {stream.title} · {source.name} · {addon.name}' };
   await fetch(`${BASE}/api/config/${SID}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(updatedConfig),
@@ -110,9 +110,13 @@ try {
   const storeCards = cards1.filter((s) => String(s.name).includes('UPDATED-FORMAT'));
   const bootstrapCards = cards1.filter((s) => String(s.name).includes('BOOTSTRAP-FORMAT'));
   t('stream uses STORE formatter', cards1.length === 0 || (storeCards.length > 0 && bootstrapCards.length === 0), `total=${cards1.length} store=${storeCards.length} bootstrap=${bootstrapCards.length}`);
-  // {addon.name} inside the store formatter = a real source label, not PhoeniX
-  const withProvider = storeCards.find((s) => /UPDATED-FORMAT · .+ · [A-Za-z0-9]/.test(s.name));
-  t('store formatter {addon.name} = source label (no PhoeniX brand)', !!withProvider && !/UPDATED-FORMAT · .*· PhoeniX/.test(withProvider.name), withProvider?.name);
+  // Task 125 contract on the wire: {source.name} = the provider label that
+  // returned the stream, {addon.name} = the addon display name (PhoeniX,
+  // official docs semantics) — asserted on the SAME card.
+  const updCards = storeCards.filter((s) => / · PhoeniX$/.test(s.name));
+  t('{addon.name} renders the addon display name (PhoeniX)', updCards.length > 0, `store=${storeCards.length} e.g. ${storeCards[0]?.name}`);
+  const withProvider = updCards.find((s) => /UPDATED-FORMAT · .+ · [A-Za-z0-9][^·]* · PhoeniX$/.test(s.name) && !s.name.includes('PhoeniX · PhoeniX'));
+  t('{source.name} renders the provider label (not PhoeniX)', !!withProvider, updCards[0]?.name);
   t('stream log notes sync hit', bootLog.includes(`sync ${SID}: store hit`), bootLog.slice(-400));
 
   // 4. store MISS → bootstrap survives
