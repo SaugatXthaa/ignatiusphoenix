@@ -514,6 +514,12 @@ const WAVE1_SOURCE_ORDER = [
   // ~15-22s cold, so an early start is required for the results to land
   // in-budget (same pattern as desiflix/hindmoviez).
   'nxsha',
+  // Task 120: anisnatch — same slow-aggregator class as nxsha (encrypted API
+  // session + per-server /video/ + player resolution + probes ≈ 12-21s warm,
+  // more cold): wave-0 slot required for in-budget landing; wave-1 start
+  // measured zero in every merged round on prod (debug/source isolated 19
+  // cards @2s vs merged 0 — pure scheduling starvation).
+  'anisnatch',
 ];
 const WAVE2_SOURCE_IDS = new Set([
   // measured 8-16s solo — partial cold landing, rest cached in background

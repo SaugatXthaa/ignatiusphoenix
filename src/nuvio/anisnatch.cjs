@@ -241,6 +241,19 @@ async function getSession() {
 // server-adjusted clock: now + (serverTime - pageLoadTime + 60)
 function accurateNow(s) { return Date.now() / 1000 + (s.serverTime - s.loadClock + 60); }
 
+// Background session auto-refresher: keep the encrypted-API session always hot
+// (one page fetch per ~25 min) so cold /stream resolves never pay the 2-4s
+// session cost — nxsha resolvedCache precedent for in-budget cold landing.
+const SESSION_REFRESH_INTERVAL_MS = 25 * 60 * 1000;
+let _refreshTimer = null;
+function armSessionRefresher() {
+  if (_refreshTimer || process.env.ANISNATCH_NO_WARMER === 'on') return;
+  _refreshTimer = setInterval(() => {
+    refreshSession().catch(() => { }); // gated deployments retry quietly on their own window
+  }, SESSION_REFRESH_INTERVAL_MS);
+  if (typeof _refreshTimer.unref === 'function') _refreshTimer.unref();
+}
+
 // ─── cipher (clean reimplementation, byte-verified against the site's own
 // ajax.min.js across payloads incl. unicode + 5KB bodies) ────────────────────
 function b64utf8(str) { return Buffer.from(str, 'utf8').toString('base64'); }
@@ -656,6 +669,9 @@ async function getStreams(descriptor, _type, season, episode) {
   log(streams.length + ' cards from ' + results.length + ' resolutions in ' + (Date.now() - started) + 'ms');
   return streams;
 }
+
+// arm the background session refresher on first load (server runtime)
+armSessionRefresher();
 
 module.exports = {
   getStreams,
