@@ -117,7 +117,12 @@ const COMBOS = [
   { id: 'vidlink2', sources: ['vidlink2'], type: 'movie', title: MOVIE, note: 'QHD single' },
   { id: '4khdhub', sources: ['4khdhub'], type: 'movie', title: MOVIE, note: 'direct MKV big files' },
   { id: 'uhdmovies', sources: ['uhdmovies'], type: 'movie', title: MOVIE, note: 'huge sizes' },
-  { id: 'antarctica', sources: ['antarctica'], type: 'movie', title: MOVIE, note: 'direct TorBox' },
+  // (antarctica combo REMOVED Task 127 — source deleted 2026-09 by user request;
+  //   source_<id>=on for an absent id falls back to the DEFAULT source set, so
+  //   the combo ran live default-source cards under the lightgdrive/torbox
+  //   expectations and flaked on every card without a filename. Registry guard
+  //   below now skips any combo whose source ids are absent from the live
+  //   registry, per the user's add/delete auto-sync rule.)
   { id: 'merged4', sources: ['videasyto', 'stellar', '4khdhub', 'uhdmovies'], type: 'movie', title: MOVIE, note: 'merged multi' },
   { id: 'videasyto-series', sources: ['videasyto'], type: 'series', title: SERIES, note: 'episode cards' },
   { id: 'merged3-series', sources: ['videasyto', 'stellar', '4khdhub'], type: 'series', title: SERIES, note: 'merged episodes' },
@@ -251,6 +256,13 @@ try {
 
   const results = [];
   for (const combo of COMBOS) {
+    // Task 127: registry guard — a combo whose source ids are all absent from
+    // the live registry (deleted source) would silently run the DEFAULT source
+    // set and validate unrelated live cards; skip it instead (log it).
+    if (combo.sources.every((sid) => !(sid in labelOf))) {
+      console.log(`── ${combo.id} — SKIPPED (source ids absent from the live registry) ──`);
+      continue;
+    }
     console.log(`── ${combo.id} (${combo.type} ${combo.title} — ${combo.note}) ──`);
     let control = await controlFor(combo);
     for (const [key, preset] of Object.entries(PRESETS)) {
