@@ -46,7 +46,13 @@ export class LuluStream extends Extractor {
       return [{
         url: playlistUrl,
         format: Format.hls,
-        meta: { ...meta, title },
+        // Task 118: page h1/title is the release filename — never clobber a
+        // source-set meta.title; stash it as releaseName instead.
+        meta: {
+          ...meta,
+          ...(title && title !== meta.title ? { releaseName: title } : {}),
+          ...(title && !meta.title ? { title } : {}),
+        },
         requestHeaders: { Referer: url.origin + '/' },
       }];
     } catch {
@@ -59,7 +65,12 @@ export class LuluStream extends Extractor {
       return [{
         url: new URL(directMatch[1]),
         format: directMatch[1].includes('.m3u8') ? Format.hls : Format.mp4,
-        meta: { ...meta, title },
+        // Task 118: same title-preservation contract as the playlist path.
+        meta: {
+          ...meta,
+          ...(title && title !== meta.title ? { releaseName: title } : {}),
+          ...(title && !meta.title ? { title } : {}),
+        },
         requestHeaders: { Referer: url.origin + '/' },
       }];
     }

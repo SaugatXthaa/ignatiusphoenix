@@ -71,6 +71,30 @@ function applyTools(out) {
   return kept.join('\n').split(NEW_LINE_SENTINEL).join('\n');
 }
 
+// Task 118: real-card tidy — kills the "black gaps" class.
+//  (a) Optional groups ({?…?}) whose fields are absent collapse to "" but
+//      leave their surrounding newlines behind → blank lines BETWEEN the
+//      title line and the size line on the card (the user's screenshot:
+//      big empty gaps for some sources). Every line that is only whitespace
+//      is dropped; per-line trailing spaces/tabs are trimmed too.
+//  (b) Scraped titles can carry invisible junk (NBSP / zero-width /
+//      bidi / BOM). NBSP-only lines defeat (a), so normalise first.
+// Runs BEFORE applyTools: a line holding only the newLine sentinel is not
+// whitespace, so an intentional {tools.newLine} blank line survives.
+const INVISIBLE_CHARS = /[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
+function tidyRenderedText(out) {
+  if (!out || out.indexOf('\n') === -1) {
+    return typeof out === 'string' ? out.replace(INVISIBLE_CHARS, '').replace(/\u00a0/g, ' ') : out;
+  }
+  return String(out)
+    .replace(INVISIBLE_CHARS, '')
+    .replace(/\u00a0/g, ' ')
+    .split('\n')
+    .map((line) => line.replace(/[ \t]+$/, ''))
+    .filter((line) => line.trim() !== '')
+    .join('\n');
+}
+
 // ── field registry (case-insensitive lookup; unknown fields stay literal) ──
 const FIELD_REGISTRY = {
   config: ['addonName'],
@@ -95,7 +119,9 @@ const FIELD_REGISTRY = {
     'seadexBest', 'seScore', 'nSeScore', 'seMatched', 'rseMatched',
     'preloading', 'idMatched',
     // addon-specific extensions (kept for existing user templates):
-    'provider', 'fullTitle', 'source', 'server', 'sizeReadable',
+    // Task 118: releaseName = the RAW release/page title (source or
+    // extractor-provided) — {stream.title} is its CLEANED form.
+    'provider', 'fullTitle', 'source', 'server', 'sizeReadable', 'releaseName',
   ],
   metadata: [
     'queryType', 'type', 'isAnime', 'title', 'titles', 'year', 'yearEnd',
@@ -1340,6 +1366,83 @@ const SCENARIO_SERVICES = {
   easydebrid: { name: 'EasyDebrid', shortName: 'ED' },
 };
 
+// ═══════════════ cleanReleaseTitle — Task 118 ═══════════════
+// {stream.title} must be the CONTENT title, not the release string. Sources
+// and extractors put several shapes into meta.title:
+//   • raw page/release filename   "Kaiju.No.8.S02E01.2160p.DV.HEVC.HDR10…mkv"
+//   • our curated display titles  "Kaiju No. 8 (4KHDHub 2160p) [12.4GB]"
+//   • site rich titles            "[MoviesDrive 2160p WebDL HEVC]Name.2023… — file.mkv"
+// Parse all of them down to the bare name ("Kaiju No. 8"), pass clean titles
+// through untouched. Conservative by design: any parse that ends up empty or
+// trivial falls back to the (cleaned) input, never null-out a real name.
+const CLEAN_TITLE_EXT = /\.(?:mkv|mp4|avi|ts|m2ts|mov|wmv|flv|webm|m4v|mpg|mpeg)$/i;
+// Quality/codec/source/size keywords that mark a parenthesised or bracketed
+// group as a TAG (not part of the title).
+const CLEAN_TITLE_TAG_GROUP = /[\[(][^\])]*?(?:(?:19|20)\d{2}|\d{3,4}[pi]\b|\b\d+k\b|\b(?:dv|dovi|hdr10?\+?|hlg|hevc|h\.?26[45]|x26[45]|avc|xvid|av1|web[ -]?(?:dl|rip)|webdl|webrip|bluray|blu[ -]?ray|bdrip|bd(?:25|50)|remux|hybrid|(?:8|10)bit|repack|proper|internal|remastered|extended|unrated|hdtv|dvdrip|hdts|cam(?:rip)?|aac|eac3|ac3|dts(?:-hd)?|truehd|atmos|ddp?\d?|flac|opus|dual[ -]?audio|dubbed|esubs?|complete[dm]?|upscale|4khdhub|moviesdrive|hdhub4u|uhdmovies|vegamovies|bollyflix|hdhub|hubcloud|hubdrive|phoenix)\b|\d+(?:\.\d+)?\s*[kmgt]b\b)[^\])]*?[\])]/gi;
+const CLEAN_TITLE_STOP = /^(?:(?:\d{3,4}[pi])|(?:19|20)\d{2}|s\d{1,2}(?:e\d{1,3})?|\d{1,2}x\d{2}|\d+(?:\.\d+)?(?:gb|mb|tb|kb)|dv|dovi|hdr10?\+?|hlg|hevc|h\.?26[45]|x26[45]|avc|xvid|av1|web-?dl|webdl|web-?rip|webrip|bluray|blu-?ray|bdrip|bd25|bd50|remux|hybrid|10bit|8bit|repack|proper|internal|remastered|extended|unrated|hdtv|dvdrip|hdts|cam|camrip|dubbed|dualaudio|multiaudio|complete[dm]?|upscale|aac|eac3|ac3|dts|truehd|atmos|ddp?\d?|flac|opus)$/i;
+const CLEAN_TITLE_YEAR = /^(?:19|20)\d{2}$/;
+const CLEAN_TITLE_SEPARATORS = /^[·|,\-–—]\s+|\s+[·|,\-–—]$/;
+
+function cleanReleaseTitle(raw) {
+  if (raw == null) return null;
+  let s = String(raw)
+    .replace(INVISIBLE_CHARS, '')
+    .replace(/\u00a0/g, ' ')
+    .trim();
+  if (!s) return null;
+
+  // 1. Container extension, extractor rich-title separators.
+  s = s.replace(CLEAN_TITLE_EXT, '');
+  s = s.split(/\s+[—–]\s+|\s+--\s+/)[0].trim();
+
+  // 2. Leading bracket tags ("[MoviesDrive …]", "[YTS]", …) — always tags.
+  s = s.replace(/^\s*(?:\[[^\]]*\]\s*)+/, '');
+
+  // 3. Parenthesised/bracketed tag groups anywhere ("(4KHDHub 2160p)",
+  //    "[12.4GB]", "(2023)") — repeat until stable for nested neighbours.
+  let prev;
+  do { prev = s; s = s.replace(CLEAN_TITLE_TAG_GROUP, ' '); } while (s !== prev);
+  s = s.replace(/\s{2,}/g, ' ').replace(CLEAN_TITLE_SEPARATORS, '').replace(CLEAN_TITLE_SEPARATORS, '').trim();
+  if (!s) return null;
+
+  // 4. Token walk — only for strings that LOOK like dotted release names
+  //    (a '.' immediately followed by a letter). Curated titles use spaces
+  //    and "·"/"—" separators; "12.4GB" digits keep them out of this class,
+  //    so curated titles pass through without any stop-token risk.
+  if (!/\.[a-zA-Z]/.test(String(raw))) return s;
+  // Release-ish only: a trailing standalone size / resolution is a tag.
+  s = s.replace(/\s+\d+(?:\.\d+)?\s*[kmgt]b$/i, '').trim();
+  s = s.replace(/\s+\d{3,4}[pi]$/i, '').trim();
+  if (!s) return null;
+
+  // Protect real abbreviation dots ("Kaiju.No.8" → "Kaiju No. 8", not
+  // "Kaiju No 8") from the dot-splitter; the placeholder carries its own
+  // word boundary so the split keeps "No." as its own token.
+  s = s.replace(/\b(No|Mr|Mrs|Dr|St|Ms|Prof|Jr|Sr|Vs|Vol|Pt)\./gi, '$1\u0001 ');
+  const tokens = s.split(/[\s._]+/).filter(Boolean);
+  const kept = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (/^[-–][\w]/.test(token)) break;            // "-GROUP" release group
+    const bare = token.replace(/^[-–—]+|[-–—]+$/g, '');
+    if (CLEAN_TITLE_STOP.test(bare)) {
+      // "1917.2019.2160p" / "Blade.Runner.2049.2017.2160p": a year token
+      // directly followed by ANOTHER year is part of the title — keep it.
+      const next = tokens[i + 1] && tokens[i + 1].replace(/^[-–—]+|[-–—]+$/g, '');
+      if (CLEAN_TITLE_YEAR.test(bare) && CLEAN_TITLE_YEAR.test(next || '')) {
+        kept.push(bare);
+        continue;
+      }
+      break;
+    }
+    kept.push(token);
+  }
+  let out = kept.join(' ').replace(/\u0001/g, '.').replace(/\s{2,}/g, ' ').trim();
+  // A parse that ate everything (title IS a tag-looking word) → keep input.
+  if (!out || out.replace(/[^\w]/g, '').length < 2) out = s.replace(/\u0001/g, '.');
+  return out || null;
+}
+
 function fieldsForStream(meta, stream, addonName, extras = {}) {
   const height = Number(meta?.height) || 0;
   const resolution = height >= 2160 ? '2160p'
@@ -1433,7 +1536,16 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     audioChannels: audioChannels && audioChannels.length ? audioChannels : null,
     releaseGroup: meta?.releaseGroup ? String(meta.releaseGroup) : null,
     network: meta?.streamingPlatform ? String(meta.streamingPlatform) : null,
-    title: meta?.title ? String(meta.title) : null,
+    // Task 118: {stream.title} is the CLEAN content title — release/page
+    // titles that look like "Name.Year.2160p.DV.HEVC…" / "Name (4KHDHub
+    // 2160p) [12.4GB]" / "[MoviesDrive …]Name… — file" are parsed down to
+    // the bare name (the user's report: full release names with dv/hevc
+    // rendered where only the title was asked for). The untouched raw
+    // string stays reachable as {stream.releaseName}.
+    title: cleanReleaseTitle(meta?.title),
+    // RAW string for power users: the extractor/page release name when the
+    // extractor stashed one, else the source's own meta.title.
+    releaseName: meta?.releaseName ? String(meta.releaseName) : (meta?.title ? String(meta.title) : null),
     // reference parity: parsedFile.year is a STRING there ('2010'/'2019-2024'),
     // so string modifiers like ::replace(' -20','-') work — never a number
     // (a numeric year throws unknown_number_modifier and fail-opens the card)
@@ -1554,18 +1666,26 @@ const UNRENDERED_TOKEN = /\{(?:stream|addon|service|metadata|user|config|debug|t
 
 function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonName, config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata }) {
   const build = (tpl, fallback) => {
-    if (!tpl || !String(tpl).trim()) return fallback;
+    if (!tpl || !String(tpl).trim()) return tidyRenderedText(fallback);
     try {
       const values = fieldsForStream(meta, stream, addonName, { config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata });
-      const out = capRender(applyTools(renderParsed(parseTemplate(String(tpl)), values)));
-      if (!out.trim() || UNRENDERED_TOKEN.test(out)) {
-        if (process.env.FORMATTER_DEBUG) console.error('[formatter] unrendered token/empty → fallback:', JSON.stringify(out.slice(0, 120)));
-        return fallback;
+      const raw = capRender(renderParsed(parseTemplate(String(tpl)), values));
+      if (UNRENDERED_TOKEN.test(raw)) {
+        if (process.env.FORMATTER_DEBUG) console.error('[formatter] unrendered token → fallback:', JSON.stringify(raw.slice(0, 120)));
+        return tidyRenderedText(fallback);
+      }
+      // Task 118: drop blank-only lines (optional-group collapse gaps) and
+      // invisible junk BEFORE the sentinel expansion — a {tools.newLine}-only
+      // line is not blank, so intentional blank lines survive.
+      const out = applyTools(tidyRenderedText(raw));
+      if (!out.trim()) {
+        if (process.env.FORMATTER_DEBUG) console.error('[formatter] rendered empty → fallback');
+        return tidyRenderedText(fallback);
       }
       return out;
     } catch (e) {
       if (process.env.FORMATTER_DEBUG) console.error('[formatter] render threw → fallback:', e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e);
-      return fallback;
+      return tidyRenderedText(fallback);
     }
   };
   return {
@@ -1579,5 +1699,7 @@ module.exports = {
   renderTemplate,
   fieldsForStream,
   humanBytes: humanSize,
+  cleanReleaseTitle,
+  tidyRenderedText,
   FIELDS: FIELD_REGISTRY,
 };

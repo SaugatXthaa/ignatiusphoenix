@@ -80,7 +80,17 @@ function extractReleaseNameFromStream(urlResult) {
     }
   }
 
-  // 3. Try meta.title — some sources embed release info in the title
+  // 3. Try meta.releaseName — Task 118: extractors stash the raw release /
+  //    page title here instead of clobbering meta.title. More reliable than
+  //    meta.title for release matching (it IS the release string).
+  if (meta.releaseName && typeof meta.releaseName === 'string') {
+    const rnMatch = meta.releaseName.match(/([A-Za-z0-9][A-Za-z0-9._\-\s]+?\b(?:19|20)\d{2}\b[A-Za-z0-9._\-\s]*\b(?:1080|720|480|2160|4k)p?\b[A-Za-z0-9._\-\s]*)/i);
+    if (rnMatch && rnMatch[1].length > 10 && rnMatch[1].length < 200) {
+      return rnMatch[1].trim();
+    }
+  }
+
+  // 4. Try meta.title — some sources embed release info in the title
   if (meta.title && typeof meta.title === 'string') {
     // Look for a pattern like "Movie.Title.2024.1080p.WEB-DL" in the title
     const titleMatch = meta.title.match(/([A-Za-z0-9][A-Za-z0-9._\-\s]+?\b(?:19|20)\d{2}\b[A-Za-z0-9._\-\s]*\b(?:1080|720|480|2160|4k)p?\b[A-Za-z0-9._\-\s]*)/i);
@@ -109,7 +119,12 @@ function extractReleaseNameFromStream(urlResult) {
 // Exported for tests (test_audio_wiring.mjs) — additive, no behavior change.
 export function enrichMeta(urlResult) {
   const meta = { ...urlResult.meta };
-  const title = meta.title || '';
+  // Task 118: parse BOTH the curated title and the raw release name —
+  // extractors no longer fold the release filename into meta.title, so the
+  // codec/HDR/bit-depth/size info it carries arrives via meta.releaseName.
+  const releaseExtra = (meta.releaseName && meta.releaseName !== meta.title && typeof meta.releaseName === 'string')
+    ? ` ${meta.releaseName}` : '';
+  const title = (meta.title || '') + releaseExtra;
   const url = urlResult.url?.href || '';
   const titleLower = title.toLowerCase();
   const urlLower = url.toLowerCase();
@@ -1628,6 +1643,9 @@ export class StreamResolver {
     if (meta.streamingPlatform) extraTags.push(meta.streamingPlatform);
     if (meta.specialTags) extraTags.push(meta.specialTags);
     if (meta.resolutionLabel) extraTags.push(meta.resolutionLabel);
+    // Task 118: the former "⚠️ no seek" title suffix (HubCloud non-seekable
+    // servers) became a flag so meta.title stays a clean display title.
+    if (meta.noSeek) extraTags.push('⚠️ no seek');
     if (extraTags.length > 0) {
       titleLines.push(`📌 ${extraTags.join(' · ')}`);
     }

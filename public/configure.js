@@ -308,7 +308,7 @@ const PREVIEW_TAB_FIELDS = {
     ["stream.bitrate"], ["addon.presetId"], ["addon.manifestUrl"],
   ],
   parsed: [
-    ["stream.title"], ["stream.year"], ["stream.quality"], ["stream.encode"],
+    ["stream.title"], ["stream.releaseName"], ["stream.year"], ["stream.quality"], ["stream.encode"],
     ["stream.audioTags"], ["stream.audioChannels"], ["stream.visualTags"],
     ["stream.releaseGroup"], ["stream.container"], ["stream.network"],
     ["stream.languages"], ["stream.subtitles"],

@@ -207,8 +207,14 @@ function extractMetadata(html) {
   var result = {};
 
   // Page title — strip "HubDrive |" prefix if present
+  // Task 118: callers merge this over the incoming meta — the page title is
+  // the raw release filename, so only use it as a FALLBACK when the caller
+  // set no title of its own (mirrors src/extractor/HubCloud.js).
   var pageTitle = $("title").text().replace(/^HubDrive\s*\|\s*/, "").trim();
-  if (pageTitle) result.title = pageTitle;
+  if (pageTitle) {
+    result.releaseName = pageTitle;
+    result.title = pageTitle;
+  }
 
   // File size from <td>File Size</td><td>XXX</td> pattern (HubDrive layout)
   var fileSizeText = "";

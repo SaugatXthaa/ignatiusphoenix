@@ -37,7 +37,16 @@ export class HBLinks extends Extractor {
     const pageTitle = $('title').text().trim();
     const countryCodes = [...new Set([...(meta.countryCodes ?? []), ...findCountryCodes(pageTitle)])];
     const height = meta.height ?? findHeight(pageTitle);
-    const updatedMeta = { ...meta, countryCodes, height, title: pageTitle || meta.title };
+    // Task 118: preserve a source-set meta.title — the page <title> is the
+    // raw release filename (DV/HEVC tags) and must not clobber it. It stays
+    // reachable as meta.releaseName for enrichment + {stream.releaseName}.
+    const updatedMeta = {
+      ...meta,
+      countryCodes,
+      height,
+      ...(pageTitle && pageTitle !== meta.title ? { releaseName: pageTitle } : {}),
+      ...(pageTitle && !meta.title ? { title: pageTitle } : {}),
+    };
 
     const hubLinks = this.extractHubLinks($, url);
 

@@ -268,7 +268,19 @@ export class HubCloud extends Extractor {
                 format: Format.unknown,
                 ttl: HUBCLOUD_CACHE_TTL,
                 label: category.label,
-                meta: { ...meta, bytes: fileSize, extractorId: category.extractorId, countryCodes, height, title },
+                // Task 118: NEVER clobber a source-set meta.title with the
+                // raw page <title> (the release filename with DV/HEVC tags —
+                // the user's "full titles with dv hevc" report). The page
+                // title stays reachable as meta.releaseName.
+                meta: {
+                  ...meta,
+                  ...(title && title !== meta.title ? { releaseName: title } : {}),
+                  ...(title && !meta.title ? { title } : {}),
+                  bytes: fileSize,
+                  extractorId: category.extractorId,
+                  countryCodes,
+                  height,
+                },
                 requestHeaders: { Referer: userUrl.href },
               });
             } catch {
@@ -337,11 +349,17 @@ export class HubCloud extends Extractor {
               label: category.label,
               meta: {
                 ...meta,
+                // Task 118: preserve the source's curated title; stash the
+                // raw page title as releaseName. The former "⚠️ no seek"
+                // title suffix moved to meta.noSeek (rendered by buildTitle's
+                // 📌 tag line) so the title itself stays clean.
+                ...(title && title !== meta.title ? { releaseName: title } : {}),
+                ...(title && !meta.title ? { title } : {}),
+                ...(category.seekable ? {} : { noSeek: true }),
                 bytes: fileSize,
                 extractorId: category.extractorId,
                 countryCodes,
                 height,
-                title: category.seekable ? title : `${title} ⚠️ no seek`,
               },
             });
           }
