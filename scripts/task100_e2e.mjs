@@ -65,6 +65,17 @@ async function up() {
 try {
   await up();
   console.log(`server up — presets: ${Object.keys(PRESETS).join(', ')}\n`);
+  // Task 126: {source.name} contract — community presets render the SOURCE
+  // provider label (registry label of the source that returned the card),
+  // never the addon brand. Build the allowed-label alternation from the
+  // LIVE registry so this check auto-syncs when sources are added/removed.
+  const regRes = await j(`${BASE}/sources.json`, undefined, 30000);
+  const LABEL_RE = (regRes.body || [])
+    .map(s => String(s.label || '').trim())
+    .filter(Boolean)
+    .map(l => l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('|');
+  if (!LABEL_RE) throw new Error('registry labels unavailable');
   const controlCache = new Map();
   async function controlFor(combo) {
     if (controlCache.has(combo.id)) return controlCache.get(combo.id);
@@ -109,17 +120,17 @@ try {
         ok(`${cid}: minimalistic names on-glyph`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 30))}` : `e.g. "${(streams[0].name || '').split('\n')[0].trim()}"`);
       }
       if (key === 'torrentio') {
-        const off = streams.filter(s => !/PhoeniX (4K|2160p|1440p|1080p|720p|480p|360p|Unknown|\d+p)/.test(s.name || ''));
-        ok(`${cid}: torrentio names = "PhoeniX <resolution>"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').slice(0, 30)}"`);
+        const off = streams.filter(s => !new RegExp(`(?:${LABEL_RE}) (4K|2160p|1440p|1080p|720p|480p|360p|Unknown|\\d+p)`).test(s.name || ''));
+        ok(`${cid}: torrentio names = "<source label> <resolution>"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').slice(0, 30)}"`);
       }
       if (key === 'torbox') {
         const prefix = /^(🕵️‍♂️ |🔑 |\[P2P\] )*/;
-        const off = streams.filter(s => { const stripped = (s.name || '').trim().replace(/^\s+/, ''); return !prefix.test(stripped) || !/^PhoeniX( \(\s*(2160p|1440p|1080p|720p|480p|360p|Unknown)\s*\))?$/.test(stripped.replace(prefix, '')); });
-        ok(`${cid}: torbox names = "[prefix] PhoeniX (resolution)"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').trim()}"`);
+        const off = streams.filter(s => { const stripped = (s.name || '').trim().replace(/^\s+/, ''); return !prefix.test(stripped) || !new RegExp(`^(?:${LABEL_RE})( \\((?:2160p|1440p|1080p|720p|480p|360p|Unknown)\\))?$`).test(stripped.replace(prefix, '')); });
+        ok(`${cid}: torbox names = "[prefix] <source label> (resolution)"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').trim()}"`);
       }
       if (key === 'lightgdrive') {
-        const off = streams.filter(s => !/^🕵️ |^🔑 |^\[P2P\] /.test(s.name || '') ? !/^PhoeniX( (2160p|1440p|1080p|720p|480p|360p))?( |$)/.test((s.name || '').trim()) : !/^PhoeniX( (2160p|1440p|1080p|720p|480p|360p))?( |$)/.test((s.name || '').trim().replace(/^🕵️ |^🔑 |^\[P2P\] /, '')));
-        ok(`${cid}: lightgdrive names = "[prefix] PhoeniX [resolution]"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').trim().slice(0, 30)}"`);
+        const off = streams.filter(s => !new RegExp(`^(?:${LABEL_RE})( (?:2160p|1440p|1080p|720p|480p|360p))?( |$)`).test((s.name || '').trim().replace(/^🕵️ |^🔑 |^\[P2P\] /, '')));
+        ok(`${cid}: lightgdrive names = "[prefix] <source label> [resolution]"`, off.length === 0, off.length ? `bad: ${JSON.stringify((off[0].name || '').slice(0, 40))}` : `e.g. "${(streams[0].name || '').trim().slice(0, 30)}"`);
       }
     }
   }
