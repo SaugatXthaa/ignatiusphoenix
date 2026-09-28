@@ -87,10 +87,12 @@ const CARD_CAP = 40;
 const MARKER_BYTES = [0x3c, 0x68, 0x33, 0x4e, 0x74, 0x40, 0x21, 0x3e]; // <h3Nt@!> — overwritten by the live config
 const VALIDATE_TTL_MS = 10 * 60 * 1000;
 const RESOLVE_CACHE_TTL_MS = 5 * 60 * 1000; // /video/→player extraction cache (Stremio re-polls ship instantly)
+const GATED_RETRY_MS = 10 * 60 * 1000; // CF-gated egress: re-probe the session page at most every 10 min
 const CHUNK_SIZE = 25;
 
 function log(...a) { if (process.env.DEBUG_SCRAPERS) console.log('[anisnatch]', ...a); }
 function warn(...a) { if (process.env.DEBUG_SCRAPERS || process.env.ANISNATCH_ALWAYS_LOG) console.log('[anisnatch]', ...a); }
+function warnAlways(...a) { console.warn('[anisnatch]', ...a); }
 
 // ─── session ─────────────────────────────────────────────────────────────────
 let _session = null; // { configToken, serverTime, version, metaToken, charset, fetchedAt, loadClock }
@@ -113,16 +115,76 @@ async function fetchPageHtml() {
     'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'en-US,en;q=0.9',
   };
-  // primary: got-scraping (browser TLS); fallback: raw-buffer curl
+  const want = (html) => /configToken/.test(html) && /serverTime/.test(html);
+  const tryMirrors = async () => {
+    if (process.env.ANISNATCH_MIRRORS === 'off') return false;
+    for (const mu of mirrorCandidates(BASE + '/home')) {
+      try {
+        const res = await fetch(mu, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+        if (res.status === 429) { _mirror429Until.set(mu, Date.now() + 15 * 60 * 1000); continue; }
+        if (!res.ok) continue;
+        const html = await res.text();
+        if (want(html)) { noteTransport('mirror'); mirrorMode = true; _mirrorPage = html; return true; }
+      } catch (e) { /* next relay */ }
+    }
+    return false;
+  };
+  // latched mirrors-first on gated deployments (saves 3 doomed rungs per call)
+  if (mirrorMode) { if (await tryMirrors()) return _mirrorPage; }
+  // Rung 0 — ANISNATCH_PROXY (curl -x; e.g. a residential/allowlisted egress)
+  const proxy = process.env.ANISNATCH_PROXY;
+  if (proxy) {
+    try {
+      const html = await curlRawText(BASE + '/home', ['--compressed', '-x', proxy]);
+      if (want(html)) { noteTransport('proxy'); return html; }
+      warnOnce('proxy rung answered without session config — ' + html.length + 'B');
+    } catch (e) { warnOnce('proxy rung failed: ' + e.message); }
+  }
+  // Rung 1 — got-scraping (browser TLS + header generation)
   const gs = await gotFn();
   if (gs) {
     try {
-      const res = await gs({ url: BASE + '/home', headers, timeout: { request: 20000 }, retry: { limit: 1 }, headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] } });
-      if (res.statusCode === 200 && /configToken/.test(String(res.body))) return String(res.body);
+      const res = await gs({ url: BASE + '/home', headers, timeout: { request: 12000 }, retry: { limit: 0 }, headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] } });
+      if (res.statusCode === 200 && want(String(res.body))) { noteTransport('got'); return String(res.body); }
       log('page via got:', res.statusCode);
+      if (res.statusCode === 403) egressGated = true;
     } catch (e) { log('page got fail:', e.message); }
   }
-  return curlRawText(BASE + '/home', ['--compressed']);
+  // Rung 2 — raw-buffer curl
+  try {
+    const html = await curlRawText(BASE + '/home', ['--compressed']);
+    if (want(html)) { noteTransport('curl'); return html; }
+    if (/Just a moment|cf-challenge/i.test(html)) egressGated = true;
+    warnOnce('curl page rung: challenge/gate (' + html.length + 'B)');
+  } catch (e) { warnOnce('curl page rung failed: ' + e.message); }
+  // Rung 3 — public relay mirrors (Render's egress class is CF-challenged on
+  // anisnatch.top; nxsha precedent: api.cors.lol relayed from prod when
+  // direct was gated). 15-min per-relay 429 cooldown, mirrors-first latch.
+  if (await tryMirrors()) return _mirrorPage;
+  throw new Error(egressGated
+    ? 'session page unreachable — CF challenges this deployment egress (all rungs); set ANISNATCH_PROXY or wait for an egress IP rotation'
+    : 'session page unreachable (all rungs)');
+}
+
+const _mirror429Until = new Map();
+let mirrorMode = false;
+let _mirrorPage = '';
+let egressGated = false;
+let _lastSessionFail = 0;
+let _transportNote = '';
+function noteTransport(t) { _transportNote = t; }
+const _warned = new Set();
+function warnOnce(msg) { if (_warned.has(msg)) return; _warned.add(msg); warnAlways(msg); }
+function mirrorCandidates(url) {
+  const e = encodeURIComponent(url);
+  const now = Date.now();
+  const candidates = [
+    `https://api.cors.lol/?url=${e}`,
+    `https://api.allorigins.win/raw?url=${e}`,
+    `https://api.codetabs.com/v1/proxy?quest=${e}`,
+    `https://api.corsproxy.io/?url=${e}`,
+  ];
+  return candidates.filter((u) => (_mirror429Until.get(u) || 0) <= now);
 }
 
 // raw-buffer curl (binary-safe; string transports corrupt encrypted bytes)
@@ -137,7 +199,14 @@ function curlRaw(url, args) {
 async function curlRawText(url, args) { return (await curlRaw(url, args || [])).toString('utf8'); }
 
 async function refreshSession() {
-  const html = await fetchPageHtml();
+  let html;
+  try { html = await fetchPageHtml(); }
+  catch (e) {
+    // ALWAYS-on visibility on gated deployments (Task 110 purstream pattern —
+    // /debug/source must explain a zero without DEBUG_SCRAPERS)
+    console.warn('[anisnatch] session refresh failed: ' + e.message);
+    throw e;
+  }
   const pick = (re) => { const m = html.match(re); return m ? m[1] : null; };
   const configToken = pick(/configToken\s*=\s*'([^']+)'/);
   const serverTime = Number(pick(/serverTime\s*=\s*(\d+)/));
@@ -150,14 +219,22 @@ async function refreshSession() {
     charset: cfg.key, marker: Buffer.from(cfg.mark),
     fetchedAt: Date.now(), loadClock: Date.now() / 1000,
   };
-  log('session ok: serverTime=' + serverTime, 'charset=' + cfg.key.length);
+  console.warn('[anisnatch] session ok (' + (_transportNote || 'direct') + '): serverTime=' + serverTime + ' charset=' + cfg.key.length);
   return _session;
 }
 
 async function getSession() {
   if (_session && Date.now() - _session.fetchedAt < SESSION_TTL_MS) return _session;
   if (_sessionInflight) return _sessionInflight;
-  _sessionInflight = refreshSession().finally(() => { _sessionInflight = null; });
+  // gated deployments (CF challenge on this egress): retry rarely, not per request
+  if (egressGated && _session && Date.now() - _session.fetchedAt < GATED_RETRY_MS) return _session;
+  if (egressGated && _lastSessionFail && Date.now() - _lastSessionFail < GATED_RETRY_MS) {
+    throw new Error('egress gated — session unavailable (retry window)');
+  }
+  _sessionInflight = refreshSession().then(
+    (s) => { _lastSessionFail = 0; return s; },
+    (e) => { _lastSessionFail = Date.now(); throw e; },
+  ).finally(() => { _sessionInflight = null; });
   return _sessionInflight;
 }
 
