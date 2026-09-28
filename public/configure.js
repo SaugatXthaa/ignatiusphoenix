@@ -1564,13 +1564,15 @@ function App() {
   function copyAddonUrl() {
     if (!canGenerate) return;
     saveToLocalStorage();
+    // Pengu.uk functioning: persistence starts WITHOUT awaiting so the
+    // clipboard write below runs synchronously inside the click gesture.
     pushServerSyncNow();
     const finish = (state, ms = 1600) => {
       setCopyState(state);
       window.setTimeout(() => setCopyState("Copy Addon URL"), ms);
     };
-    // Clipboard-write blocked (webviews/preview iframes): both programmatic
-    // paths fail — fall back to selecting the modal's URL so long-press →
+    // Clipboard-write blocked (webviews/preview iframes): every programmatic
+    // path fails — fall back to selecting the modal's URL so long-press →
     // Copy works. Opens the modal first when called from the Overview.
     const manualFallback = () => {
       if (selectUrlForManualCopy()) { finish("URL selected — long press → Copy", 4000); return; }
@@ -1580,21 +1582,34 @@ function App() {
         else finish("Copy failed. Long press to select", 4000);
       }, 120);
     };
-    // Fast path: URL was precomputed (no await → the click gesture's
-    // clipboard permission is still valid — the fix for the "copy does
-    // nothing" report on iOS/webviews).
-    if (installUrl) {
-      const res = copyTextSync(installUrl);
-      if (res.legacyOk) { finish("Copied"); return; }
-      res.asyncOk.then((ok) => { if (ok) finish("Copied"); else manualFallback(); }).catch(manualFallback);
-      return;
+    // Legacy chain when ClipboardItem is unavailable or rejected: the
+    // iOS-hardened execCommand textarea first (strict webviews), the async
+    // Clipboard API as backup, then the visible-selection manual fallback.
+    const legacyThenManual = () => {
+      urlPromise.then((url) => {
+        const res = copyTextSync(url);
+        if (res.legacyOk) { finish("Copied"); return; }
+        res.asyncOk.then((ok) => { if (ok) finish("Copied"); else manualFallback(); }).catch(manualFallback);
+      }).catch(() => finish("Tap the button again to copy", 2200));
+    };
+    // Pengu.uk pattern: on mobile Safari/Chrome any await between the click
+    // and clipboard.writeText drops the user activation. Passing a PROMISE
+    // into ClipboardItem is the documented workaround — write() itself runs
+    // synchronously in the click handler while the URL (precomputed when
+    // available, compressed otherwise) resolves a tick later.
+    const urlPromise = installUrl
+      ? Promise.resolve(installUrl)
+      : manifestPath(buildConfig()).then((path) => new URL(path, window.location.origin).href);
+    if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+      try {
+        navigator.clipboard
+          .write([new ClipboardItem({ "text/plain": urlPromise.then((url) => new Blob([url], { type: "text/plain" })) })])
+          .then(() => finish("Copied"))
+          .catch(legacyThenManual);
+        return;
+      } catch { legacyThenManual(); return; }
     }
-    // Cold path (click right after load): build, then best-effort copy; if
-    // the gesture was lost the user gets an actionable state instead of
-    // silence, and the NEXT tap copies synchronously (URL now precomputed).
-    copyUrlWhenReady(manifestPath(buildConfig()).then((path) => new URL(path, window.location.origin).href))
-      .then(() => { finish("Copied"); })
-      .catch(() => { finish("Tap the button again to copy", 2200); });
+    legacyThenManual();
   }
 
   // ── local config versions ──

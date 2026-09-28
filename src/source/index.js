@@ -140,6 +140,11 @@ import { Nxsha } from './Nxsha.js';
 //   episode across sub/dub/soft-sub, direct HLS/TS with per-family Referer,
 //   multi-language VTT subtitles, AniList-id matching
 import { AniSnatch } from './AniSnatch.js';
+// devideosrc — DeVideoSRC (meinecloud.click) IMDb-embed API, the product that
+//   replaced the deleted MeineCloud flow (Task 126c). Signed-token page →
+//   POST /api/resolve → hoster embeds resolved by the existing extractor chain
+//   (Task 127 reverse engineering).
+import { DeVideoSRC } from './DeVideoSRC.js';
 // purstream + dahmermovies4k REMOVED (Task 111, user keep-or-remove rule):
 //   prod-verified zero deliveries — purstream's API 403s Render's egress IP
 //   class on every search (zero cards on the real deployment); dahmermovies4k
@@ -330,6 +335,11 @@ export const createSources = (fetcher) => {
     //   direct HLS/TS up to the server's ceiling, multi-language VTT subs,
     //   AniList-id exact matching (anime movies via the movie path)
     new AniSnatch(fetcher),
+    // devideosrc — German multi-host embed API (Task 127): doodstream /
+    //   dropload / supervideo / mixdrop servers behind the meinecloud.click
+    //   custom player, movies + series by IMDb id with catalog validation
+    //   (honest zeros outside the ~34k-title catalog)
+    new DeVideoSRC(fetcher),
     // antarctica REMOVED 2026-09 (user request) — source + provider deleted.
   ].filter(source => !disabledSources.includes(source.id));
 

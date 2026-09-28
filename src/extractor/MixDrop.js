@@ -24,7 +24,10 @@ export class MixDrop extends Extractor {
   }
 
   supports(_ctx, url) {
-    return null !== url.host.match(/mixdrop/);
+    // Task 127: mxdrop.to/.top — mxdrop is MixDrop's short player domain;
+    // DeVideoSRC (meinecloud.click) serves mixdrop embeds from it. Same
+    // MDCore.* player family (page 302s mxdrop.to → mxdrop.top).
+    return null !== url.host.match(/mixdrop|mxdrop/);
   }
 
   async extractInternal(ctx, url, meta) {

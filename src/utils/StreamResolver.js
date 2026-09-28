@@ -423,6 +423,12 @@ const WAVE1_SOURCE_ORDER = [
   // starters belong in the first batch on a starved CPU; the 25-min session
   // warmer keeps its chain at the warm end.
   'anisnatch',
+  // Task 127: devideosrc — the source-level chain (player page + POST
+  // /api/resolve) measured 0.3-0.8s live; only the hoster-extract step is
+  // slow, and that runs inside the same slot as every other embed source.
+  // Light-productive starter → wave-0 light batch (unclassified sources
+  // start wave-1 and structurally miss the budget on Render's 0.1 CPU).
+  'devideosrc',
   // Task 66: cinewave/watchseries/necro moved UP from the wave-0 tail.
   // The "heavy aggregator" label was wrong for cinewave — measured cold
   // 46 cards @1.5s isolated (its pixeldrain finals are instant HEADs; the
