@@ -1436,6 +1436,62 @@ const CLEAN_TITLE_TAIL_JUNK = /^(?:(?:\d{3,4}[pi])|\d+(?:\.\d+)?(?:gb|mb|tb|kb)|
 // Tokenisation keeps the ORIGINAL separators (split with captures) so dotted
 // inputs keep their dots when only a suffix dies ("Sample.Movie.Hindi.Dubbed.
 // 1080p.WEB-DL" → "Sample.Movie").
+// Task 124: shared strong/weak token classifiers (mid-cut + leading strip).
+// STRONG = a token that alone marks release junk (quality/codec/site/size).
+const cleanTitleNorm = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '');
+function cleanTitleIsStrong(tok) {
+  if (CLEAN_TITLE_MIDCUT_SITE.test(tok)) return true;
+  const n = cleanTitleNorm(tok);
+  if (!n) return false;
+  if (CLEAN_TITLE_MIDCUT_STRONG.test(n)) return true;
+  // slash/plus composite ("dv/hevc/hindi/english", "hindi+english"): any
+  // strong or language segment marks the whole token as release junk.
+  if (/[+/_]/.test(tok)) {
+    const segs = tok.split(/[+/_]/).map(cleanTitleNorm).filter(Boolean);
+    if (segs.some((seg) => CLEAN_TITLE_MIDCUT_STRONG.test(seg) || CLEAN_TITLE_LANG.test(seg))) return true;
+  }
+  return false;
+}
+// WEAK = release-flavoured filler that only dies when a STRONG token
+// follows (a real title can contain language words: "English Vinglish").
+function cleanTitleIsWeak(tok) {
+  const n = cleanTitleNorm(tok);
+  if (!n) return false;
+  if (CLEAN_TITLE_MIDCUT_WEAK.test(n)) return true;
+  // composite ("[Hindi-English]", "[Hindi (Clean)+English]", "Dual-Audio"):
+  // every letter-segment must read as release filler (weak / language /
+  // soft qualifier) for the WHOLE token to die
+  if (/[^a-z\d]/i.test(tok)) {
+    const segs = String(tok).toLowerCase().split(/[^a-z]+/).filter(Boolean);
+    if (segs.length > 1 && segs.every((seg) => CLEAN_TITLE_MIDCUT_WEAK.test(seg) || CLEAN_TITLE_LANG.test(seg) || CLEAN_TITLE_MIDCUT_SOFT.test(seg))) return true;
+  }
+  return false;
+}
+// Task 124 (prod verify P7/P10): junk can LEAD the string — CineWave/PixelDrain
+// cards carry meta.title like "2160p [PixelDrain] Inception.2010.4K-2160p.SDR.
+// …HEVC.x265-HDHub4u.Tv.mkv". The mid-cut bails when the anchor sits at index
+// 0 and the dotted walk eats everything → raw fallback. Strip the CONTIGUOUS
+// STRONG prefix ("2160p", then the leading bracket loop removes "[PixelDrain]")
+// so the release name reaches the walk. All-tag strings ("2160p.DV.HEVC") and
+// real-title heads ("Hindi Medium", "2012 (2009)", "Blade Runner 2049") bail.
+function stripLeadingStrongTokens(s) {
+  if (!s) return s;
+  const SIZE_DOT = '\u0003';
+  const work = String(s).replace(/(\d)\.(\d)/g, `$1${SIZE_DOT}$2`);
+  const re = /[^\s._]+/g;
+  const tokens = [];
+  let m;
+  while ((m = re.exec(work))) tokens.push({ tok: m[0], end: m.index + m[0].length });
+  if (tokens.length < 2) return s;
+  let j = 0;
+  while (j < tokens.length && cleanTitleIsStrong(tokens[j].tok)) j++;
+  // j = first non-strong index; nothing to strip (j===0) or the string is
+  // ALL strong tags (j===tokens.length — the A20 all-tag fallback) → keep
+  if (j === 0 || j >= tokens.length) return s;
+  const out = work.slice(tokens[j - 1].end).split(SIZE_DOT).join('.').replace(/^[\s._]+/, '').trim();
+  return (out && out.length >= 2) ? out : s;
+}
+
 function strongAnchoredMidCut(s) {
   if (!s || s.includes('·')) return null;
   // digit.digit dots ("18.9GB", "12.4GB") are SIZE decimals, not release-name
@@ -1451,33 +1507,8 @@ function strongAnchoredMidCut(s) {
   let m;
   while ((m = re.exec(work))) tokens.push({ tok: m[0], end: m.index + m[0].length });
   if (tokens.length < 2) return null;
-  const norm = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '');
-  const isStrong = (tok) => {
-    if (CLEAN_TITLE_MIDCUT_SITE.test(tok)) return true;
-    const n = norm(tok);
-    if (!n) return false;
-    if (CLEAN_TITLE_MIDCUT_STRONG.test(n)) return true;
-    // slash/plus composite ("dv/hevc/hindi/english", "hindi+english"): any
-    // strong or language segment marks the whole token as release junk.
-    if (/[+/_]/.test(tok)) {
-      const segs = tok.split(/[+/_]/).map(norm).filter(Boolean);
-      if (segs.some((seg) => CLEAN_TITLE_MIDCUT_STRONG.test(seg) || CLEAN_TITLE_LANG.test(seg))) return true;
-    }
-    return false;
-  };
-  const isWeak = (tok) => {
-    const n = norm(tok);
-    if (!n) return false;
-    if (CLEAN_TITLE_MIDCUT_WEAK.test(n)) return true;
-    // composite ("[Hindi-English]", "[Hindi (Clean)+English]", "Dual-Audio"):
-    // every letter-segment must read as release filler (weak / language /
-    // soft qualifier) for the WHOLE token to die
-    if (/[^a-z\d]/i.test(tok)) {
-      const segs = String(tok).toLowerCase().split(/[^a-z]+/).filter(Boolean);
-      if (segs.length > 1 && segs.every((seg) => CLEAN_TITLE_MIDCUT_WEAK.test(seg) || CLEAN_TITLE_LANG.test(seg) || CLEAN_TITLE_MIDCUT_SOFT.test(seg))) return true;
-    }
-    return false;
-  };
+  const isStrong = cleanTitleIsStrong;
+  const isWeak = cleanTitleIsWeak;
   const isStop = (tok) => {
     // bare year or year-paren (title contract: keep the year)
     if (/^\(?(?:19|20)\d{2}\)?$/.test(String(tok).trim())) return true;
@@ -1519,8 +1550,17 @@ function cleanReleaseTitle(raw) {
   s = s.replace(CLEAN_TITLE_EXT, '');
   s = s.split(/\s+[—–]\s+|\s+--\s+/)[0].trim();
 
-  // 2. Leading bracket tags ("[MoviesDrive …]", "[YTS]", …) — always tags.
-  s = s.replace(/^\s*(?:\[[^\]]*\]\s*)+/, '');
+  // 2. Leading junk loop — bracket tags AND strong tokens alternate at the
+  //    head ("[MoviesDrive] Name 2023 1080p", "2160p [PixelDrain]
+  //    Inception.2010…mkv"): strip until stable. Years never strip here (a
+  //    leading bare year can be title content: "2012").
+  let prevLead;
+  do {
+    prevLead = s;
+    s = s.replace(/^\s*(?:\[[^\]]*\]\s*)+/, ''); // "[MoviesDrive …]", "[YTS]"
+    s = stripLeadingStrongTokens(s);             // "2160p [PixelDrain] …"
+  } while (s !== prevLead);
+  if (!s) return null;
 
   // 3. Parenthesised/bracketed tag groups anywhere ("(4KHDHub 2160p)",
   //    "[12.4GB]") — repeat until stable for nested neighbours.

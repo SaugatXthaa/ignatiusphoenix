@@ -171,10 +171,14 @@ function checkDescription(preset, card) {
   if (!ls.length) return { ok: false, why: 'empty description' };
   if (LEAK.test(title)) return { ok: false, why: 'token leakage' };
   if (preset === 'prism') {
-    // Task-100 authentic preset: footer badge line ends "…🔍PhoeniX";
+    // Task-100 authentic preset; Task 124 UPDATED: the footer badge line ends
+    // "…🔍<source label>" — {addon.name} now renders the SOURCE PROVIDER that
+    // returned the stream (user contract), so the footer names the source,
+    // validated against the live registry labels (never the addon brand).
     // size line "📦 <base-10 of videoSize>" (sbytes modifier).
     const last = lastNonEmpty(title);
-    if (!/🔍PhoeniX$/.test(last)) return { ok: false, why: `last line not the 🔍PhoeniX footer: ${JSON.stringify(last.slice(0, 60))}` };
+    const fm = /🔍(.+)$/.exec(last);
+    if (!fm || !registryLabels.has(fm[1])) return { ok: false, why: `last line not the 🔍<source-label> footer: ${JSON.stringify(last.slice(0, 60))}` };
     if (vs) {
       const want = `📦 ${humanBytes10(vs)}`;
       if (!ls.some(l => l === want)) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
@@ -183,12 +187,21 @@ function checkDescription(preset, card) {
   }
   if (preset === 'tamtaro') {
     // Task-100 authentic preset: sizes render as a bare base-10 line
-    // (sbytes), footer carries "PhoeniX", subtitle-code line may follow.
+    // (sbytes), footer is a bare {addon.name} line — Task 124: that renders
+    // the SOURCE PROVIDER label (user contract), so require some line to END
+    // with a live registry label (never the addon brand).
     if (vs) {
       const want = humanBytes10(vs);
       if (!ls.some(l => l === want || l.startsWith(`${want} `) || l.startsWith(`${want}/`))) return { ok: false, why: `base-10 size line missing: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
     } else if (ls.some(l => /^\d+(?:\.\d+)? (?:GB|MB|KB|TB)$/.test(l))) return { ok: false, why: 'bare size line but card has no videoSize' };
-    if (!ls.some(l => l.includes('PhoeniX'))) return { ok: false, why: 'no PhoeniX footer line' };
+    const foot = ls.some(l => {
+      // the footer line carries {addon.name} = source label, but optional
+      // fields ("· 2010", "· 1080p") may follow it on the same line — so
+      // CONTAINS (not ends-with), exactly like the old PhoeniX check
+      for (const lab of registryLabels) if (lab && l.includes(lab)) return true;
+      return false;
+    });
+    if (!foot) return { ok: false, why: 'no 🔍<source-label> footer line' };
     return { ok: true };
   }
   if (preset === 'gdrive' || preset === 'lightgdrive') {
