@@ -501,17 +501,20 @@ const initialSelectedQualities = Object.fromEntries(qualities.map(({ key }) => [
 function copyTextSync(text) {
   let legacyOk = false;
   try {
+    // iOS-hardened textarea: 1px but INSIDE the viewport (off-screen elements
+    // break iOS programmatic selection), no `readonly` on iOS (iOS refuses a
+    // selection on readonly inputs — clipboard.js recipe), font-size 16px.
+    const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent || "")
+      || (/Mac/.test(navigator.platform || "") && "ontouchend" in document);
     const input = document.createElement("textarea");
     input.value = text;
-    input.setAttribute("readonly", "");
-    input.style.position = "fixed";
-    input.style.top = "0";
-    input.style.left = "-9999px";
-    input.style.opacity = "0";
+    if (isIOS) { input.contentEditable = "true"; input.readOnly = false; }
+    else input.setAttribute("readonly", "");
+    input.style.cssText = "position:fixed;top:0;left:0;width:1px;height:1px;opacity:0.01;border:none;padding:0;font-size:16px;";
     document.body.appendChild(input);
-    input.focus();
+    if (input.focus) { try { input.focus({ preventScroll: true }); } catch { input.focus(); } }
     input.select();
-    input.setSelectionRange(0, text.length);
+    try { input.setSelectionRange(0, text.length); } catch {}
     legacyOk = document.execCommand("copy");
     input.remove();
   } catch { legacyOk = false; }
@@ -522,6 +525,26 @@ function copyTextSync(text) {
       : Promise.resolve(false);
   } catch { asyncOk = Promise.resolve(false); }
   return { legacyOk, asyncOk };
+}
+
+// Task 126: LAST-RESORT fallback for browsers/webviews where clipboard-write
+// is permission-blocked (in-app browsers, preview iframes, strict webviews) —
+// BOTH the execCommand textarea trick and the async Clipboard API fail there
+// (verified: execCommand returns false unconditionally). The only honest
+// escape is a REAL VISIBLE selection the user can long-press → Copy. Selects
+// the modal's install-url-box contents (opening the modal first if needed).
+// Returns true when a live selection is on screen.
+function selectUrlForManualCopy() {
+  try {
+    const box = document.getElementById("install-url-box");
+    if (!box) return false;
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    const range = document.createRange();
+    range.selectNodeContents(box);
+    selection.addRange(range);
+    return Boolean(String(selection).length);
+  } catch { return false; }
 }
 
 function legacyCopy(text) {
@@ -1542,26 +1565,36 @@ function App() {
     if (!canGenerate) return;
     saveToLocalStorage();
     pushServerSyncNow();
+    const finish = (state, ms = 1600) => {
+      setCopyState(state);
+      window.setTimeout(() => setCopyState("Copy Addon URL"), ms);
+    };
+    // Clipboard-write blocked (webviews/preview iframes): both programmatic
+    // paths fail — fall back to selecting the modal's URL so long-press →
+    // Copy works. Opens the modal first when called from the Overview.
+    const manualFallback = () => {
+      if (selectUrlForManualCopy()) { finish("URL selected — long press → Copy", 4000); return; }
+      setInstallModalOpen(true);
+      window.setTimeout(() => {
+        if (selectUrlForManualCopy()) finish("URL selected — long press → Copy", 4000);
+        else finish("Copy failed. Long press to select", 4000);
+      }, 120);
+    };
     // Fast path: URL was precomputed (no await → the click gesture's
     // clipboard permission is still valid — the fix for the "copy does
     // nothing" report on iOS/webviews).
     if (installUrl) {
       const res = copyTextSync(installUrl);
-      const finish = (state) => {
-        setCopyState(state);
-        window.setTimeout(() => setCopyState("Copy Addon URL"), 1600);
-      };
-      if (res.legacyOk) finish("Copied");
-      else res.asyncOk.then((ok) => finish(ok ? "Copied" : "Copy failed. Long press to select")).catch(() => finish("Copy failed. Long press to select"));
+      if (res.legacyOk) { finish("Copied"); return; }
+      res.asyncOk.then((ok) => { if (ok) finish("Copied"); else manualFallback(); }).catch(manualFallback);
       return;
     }
     // Cold path (click right after load): build, then best-effort copy; if
     // the gesture was lost the user gets an actionable state instead of
     // silence, and the NEXT tap copies synchronously (URL now precomputed).
     copyUrlWhenReady(manifestPath(buildConfig()).then((path) => new URL(path, window.location.origin).href))
-      .then(() => setCopyState("Copied"))
-      .catch(() => setCopyState("Tap the button again to copy"))
-      .finally(() => window.setTimeout(() => setCopyState("Copy Addon URL"), 2200));
+      .then(() => { finish("Copied"); })
+      .catch(() => { finish("Tap the button again to copy", 2200); });
   }
 
   // ── local config versions ──
