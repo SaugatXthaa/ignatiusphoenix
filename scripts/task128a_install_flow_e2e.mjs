@@ -54,8 +54,13 @@ check("resources include stream+subtitles",
   && manifest.resources.some((r) => (typeof r === "string" ? r : r?.name) === "subtitles"),
   JSON.stringify(manifest?.resources?.map((r) => (typeof r === "string" ? r : r?.name))));
 check("configurable flag", manifest?.behaviorHints?.configurable === true);
+// Task 130: the manifest is now BYTE-STABLE (static description, fixed
+// resources) — that's what kills the "install new configuration" nag. The
+// store resolution is proven by the sync roundtrip above + the stream below,
+// not by a manifest fingerprint anymore.
 const desc = String(manifest?.description || "");
-check("store resolution → 'live-sync on'", desc.includes("live-sync on"), desc);
+check("manifest description static (stable-manifest contract)",
+  desc === "Stream movies, series and anime in HD.", desc);
 
 // 4. first stream request after install
 const sres = await fetch(`${BASE}/${segment}/stream/movie/tt0111161.json`, { signal: AbortSignal.timeout(120000) });
