@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PhoeniX · Image Upload</title>
+<style>
+  :root {
+    --bg: #0b0d12; --panel: #12151d; --panel-2: #171b25; --line: #242a38;
+    --text: #e8ebf2; --muted: #8b93a7; --accent: #ff7a3d; --accent-2: #ff9a63;
+    --ok: #3ecf8e; --err: #ff6b6b; --radius: 14px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    display: flex; flex-direction: column; align-items: center; padding: 32px 16px 48px;
+  }
+  .wrap { width: 100%; max-width: 640px; }
+  header { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .logo { width: 34px; height: 34px; border-radius: 9px; background: linear-gradient(135deg, var(--accent), #ff4d6d);
+          display: grid; place-items: center; font-size: 18px; }
+  h1 { font-size: 1.15rem; margin: 0; }
+  header p { margin: 0; color: var(--muted); font-size: .82rem; }
+  #drop {
+    background: var(--panel); border: 2px dashed var(--line); border-radius: var(--radius);
+    padding: 42px 20px; text-align: center; cursor: pointer; transition: border-color .15s, background .15s;
+  }
+  #drop.is-over { border-color: var(--accent); background: var(--panel-2); }
+  #drop .big { font-size: 1rem; margin: 0 0 6px; }
+  #drop .sub { color: var(--muted); font-size: .82rem; margin: 0; }
+  #pick { display: none; }
+  .list { display: grid; gap: 10px; margin-top: 14px; }
+  .item {
+    background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 12px 14px; display: grid; gap: 8px;
+  }
+  .row1 { display: flex; align-items: center; gap: 10px; }
+  .thumb { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; background: var(--panel-2); flex: none; }
+  .meta { min-width: 0; flex: 1; }
+  .meta .name { font-size: .9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta .stat { font-size: .78rem; color: var(--muted); }
+  .meta .stat.ok { color: var(--ok); }
+  .meta .stat.err { color: var(--err); }
+  .urlrow { display: flex; gap: 8px; }
+  .urlbox {
+    flex: 1; min-width: 0; background: var(--panel-2); border: 1px solid var(--line); border-radius: 9px;
+    color: var(--text); font-size: .78rem; padding: 8px 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  button {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 9px;
+    padding: 8px 14px; font-size: .82rem; cursor: pointer;
+  }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #14100c; font-weight: 600; }
+  button:active { transform: translateY(1px); }
+  .note { color: var(--muted); font-size: .78rem; margin-top: 16px; text-align: center; }
+  a { color: var(--accent-2); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo">🔥</div>
+    <div>
+      <h1>PhoeniX Image Upload</h1>
+      <p>Screenshots reach the chat as links — the gateway drops direct attachments</p>
+    </div>
+  </header>
+
+  <div id="drop" role="button" tabindex="0" aria-label="Upload images">
+    <p class="big">Drop images here</p>
+    <p class="sub">or tap to choose · or paste with Ctrl/Cmd + V · png · jpg · webp · gif · up to 20 MB</p>
+    <input id="pick" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+  </div>
+
+  <div class="list" id="list"></div>
+  <p class="note">Links stay valid until the next deploy of the server. Paste a link into the chat and the agent can open it.</p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var drop = document.getElementById("drop");
+  var pick = document.getElementById("pick");
+  var list = document.getElementById("list");
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function copyText(text, btn) {
+    var done = function (ok) {
+      btn.textContent = ok ? "Copied" : "Copy failed";
+      setTimeout(function () { btn.textContent = "Copy"; }, 1600);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(legacy(text)); });
+    } else done(legacy(text));
+  }
+  function legacy(text) {
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      var ok = document.execCommand("copy");
+      ta.remove();
+      return ok;
+    } catch (e) { return false; }
+  }
+
+  function addItem(file) {
+    var item = el("div", "item");
+    var row1 = el("div", "row1");
+    var thumb = el("img", "thumb");
+    thumb.alt = "";
+    var meta = el("div", "meta");
+    var name = el("div", "name", file.name || "pasted-image");
+    var stat = el("div", "stat", "waiting…");
+    meta.appendChild(name); meta.appendChild(stat);
+    row1.appendChild(thumb); row1.appendChild(meta);
+    item.appendChild(row1);
+    list.insertBefore(item, list.firstChild);
+
+    var reader = new FileReader();
+    reader.onload = function () { thumb.src = String(reader.result); };
+    reader.readAsDataURL(file);
+
+    upload(file, item, stat);
+  }
+
+  function upload(file, item, stat) {
+    stat.className = "stat"; stat.textContent = "uploading…";
+    var xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/upload?name=" + encodeURIComponent(file.name || "pasted-image"), true);
+    xhr.setRequestHeader("Content-Type", "application/octet-stream");
+    xhr.timeout = 120000;
+    xhr.onload = function () {
+      var body = null;
+      try { body = JSON.parse(xhr.responseText); } catch (e) {}
+      if (xhr.status === 200 && body && body.ok) {
+        stat.className = "stat ok";
+        stat.textContent = "uploaded · " + Math.max(1, Math.round(body.bytes / 1024)) + " KB";
+        var urlrow = el("div", "urlrow");
+        var box = el("div", "urlbox", body.url);
+        var btn = el("button", "primary", "Copy");
+        btn.addEventListener("click", function () { copyText(body.url, btn); });
+        urlrow.appendChild(box); urlrow.appendChild(btn);
+        item.appendChild(urlrow);
+      } else {
+        stat.className = "stat err";
+        stat.textContent = (body && body.error) ? body.error : ("upload failed (HTTP " + xhr.status + ")");
+      }
+    };
+    xhr.onerror = function () { stat.className = "stat err"; stat.textContent = "network error during upload"; };
+    xhr.ontimeout = function () { stat.className = "stat err"; stat.textContent = "upload timed out"; };
+    xhr.send(file);
+  }
+
+  drop.addEventListener("click", function () { pick.click(); });
+  drop.addEventListener("keydown", function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick.click(); } });
+  pick.addEventListener("change", function () {
+    for (var i = 0; i < pick.files.length; i++) addItem(pick.files[i]);
+    pick.value = "";
+  });
+  ["dragenter", "dragover"].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add("is-over"); });
+  });
+  ["dragleave", "drop"].forEach(function (ev) {
+    drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove("is-over"); });
+  });
+  drop.addEventListener("drop", function (e) {
+    var files = e.dataTransfer && e.dataTransfer.files;
+    if (!files) return;
+    for (var i = 0; i < files.length; i++) if (files[i].type.indexOf("image/") === 0) addItem(files[i]);
+  });
+  document.addEventListener("paste", function (e) {
+    var items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (var i = 0; i < items.length; i++) {
+      if (items[i].type.indexOf("image/") === 0) addItem(items[i].getAsFile());
+    }
+  });
+})();
+</script>
+</body>
+</html>

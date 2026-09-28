@@ -4,14 +4,14 @@ import express from 'express';
 import cors from 'cors';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { readFileSync } from 'fs';
+import { readFileSync, mkdirSync, writeFileSync } from 'fs';
 import { Fetcher } from './utils/Fetcher.js';
 import { createSources } from './source/index.js';
 import { createExtractors, ExtractorRegistry } from './extractor/index.js';
 import { StreamResolver } from './utils/StreamResolver.js';
 import { ImdbId, TmdbId } from './utils/id.js';
 import { createRequire } from 'module';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 // Task 49: shared subtitle module — used by the /debug/subs diagnostic.
 const { fetchUnifiedSubs } = createRequire(import.meta.url)('./utils/siteSubtitles.cjs');
 import { reanimeSegmentKey } from './utils/site-secrets.cjs';
@@ -2335,6 +2335,55 @@ app.get('/api/config/:sid', (req, res) => {
   if (!config) return res.status(404).json({ ok: false, error: 'unknown sync id' });
   res.setHeader('Cache-Control', 'no-store');
   res.json({ ok: true, sid, config });
+});
+
+// ──────────── Task 128: image-upload pipeline ────────────
+// The chat gateway's image-attachment path drops incoming images (proven
+// gateway-side; the sandbox renders images fine), so screenshots could never
+// reach the agent. This gives the workflow a first-party lane: drop an image
+// on /upload → get a URL → paste it in chat → the agent fetches and reads it.
+// Images only (magic-byte sniffed — the declared name is never trusted for
+// type), 20 MB cap, random-prefixed names, per-IP rate limit. Files live on
+// the instance disk: persistent until the next deploy/restart, which matches
+// the paste-link-in-chat workflow.
+const UPLOAD_DIR = join(__dirname, '..', 'public', 'uploads');
+const UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
+const UPLOAD_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
+const uploadHits = new Map(); // ip -> [ms timestamps]
+function uploadSniff(buf) {
+  if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
+  if (buf.length >= 6 && buf.toString('ascii', 0, 3) === 'GIF') return 'image/gif';
+  if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  return null;
+}
+app.post('/api/upload', express.raw({ type: '*/*', limit: '25mb' }), (req, res) => {
+  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
+  const now = Date.now();
+  const hits = (uploadHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
+  if (hits.length >= 30) return res.status(429).json({ ok: false, error: 'too many uploads from this IP — try again later' });
+  hits.push(now);
+  uploadHits.set(ip, hits);
+  const buf = Buffer.isBuffer(req.body) ? req.body : null;
+  if (!buf || !buf.length) return res.status(400).json({ ok: false, error: 'empty body — send the raw image bytes' });
+  if (buf.length > UPLOAD_MAX_BYTES) return res.status(413).json({ ok: false, error: 'image is larger than 20 MB' });
+  const mime = uploadSniff(buf);
+  if (!mime) return res.status(415).json({ ok: false, error: 'only png / jpg / webp / gif images are accepted' });
+  const raw = String(req.query.name || 'image').slice(0, 120);
+  const base = raw.replace(/\.[a-z0-9]+$/i, '').toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 60) || 'image';
+  const name = `${randomBytes(4).toString('hex')}-${base}.${UPLOAD_TYPES[mime]}`;
+  try {
+    mkdirSync(UPLOAD_DIR, { recursive: true });
+    writeFileSync(join(UPLOAD_DIR, name), buf);
+  } catch (err) {
+    return res.status(500).json({ ok: false, error: `write failed: ${err.message}` });
+  }
+  const hostUrl = `https://${req.headers.host}`;
+  res.json({ ok: true, url: `${hostUrl}/public/uploads/${name}`, bytes: buf.length, type: mime });
+});
+app.get('/upload', (req, res) => {
+  res.sendFile(join(__dirname, '..', 'public', 'upload.html'));
 });
 
 app.post('/api/formatter-preview', (req, res) => {
