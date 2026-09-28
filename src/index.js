@@ -44,6 +44,10 @@ const { decodeSegment, configFromQuery, normalizeConfig, SOURCE_TAGS } = addonCo
 // derived so new/deleted sources sync the configure UI automatically.
 const sourceRegistry = createRequire(import.meta.url)('./utils/sourceRegistry.cjs');
 const formatter = createRequire(import.meta.url)('./utils/formatter.cjs');
+// Task 124: auto-sync config store — installed addons resolve their config
+// as STORE[sync_id] > embedded segment > query params, so re-configuring on
+// the web site updates every already-installed addon without a re-add.
+const configSync = createRequire(import.meta.url)('./utils/configSync.cjs');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -116,8 +120,39 @@ function segmentConfigMiddleware(req, res, next) {
   const m = /^\/([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+))\/?$/.exec(req.url.split('?')[0]);
   if (!m) return next();
   const raw = decodeSegment(m[1]);
-  req.url = m[2] + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
-  req.rawConfig = raw || {};
+  // Task 124: SYNC-ID RESOLUTION. Three segment forms:
+  //   • h<hex>/z<b64>/JSON — the classic embedded config. When it carries a
+  //     sync_id (stamped by the configure page), the STORE config wins over
+  //     the embedded bootstrap: the installed URL never changes but every
+  //     re-configuration on the web site applies to it (auto-sync).
+  //   • s<id> — pure store-only install (shortest URL); store miss =
+  //     unconfigured legacy behaviour.
+  // A store miss (fresh boot / multi-instance re-route) falls back to the
+  // embedded bootstrap — an install can never break, it only stops syncing
+  // until the configure page saves again.
+  let syncId = null;
+  if (!raw && /^s[a-z0-9_-]{3,47}$/i.test(m[1])) syncId = m[1].slice(1);
+  else if (raw) syncId = typeof raw.sync_id === 'string' && raw.sync_id.trim() ? raw.sync_id : (typeof raw.syncId === 'string' && raw.syncId.trim() ? raw.syncId : null);
+  syncId = configSync.normaliseSid(syncId);
+  const rewrite = () => {
+    req.url = m[2] + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
+  };
+  if (!syncId) {
+    rewrite();
+    req.rawConfig = raw || {};
+    return app.handle(req, res, next);
+  }
+  const stored = configSync.getConfig(syncId);
+  rewrite();
+  req.configSyncId = syncId;
+  if (stored && typeof stored === 'object') {
+    // STORE WINS over the embedded bootstrap; embedded keys the store does
+    // not define survive (forward-compat when the page ships new keys).
+    req.rawConfig = { ...raw, ...stored };
+  } else {
+    req.rawConfig = raw || {};
+    req.configSyncMiss = true;
+  }
   return app.handle(req, res, next);
 }
 app.use(segmentConfigMiddleware);
@@ -142,20 +177,27 @@ app.get('/manifest.json', (req, res) => {
       : []),
   ];
   res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Cache-Control', 'public, max-age=3600');
+  // Task 124: 3600 → 600 — the manifest description carries the live config
+  // fingerprint; with auto-sync the player should pick up the new one (and
+  // show it in the addon detail view) within minutes, not an hour.
+  res.setHeader('Cache-Control', 'public, max-age=600');
   // Task 116: configured installs get a short config fingerprint in the
   // description — the player's addon detail view shows it, so the user can
-  // VERIFY that the installed addon carries the current configure-UI state
-  // ("changed the format but Stremio shows the same cards" is almost always
-  // a stale install: the player keeps the OLD URL; settings ride INSIDE the
-  // install URL, they never sync from the web UI). Legacy installs (no
-  // segment) keep the exact static description byte-identical.
+  // VERIFY that the installed addon carries the current configure-UI state.
+  // Task 124: with sync_id installs the config is now RESOLVED LIVE from the
+  // server-side store (store > embedded segment), so re-configuring on the
+  // web site updates already-installed addons automatically — the fingerprint
+  // and the "live-sync on" marker below prove it in the player's addon view.
+  // Legacy installs (no segment) keep the exact static description byte-identical.
   let description = 'Stream movies, series and anime in HD.';
   if (manifestCfg.hasAny) {
     const fp = createHash('sha1')
       .update(JSON.stringify(req.rawConfig || {}))
       .digest('hex').slice(0, 6);
     const bits = [`Config #${fp}`];
+    // Task 124: the description surfaces live-sync so the user can VERIFY in
+    // the player that re-configuring on the web site reached this install.
+    if (req.configSyncId) bits.push(req.configSyncMiss ? 'sync: store miss' : 'live-sync on');
     if (manifestCfg.formatterName || manifestCfg.formatterDescription) bits.push('custom format on');
     else bits.push('native format');
     if (Array.isArray(manifestCfg.sourceIds) && manifestCfg.sourceIds.length) bits.push(`${manifestCfg.sourceIds.length} sources`);
@@ -230,7 +272,7 @@ app.get('/stream/:type/:id.json', async (req, res) => {
 
   // Task 74: feed the idle cache keeper (records hot titles; no-op when disabled)
   recordUserRequest(type, id);
-  logger.log(`[${ADDON_NAME}] stream ${type} ${id}${req.query.sources ? ` (config sources: ${req.query.sources})` : ''}${normalizedAddonConfig.hasAny ? ' (addon config: on)' : ''}`);
+  logger.log(`[${ADDON_NAME}] stream ${type} ${id}${req.query.sources ? ` (config sources: ${req.query.sources})` : ''}${normalizedAddonConfig.hasAny ? ' (addon config: on)' : ''}${req.configSyncId ? ` (sync ${req.configSyncId}: ${req.configSyncMiss ? 'store miss → bootstrap' : 'store hit'})` : ''}`);
 
   // Task 94: source selection from the configure UI. Stremio appends the
   // addon config params to EVERY resource request — arrives as
@@ -2272,6 +2314,28 @@ function normalisePreviewSample(raw) {
   if (!sample.stream.name && !sample.stream.title && !sample.meta.title) return null;
   return sample;
 }
+
+// ──────────── Task 124: auto-sync config store API ────────────
+// The configure page POSTs the live config under a stable sync id on every
+// change; already-installed addons resolve the same id on every manifest/
+// stream/subtitles request (store > embedded bootstrap). The id is a random
+// per-browser capability — no auth beyond possessing the id.
+app.post('/api/config/:sid', (req, res) => {
+  const sid = req.params.sid;
+  const out = configSync.setConfig(sid, req.body);
+  if (!out.ok) return res.status(400).json(out);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, sid: out.sid, entries: configSync.stats().entries });
+});
+
+app.get('/api/config/:sid', (req, res) => {
+  const sid = configSync.normaliseSid(req.params.sid);
+  if (!sid) return res.status(400).json({ ok: false, error: 'invalid sync id' });
+  const config = configSync.getConfig(sid);
+  if (!config) return res.status(404).json({ ok: false, error: 'unknown sync id' });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ok: true, sid, config });
+});
 
 app.post('/api/formatter-preview', (req, res) => {
   const nameTemplate = typeof req.body?.name === 'string' ? req.body.name.slice(0, 20000) : '';

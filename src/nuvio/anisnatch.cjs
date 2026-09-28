@@ -84,6 +84,41 @@ const RESOLVE_CONCURRENCY = 14;           // /video/ + player fetches in flight
 const PROBE_CONCURRENCY = 6;              // parallel stream validations
 const SERVER_CAP = Number(process.env.ANISNATCH_SERVER_CAP || 8); // top-priority servers per category family
 const CARD_CAP = 40;
+// Task 124: SERVER PRIORITY TUNING. The site's loadSVs priority stays the
+// base order; on top of it two adjustments decide which servers actually
+// get the SERVER_CAP slots and in what order the cards ship:
+//   • FAMILY_WEIGHT — static direct-play friendliness of known server
+//     families (observed during Task 120's RE): MP4/HLS direct endpoints
+//     (AniYT, OkCDN, Pika, AllAnime) promote; nested-iframe families
+//     (SnatchCDN → as.z0r0.top hop) and regional/limited ones demote.
+//   • LEARNED boost — per-server probe outcomes this process has seen,
+//     so families that keep failing sink, families that keep passing rise.
+const SERVER_FAMILY_WEIGHTS = [
+  ['aniyt', 30], ['okcdn', 25], ['pika', 20], ['allanime', 15],
+  ['flixcloud', 10], ['dash', 5], ['streamhg', 0], ['otakuvid', 0],
+  ['aniara', -5], ['vidwish', -5], ['megaplay', -8], ['swift', -8],
+  ['snatchcdn', -10],
+];
+const SERVER_STAT_MAX = 64;
+const serverStat = new Map(); // serverId → { ok, fail }
+function familyWeight(job) {
+  const hay = `${job.serverId || ''} ${job.serverTitle || ''}`.toLowerCase();
+  for (const [needle, w] of SERVER_FAMILY_WEIGHTS) if (hay.includes(needle)) return w;
+  return 0;
+}
+function learnedBoost(job) {
+  const s = serverStat.get(job.serverId);
+  if (!s) return 0;
+  return Math.min(20, s.ok * 4) - Math.min(10, s.fail * 2);
+}
+function jobScore(job) { return (job.priority || 0) * 3 + familyWeight(job) + learnedBoost(job); }
+function recordServerProbe(serverId, ok) {
+  if (!serverId) return;
+  if (!serverStat.has(serverId) && serverStat.size >= SERVER_STAT_MAX) serverStat.clear();
+  const s = serverStat.get(serverId) || { ok: 0, fail: 0 };
+  if (ok) s.ok += 1; else s.fail += 1;
+  serverStat.set(serverId, s);
+}
 const MARKER_BYTES = [0x3c, 0x68, 0x33, 0x4e, 0x74, 0x40, 0x21, 0x3e]; // <h3Nt@!> — overwritten by the live config
 const VALIDATE_TTL_MS = 10 * 60 * 1000;
 const RESOLVE_CACHE_TTL_MS = 5 * 60 * 1000; // /video/→player extraction cache (Stremio re-polls ship instantly)
@@ -574,10 +609,17 @@ async function getStreams(descriptor, _type, season, episode) {
   for (const { cat, label } of cats) {
     const list = Array.isArray(svs.server[cat]) ? svs.server[cat] : [];
     list.sort((a, b) => (b.priority || 0) - (a.priority || 0));
-    for (const s of list.slice(0, SERVER_CAP)) {
+    // Task 124: build ALL candidate jobs first, then score them
+    // (site priority × 3 + family weight + learned probe boost) and keep
+    // the SERVER_CAP best — a known-good family below the site's cut can
+    // still make it when higher-priority slots are historically flaky.
+    const catJobs = [];
+    for (const s of list) {
       if (!s || !s.source) continue;
-      jobs.push({ cat, label, priority: s.priority || 0, serverTitle: s.title || s.server, serverId: s.server, source: s.source });
+      catJobs.push({ cat, label, priority: s.priority || 0, serverTitle: s.title || s.server, serverId: s.server, source: s.source });
     }
+    catJobs.sort((a, b) => jobScore(b) - jobScore(a));
+    jobs.push(...catJobs.slice(0, SERVER_CAP));
   }
   if (!jobs.length) return [];
 
@@ -593,7 +635,8 @@ async function getStreams(descriptor, _type, season, episode) {
       const job = jobs[cursor++];
       try {
         const r = await resolveServerSource(job.source);
-        if (!r) continue;
+        if (!r) { recordServerProbe(job.serverId, false); continue; }
+        let anyOk = false;
         for (const src of r.sources) {
           if (remaining() < 1200 || results.length >= CARD_CAP) break;
           const urlKey = src.url.split('?')[0];
@@ -602,15 +645,23 @@ async function getStreams(descriptor, _type, season, episode) {
           const isHls = src.type === 'hls' || /\.m3u8(\?|$)/i.test(src.url);
           const probe = await probeStream(src.url, r.referer || '', isHls);
           if (!probe.ok) { log('probe dead', src.url.slice(0, 80)); continue; }
+          anyOk = true;
           results.push({ job, src, subtitles: r.subtitles, referer: r.referer, probe });
         }
-      } catch (e) { log('resolve fail', job.serverId, e.message); }
+        recordServerProbe(job.serverId, anyOk);
+      } catch (e) { log('resolve fail', job.serverId, e.message); recordServerProbe(job.serverId, false); }
     }
   }
   await Promise.all(Array.from({ length: Math.min(RESOLVE_CONCURRENCY, jobs.length) }, worker));
 
-  // 5. build cards
-  results.sort((a, b) => (b.job.priority - a.job.priority));
+  // 5. build cards — quality first, then the Task 124 server score
+  //    (site priority + family weight + learned probe boost); quality is
+  //    derived per result BEFORE the sort so the rank comparison is real.
+  for (const r of results) {
+    const isHls = r.src.type === 'hls' || /\.m3u8(\?|$)/i.test(r.src.url);
+    r._quality = r.probe.quality || (r.src.label && /4k|2160/i.test(r.src.label) ? '2160p' : r.src.label && /1080/i.test(r.src.label) ? '1080p' : r.src.label && /720/i.test(r.src.label) ? '720p' : isHls ? 'HLS' : 'MP4');
+  }
+  results.sort((a, b) => qualityRank(a._quality) - qualityRank(b._quality) || jobScore(b.job) - jobScore(a.job));
   const streams = [];
   for (const r of results) {
     if (streams.length >= CARD_CAP) break;
@@ -618,7 +669,7 @@ async function getStreams(descriptor, _type, season, episode) {
     const probe = r.probe;
     const referer = r.referer || '';
     const isHls = src.type === 'hls' || /\.m3u8(\?|$)/i.test(src.url);
-    const quality = probe.quality || (src.label && /4k|2160/i.test(src.label) ? '2160p' : src.label && /1080/i.test(src.label) ? '1080p' : src.label && /720/i.test(src.label) ? '720p' : isHls ? 'HLS' : 'MP4');
+    const quality = r._quality;
     const mimeType = isHls ? 'application/vnd.apple.mpegurl' : (/\.ts(\?|$)/i.test(src.url) ? 'video/mp2t' : 'video/mp4');
     // [SUB]/[DUB]/[SOFT-SUB] ride in the SERVER name segment (NxSHA
     // "- [Multi-Lang]" convention) — the resolver rebuilds card names from

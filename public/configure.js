@@ -53,7 +53,31 @@ const LS = {
   config: "phoenix-config",
   sidebar: "phoenix-sidebar",
   versions: "phoenix-versions",
+  syncId: "phoenix-sync-id",
 };
+
+// ── Task 124: stable SYNC ID for auto-sync ──
+// Every generated install URL embeds this id (config.sync_id) and the page
+// POSTs the live config to /api/config/<id> on every change; the addon
+// resolves STORE[id] on every request, so an already-installed addon picks
+// up re-configurations WITHOUT being re-added. Stable per browser; saved
+// config versions each get their own id (their entry id) so template
+// installs sync independently of the live configuration.
+function deviceSyncId() {
+  try {
+    let id = localStorage.getItem(LS.syncId);
+    if (!id || !/^[a-zA-Z0-9_-]{4,48}$/.test(id)) {
+      const bytes = new Uint8Array(8);
+      (window.crypto || {}).getRandomValues?.(bytes);
+      if (!bytes[0]) bytes.set([Date.now() & 0xff, (Date.now() >> 8) & 0xff]);
+      id = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem(LS.syncId, id);
+    }
+    return id;
+  } catch {
+    return "web" + Date.now().toString(36);
+  }
+}
 
 // ── source registry (fetched from /sources.json at load) ──
 // providers: [{ id, name, tags, animeOnly, contentTypes, key }]
@@ -199,6 +223,9 @@ const DEFAULT_PREVIEW_INPUT = {
   folderName: "Movie.Title.2023.2160p.BluRay.HEVC.DV.TrueHD.Atmos.7.1.iTA.ENG-GROUP",
   type: "debrid", serviceId: "none", cached: true,
   addonName: "Torrentio", presetId: "custom", manifestUrl: "http://localhost:2000/manifest.json",
+  // Task 124: the provider that returned the sample stream — drives
+  // {addon.name} (source provider) and {stream.source} in previews.
+  sourceLabel: "4KHDHub",
   indexer: "RARBG", seeders: 125, age: "10d", duration: 9120000,
   size: 62500000000, folderSize: 125000000000, bitrate: "",
   infoHash: "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c",
@@ -210,10 +237,11 @@ const DEFAULT_PREVIEW_INPUT = {
   seadex: false, seadexBest: false,
 };
 const PREVIEW_SCENARIOS = [
-  { id: "movie", label: "Movie", input: {} },
+  { id: "movie", label: "Movie", input: { sourceLabel: "4KHDHub" } },
   {
     id: "series", label: "Series episode",
     input: {
+      sourceLabel: "NxSHA",
       filename: "Series.Title.S02E05.The.Episode.Name.1080p.WEB-DL.DDP5.1.H.264-GROUP.mkv",
       folderName: "Series.Title.S02.1080p.WEB-DL.DDP5.1.H.264-GROUP",
       size: 3500000000, folderSize: 35000000000, duration: 2700000,
@@ -236,6 +264,7 @@ const PREVIEW_SCENARIOS = [
   {
     id: "anime", label: "Anime episode",
     input: {
+      sourceLabel: "AniSnatch",
       filename: "[SubsPlease] Anime Title - 13 (1080p) [A1B2C3D4].mkv",
       folderName: "[SubsPlease] Anime Title (01-24) (1080p)",
       size: 1400000000, folderSize: 33600000000, duration: 1440000,
@@ -260,6 +289,7 @@ const PREVIEW_SCENARIOS = [
   {
     id: "season-pack", label: "Season pack",
     input: {
+      sourceLabel: "NxSHA",
       filename: "Series.Title.S02.COMPLETE.2160p.WEB-DL.DV.HDR10.DDP5.1.H.265-GROUP",
       // Task 107: season packs get their OWN folder name — the base (movie)
       // input's folderName used to leak into this scenario, so a season-pack
@@ -370,6 +400,7 @@ function buildScenarioSample(input, scenarioLabel) {
   return {
     label: scenarioLabel || "Preview",
     meta: {
+      sourceLabel: input.sourceLabel || "4KHDHub",
       height: Number(height) || 0,
       bytes: numOrNull(input.size) || 0,
       folderSize: numOrNull(input.folderSize) || 0,
@@ -450,7 +481,42 @@ function buildScenarioSample(input, scenarioLabel) {
 
 const initialSelectedQualities = Object.fromEntries(qualities.map(({ key }) => [key, true]));
 
-// ── clipboard helpers (identical fallback chain to the reference page) ──
+// ── clipboard helpers ──
+// Task 124: GESTURE-SAFE COPY. The old chain awaited the URL build before
+// touching the clipboard — iOS Safari and in-app webviews revoke clipboard
+// permission the instant the click gesture's call-stack unwinds, so EVERY
+// await-then-copy failed silently ("copy addon url is not working"). Now:
+//   • the URL is precomputed on every config change (state), so the click
+//     handler copies SYNCHRONOUSLY from the gesture's call-stack;
+//   • execCommand runs first inside the gesture (works in strict webviews),
+//     the async Clipboard API fires as a backup for permission-gated
+//     desktop browsers; success is reported once either path proves it.
+function copyTextSync(text) {
+  let legacyOk = false;
+  try {
+    const input = document.createElement("textarea");
+    input.value = text;
+    input.setAttribute("readonly", "");
+    input.style.position = "fixed";
+    input.style.top = "0";
+    input.style.left = "-9999px";
+    input.style.opacity = "0";
+    document.body.appendChild(input);
+    input.focus();
+    input.select();
+    input.setSelectionRange(0, text.length);
+    legacyOk = document.execCommand("copy");
+    input.remove();
+  } catch { legacyOk = false; }
+  let asyncOk = null;
+  try {
+    asyncOk = navigator.clipboard?.writeText
+      ? navigator.clipboard.writeText(text).then(() => true, () => false)
+      : Promise.resolve(false);
+  } catch { asyncOk = Promise.resolve(false); }
+  return { legacyOk, asyncOk };
+}
+
 function legacyCopy(text) {
   const input = document.createElement("textarea");
   input.value = text;
@@ -756,6 +822,19 @@ function App() {
   });
   const [copiedVersion, setCopiedVersion] = useState(null);
   const [versionError, setVersionError] = useState("");
+  // Task 124: per-version install URLs, precomputed so Copy never awaits
+  // inside the click gesture (the clipboard fix), refreshed when versions
+  // change (a saved version carries its own sync_id in its config).
+  const versionUrlsRef = useRef(new Map());
+  useEffect(() => {
+    const map = versionUrlsRef.current;
+    for (const v of localVersions) {
+      if (!v?.id || map.has(v.id) || !v.config) continue;
+      manifestPath({ ...(v.config || {}), sync_id: v.id })
+        .then((path) => map.set(v.id, new URL(path, window.location.origin).href))
+        .catch(() => {});
+    }
+  }, [localVersions]);
 
   // ── data loads ──
   useEffect(() => {
@@ -1247,6 +1326,10 @@ function App() {
 
   function buildConfig() {
     const config = {};
+    // Task 124: stamp the stable sync id into EVERY generated config — the
+    // segment bootstrap carries it so even a store-less server can see the
+    // id, and matching POSTs keep the live config under the same key.
+    config.sync_id = deviceSyncId();
     for (const provider of providers()) {
       if (selectedSources?.[provider.key]) config[provider.key] = "on";
     }
@@ -1288,6 +1371,46 @@ function App() {
 
   // Autosave on every change (once sources are loaded)
   const skipFirstAutosaveRef = useRef(true);
+  // Task 124: AUTO-SYNC — debounced POST of the live config under the stable
+  // sync id. This is what makes an ALREADY-INSTALLED addon pick up every UI
+  // change: the server store wins over the URL-embedded bootstrap, so the
+  // next manifest/stream request the player makes uses the new settings —
+  // no re-add needed. Also refreshes the precomputed install URL.
+  const serverSyncTimerRef = useRef(null);
+  const lastSyncedConfigRef = useRef("");
+  const installUrlTimerRef = useRef(null);
+  function queueServerSync() {
+    if (serverSyncTimerRef.current) window.clearTimeout(serverSyncTimerRef.current);
+    serverSyncTimerRef.current = window.setTimeout(() => {
+      serverSyncTimerRef.current = null;
+      try {
+        const config = buildConfig();
+        const json = JSON.stringify(config);
+        if (json === lastSyncedConfigRef.current) return;
+        lastSyncedConfigRef.current = json;
+        fetch(`/api/config/${config.sync_id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: json,
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }, 1200);
+  }
+  function pushServerSyncNow() {
+    try {
+      if (serverSyncTimerRef.current) { window.clearTimeout(serverSyncTimerRef.current); serverSyncTimerRef.current = null; }
+      const config = buildConfig();
+      const json = JSON.stringify(config);
+      lastSyncedConfigRef.current = json;
+      fetch(`/api/config/${config.sync_id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: json,
+        keepalive: true,
+      }).catch(() => {});
+    } catch {}
+  }
   useEffect(() => {
     if (skipFirstAutosaveRef.current) {
       skipFirstAutosaveRef.current = false;
@@ -1295,6 +1418,22 @@ function App() {
     }
     if (!sourcesReady) return;
     saveToLocalStorage();
+    queueServerSync();
+  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
+
+  // Task 124: precompute the install URL on every config change so the Copy
+  // button never has to await anything inside the click gesture.
+  const [installUrl, setInstallUrl] = useState("");
+  useEffect(() => {
+    if (!sourcesReady) return;
+    if (installUrlTimerRef.current) window.clearTimeout(installUrlTimerRef.current);
+    installUrlTimerRef.current = window.setTimeout(() => {
+      installUrlTimerRef.current = null;
+      manifestPath(buildConfig())
+        .then((path) => { setInstallUrl(new URL(path, window.location.origin).href); })
+        .catch(() => {});
+    }, 500);
+    return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
   }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
 
   // Modal focus trap (identical behavior to the reference page)
@@ -1399,22 +1538,43 @@ function App() {
   }
 
   // ── install / copy ──
-  async function installAddon() {
+  // Task 124: installAddon + copyAddonUrl push the config to the sync store
+  // FIRST (keepalive POST — survives the navigation), so the very install is
+  // already live-synced: change the UI later → the installed addon updates.
+  function installAddon() {
     if (!canGenerate) return;
     saveToLocalStorage();
+    pushServerSyncNow();
     const config = buildConfig();
-    window.location.href = `stremio://${window.location.host}${await manifestPath(config)}`;
+    manifestPath(config).then((path) => {
+      window.location.href = `stremio://${window.location.host}${path}`;
+    }).catch(() => {});
   }
 
-  async function copyAddonUrl() {
+  function copyAddonUrl() {
     if (!canGenerate) return;
     saveToLocalStorage();
-    const config = buildConfig();
-    const urlPromise = manifestPath(config).then((path) => new URL(path, window.location.origin).href);
-    copyUrlWhenReady(urlPromise)
+    pushServerSyncNow();
+    // Fast path: URL was precomputed (no await → the click gesture's
+    // clipboard permission is still valid — the fix for the "copy does
+    // nothing" report on iOS/webviews).
+    if (installUrl) {
+      const res = copyTextSync(installUrl);
+      const finish = (state) => {
+        setCopyState(state);
+        window.setTimeout(() => setCopyState("Copy Addon URL"), 1600);
+      };
+      if (res.legacyOk) finish("Copied");
+      else res.asyncOk.then((ok) => finish(ok ? "Copied" : "Copy failed. Long press to select")).catch(() => finish("Copy failed. Long press to select"));
+      return;
+    }
+    // Cold path (click right after load): build, then best-effort copy; if
+    // the gesture was lost the user gets an actionable state instead of
+    // silence, and the NEXT tap copies synchronously (URL now precomputed).
+    copyUrlWhenReady(manifestPath(buildConfig()).then((path) => new URL(path, window.location.origin).href))
       .then(() => setCopyState("Copied"))
-      .catch(() => setCopyState("Copy failed. Long press to select"))
-      .finally(() => window.setTimeout(() => setCopyState("Copy Addon URL"), 1600));
+      .catch(() => setCopyState("Tap the button again to copy"))
+      .finally(() => window.setTimeout(() => setCopyState("Copy Addon URL"), 2200));
   }
 
   // ── local config versions ──
@@ -1432,13 +1592,34 @@ function App() {
       createdAt: new Date().toISOString(),
       config,
     };
+    // Task 124: each saved version gets its OWN sync id (its entry id), so a
+    // version's install link live-syncs to that version's config — pushing a
+    // re-saved version updates every device that installed it, and the link
+    // works cross-device (the store holds the config for anyone who opens it).
+    version.config = { ...config, sync_id: version.id };
+    try {
+      fetch(`/api/config/${version.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(version.config),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {}
     persistVersions([...localVersions, version]);
   }
   function installVersionLink(id) {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
     if (!version) { setVersionError("Could not build that version's link."); return; }
-    manifestPath(version.config).then((path) => {
+    try {
+      fetch(`/api/config/${version.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...(version.config || {}), sync_id: version.id }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {}
+    manifestPath({ ...(version.config || {}), sync_id: version.id }).then((path) => {
       window.location.href = `stremio://${window.location.host}${path}`;
     }).catch(() => setVersionError("Could not build that version's link."));
   }
@@ -1446,12 +1627,39 @@ function App() {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
     if (!version) { setVersionError("Could not build that version's link."); return; }
-    try {
-      const path = await manifestPath(version.config);
-      const url = new URL(path, window.location.origin).href;
-      try { await navigator.clipboard.writeText(url); } catch { legacyCopy(url); }
+    const done = () => {
       setCopiedVersion(id);
       window.setTimeout(() => setCopiedVersion((current) => (current === id ? null : current)), 1600);
+    };
+    // Task 124: gesture-safe copy — precompute at save time, copy
+    // synchronously from the click, async clipboard as backup.
+    try {
+      const payload = JSON.stringify({ ...(version.config || {}), sync_id: version.id });
+      fetch(`/api/config/${version.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {});
+    } catch {}
+    const cached = versionUrlsRef.current.get(id);
+    if (cached) {
+      const res = copyTextSync(cached);
+      if (res.legacyOk) { done(); return; }
+      const ok = await res.asyncOk.catch(() => false);
+      if (ok) { done(); return; }
+      setVersionError("Could not copy — long-press the URL box to copy it.");
+      return;
+    }
+    try {
+      const path = await manifestPath({ ...(version.config || {}), sync_id: version.id });
+      const url = new URL(path, window.location.origin).href;
+      versionUrlsRef.current.set(id, url);
+      const res = copyTextSync(url);
+      if (res.legacyOk) { done(); return; }
+      const ok = await res.asyncOk.catch(() => false);
+      if (ok) { done(); return; }
+      setVersionError("Could not copy — long-press the URL box to copy it.");
     } catch {
       setVersionError("Could not build that version's link.");
     }
@@ -1640,7 +1848,7 @@ function App() {
                 h("p", { className: status === "Configuration ready." ? "status-line" : "status-line is-warning", style: { marginTop: 0 } }, status),
                 canGenerate ? h("p", { style: { margin: "6px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, "Current config: ", h("strong", { style: { color: "var(--text)", fontFamily: "var(--mono, monospace)" } }, `#${configFp || "…"}`)) : null,
                 h("div", { className: "action-row" },
-                  h("button", { className: "button primary", type: "button", disabled: !canGenerate, onClick: () => setInstallModalOpen(true) }, h(Play, { size: 17, fill: "currentColor" }), "Install PhoeniX"),
+                  h("button", { className: "button primary", type: "button", disabled: !canGenerate, onClick: () => { pushServerSyncNow(); setInstallModalOpen(true); } }, h(Play, { size: 17, fill: "currentColor" }), "Install PhoeniX"),
                   h("div", { style: { display: "flex", gap: "8px" } },
                     h("button", { className: "button", type: "button", disabled: !canGenerate, onClick: copyAddonUrl, style: { flex: 1 } }, h(Clipboard, { size: 16 }), copyState),
                     h("button", { className: "button ghost", type: "button", onClick: clearAll, title: "Clear all selections" }, "Clear"),
@@ -2118,10 +2326,10 @@ function App() {
             ),
             h("div", { className: "install-modal-state" },
               h("h3", null, "Your personal addon URL"),
-              h("p", { className: "install-modal-copy" }, "This URL carries every setting you chose. Open it on any device to reinstall the exact same configuration."),
+              h("p", { className: "install-modal-copy" }, "This URL carries every setting you chose. Open it on any device to reinstall the exact same configuration. Re-configuring on this site auto-syncs to the installed addon — no reinstall needed."),
             ),
             h("div", { style: { display: "grid", gap: "10px" } },
-              h("div", { className: "install-url-box", id: "install-url-box" }, `${window.location.origin}${manifestPathSyncHint()}`),
+              h("div", { className: "install-url-box", id: "install-url-box" }, installUrl || `${window.location.origin}${manifestPathSyncHint()}`),
               h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
                 h("button", { className: "button primary", type: "button", onClick: installAddon }, h(Play, { size: 16, fill: "currentColor" }), "Install in Stremio"),
                 h("button", { className: "button", type: "button", onClick: copyAddonUrl, style: { flex: 1 } }, h(Clipboard, { size: 16 }), copyState),

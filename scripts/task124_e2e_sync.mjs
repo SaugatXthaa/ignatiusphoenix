@@ -1,0 +1,156 @@
+// Task 124 — E2E: auto-sync config store over the REAL server.
+// 1. POST /api/config/:sid → 200; GET returns it
+// 2. /<embedded-with-sync_id>/manifest.json — store config WINS (description fingerprint + live-sync marker)
+// 3. stream route: formatter from the STORE applies (not the bootstrap)
+// 4. store miss → embedded bootstrap survives (install never breaks)
+// 5. pure s<id> segment works
+// 6. legacy segment (no sync_id) → byte-identical legacy behaviour
+// Run: node scripts/task124_e2e_sync.mjs  (boots its own server on :7151)
+import { spawn } from 'child_process';
+import { createHash } from 'crypto';
+import zlib from 'zlib';
+
+const PORT = 7151;
+const BASE = `http://127.0.0.1:${PORT}`;
+const SID = 'tst' + Date.now().toString(36) + 'aa';
+
+let pass = 0, fail = 0;
+const failures = [];
+function t(name, ok, got) {
+  if (ok) { pass += 1; }
+  else { fail += 1; failures.push({ name, got: String(got).slice(0, 300) }); }
+}
+
+function encodeSegment(obj) {
+  const json = JSON.stringify(obj);
+  const deflated = zlib.deflateRawSync(Buffer.from(json));
+  return 'h' + deflated.toString('hex');
+}
+
+async function waitUp() {
+  for (let i = 0; i < 90; i++) {
+    try {
+      const r = await fetch(`${BASE}/health`);
+      if (r.ok) return true;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+}
+
+const server = spawn('node', ['src/index.js'], {
+  cwd: '/home/z/my-project/phoenix-analysis',
+  env: { ...process.env, PORT: String(PORT) },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let bootLog = '';
+server.stdout.on('data', (d) => { bootLog += d; });
+server.stderr.on('data', (d) => { bootLog += d; });
+
+try {
+  t('server boots', await waitUp(), bootLog.slice(-400));
+
+  // 1. store roundtrip
+  const storeConfig = {
+    sync_id: SID,
+    res_2160: 'on', res_1440: 'off', res_1080: 'on', res_720: 'off', res_480: 'off', res_360: 'off',
+    formatter_name: 'STORE-FORMAT · {stream.title} · {addon.name}',
+    formatter_description: 'STORE-DESC',
+  };
+  const post = await fetch(`${BASE}/api/config/${SID}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(storeConfig),
+  });
+  const postJson = await post.json();
+  t('POST /api/config ok', post.ok && postJson.ok === true, JSON.stringify(postJson));
+  const get = await fetch(`${BASE}/api/config/${SID}`);
+  const getJson = await get.json();
+  t('GET /api/config returns stored config', get.ok && getJson.config?.formatter_name === storeConfig.formatter_name, JSON.stringify(getJson).slice(0, 200));
+  const get404 = await fetch(`${BASE}/api/config/zzzzzzzzzz`);
+  t('GET unknown sid → 404', get404.status === 404, get404.status);
+  const badPost = await fetch(`${BASE}/api/config/ab`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  t('POST invalid sid → 400', badPost.status === 400, badPost.status);
+
+  // 2. bootstrap DIFFERS from the store; the store must WIN on the manifest
+  const bootstrap = {
+    sync_id: SID,
+    res_2160: 'on',
+    formatter_name: 'BOOTSTRAP-FORMAT', formatter_description: 'BOOTSTRAP-DESC',
+  };
+  const seg = encodeSegment(bootstrap);
+  const man = await (await fetch(`${BASE}/${seg}/manifest.json`)).json();
+  t('manifest sees live-sync', man.description.includes('live-sync on'), man.description);
+  t('manifest description carries sid marker', man.description.includes('live-sync'), man.description);
+  // fingerprint of the MERGED config (server semantics: {...bootstrap, ...stored})
+  const merged = { ...bootstrap, ...storeConfig };
+  const fpStore = createHash('sha1').update(JSON.stringify(merged)).digest('hex').slice(0, 6);
+  t('manifest fingerprint = merged (store wins) config', man.description.includes(`Config #${fpStore}`), man.description);
+
+  // 2b. THE AUTO-SYNC PROOF: change ONLY the server store, keep the SAME
+  // install URL → the manifest (and every stream request) now reflects the
+  // new config. This is exactly "re-configure in the UI, installed addon
+  // updates without re-adding".
+  const updatedConfig = { ...storeConfig, formatter_name: 'UPDATED-FORMAT · {stream.title} · {addon.name}' };
+  await fetch(`${BASE}/api/config/${SID}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(updatedConfig),
+  });
+  const man1b = await (await fetch(`${BASE}/${seg}/manifest.json`)).json();
+  const merged1b = { ...bootstrap, ...updatedConfig };
+  const fp1b = createHash('sha1').update(JSON.stringify(merged1b)).digest('hex').slice(0, 6);
+  t('same URL, new fingerprint after store update', man1b.description.includes(`Config #${fp1b}`) && fp1b !== fpStore, man1b.description);
+  const stream1u = await (await fetch(`${BASE}/${seg}/stream/movie/tt1375666.json`)).json();
+  const updatedCards = (stream1u.streams || []).filter((s) => String(s.name).includes('UPDATED-FORMAT'));
+  t('same URL, stream uses UPDATED formatter (live sync)', (stream1u.streams || []).length === 0 || updatedCards.length > 0, `total=${(stream1u.streams || []).length} updated=${updatedCards.length}`);
+
+  // 3. stream: STORE formatter wins over BOOTSTRAP formatter (store currently
+  // holds UPDATED-FORMAT after the 2b live-sync proof)
+  const stream1 = await (await fetch(`${BASE}/${seg}/stream/movie/tt1375666.json`)).json();
+  const cards1 = stream1.streams || [];
+  const storeCards = cards1.filter((s) => String(s.name).includes('UPDATED-FORMAT'));
+  const bootstrapCards = cards1.filter((s) => String(s.name).includes('BOOTSTRAP-FORMAT'));
+  t('stream uses STORE formatter', cards1.length === 0 || (storeCards.length > 0 && bootstrapCards.length === 0), `total=${cards1.length} store=${storeCards.length} bootstrap=${bootstrapCards.length}`);
+  // {addon.name} inside the store formatter = a real source label, not PhoeniX
+  const withProvider = storeCards.find((s) => /UPDATED-FORMAT · .+ · [A-Za-z0-9]/.test(s.name));
+  t('store formatter {addon.name} = source label (no PhoeniX brand)', !!withProvider && !/UPDATED-FORMAT · .*· PhoeniX/.test(withProvider.name), withProvider?.name);
+  t('stream log notes sync hit', bootLog.includes(`sync ${SID}: store hit`), bootLog.slice(-400));
+
+  // 4. store MISS → bootstrap survives
+  const sid2 = 'msy' + Date.now().toString(36) + 'bb';
+  const bootstrap2 = { sync_id: sid2, formatter_name: 'MISS-FORMAT · {stream.title}' };
+  const seg2 = encodeSegment(bootstrap2);
+  const man2 = await (await fetch(`${BASE}/${seg2}/manifest.json`)).json();
+  t('miss manifest flags store miss', man2.description.includes('sync: store miss'), man2.description);
+  const stream2 = await (await fetch(`${BASE}/${seg2}/stream/movie/tt1375666.json`)).json();
+  const missCards = (stream2.streams || []).filter((s) => String(s.name).includes('MISS-FORMAT'));
+  t('miss stream falls back to embedded bootstrap', (stream2.streams || []).length === 0 || missCards.length > 0, `total=${(stream2.streams || []).length} miss=${missCards.length}`);
+
+  // 5. pure s<id> segment (store-only install) — store holds UPDATED config
+  const man3 = await (await fetch(`${BASE}/s${SID}/manifest.json`)).json();
+  const fp3 = createHash('sha1').update(JSON.stringify(updatedConfig)).digest('hex').slice(0, 6);
+  t('pure s<id> manifest uses store', man3.description.includes(`Config #${fp3}`) && man3.description.includes('live-sync on'), man3.description);
+
+  // 6. legacy segment (no sync_id): unchanged legacy behaviour
+  const legacySeg = encodeSegment({ formatter_name: 'LEGACY-FORMAT' });
+  const man4 = await (await fetch(`${BASE}/${legacySeg}/manifest.json`)).json();
+  t('legacy manifest has no sync marker', !man4.description.includes('live-sync') && !man4.description.includes('store miss'), man4.description);
+  const stream3 = await (await fetch(`${BASE}/${legacySeg}/stream/movie/tt1375666.json`)).json();
+  const legacyCards = (stream3.streams || []).filter((s) => String(s.name).includes('LEGACY-FORMAT'));
+  t('legacy stream uses embedded formatter', (stream3.streams || []).length === 0 || legacyCards.length > 0, `total=${(stream3.streams || []).length} legacy=${legacyCards.length}`);
+
+  // 7. /api/config persistence + POST validation
+  const big = { x: 'y'.repeat(70_000) };
+  const bigPost = await fetch(`${BASE}/api/config/${SID}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(big) });
+  t('oversized config rejected', bigPost.status === 400, bigPost.status);
+  const arrPost = await fetch(`${BASE}/api/config/${SID}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[1,2]' });
+  t('array config rejected', arrPost.status === 400, arrPost.status);
+} catch (e) {
+  fail += 1;
+  failures.push({ name: 'EXCEPTION', got: e.stack || String(e) });
+} finally {
+  server.kill('SIGKILL');
+}
+
+console.log(`task124_e2e_sync: ${pass} pass / ${fail} fail`);
+for (const f of failures) console.log('  FAIL', f.name, '→', f.got);
+process.exit(fail ? 1 : 0);

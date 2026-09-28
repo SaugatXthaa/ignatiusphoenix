@@ -1405,6 +1405,22 @@ const CLEAN_TITLE_STOP = /^(?:(?:\d{3,4}[pi])|(?:19|20)\d{2}|s\d{1,2}(?:e\d{1,3}
 const CLEAN_TITLE_LANG = /^(?:multi|hindi|english|tamil|telugu|malayalam|kannada|bengali|bangla|marathi|punjabi|gujarati|urdu|spanish|espanol|castellano|french|francais|german|deutsch|italian|korean|japanese|chinese|mandarin|cantonese|russian|arabic|turkish|portuguese|polish|dutch|swedish|danish|norwegian|finnish|greek|hebrew|persian|farsi|thai|vietnamese|indonesian|malay|filipino|tagalog|ukrainian|czech|hungarian|romanian|dual|audio|dubbed|esub?s?|subs?|fan+dubbed)$/i;
 const CLEAN_TITLE_YEAR = /^(?:19|20)\d{2}$/;
 const CLEAN_TITLE_SEPARATORS = /^[·|,\-–—]\s+|\s+[·|,\-–—]$/;
+// Task 124: STRONG-ANCHORED MID-CUT classes (space-separated page titles).
+// The Task 119 tail-pop only stripped STRONG junk at the END, so weak junk
+// (language words / dubbed / dual-audio / ORG / V2 …) sitting BETWEEN the
+// title and a strong tag survived: "Sample Movie (2024) Hindi Dubbed 1080p
+// HDRip x264 AAC 700MB" → "Sample Movie (2024) Hindi Dubbed 1080p HDRip".
+// STRONG = a token that alone marks release junk (anchor for the cut);
+// WEAK = release-flavoured words that only die when a STRONG token follows
+// (a real title can contain them: "English Vinglish", "Hindi Medium").
+const CLEAN_TITLE_MIDCUT_STRONG = /^(?:\d{3,4}p|4k|\d+(?:\.\d+)?(?:gb|mb|tb|kb)|dv|dovi|hdr10\+?|hdr|sdr|hlg|hevc|h264|h265|x264|x265|avc|xvid|av1|webdl|webrip|bluray|blu-ray|bdrip|bd25|bd50|remux|hybrid|10bit|8bit|repack|proper|internal|remastered|extended|unrated|hdtv|dvdrip|dvdscr|hdrip|hdts|hdcam|predvd|prehd|sprint|camrip|cam|aac|eac3|ac3|dts|truehd|atmos|ddp?\d*|dd|flac|opus|mp3|mkv|mp4|avi|m2ts|mov|wmv|webm|m4v|mpg|mpeg|esubs?|subs?|subbed|dualaudio|multiaudio|complete|upscale|regraded|download|downloadable|fullmovie|freedownload|v\d+|org|org2|cleaned|clean|untouched|lineaudio|hq|webrotp)$/i;
+const CLEAN_TITLE_MIDCUT_SITE = /(?:4khdhub|hdhub4u|hdhub|moviesdrive|uhdmovies|vegamovies|bollyflix|hubcloud|hubdrive|hublinks|hblinks|mkvcage|mkvcinemas|toonshub|moviesmod|movieshunt|1xbet|katmoviehd|jalshamoviez|extramovies|cinemavilla|dotmovies|world4ufree|9xmovies|mp4moviez|filmyzilla|filmywap|bolly4u|khatrimaza|moviesverse|moviesflix|hdmoviehub|torrentgalaxy|ytsmx|eztv|rarbg|webrotp|hdrip|dvdscr|predvd|prehd|hdcam)/i;
+// soft qualifiers: strong alone, but ALSO allowed inside weak composite
+// tokens ("[Hindi (Clean)+English]" strips as a unit)
+const CLEAN_TITLE_MIDCUT_SOFT = /^(?:clean|cleaned|org|org2|untouched|hq|lineaudio|v\d+)$/i;
+// WEAK tokens: language words + dub/sub/audio qualifiers. Reuses the
+// slash-composite language list and adds page-title filler words.
+const CLEAN_TITLE_MIDCUT_WEAK = /^(?:multi|hindi|english|tamil|telugu|malayalam|kannada|bengali|bangla|marathi|punjabi|gujarati|urdu|spanish|espanol|castellano|french|francais|german|deutsch|italian|korean|japanese|chinese|mandarin|cantonese|russian|arabic|turkish|portuguese|polish|dutch|swedish|danish|norwegian|finnish|greek|hebrew|persian|farsi|thai|vietnamese|indonesian|malay|filipino|tagalog|ukrainian|czech|hungarian|romanian|dual|audio|dubbed|esub?s?|subs?|fan+dubbed|movie|film)$/i;
 // Task 119: STRONG junk tokens for the conservative TAIL-TRIM of strings the
 // dotted token walk never touches (no dot-letter in the raw string — e.g.
 // space-separated release tails "Name (2023) 2160p WebDL HEVC esub").
@@ -1412,7 +1428,84 @@ const CLEAN_TITLE_SEPARATORS = /^[·|,\-–—]\s+|\s+[·|,\-–—]$/;
 // curated episode label can end in those: "2012 (2009)", "Name S01E01") and
 // standalone language words ("English Vinglish (2012)"). Curated '·'-rich
 // titles keep their A12 pass-through contract (guarded by the caller).
-const CLEAN_TITLE_TAIL_JUNK = /^(?:(?:\d{3,4}[pi])|\d+(?:\.\d+)?(?:gb|mb|tb|kb)|dv|dovi|hdr10?\+?|hlg|hevc|h\.?26[45]|x26[45]|avc|xvid|av1|web-?dl|webdl|web-?rip|webrip|bluray|blu-?ray|bdrip|bd25|bd50|remux|hybrid|10bit|8bit|repack|proper|internal|remastered|extended|unrated|hdtv|dvdrip|hdts|cam|camrip|dubbed|dualaudio|multiaudio|dual|audio|complete[dm]?|upscale|aac|eac3|ac3|dts|truehd|atmos|ddp?\d?|dd|ma|flac|opus|mkv|mp4|avi|ts|m2ts|mov|wmv|flv|webm|m4v|mpg|mpeg|4khdhub|hdhub4u|hdhub|moviesdrive|uhdmovies|vegamovies|bollyflix|hubcloud|hubdrive|hublinks|hblinks|phoenix|mkvcage|toonshub|moviesmod|esubs?|subs?|download|fullmovie|freedownload)$/i;
+const CLEAN_TITLE_TAIL_JUNK = /^(?:(?:\d{3,4}[pi])|\d+(?:\.\d+)?(?:gb|mb|tb|kb)|dv|dovi|hdr10?\+?|hdr|sdr|hlg|hevc|h\.?26[45]|x26[45]|avc|xvid|av1|web-?dl|webdl|web-?rip|webrip|bluray|blu-?ray|bdrip|bd25|bd50|remux|hybrid|10bit|8bit|repack|proper|internal|remastered|extended|unrated|hdtv|dvdrip|dvdscr|hdrip|hdts|hdcam|predvd|prehd|cam|camrip|dubbed|dualaudio|multiaudio|dual|audio|complete[dm]?|upscale|aac|eac3|ac3|dts|truehd|atmos|ddp?\d?|dd|ma|flac|opus|mkv|mp4|avi|ts|m2ts|mov|wmv|flv|webm|m4v|mpg|mpeg|4khdhub|hdhub4u|hdhub|moviesdrive|uhdmovies|vegamovies|bollyflix|hubcloud|hubdrive|hublinks|hblinks|phoenix|mkvcage|toonshub|moviesmod|esubs?|subs?|download|fullmovie|freedownload)$/i;
+
+// Task 124: strong-anchored mid-cut — see the 3.5 comment inside
+// cleanReleaseTitle. Returns the cut string, or null when nothing fired
+// (no strong anchor, curated '·' title, cut would eat the whole string).
+// Tokenisation keeps the ORIGINAL separators (split with captures) so dotted
+// inputs keep their dots when only a suffix dies ("Sample.Movie.Hindi.Dubbed.
+// 1080p.WEB-DL" → "Sample.Movie").
+function strongAnchoredMidCut(s) {
+  if (!s || s.includes('·')) return null;
+  // digit.digit dots ("18.9GB", "12.4GB") are SIZE decimals, not release-name
+  // separators — protect them so "18.9GB" stays ONE token (a naive split
+  // made "18" + "9GB", leaving "Movie Name 18" behind after the cut)
+  const SIZE_DOT = '\u0003';
+  const work = String(s).replace(/(\d)\.(\d)/g, `$1${SIZE_DOT}$2`);
+  // tokens with their ORIGINAL char offsets — the cut is a contiguous
+  // suffix, so the kept head is the original string truncated at the last
+  // kept token's end (byte-exact: "Kaiju No. 8" keeps its abbreviation dot)
+  const tokens = [];
+  const re = /[^\s._]+/g;
+  let m;
+  while ((m = re.exec(work))) tokens.push({ tok: m[0], end: m.index + m[0].length });
+  if (tokens.length < 2) return null;
+  const norm = (t) => String(t).toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const isStrong = (tok) => {
+    if (CLEAN_TITLE_MIDCUT_SITE.test(tok)) return true;
+    const n = norm(tok);
+    if (!n) return false;
+    if (CLEAN_TITLE_MIDCUT_STRONG.test(n)) return true;
+    // slash/plus composite ("dv/hevc/hindi/english", "hindi+english"): any
+    // strong or language segment marks the whole token as release junk.
+    if (/[+/_]/.test(tok)) {
+      const segs = tok.split(/[+/_]/).map(norm).filter(Boolean);
+      if (segs.some((seg) => CLEAN_TITLE_MIDCUT_STRONG.test(seg) || CLEAN_TITLE_LANG.test(seg))) return true;
+    }
+    return false;
+  };
+  const isWeak = (tok) => {
+    const n = norm(tok);
+    if (!n) return false;
+    if (CLEAN_TITLE_MIDCUT_WEAK.test(n)) return true;
+    // composite ("[Hindi-English]", "[Hindi (Clean)+English]", "Dual-Audio"):
+    // every letter-segment must read as release filler (weak / language /
+    // soft qualifier) for the WHOLE token to die
+    if (/[^a-z\d]/i.test(tok)) {
+      const segs = String(tok).toLowerCase().split(/[^a-z]+/).filter(Boolean);
+      if (segs.length > 1 && segs.every((seg) => CLEAN_TITLE_MIDCUT_WEAK.test(seg) || CLEAN_TITLE_LANG.test(seg) || CLEAN_TITLE_MIDCUT_SOFT.test(seg))) return true;
+    }
+    return false;
+  };
+  const isStop = (tok) => {
+    // bare year or year-paren (title contract: keep the year)
+    if (/^\(?(?:19|20)\d{2}\)?$/.test(String(tok).trim())) return true;
+    return !isWeak(tok); // any non-weak real word stops the walk
+  };
+  // first strong token index
+  let firstStrong = -1;
+  for (let t = 0; t < tokens.length; t++) {
+    if (isStrong(tokens[t].tok)) { firstStrong = t; break; }
+  }
+  if (firstStrong <= 0) return null;
+  let end = firstStrong;
+  while (end > 0 && !isStop(tokens[end - 1].tok)) end--;
+  // guard: a cut that would leave a single token ("Sample Movie 2160p" →
+  // "Sample" because "Movie" reads weak; "The Movie 1080p") is wrong — bail
+  // and let the conservative tail-pop do its safer work downstream
+  if (end <= 1) return null;
+  // guard: a cut that stripped weak filler and would leave only an article
+  // ("A Movie 1080p" → "A") is wrong — keep the original instead. Real two-
+  // word heads ("The Grey 1080p" → "The Grey") had no stripping (end ===
+  // firstStrong) and keep their cut.
+  if (end === 2 && end < firstStrong && /^(?:the|a|an|le|la|el|los|las|der|die|das|il)$/i.test(String(tokens[0].tok).trim())) return null;
+  // cut the SUFFIX at the last kept token's end — everything from the first
+  // stripped weak token (if any) through the anchor onward dies together
+  const out = work.slice(0, tokens[end - 1].end).split(SIZE_DOT).join('.').replace(/[\s._]+$/, '').trim();
+  if (!out || out.replace(/[^\w]/g, '').length < 2) return null;
+  return out !== s ? out : null;
+}
 
 function cleanReleaseTitle(raw) {
   if (raw == null) return null;
@@ -1444,6 +1537,26 @@ function cleanReleaseTitle(raw) {
   do { prev = s; s = s.replace(CLEAN_TITLE_TAG_GROUP, ' '); } while (s !== prev);
   s = s.replace(/\u0002(\d+)\u0002/g, (m, i) => yearParens[Number(i)] ?? '');
   s = s.replace(/\s{2,}/g, ' ').replace(CLEAN_TITLE_SEPARATORS, '').replace(CLEAN_TITLE_SEPARATORS, '').trim();
+  if (!s) return null;
+
+  // 3.5 Task 124: STRONG-ANCHORED MID-CUT — kills the space-separated class
+  //  the dotted walk and the tail-pop both miss ("Sample Movie (2024) Hindi
+  //  Dubbed 1080p HDRip x264 AAC 700MB" kept "Hindi Dubbed 1080p HDRip").
+  //  Cut at the FIRST strong token, then walk backwards stripping WEAK
+  //  tokens (languages/dub/sub/audio filler). Bare years and year-parens
+  //  STOP the backward walk, so "Sample Movie (2024)", "Blade Runner 2049",
+  //  "2012 (2009)" and "English Vinglish (2012)" keep their numbers. Never
+  //  fires on curated '·'-rich titles or strings with no strong token.
+  const midCut = strongAnchoredMidCut(s);
+  if (midCut) s = midCut;
+
+  // 3.6 Orphan bracket cleanup — malformed page titles ("Sample Movie 2024)")
+  //  leave an unbalanced trailing ')' (or leading '('); strip only the
+  //  unbalanced excess at the edges.
+  const opens = (s.match(/\(/g) || []).length;
+  const closes = (s.match(/\)/g) || []).length;
+  if (closes > opens) s = s.replace(/\)+$/, '').trim();
+  else if (opens > closes) s = s.replace(/^\(+/, '').trim();
   if (!s) return null;
 
   // 4. Token walk — only for strings that LOOK like dotted release names
@@ -1644,6 +1757,14 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     sizeReadable: bytes ? humanSize(bytes) : null,
   };
   const addonLabel = String(addonName || 'PhoeniX');
+  // Task 124 (USER CONTRACT, kept in memory.md): {addon.name} is the SOURCE
+  // PROVIDER that returned this stream — the 70+ registered scraper sources
+  // ("4KHDHub", "MoviesDrive", "NxSHA", "AniSnatch", …) — NOT this addon's
+  // own brand. The AIOStreams docs define {addon.name} as "display name of
+  // the addon" because there every stream comes from an upstream addon; here
+  // the per-stream equivalent IS the source label. The addon brand stays
+  // reachable via {config.addonName} and the extension {stream.source}.
+  const sourceProvider = meta?.sourceLabel ? String(meta.sourceLabel).slice(0, 60) : null;
   // Task 103: scenario service/addon/metadata surfaces. Absent input keeps the
   // exact real-card shape (service all-null, metadata from the request).
   const svcIn = extras.service && typeof extras.service === 'object' ? extras.service : null;
@@ -1665,7 +1786,7 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     },
     addon: {
       ...sectionDefaults('addon'),
-      name: addonLabel,
+      name: sourceProvider || addonLabel,
       presetId: addonIn ? pvStr(addonIn.presetId, 120) : null,
       manifestUrl: addonIn ? pvStr(addonIn.manifestUrl, 2000) : null,
     },

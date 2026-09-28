@@ -1,0 +1,111 @@
+// src/utils/configSync.cjs — Task 124: AUTO-SYNC CONFIG STORE
+//
+// The user's contract: an addon ALREADY installed in the player must pick up
+// every re-configuration made on the configure page WITHOUT being re-added.
+// The install URL embeds the config at install time (segment h<hex> / z<b64>
+// / plain JSON), so a changed config used to mean a changed URL = reinstall.
+//
+// Now the configure page stamps every generated URL with a stable SYNC ID
+// (sync_id inside the embedded config JSON) and POSTs the current config to
+// the store under that id on every change. The addon resolves the effective
+// config as   STORE[sync_id]  >  embedded segment  >  query params —
+// the installed URL never changes, the behaviour does. If the store misses
+// (fresh boot, multi-instance re-route) the embedded bootstrap keeps the
+// install fully functional — sync degrades to the install-time snapshot
+// until the page saves again. Pure "s<id>" segments are also accepted
+// (store-only installs with the shortest possible URLs).
+//
+// Storage: in-memory Map + best-effort /tmp persistence (write-behind,
+// debounced). Render free tier has an ephemeral disk, so persistence is a
+// convenience (survives the same instance, not a redeploy) — correctness
+// never depends on it because of the embedded-bootstrap fallback.
+
+const fs = require('fs');
+const path = require('path');
+
+const MAX_ENTRIES = 1000;             // LRU cap (each install URL = 1 entry)
+const MAX_CONFIG_BYTES = 64 * 1024;   // a config segment is ~2-8KB
+const PERSIST_PATH = process.env.CONFIG_SYNC_FILE || path.join(require('os').tmpdir(), 'phoenix-config-sync.json');
+const PERSIST_DEBOUNCE_MS = 2000;
+
+const entries = new Map(); // sid -> { config, updatedAt }
+let persistTimer = null;
+let loaded = false;
+
+function normaliseSid(sid) {
+  const s = String(sid || '').trim();
+  return /^[a-zA-Z0-9_-]{4,48}$/.test(s) ? s : null;
+}
+
+function loadFromDisk() {
+  if (loaded) return;
+  loaded = true;
+  try {
+    const raw = JSON.parse(fs.readFileSync(PERSIST_PATH, 'utf8'));
+    if (!raw || typeof raw !== 'object') return;
+    let count = 0;
+    const rows = Array.isArray(raw.entries) ? raw.entries : [];
+    // oldest-first so newest win when trimming to MAX_ENTRIES
+    for (const row of rows) {
+      if (!row || typeof row !== 'object') continue;
+      const sid = normaliseSid(row.sid);
+      if (!sid || !row.config || typeof row.config !== 'object' || Array.isArray(row.config)) continue;
+      if (count >= MAX_ENTRIES) break;
+      entries.set(sid, { config: row.config, updatedAt: Number(row.updatedAt) || Date.now() });
+      count += 1;
+    }
+  } catch { /* first boot or unreadable file — empty store */ }
+}
+
+function schedulePersist() {
+  if (persistTimer) return;
+  persistTimer = setTimeout(() => {
+    persistTimer = null;
+    try {
+      const payload = {
+        savedAt: new Date().toISOString(),
+        entries: [...entries.entries()].map(([sid, e]) => ({ sid, config: e.config, updatedAt: e.updatedAt })),
+      };
+      const tmp = `${PERSIST_PATH}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(payload));
+      fs.renameSync(tmp, PERSIST_PATH);
+    } catch { /* ephemeral FS may refuse — memory store still works */ }
+  }, PERSIST_DEBOUNCE_MS);
+  if (persistTimer.unref) persistTimer.unref();
+}
+
+function setConfig(sid, config) {
+  loadFromDisk();
+  const id = normaliseSid(sid);
+  if (!id) return { ok: false, error: 'invalid sync id (4-48 chars, letters/digits/-/_)' };
+  if (!config || typeof config !== 'object' || Array.isArray(config)) {
+    return { ok: false, error: 'config must be a JSON object' };
+  }
+  if (Buffer.byteLength(JSON.stringify(config)) > MAX_CONFIG_BYTES) {
+    return { ok: false, error: 'config too large' };
+  }
+  if (!entries.has(id) && entries.size >= MAX_ENTRIES) {
+    // Map iterates insertion-order → oldest entry evicted
+    const oldest = entries.keys().next().value;
+    entries.delete(oldest);
+  }
+  entries.delete(id); // re-insert so this sid becomes the newest
+  entries.set(id, { config, updatedAt: Date.now() });
+  schedulePersist();
+  return { ok: true, sid: id };
+}
+
+function getConfig(sid) {
+  loadFromDisk();
+  const id = normaliseSid(sid);
+  if (!id) return null;
+  const e = entries.get(id);
+  return e ? e.config : null;
+}
+
+function stats() {
+  loadFromDisk();
+  return { entries: entries.size, persistedTo: PERSIST_PATH };
+}
+
+module.exports = { setConfig, getConfig, stats, normaliseSid };

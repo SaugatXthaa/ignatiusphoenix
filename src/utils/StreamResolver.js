@@ -414,6 +414,15 @@ const WAVE1_SOURCE_ORDER = [
   'vidking',       // 4 @~2s
   'vidsrcsbs',     // 3 @~2s
   'vegamovies',    // 4 @~2s
+  // Task 120: anisnatch PROMOTED to the wave-0 front batch — first placement
+  // (tail, after nxsha) still starved on Render's 0.1 CPU: wave-0 slots roll
+  // fast for the light sources, so position ~35 started it at t≈15-25s and
+  // its 12-21s aggregator chain missed the 40s budget on every merged round
+  // while /debug/source isolated runs delivered 19 cards @2s (warm caches).
+  // Same evidence standard as the cinewave promotion above: fast-productive
+  // starters belong in the first batch on a starved CPU; the 25-min session
+  // warmer keeps its chain at the warm end.
+  'anisnatch',
   // Task 66: cinewave/watchseries/necro moved UP from the wave-0 tail.
   // The "heavy aggregator" label was wrong for cinewave — measured cold
   // 46 cards @1.5s isolated (its pixeldrain finals are instant HEADs; the
@@ -519,7 +528,6 @@ const WAVE1_SOURCE_ORDER = [
   // more cold): wave-0 slot required for in-budget landing; wave-1 start
   // measured zero in every merged round on prod (debug/source isolated 19
   // cards @2s vs merged 0 — pure scheduling starvation).
-  'anisnatch',
 ];
 const WAVE2_SOURCE_IDS = new Set([
   // measured 8-16s solo — partial cold landing, rest cached in background
