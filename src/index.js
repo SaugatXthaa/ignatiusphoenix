@@ -2075,6 +2075,9 @@ app.get('/api/status', (req, res) => {
     lastUpdated: monitor.lastUpdated,
     sweepCount: monitor.sweepCount,
     monitoring: monitor.monitoring,
+    // Task 130: true while a user-forced live re-check sweep is running —
+    // the configure UI's refresh button polls this to know when to stop.
+    sweeping: monitor.sweeping,
     version: VERSION,
   });
 });
