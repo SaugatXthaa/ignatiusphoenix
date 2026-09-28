@@ -527,26 +527,6 @@ function copyTextSync(text) {
   return { legacyOk, asyncOk };
 }
 
-// Task 126: LAST-RESORT fallback for browsers/webviews where clipboard-write
-// is permission-blocked (in-app browsers, preview iframes, strict webviews) —
-// BOTH the execCommand textarea trick and the async Clipboard API fail there
-// (verified: execCommand returns false unconditionally). The only honest
-// escape is a REAL VISIBLE selection the user can long-press → Copy. Selects
-// the modal's install-url-box contents (opening the modal first if needed).
-// Returns true when a live selection is on screen.
-function selectUrlForManualCopy() {
-  try {
-    const box = document.getElementById("install-url-box");
-    if (!box) return false;
-    const selection = window.getSelection();
-    selection.removeAllRanges();
-    const range = document.createRange();
-    range.selectNodeContents(box);
-    selection.addRange(range);
-    return Boolean(String(selection).length);
-  } catch { return false; }
-}
-
 function legacyCopy(text) {
   const input = document.createElement("textarea");
   input.value = text;
@@ -832,8 +812,6 @@ function App() {
 
   const [copyState, setCopyState] = useState("Copy Addon URL");
   const [qualityDrawerOpen, setQualityDrawerOpen] = useState(false);
-  const [installModalOpen, setInstallModalOpen] = useState(false);
-  const installModalRef = useRef(null);
   const [activeTab, setActiveTab] = useState("overview");
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(LS.sidebar) === "collapsed");
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -1446,37 +1424,6 @@ function App() {
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
   }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
 
-  // Modal focus trap (identical behavior to the reference page)
-  useEffect(() => {
-    if (!installModalOpen) return;
-    const previouslyFocused = document.activeElement;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    const focusFrame = window.requestAnimationFrame(() => installModalRef.current?.focus());
-    const handleModalKeyDown = (event) => {
-      if (event.key === "Escape") { setInstallModalOpen(false); return; }
-      if (event.key !== "Tab" || !installModalRef.current) return;
-      const focusable = Array.from(installModalRef.current.querySelectorAll(
-        'button:not([disabled]), a[href], input:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ));
-      if (focusable.length === 0) { event.preventDefault(); installModalRef.current.focus(); return; }
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === installModalRef.current)) {
-        event.preventDefault(); last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault(); first.focus();
-      }
-    };
-    document.addEventListener("keydown", handleModalKeyDown);
-    return () => {
-      window.cancelAnimationFrame(focusFrame);
-      document.removeEventListener("keydown", handleModalKeyDown);
-      document.body.style.overflow = previousOverflow;
-      previouslyFocused?.focus?.();
-    };
-  }, [installModalOpen]);
-
   function toggleSource(key) {
     setSelectedSources((value) => ({ ...value, [key]: !value[key] }));
   }
@@ -1571,20 +1518,12 @@ function App() {
       setCopyState(state);
       window.setTimeout(() => setCopyState("Copy Addon URL"), ms);
     };
-    // Clipboard-write blocked (webviews/preview iframes): every programmatic
-    // path fails — fall back to selecting the modal's URL so long-press →
-    // Copy works. Opens the modal first when called from the Overview.
-    const manualFallback = () => {
-      if (selectUrlForManualCopy()) { finish("URL selected — long press → Copy", 4000); return; }
-      setInstallModalOpen(true);
-      window.setTimeout(() => {
-        if (selectUrlForManualCopy()) finish("URL selected — long press → Copy", 4000);
-        else finish("Copy failed. Long press to select", 4000);
-      }, 120);
-    };
+    // Clipboard-write fully blocked (rare strict webviews): no URL box is
+    // shown anywhere anymore — surface the failure on the button itself.
+    const manualFallback = () => finish("Copy failed — try again", 2400);
     // Legacy chain when ClipboardItem is unavailable or rejected: the
-    // iOS-hardened execCommand textarea first (strict webviews), the async
-    // Clipboard API as backup, then the visible-selection manual fallback.
+    // iOS-hardened execCommand textarea first (strict webviews), then the
+    // async Clipboard API as backup.
     const legacyThenManual = () => {
       urlPromise.then((url) => {
         const res = copyTextSync(url);
@@ -1882,7 +1821,7 @@ function App() {
                 h("div", { className: "summary-title" }, h(Play, { size: 14 }), "Install PhoeniX"),
                 h("p", { className: status === "Configuration ready." ? "status-line" : "status-line is-warning", style: { marginTop: 0 } }, status),
                 h("div", { className: "action-row" },
-                  h("button", { className: "button primary", type: "button", disabled: !canGenerate, onClick: () => { pushServerSyncNow(); setInstallModalOpen(true); } }, h(Play, { size: 17, fill: "currentColor" }), "Install PhoeniX"),
+                  h("button", { className: "button primary", type: "button", disabled: !canGenerate, onClick: installAddon }, h(Play, { size: 17, fill: "currentColor" }), "Install PhoeniX"),
                   h("div", { style: { display: "flex", gap: "8px" } },
                     h("button", { className: "button", type: "button", disabled: !canGenerate, onClick: copyAddonUrl, style: { flex: 1 } }, h(Clipboard, { size: 16 }), copyState),
                     h("button", { className: "button ghost", type: "button", onClick: clearAll, title: "Clear all selections" }, "Clear"),
@@ -2348,24 +2287,6 @@ function App() {
           ),
         ) : null,
 
-        installModalOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setInstallModalOpen(false); } },
-          h("section", { ref: installModalRef, className: "install-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "install-modal-title", tabIndex: -1 },
-            h("div", { className: "install-modal-header" },
-              h("h2", { id: "install-modal-title", className: "install-modal-title" }, "Install PhoeniX"),
-              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setInstallModalOpen(false) }, "Close"),
-            ),
-            h("div", { className: "install-modal-state" },
-              h("h3", null, "Your personal addon URL"),
-            ),
-            h("div", { style: { display: "grid", gap: "10px" } },
-              h("div", { className: "install-url-box", id: "install-url-box" }, installUrl || `${window.location.origin}${manifestPathSyncHint()}`),
-              h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
-                h("button", { className: "button primary", type: "button", onClick: installAddon }, h(Play, { size: 16, fill: "currentColor" }), "Install in Stremio"),
-                h("button", { className: "button", type: "button", onClick: copyAddonUrl, style: { flex: 1 } }, h(Clipboard, { size: 16 }), copyState),
-              ),
-            ),
-          ),
-        ) : null,
         // Task 101: delete confirmation — deleting a saved template always
         // asks first, so a mistapped ✕ can never wipe it.
         deleteConfirm ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setDeleteConfirm(null); } },
@@ -2410,12 +2331,6 @@ function App() {
       ),
     ),
   );
-}
-
-// The modal shows a readable placeholder URL immediately (the compressed
-// segment is built asynchronously at click time — see installAddon/copyAddonUrl).
-function manifestPathSyncHint() {
-  return "/<your-configuration>/manifest.json";
 }
 
 createRoot(document.getElementById("root")).render(h(App));
