@@ -79,10 +79,10 @@ const BASE = process.env.ANISNATCH_BASE || 'https://anisnatch.top';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const PAGE_TTL_MS = 30 * 60 * 1000;       // config `e` field is 1h; refresh early
 const SESSION_TTL_MS = Number(process.env.ANISNATCH_SESSION_TTL_MS || PAGE_TTL_MS);
-const GLOBAL_DEADLINE_MS = Number(process.env.ANISNATCH_DEADLINE_MS || 24000);
-const RESOLVE_CONCURRENCY = 10;           // /video/ + player fetches in flight
+const GLOBAL_DEADLINE_MS = Number(process.env.ANISNATCH_DEADLINE_MS || 28000);
+const RESOLVE_CONCURRENCY = 14;           // /video/ + player fetches in flight
 const PROBE_CONCURRENCY = 6;              // parallel stream validations
-const SERVER_CAP = Number(process.env.ANISNATCH_SERVER_CAP || 10); // top-priority servers per category family
+const SERVER_CAP = Number(process.env.ANISNATCH_SERVER_CAP || 8); // top-priority servers per category family
 const CARD_CAP = 40;
 const MARKER_BYTES = [0x3c, 0x68, 0x33, 0x4e, 0x74, 0x40, 0x21, 0x3e]; // <h3Nt@!> — overwritten by the live config
 const VALIDATE_TTL_MS = 10 * 60 * 1000;
@@ -511,7 +511,7 @@ async function probeStream(url, referer, isHls) {
   const key = probeKey(url, referer);
   const hit = _probeCache.get(key);
   if (hit && Date.now() - hit.at < VALIDATE_TTL_MS) return hit;
-  const args = ['-s', '-m', '12', '-A', UA];
+  const args = ['-s', '-m', '9', '-A', UA];
   if (referer) args.push('-H', 'Referer: ' + referer);
   if (isHls) {
     // master playlist only — small
@@ -581,54 +581,41 @@ async function getStreams(descriptor, _type, season, episode) {
   }
   if (!jobs.length) return [];
 
-  // 3. resolve player pages (bounded parallel, deadline-aware)
+  // 3+4. pipelined resolve + probe — each worker resolves a server's player
+  //    page(s) and probes its streams INLINE, so probes overlap resolution
+  //    (two sequential phases could not fit the 31s wrapper race on a loaded
+  //    CPU: the resolve tail ate the probe window and shipped zero cards).
   const results = [];
+  const seenUrls = new Set();
   let cursor = 0;
   async function worker() {
-    while (cursor < jobs.length && remaining() > 2500 && results.length < CARD_CAP * 2) {
+    while (cursor < jobs.length && remaining() > 3000 && results.length < CARD_CAP * 2) {
       const job = jobs[cursor++];
       try {
         const r = await resolveServerSource(job.source);
         if (!r) continue;
         for (const src of r.sources) {
-          results.push({ job, src, subtitles: r.subtitles, referer: r.referer });
+          if (remaining() < 1200 || results.length >= CARD_CAP) break;
+          const urlKey = src.url.split('?')[0];
+          if (seenUrls.has(urlKey)) continue;
+          seenUrls.add(urlKey);
+          const isHls = src.type === 'hls' || /\.m3u8(\?|$)/i.test(src.url);
+          const probe = await probeStream(src.url, r.referer || '', isHls);
+          if (!probe.ok) { log('probe dead', src.url.slice(0, 80)); continue; }
+          results.push({ job, src, subtitles: r.subtitles, referer: r.referer, probe });
         }
       } catch (e) { log('resolve fail', job.serverId, e.message); }
     }
   }
   await Promise.all(Array.from({ length: Math.min(RESOLVE_CONCURRENCY, jobs.length) }, worker));
 
-  // 4. probe + build cards — probes run in a parallel pool (the serial tail
-  //    previously pushed attempt 1 past the wrapper budget; with the pool the
-  //    first attempt lands inside the round and retries hit the caches)
+  // 5. build cards
   results.sort((a, b) => (b.job.priority - a.job.priority));
-  const seenUrls = new Set();
-  const deduped = [];
-  for (const r of results) {
-    const urlKey = r.src.url.split('?')[0];
-    if (seenUrls.has(urlKey)) continue;
-    seenUrls.add(urlKey);
-    deduped.push(r);
-  }
-  const verdicts = new Map(); // idx → probe verdict
-  let pCursor = 0;
-  await Promise.all(Array.from({ length: PROBE_CONCURRENCY }, async () => {
-    while (pCursor < deduped.length && remaining() > 3500) {
-      const idx = pCursor++;
-      const r = deduped[idx];
-      const isHls = r.src.type === 'hls' || /\.m3u8(\?|$)/i.test(r.src.url);
-      try { verdicts.set(idx, await probeStream(r.src.url, r.referer || '', isHls)); }
-      catch (e) { verdicts.set(idx, { ok: false, quality: '' }); }
-    }
-  }));
-
   const streams = [];
-  for (let i = 0; i < deduped.length; i++) {
+  for (const r of results) {
     if (streams.length >= CARD_CAP) break;
-    const r = deduped[i];
-    const probe = verdicts.get(i);
-    if (!probe || !probe.ok) { log('probe dead', r.src.url.slice(0, 80)); continue; }
     const { job, src, subtitles } = r;
+    const probe = r.probe;
     const referer = r.referer || '';
     const isHls = src.type === 'hls' || /\.m3u8(\?|$)/i.test(src.url);
     const quality = probe.quality || (src.label && /4k|2160/i.test(src.label) ? '2160p' : src.label && /1080/i.test(src.label) ? '1080p' : src.label && /720/i.test(src.label) ? '720p' : isHls ? 'HLS' : 'MP4');
