@@ -355,31 +355,64 @@ export class HubCloud extends Extractor {
                 // 📌 tag line) so the title itself stays clean.
                 ...(title && title !== meta.title ? { releaseName: title } : {}),
                 ...(title && !meta.title ? { title } : {}),
-                ...(category.seekable ? {} : { noSeek: true }),
                 bytes: fileSize,
                 extractorId: category.extractorId,
                 countryCodes,
                 height,
               },
             });
+            // Task 123 (hubcloud seek polish): non-seekable categories (PDL
+            // class) were statically flagged noSeek even when their host
+            // actually supports Range — probe it once and flip the card to a
+            // fully seekable one when the host answers 206/Accept-Ranges.
+            const entry = classified[classified.length - 1];
+            if (!category.seekable && entry) {
+              const canSeek = await this.probeSeekSupport(String(finalUrl), meta.referer ?? url.href);
+              if (canSeek) entry.dynamicSeekable = true;
+              else entry.meta.noSeek = true;
+            }
           }
         }
       }
     }
 
-    const seekableResults = classified.filter(r => LABEL_TO_SEEKABLE.get(r.label) === true);
+    const seekableResults = classified.filter(r => LABEL_TO_SEEKABLE.get(r.label) === true || r.dynamicSeekable === true);
 
     if (seekableResults.length > 0) {
       const hasSeekableForFile = (result) =>
         seekableResults.some(s => s.meta?.bytes === result.meta?.bytes);
 
       return classified.filter((r) => {
-        if (LABEL_TO_SEEKABLE.get(r.label) === true) return true;
+        if (LABEL_TO_SEEKABLE.get(r.label) === true || r.dynamicSeekable === true) return true;
         return !hasSeekableForFile(r);
       });
     }
 
     return classified;
+  }
+
+  // Task 123: Range-capability probe for statically non-seekable classes.
+  // bytes=0-0 must answer 206 (or 200 with Accept-Ranges: bytes). Cached per
+  // host for 10 min — the verdict is a host property, not a URL property.
+  static _seekProbeCache = new Map(); // host → { verdict, at }
+  async probeSeekSupport(urlStr, referer) {
+    let host = '';
+    try { host = new URL(urlStr).host; } catch { return false; }
+    const cache = HubCloud._seekProbeCache;
+    const hit = cache.get(host);
+    if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.verdict;
+    let verdict = false;
+    try {
+      const res = await fetch(urlStr, {
+        headers: { ...(referer ? { Referer: referer } : {}), Range: 'bytes=0-0' },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(5000),
+      });
+      try { res.body?.cancel?.(); } catch { }
+      verdict = res.status === 206 || (res.ok && String(res.headers.get('accept-ranges') || '').includes('bytes'));
+    } catch { verdict = false; }
+    cache.set(host, { verdict, at: Date.now() });
+    return verdict;
   }
 
   /**
