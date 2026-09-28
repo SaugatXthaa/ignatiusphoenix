@@ -23,8 +23,7 @@ import { AcerMovies } from './AcerMovies.js';
 // DirectStream — passthrough for direct playable CDN URLs (CineWave HdHub, Fmovies)
 import { DirectStream } from './DirectStream.js';
 import { EmbedResolver } from './EmbedResolver.js';
-// Netlio — passthrough for direct HLS URLs from netlio.vercel.app
-import { Netlio } from './Netlio.js';
+// netlio extractor REMOVED Task 126 (upstream data provider wiped — source deleted)
 // AnimeDirect — passthrough for anime HLS/MP4 URLs (AniNeko, HiAnime, etc.)
 import { AnimeDirect } from './AnimeDirect.js';
 // Megaplay — megaplay.buzz / vidtube.site embed pages (Anikoto, StreamXTV anime)
@@ -33,8 +32,7 @@ import { Megaplay } from './Megaplay.js';
 import { VidHawk } from './VidHawk.js';
 // ReAnime — passthrough for /reanime-proxy URLs (already direct playable HLS)
 import { ReAnime as ReAnimeExtractor } from './ReAnime.js';
-// Pantyflix — passthrough for direct MP4/MKV URLs (must come before Netlio
-// to prevent Netlio from claiming *.workers.dev URLs from Pantyflix source)
+// Pantyflix — passthrough for direct MP4/MKV URLs
 import { Pantyflix as PantyflixExtractor } from './Pantyflix.js';
 // AnimeGG — routes animegg.org MP4 through /proxy with Referer
 import { AnimeGG as AnimeGGExtractor } from './AnimeGG.js';
@@ -67,7 +65,7 @@ export const createExtractors = (fetcher, logger) => {
   const hubExtractor = new HubExtractor(fetcher, logger);
 
   return [
-    // Pantyflix — passthrough for direct MP4/MKV URLs (must come before Netlio)
+    // Pantyflix — passthrough for direct MP4/MKV URLs
     new PantyflixExtractor(fetcher, logger),
     // AnimeGG — routes animegg.org MP4 through /proxy with Referer
     new AnimeGGExtractor(fetcher, logger),
@@ -79,8 +77,6 @@ export const createExtractors = (fetcher, logger) => {
     new AnimeKaiExtractor(fetcher, logger),
     // Nuvio — wraps Nuvio provider streams with /proxy when Referer is needed
     new NuvioExtractor(fetcher, logger),
-    // Netlio — passthrough for direct HLS URLs (claim before ExternalUrl)
-    new Netlio(fetcher, logger),
     // AnimeDirect — passthrough for anime HLS/MP4 URLs
     new AnimeDirect(fetcher, logger),
     // Megaplay — megaplay.buzz / vidtube.site embed pages (Anikoto, StreamXTV anime)

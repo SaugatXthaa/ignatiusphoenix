@@ -507,7 +507,7 @@ const WAVE1_SOURCE_ORDER = [
   // desiflix (Task 70) and cinewave (Task 66).
   'hindmoviez',    // 16 @15.3s isolated — chain too long for a late start
   'primeshows',    // 6 @4.0s
-  'meinecloud',    // 4 @3.8s
+  // meinecloud REMOVED Task 126 (domain pivoted to "DeVideoSRC" — old flow dead)
   'raflix',        // 7 @2.1s production isolated
   'videasy',       // 6 (proven cold lander, slower fresh)
   // Task 66: cinewave/watchseries/necro PROMOTED to the wave-0 front
@@ -550,7 +550,8 @@ const WAVE2_SOURCE_IDS = new Set([
   // kmmovies REMOVED Task 96 (magiclinks CF-gates Render egress — zero prod
   //   deliveries since Task 86; source + provider deleted).
   'vidzee', 'pantyflix',
-  'netlio', 'rivestream', 'cinehdplus',
+  // netlio REMOVED Task 126 (Watchout2025/api GitHub data provider wiped)
+  'rivestream', 'cinehdplus',
   // Task 61: persianstremio promoted BACKGROUND_ONLY → wave 2 — same
   // class and same evidence standard as desiflix above. Isolated fresh
   // measurement: 21 cards @11.3s for Inception (persianstremio.vercel.app

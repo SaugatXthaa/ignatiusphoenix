@@ -56,8 +56,6 @@ const SOURCE_TAGS = {
   'vixsrc':         ['HLS', '1080p', 'Regional'],
   'vidzee':         ['HLS', '1080p', 'Multi-Server', 'Subtitles'],
   'primeshows':     ['HLS', '1080p', 'Mainstream'],
-  'netlio':         ['HLS', '1080p', 'Mainstream'],
-  'meinecloud':     ['Direct', '1080p', 'Movies Only'],
   'acermovies':     ['Direct', '1080p', 'Regional', 'Movies Only'],
   'streamxtv':      ['HLS', '4K', '1080p', 'Multi-Provider', 'Anime'],
   'framextv':       ['HLS', '4K', '1080p', 'Anime', 'Subtitles'],

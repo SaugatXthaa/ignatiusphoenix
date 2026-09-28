@@ -30,12 +30,10 @@ import { MoviesDriveV2 } from './MoviesDriveV2.js';
 import { Eurostreaming } from './Eurostreaming.js';
 import { FourKHDHub } from './FourKHDHub.js';
 import { CineFreak } from './CineFreak.js';
-import { MeineCloud } from './MeineCloud.js';
 import { MostraGuarda } from './MostraGuarda.js';
 import { MovieBox } from './MovieBox.js';
 import { Necro } from './Necro.js';
 import { Movix } from './Movix.js';
-import { Netlio } from './Netlio.js';
 import { PrimeShows } from './PrimeShows.js';
 import { VerHdLink } from './VerHdLink.js';
 import { VidSrcSbs } from './VidSrcSbs.js';
@@ -179,8 +177,9 @@ export const createSources = (fetcher) => {
     new VidFast(fetcher),
     new VegaMovies(fetcher),
     new PrimeShows(fetcher),
-    // Netlio (netlio.vercel.app — HLS streams with Hindi + English audio)
-    new Netlio(fetcher),
+    // netlio REMOVED Task 126 (upstream data provider wiped — the
+    // Watchout2025/api GitHub repo that hosted every HLS URL was reduced to a
+    // 48-byte README; source + extractor deleted).
     // anime
     new AnimeFlix(fetcher),
     // anineko REMOVED 2026-09 (user request): upstream platform dead —
@@ -189,7 +188,10 @@ export const createSources = (fetcher) => {
     // ES / MX
     new VerHdLink(fetcher),
     // DE
-    new MeineCloud(fetcher),
+    // meinecloud REMOVED Task 126 (the meinecloud.click domain pivoted to a
+    // different product — "DeVideoSRC" embed API; the old player pages the
+    // source scraped no longer exist). DeVideoSRC itself is a potential
+    // future source (IMDb-integrated embed API) if the user wants it RE'd.
     // IT — Eurostreaming and MostraGuarda removed (DNS dead)
     // Multi-region (acermovies.fun API — GDrive CDN movies)
     new AcerMovies(fetcher),

@@ -111,7 +111,15 @@ function learnedBoost(job) {
   if (!s) return 0;
   return Math.min(20, s.ok * 4) - Math.min(10, s.fail * 2);
 }
-function jobScore(job) { return (job.priority || 0) * 3 + familyWeight(job) + learnedBoost(job); }
+function jobScore(job) {
+  // Task 126 POLISH: the site's priority span (observed 0–94) × 3 swamped the
+  // ±30 family weights + ±20 learned boost — a nested-iframe family at p94
+  // (SnatchCDN) always outranked direct-play AniYT (+30) at any real priority.
+  // CLIP the site priority at 25: past that the site just says "good", and
+  // our static direct-play knowledge + this process's probe outcomes decide
+  // slots and ship order. Below the clip the site order still applies 1:1.
+  return Math.min(job.priority || 0, 25) + familyWeight(job) + learnedBoost(job);
+}
 function recordServerProbe(serverId, ok) {
   if (!serverId) return;
   if (!serverStat.has(serverId) && serverStat.size >= SERVER_STAT_MAX) serverStat.clear();
@@ -691,7 +699,7 @@ async function getStreams(descriptor, _type, season, episode) {
       _lang: job.cat === 'dub' ? 'english' : 'japanese',
       _isDub: job.cat === 'dub',
       _isMulti: false,
-      _anisnatch: { cat: job.cat, priority: job.priority },
+      _anisnatch: { cat: job.cat, priority: job.priority, score: jobScore(job) },
     };
     if (subtitles.length) {
       card.subtitles = subtitles.slice(0, 40).map(x => ({
@@ -703,7 +711,14 @@ async function getStreams(descriptor, _type, season, episode) {
     streams.push(card);
   }
 
-  streams.sort((a, b) => (qualityRank(a.quality) - qualityRank(b.quality)) || (b._anisnatch.priority - a._anisnatch.priority));
+  // Task 126 POLISH: ship order must use the SAME score that picked the
+  // SERVER_CAP slots (site priority ×3 + family weight + learned probe
+  // boost) — the raw site priority alone shipped demoted nested-iframe
+  // families (SnatchCDN −10) above direct-play ones (AniYT +30) whenever
+  // the site ranked them high, exactly what the Task 124 weights exist to
+  // prevent. Quality still wins first.
+  streams.sort((a, b) => (qualityRank(a.quality) - qualityRank(b.quality)) || ((b._anisnatch.score || b._anisnatch.priority || 0) - (a._anisnatch.score || a._anisnatch.priority || 0)));
+  if (process.env.DEBUG_SCRAPERS) log('ship order', streams.slice(0, 12).map(s => `${(s._server || '?').replace(/ - .*/, '')}:${s._anisnatch.score}(p${s._anisnatch.priority})`).join(' '));
   log(streams.length + ' cards from ' + results.length + ' resolutions in ' + (Date.now() - started) + 'ms');
   return streams;
 }
