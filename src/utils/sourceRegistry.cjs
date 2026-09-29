@@ -53,6 +53,7 @@ const ANIME_ONLY_SOURCE_IDS = new Set([
   'anidoor', 'animegg', 'hianime', 'animekai', 'animesdigital',
   'itachi', 'anikototv', 'animezey', 'animotvslash',
   'allwish', 'animesuge', 'reanime', 'nikastream', 'anichan',
+  'animo', // Task 140 — 4animo.xyz (anime movies+series only, kryzox API)
   // (anineko + animeworldindia REMOVED 2026-09 — dead upstreams)
 ]);
 

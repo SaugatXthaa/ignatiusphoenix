@@ -2298,12 +2298,27 @@ function App() {
                     ].map(([tabId, label]) => h("button", { type: "button", key: tabId, role: "tab", "aria-selected": formatterUiTab === tabId, className: `segmented-btn${formatterUiTab === tabId ? " is-active" : ""}`, onClick: () => setFormatterUiTab(tabId) }, label)),
                   ),
                 ),
-                // ── Editor tab — reference layout: templates, snippets hint,
-                // Import + Export side by side, presets with their details.
-                // Task 136: Import opens the DEVICE file picker (phone or
-                // computer) — the picked .json is read and applied directly;
-                // the old paste-a-shared-formatter textarea is gone. ──
+                // ── Editor tab — Task 140 layout (user-ordered): the
+                // Import / Export / Save / Reset row sits at the TOP of the
+                // tab (one horizontal line), the formatter templates row
+                // (Default, Prisms, …) sits directly below it, and BOTH sit
+                // above the Name box. Import opens the DEVICE file picker
+                // (Task 136) filtered to .json — the picked file is read and
+                // applied right away; the old paste-a-shared-formatter
+                // textarea is gone. ──
                 formatterUiTab === "editor" ? h("div", null,
+                  h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "12px" } },
+                    h("button", { className: "clear-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is read and applied right away" }, "Import"),
+                    h("input", { ref: formatterImportRef, type: "file", multiple: true, accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", tabIndex: -1, onChange: importFormatterFiles }),
+                    h("button", { className: "clear-button", type: "button", onClick: exportFormatterFile, title: "Download the current templates as formatter.json" }, "Export"),
+                    h("button", { className: "clear-button", type: "button", onClick: openSaveDialog, title: "Save these templates to your Saved formats — you'll pick a name" }, h(Bookmark, { size: 13 }), "Save"),
+                    h("button", { className: "clear-button", type: "button", onClick: handleUseDefaultFormatter, title: "Restore the built-in PhoeniX format" }, "Reset to Default"),
+                  ),
+                  formatterImportMsg ? h("p", { style: { margin: "8px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, formatterImportMsg) : null,
+                  h("div", { className: "preset-bar", role: "group", "aria-label": "Formatter template", style: { marginTop: "10px" } },
+                    h("button", { type: "button", className: `preset-chip${formatterPreset === "default" ? " is-active" : ""}`, title: "The built-in PhoeniX format — the same card look as before the formatter UI", onClick: handleUseDefaultFormatter }, "Default"),
+                    Object.entries(FORMATTER_PRESETS).map(([presetKey, preset]) => h("button", { key: presetKey, type: "button", className: `preset-chip${formatterPreset === presetKey ? " is-active" : ""}`, title: FORMATTER_PRESET_DETAILS[presetKey] || "", onClick: () => applyFormatterPreset(presetKey) }, preset.label)),
+                  ),
                   h("div", { style: { margin: "12px 0 4px" } },
                     h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Name Template"),
                     h("textarea", { value: formatterName, onChange: (e) => { setFormatterName(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 8, spellCheck: false, placeholder: "Enter a template for the stream name", style: textareaStyle }),
@@ -2311,18 +2326,6 @@ function App() {
                   h("div", { style: { margin: "12px 0 4px" } },
                     h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Description Template"),
                     h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 10, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
-                  ),
-                  h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "10px" } },
-                    h("button", { className: "clear-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is read and applied right away" }, "Import file"),
-                    h("input", { ref: formatterImportRef, type: "file", multiple: true, style: { display: "none" }, "aria-hidden": "true", tabIndex: -1, onChange: importFormatterFiles }),
-                    h("button", { className: "clear-button", type: "button", onClick: exportFormatterFile, title: "Download the current templates as formatter.json" }, "Export JSON"),
-                    h("button", { className: "preset-chip", type: "button", onClick: openSaveDialog, title: "Save these templates to your Saved formats — you'll pick a name" }, h(Bookmark, { size: 13 }), "Save"),
-                    h("button", { className: "clear-button", type: "button", onClick: handleUseDefaultFormatter, title: "Restore the built-in PhoeniX format" }, "Reset to Default"),
-                  ),
-                  formatterImportMsg ? h("p", { style: { margin: "8px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, formatterImportMsg) : null,
-                  h("div", { className: "preset-bar", role: "group", "aria-label": "Formatter template", style: { marginTop: "10px" } },
-                    h("button", { type: "button", className: `preset-chip${formatterPreset === "default" ? " is-active" : ""}`, title: "The built-in PhoeniX format — the same card look as before the formatter UI", onClick: handleUseDefaultFormatter }, "Default"),
-                    Object.entries(FORMATTER_PRESETS).map(([presetKey, preset]) => h("button", { key: presetKey, type: "button", className: `preset-chip${formatterPreset === presetKey ? " is-active" : ""}`, title: FORMATTER_PRESET_DETAILS[presetKey] || "", onClick: () => applyFormatterPreset(presetKey) }, preset.label)),
                   ),
                   h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
                     "Type {debug.jsonf} to see all available variables. Template syntax: {stream.resolution}, {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::, optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format."),
@@ -2354,7 +2357,7 @@ function App() {
                 formatterUiTab === "saved" ? h("div", null,
                   h("div", { style: { display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "8px", flexWrap: "wrap", marginTop: "12px" } },
                     h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5, flex: "1 1 240px", minWidth: 0 } }, "Save as many formats as you like — there is no limit. Select one to apply it to your addon; each row can be renamed, exported to a file, or deleted."),
-                    h("button", { type: "button", className: "clear-button", onClick: () => importFileRef.current?.click() }, "Import file"),
+                    h("button", { type: "button", className: "clear-button", onClick: () => importFileRef.current?.click() }, "Import"),
                     h("input", { ref: importFileRef, type: "file", accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", onChange: importTemplatesFile }),
                   ),
                   savedTemplates.length

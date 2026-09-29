@@ -50,6 +50,11 @@ import { VegaMoviesNew } from './VegaMoviesNew.js';
 import { StreamXTV } from './StreamXTV.js';
 import { Anikoto } from './Anikoto.js';
 import { AniKage } from './AniKage.js';
+// 4animo.xyz — anime movies+series via the kryzox API (Task 140): 4 servers
+//   (a-1/s-1/hd-1/hd-2) × sub+dub, direct /p?t= HLS validated per card
+//   (#EXTM3U), multi-language subtitle tracks, all routed through /proxy
+//   (cdn.4animo.xyz is Referer-gated; measured live)
+import { Animo } from './Animo.js';
 import { AniBD } from './AniBD.js';
 import { TwoDhive } from './TwoDhive.js';
 import { AniDoor } from './AniDoor.js';
@@ -206,8 +211,13 @@ export const createSources = (fetcher) => {
     new StreamXTV(fetcher),
     // anikoto.cz — anime-only with sub/dub via megaplay.buzz
     new Anikoto(fetcher),
-    // anikage.cc — anime-only with clean JSON API + prox.anicore.tv direct HLS (sub/dub)
+    // anikage.cc — anime-only with clean JSON API + og.bakayaro.live direct
+    // HLS via /proxy (referer+origin; Task 140: search endpoint, koto/kiwi/
+    // wave/dib servers, multi-language subtitles)
     new AniKage(fetcher),
+    // 4animo.xyz — anime movies+series via kryzox API (Task 140): 4 servers ×
+    // sub+dub, per-card-validated /p?t= HLS through /proxy (hls=1), subs
+    new Animo(fetcher),
     // anibd.app — anime BD with animeapps.top API → playeng.animeapps.top HLS (SUB-only)
     new AniBD(fetcher),
     // 2dhive.com — MAL-ID-keyed anime archive via megaplay.buzz (sub/dub)

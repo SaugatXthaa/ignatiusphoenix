@@ -1,59 +1,74 @@
 // src/source/AniKage.js
 // anikage.cc — anime-only streaming with clean JSON API + direct HLS
 //
-// Flow (all JSON, no scraping):
-//   1. Search: GET /api/media/anime/browse?q={title} → [{slug, anilistId, title, ...}]
-//   2. Episodes: GET /api/media/anime/{slug}/episodes → {total, episodes:[{number, ...}]}
-//   3. Servers: GET /api/media/anime/{slug}/episodes/{N}/servers
-//      → {servers:[{id, subTypes:[sub|dub]}], embeds:[...]}
-//   4. Sources: GET /api/media/anime/{slug}/episodes/{N}/sources?provider={id}&lang={sub|dub}
-//      → {sources:[{url, quality, isM3U8, type}], subtitles, embeds, ...}
-//   5. The source.url is a TOKEN — build the direct URL:
-//      - HLS: https://prox.anicore.tv/m3u8/{token}
-//      - MP4: https://prox.anicore.tv/stream/{token}
-//   6. prox.anicore.tv requires `Origin: https://anikage.cc` header → route through /proxy
+// Task 140 re-verification (user-supplied updated scraper, re-probed live):
+//   1. Search: GET /api/media/anime/search?q={query}&limit=5 (NEW endpoint)
+//      → {data:[{slug, anilistId, title:{english,romaji,native}, ...}]}
+//      Fallback rung: GET /api/media/anime/browse?q={query} (old endpoint,
+//      still 200 — kept per the fallback-rung rule)
+//   2. Sources: GET /api/media/anime/{slug}/episodes/{N}/sources?provider={id}&lang={sub|dub}
+//      → {sources:[{url=TOKEN, quality, isM3U8}], subtitles:[{file=TOKEN, label, kind}]}
+//   3. The source.url is a TOKEN — build the direct URL on the NEW base:
+//      - HLS:  https://og.bakayaro.live/m3u8/{token}
+//      - file: https://og.bakayaro.live/stream/{token}
+//      (old base prox.anicore.tv no longer emitted by the site's own player)
+//   4. og.bakayaro.live is HEADER-GATED (measured live: header-free fetch →
+//      403 body "forbidden origin"; with Referer https://anikage.cc → 200
+//      real HLS master + real WEBVTT subs — Referer ALONE suffices, Origin
+//      optional). Cards ship the RAW stream URL + requestHeaders.Referer;
+//      the AnimeDirect extractor claims og.bakayaro.live and routes through
+//      /proxy with the Referer (repo-canonical anime direct-HLS pattern —
+//      self-built /proxy card URLs would match no extractor and get dropped).
 //
-// Providers: neko (default, sub+dub), koto (sub+dub, often 1080p),
-//            dib (BD, sub only), wave (Vidplay, sub+dub), megg (MP4, sub+dub)
+// Providers probed live on Frieren S1E1 (2026-09-30, sources×lang):
+//   koto ✓ (sub 1 src + 9 subs / dub 1 src)   kiwi ✓ (sub 1+9 / dub 1+14)
+//   wave ✓ (Vidplay; sub 1 / dub 1+9 subs)    dib ✓ (SR; sub 1 / dub 1+9)
+//   neko ✗ (0 sources both langs — dead, dropped)
+//   megg ✗ EXCLUDED BY MEASUREMENT: serves a 423MB MP4 with a lying
+//      content-type (image/jpeg) — the /proxy /stream/ path would fully
+//      buffer it (HEAD content-type check is defeated by the lie) → OOM
+//      risk on Render's 512MB tier, on top of the historic megg 502s
+//      (tokens expiring mid-play). Only /m3u8/ (true HLS) providers ship.
 //
-// Both SUB and DUB streams are returned when available.
+// Both SUB and DUB streams are returned when available (Japanese audio +
+// subs / English audio), with the site's multi-language subtitle tracks.
 
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
+import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
+import { findCountryCodes, iso639FromCountryCode } from '../utils/language.js';
 import { Source } from './Source.js';
 
 const BASE_URL = 'https://anikage.cc';
-const PROXY_BASE = 'https://prox.anicore.tv';
+// Task 140: stream base moved from prox.anicore.tv to og.bakayaro.live
+// (measured: bakayaro serves the tokens the current /sources API returns).
+const STREAM_BASE = 'https://og.bakayaro.live';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-// Provider priority order — neko (default) first, then koto (often 1080p),
-// then dib (BD), wave (Vidplay), megg (MP4 fallback)
-// megg provider removed — its /stream/ MP4 tokens expire too quickly and
-// cause 502 errors. Other providers (neko, koto, dib, wave) use /m3u8/ HLS
-// which is more reliable.
-const PROVIDER_PRIORITY = ['neko', 'koto', 'dib', 'wave'];
+// Task 140 — measured provider roster (see header). HLS-only, order =
+// reliability (koto often 1080p first, then kiwi, wave (Vidplay), dib (SR)).
+const PROVIDER_PRIORITY = ['koto', 'kiwi', 'wave', 'dib'];
+const LANGS = ['sub', 'dub'];
 
 // Normalize for fuzzy title matching
 const normalize = (s) => (s || '').toLowerCase()
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
 
-async function apiGet(path, referer = BASE_URL + '/') {
+async function apiGet(path) {
   const { gotScraping } = await import('got-scraping');
   const url = path.startsWith('http') ? path : BASE_URL + path;
-  // Cloudflare challenges some AniKage endpoints (e.g. /episodes/, /servers/,
-  // /sources/) but not others (e.g. /browse). The challenge returns 403 with
-  // a "Just a moment..." page. To bypass it, we must send browser-like
-  // headers including Sec-Fetch-* and Origin. The headerGeneratorOptions
-  // tells got-scraping to generate a full set of Chrome-like headers
-  // (sec-ch-ua, sec-fetch-*, accept-language, etc.) which CF accepts.
+  // Cloudflare challenges some AniKage endpoints with 403 "Just a moment..."
+  // for plain fetch. got-scraping with a full Chrome header set (sec-ch-ua,
+  // sec-fetch-*, accept-language) passes — re-verified live in Task 140 on
+  // the NEW /search endpoint AND the sources endpoints.
   try {
     const res = await gotScraping.get(url, {
       headers: {
         'User-Agent': UA,
         'Accept': 'application/json, text/plain, */*',
         'Accept-Language': 'en-US,en;q=0.9',
-        'Referer': referer,
+        'Referer': BASE_URL + '/',
         'Origin': BASE_URL,
         'Sec-Fetch-Dest': 'empty',
         'Sec-Fetch-Mode': 'cors',
@@ -68,10 +83,53 @@ async function apiGet(path, referer = BASE_URL + '/') {
       },
     });
     if (res.statusCode !== 200) return null;
-    try { return JSON.parse(res.body); } catch { return null; }
+    try { return JSON.parse(res.body.toString()); } catch { return null; }
   } catch {
     return null;
   }
+}
+
+// Ship-time stream validation (fail-honest, rule 27): fetch the master with
+// the playtime header set and only ship tokens that return #EXTM3U right now.
+// Task 140 measured: provider backends flap INDEPENDENTLY (kiwi 502s on movie
+// titles while koto/wave/dib stay 200 on the SAME slug+episode — and the same
+// kiwi token class works fine on series). A dead token must never become a
+// card; the player cannot retry providers itself.
+async function validateStream(streamUrl) {
+  const { gotScraping } = await import('got-scraping');
+  try {
+    const res = await gotScraping.get(streamUrl, {
+      headers: {
+        'User-Agent': UA,
+        'Accept': '*/*',
+        'Referer': BASE_URL + '/',
+      },
+      timeout: { request: 10000 },
+      throwHttpErrors: false,
+      headerGeneratorOptions: {
+        browsers: ['chrome'],
+        devices: ['desktop'],
+        operatingSystems: ['windows'],
+      },
+    });
+    if (res.statusCode !== 200) return false;
+    return res.body.toString().trimStart().startsWith('#EXTM3U');
+  } catch {
+    return false;
+  }
+}
+
+// Map a subtitle label ("Arabic", "English", "Spanish-Latino", ...) to an
+// ISO-639-ish language code for Stremio's subtitle track metadata.
+function subtitleLangCode(label) {
+  const text = String(label || '').trim();
+  if (!text) return 'en';
+  const ccs = findCountryCodes(text);
+  for (const cc of ccs) {
+    const iso = iso639FromCountryCode(cc);
+    if (iso) return iso;
+  }
+  return text.toLowerCase().slice(0, 8) || 'en';
 }
 
 export class AniKage extends Source {
@@ -85,17 +143,17 @@ export class AniKage extends Source {
     this.fetcher = fetcher;
     // Override the default 12h TTL — AniKage stream tokens expire quickly
     // (within minutes). Caching stale tokens causes 404 errors on playback.
-    this.ttl = 3 * 60 * 1000; // 3min — megg stream tokens expire very quickly
+    this.ttl = 3 * 60 * 1000; // 3min
   }
 
   async handleInternal(ctx, _type, id) {
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
-    const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
+    const [name, year, originalName] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
 
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
 
-    // Step 1: Search for the anime
-    const slug = await this.findSlug(name);
+    // Step 1: Search for the anime (season-aware)
+    const slug = await this.findSlug(name, originalName, tmdbId.season);
     if (!slug) return [];
 
     // Step 2: Fetch episodes list
@@ -110,118 +168,163 @@ export class AniKage extends Source {
     const episode = episodes.find(ep => ep.number === targetEp) || episodes[0];
     if (!episode) return [];
 
-    // Step 4: Fetch available servers for this episode
-    const serversData = await apiGet(`/api/media/anime/${slug}/episodes/${episode.number}/servers`);
-    if (!serversData?.servers?.length) return [];
+    // Step 4: For each measured provider × sub/dub, fetch sources.
+    // Mint+validate in batches of 2 — paced minting is rate-limit friendly
+    // (the API soft-limits rapid bursts) and the per-token validation below
+    // drops dead sessions before they can become cards.
+    const combos = PROVIDER_PRIORITY.flatMap((provider) => LANGS.map((lang) => ({ provider, lang })));
+    const providerResults = [];
+    for (let i = 0; i < combos.length; i += 2) {
+      const batch = combos.slice(i, i + 2);
+      const settled = await Promise.all(
+        batch.map(async ({ provider, lang }) => {
+          try {
+            const sourcesData = await apiGet(
+              `/api/media/anime/${slug}/episodes/${episode.number}/sources?provider=${provider}&lang=${lang}`
+            );
+            if (!sourcesData?.sources?.length) return { provider, lang, sourcesData: null };
+            // Validate every token in the batch before it can become a card.
+            const alive = await Promise.all(
+              sourcesData.sources.map((s) => {
+                if (!s?.url) return Promise.resolve(false);
+                const isHls = s.isM3U8 !== false;
+                return validateStream(`${STREAM_BASE}${isHls ? '/m3u8/' : '/stream/'}${s.url}`);
+              })
+            );
+            sourcesData.sources = sourcesData.sources.filter((_, idx) => alive[idx]);
+            return { provider, lang, sourcesData };
+          } catch {
+            return { provider, lang, sourcesData: null };
+          }
+        })
+      );
+      providerResults.push(...settled);
+    }
 
-    // Step 5: For each provider + sub/dub, fetch sources
+    // Step 5: Build proxied cards with subtitles.
     const results = [];
     const seenUrls = new Set();
     const seenLabels = new Set();
 
-    for (const provider of PROVIDER_PRIORITY) {
-      const server = serversData.servers.find(s => s.id === provider);
-      if (!server) continue;
+    for (const { provider, lang, sourcesData } of providerResults) {
+      const sources = sourcesData?.sources || [];
+      for (const source of sources) {
+        if (!source?.url) continue;
 
-      const subTypes = server.subTypes || [];
-      for (const lang of subTypes) {
-        if (lang !== 'sub' && lang !== 'dub') continue;
+        // Build the direct stream URL from the token. isM3U8 defaults to
+        // true (uploaded scraper contract: only an explicit false means a
+        // plain file) — /m3u8/ paths are the measured, safe shape; the
+        // 423MB-file buffering hazard lives on megg-style /stream/ files,
+        // and megg is excluded above.
+        const isHls = source.isM3U8 !== false;
+        const streamUrl = `${STREAM_BASE}${isHls ? '/m3u8/' : '/stream/'}${source.url}`;
 
-        const sourcesData = await apiGet(
-          `/api/media/anime/${slug}/episodes/${episode.number}/sources?provider=${provider}&lang=${lang}`
-        );
-        if (!sourcesData?.sources?.length) continue;
+        let parsed;
+        try { parsed = new URL(streamUrl); } catch { continue; }
+        if (seenUrls.has(parsed.href)) continue;
+        seenUrls.add(parsed.href);
 
-        for (const source of sourcesData.sources) {
-          if (!source.url) continue;
+        const audioLabel = lang === 'dub' ? 'Dub' : 'Sub';
+        const countryCodes = lang === 'dub'
+          ? [CountryCode.multi, CountryCode.en]
+          : [CountryCode.multi, CountryCode.ja];
 
-          // Build the direct stream URL from the token
-          const streamPath = source.isM3U8 ? `/m3u8/${source.url}` : `/stream/${source.url}`;
-          const streamUrl = PROXY_BASE + streamPath;
-          let parsed;
-          try { parsed = new URL(streamUrl); } catch { continue; }
-          if (seenUrls.has(parsed.href)) continue;
-          seenUrls.add(parsed.href);
+        const labelKey = `${provider}_${lang}_${source.quality || 'auto'}`;
+        if (seenLabels.has(labelKey)) continue;
+        seenLabels.add(labelKey);
 
-          const format = source.isM3U8 ? Format.hls : Format.mp4;
-          const audioLabel = lang === 'dub' ? 'Dub' : 'Sub';
-          const countryCodes = lang === 'dub'
-            ? [CountryCode.multi, CountryCode.en]
-            : [CountryCode.multi, CountryCode.ja];
+        // Parse height from quality string (e.g. "1080p" → 1080,
+        // "hardsub HD-1" → 720, "Vidplay" → none — the Task 137 metaProbe
+        // then fills real resolution/bandwidth from the master manifest).
+        const qualityStr = String(source.quality || '');
+        let height;
+        const resMatch = qualityStr.match(/(\d{3,4})p?/);
+        if (resMatch) height = parseInt(resMatch[1]);
+        else if (qualityStr.includes('HD')) height = 720;
 
-          const labelKey = `${provider}_${lang}_${source.quality || 'auto'}`;
-          if (seenLabels.has(labelKey)) continue;
-          seenLabels.add(labelKey);
-
-          // Parse height from quality string (e.g. "hardsub HD-1" → 720,
-          // "1080p" → 1080, "VidPlay-1 auto" → undefined)
-          const qualityStr = String(source.quality || '');
-          let height;
-          const resMatch = qualityStr.match(/(\d{3,4})p?/);
-          if (resMatch) height = parseInt(resMatch[1]);
-          else if (qualityStr.includes('HD')) height = 720;
-
-          // Return the DIRECT m3u8 URL with requestHeaders.
-          // The AnimeDirect extractor claims prox.anicore.tv URLs and routes
-          // them through /proxy with the Referer from meta.requestHeaders.
-          results.push({
-            url: parsed,
-            format,
-            requestHeaders: { Referer: BASE_URL + '/' },
-            meta: {
-              countryCodes,
-              title: `${title} (${audioLabel} · ${provider} · ${source.quality || 'HD'})`,
-              sourceId: this.id,
-              sourceLabel: this.label,
-              ...(height && { height }),
-            },
+        // Multi-language subtitle tracks (measured: 9-14 per provider/lang,
+        // Arabic/English/...). The VTT files sit on the same header-gated
+        // base → ship them as in-source-proxied URLs (Stremio cannot send
+        // custom headers itself; meta.subtitles bypasses the extractor
+        // chain untouched — Itachi precedent).
+        const subs = (sourcesData?.subtitles || [])
+          .filter(s => s && s.file && !/thumbnail/i.test(String(s.kind || '')))
+          .map(s => {
+            const subProxy = new URL('/proxy', ctx.hostUrl);
+            subProxy.searchParams.set('url', `${STREAM_BASE}/stream/${s.file}`);
+            subProxy.searchParams.set('referer', BASE_URL + '/');
+            const label = String(s.label || 'Subtitle').trim();
+            return {
+              id: subtitleLangCode(label).slice(0, 8),
+              url: subProxy.href,
+              lang: subtitleLangCode(label),
+              label,
+            };
           });
-        }
+
+        results.push({
+          url: parsed,
+          format: isHls ? Format.hls : Format.mp4,
+          // AnimeDirect claims og.bakayaro.live and proxies with this Referer.
+          requestHeaders: { Referer: BASE_URL + '/' },
+          meta: {
+            countryCodes,
+            title: `${title} (${audioLabel} · ${provider} · ${source.quality || 'HD'})`,
+            sourceId: this.id,
+            sourceLabel: this.label,
+            ...(height && { height }),
+            ...(subs.length > 0 && { subtitles: subs }),
+          },
+        });
       }
     }
 
     return results;
   }
 
-  // Search AniKage by name and return the slug of the best match
-  async findSlug(name) {
-    const queries = [
-      name,
-      name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
-      name.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim(),
-    ].filter((q, i, arr) => q && arr.indexOf(q) === i);
+  // Search AniKage by name and return the slug of the best match.
+  // Task 140: primary endpoint is the site's NEW /search; the old /browse
+  // stays as a fallback rung (measured still-alive, 9 results for frieren).
+  async findSlug(name, originalName, season) {
+    const queries = [];
+    if (season != null && season > 1) queries.push(`${name} Season ${season}`);
+    if (name) queries.push(name);
+    if (originalName && originalName !== name) queries.push(originalName);
 
     const nameNorm = normalize(name);
 
     for (const query of queries) {
-      const data = await apiGet(`/api/media/anime/browse?q=${encodeURIComponent(query)}`);
-      if (!data?.data?.length) continue;
+      for (const endpoint of ['search', 'browse']) {
+        const data = await apiGet(`/api/media/anime/${endpoint}?q=${encodeURIComponent(query)}&limit=5`);
+        const rows = data?.data;
+        if (!Array.isArray(rows) || !rows.length) continue;
 
-      let best = null;
-      let bestScore = 0;
-      for (const r of data.data) {
-        const titles = [
-          r.title?.english,
-          r.title?.romaji,
-          r.title?.native,
-          r.title?.userPreferred,
-        ].filter(Boolean);
-        for (const t of titles) {
-          const tNorm = normalize(t);
-          if (!tNorm) continue;
-          let score = 0;
-          if (tNorm === nameNorm) score = 100;
-          else if (tNorm.includes(nameNorm) || nameNorm.includes(tNorm)) {
-            score = Math.min(tNorm.length, nameNorm.length) / Math.max(tNorm.length, nameNorm.length) * 90;
-          }
-          if (score > bestScore) {
-            bestScore = score;
-            best = r;
+        let best = null;
+        let bestScore = 0;
+        for (const r of rows) {
+          const titles = [
+            r.title?.english,
+            r.title?.romaji,
+            r.title?.native,
+            r.title?.userPreferred,
+          ].filter(Boolean);
+          for (const t of titles) {
+            const tNorm = normalize(t);
+            if (!tNorm) continue;
+            let score = 0;
+            if (tNorm === nameNorm) score = 100;
+            else if (tNorm.includes(nameNorm) || nameNorm.includes(tNorm)) {
+              score = Math.min(tNorm.length, nameNorm.length) / Math.max(tNorm.length, nameNorm.length) * 90;
+            }
+            if (score > bestScore) {
+              bestScore = score;
+              best = r;
+            }
           }
         }
-      }
 
-      if (best && bestScore >= 60) return best.slug;
+        if (best && bestScore >= 60) return best.slug;
+      }
     }
 
     return null;
