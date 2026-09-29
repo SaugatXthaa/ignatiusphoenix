@@ -86,19 +86,69 @@ let REGISTRY = [];
 const providers = () => REGISTRY;
 const providerKey = (id) => `source_${id}`;
 
-// ── presets (curated for this addon's registry) ──
+// ── presets ──
+// Task 136: TAG-DRIVEN — a preset's membership is computed from each source's
+// /sources.json tags (curated SOURCE_TAGS → instance-declared → derived), so
+// a NEWLY ADDED source that carries the right tag ("4K", "Anime", "Fast",
+// "Regional"/"Hindi"/"Persian") is selected by the matching preset
+// automatically. No hand-maintained id lists to forget when the registry
+// grows. `extraIds` preserves legacy curated members the tag predicate
+// doesn't match (kept until the audits tag them).
 const PRESETS_BY_ID = {
   dev: { id: "dev", label: "Developer's Choice", ids: ["4khdhub", "moviebox", "cinebyrocks", "hdhub4uv2", "cinewave"] },
-  "4k": { id: "4k", label: "4K Cinema", ids: ["4khdhub", "fourkhdhubone", "cinefreak", "moviesdrivev2", "bollyflix"] },
-  fast: { id: "fast", label: "Fast & Light", ids: ["moviebox", "vidfast", "vidlink2", "videasyto"] },
-  regional: { id: "regional", label: "Regional / South Asian", ids: ["vegamovies2", "hdhub4uv2", "desiflix", "hindmoviez", "bollyflix", "persianstremio"] },
-  anime: { id: "anime", label: "Anime", ids: ["hianime", "anikoto", "animekai", "animegg", "reanime", "4khdhub"] },
+  "4k": { id: "4k", label: "4K Cinema", match: (p) => p.tags.includes("4K") },
+  fast: { id: "fast", label: "Fast & Light", match: (p) => p.tags.includes("Fast") },
+  regional: { id: "regional", label: "Regional / South Asian", match: (p) => p.tags.includes("Regional") || p.tags.includes("Hindi") || p.tags.includes("Persian") },
+  anime: {
+    id: "anime", label: "Anime",
+    // Anime-dedicated sources AND movies/series sources that support anime
+    // (both carry the "Anime" tag; animeOnly/contentTypes is belt-and-braces
+    // for a future source the audits haven't tagged yet).
+    match: (p) => p.tags.includes("Anime") || p.animeOnly === true || (Array.isArray(p.contentTypes) && p.contentTypes.includes("anime")),
+    extraIds: ["4khdhub"],
+  },
 };
+// Resolve a preset's source ids against the CURRENT registry at render time.
+function presetIdsFor(preset) {
+  if (typeof preset.match !== "function") return preset.ids || [];
+  const keep = new Set(REGISTRY.filter((p) => preset.match(p)).map((p) => p.id));
+  const known = new Set(REGISTRY.map((p) => p.id));
+  for (const id of preset.extraIds || []) { if (known.has(id)) keep.add(id); }
+  return REGISTRY.filter((p) => keep.has(p.id)).map((p) => p.id);
+}
 // "Everything" is registry-complete at render time.
 const presets = () => [
-  ...Object.values(PRESETS_BY_ID),
+  ...Object.values(PRESETS_BY_ID).map((preset) => ({ ...preset, ids: presetIdsFor(preset) })),
   { id: "all", label: "Everything", ids: REGISTRY.map((p) => p.id) },
 ];
+
+// Task 136: parse an imported formatter file into template entries — accepts
+// every shape this page exports and the community shares:
+//   ① { name, description }                          shared formatter / Export JSON
+//   ② { templates: [{ label, name, description }] }  Saved-tab export file
+//   ③ [{ name, description }, …]                     array of formatters
+// Returns { templates, error: null } or { templates: [], error: "reason" }.
+function templatesFromFormatterJson(parsed, fallbackLabel) {
+  const list = Array.isArray(parsed)
+    ? parsed
+    : parsed && Array.isArray(parsed.templates)
+      ? parsed.templates
+      : parsed && typeof parsed === "object"
+        ? [parsed]
+        : [];
+  const out = [];
+  for (const raw of list) {
+    const name = typeof raw?.name === "string" ? raw.name : "";
+    const description = typeof raw?.description === "string" ? raw.description : "";
+    if (!name.trim() && !description.trim()) continue;
+    out.push({
+      label: typeof raw?.label === "string" && raw.label.trim() ? raw.label.trim() : fallbackLabel,
+      name, description,
+    });
+  }
+  if (!out.length) return { templates: [], error: "no usable \"name\" or \"description\" template" };
+  return { templates: out, error: null };
+}
 
 const qualities = [
   { key: "res_2160", rank: 2160, label: "4K", hint: "2160p" },
@@ -763,9 +813,10 @@ function App() {
   // response overwrite the newer one, freezing the preview on a stale format.
   const formatterPreviewSeqRef = useRef(0);
   const scenarioPreviewSeqRef = useRef(0);
-  const [formatterJsonOpen, setFormatterJsonOpen] = useState(false);
-  const [formatterJsonText, setFormatterJsonText] = useState("");
-  const [formatterJsonError, setFormatterJsonError] = useState("");
+  // Task 136: the Editor's Import button opens the DEVICE file picker (same
+  // proven pattern as the Saved tab's Import file) — no paste box.
+  const [formatterImportMsg, setFormatterImportMsg] = useState("");
+  const formatterImportRef = useRef(null);
   // Task 100: saved-template library — unlimited entries in localStorage,
   // with file export/import so setups can move between browsers/devices.
   const [savedTemplates, setSavedTemplates] = useState([]);
@@ -1041,26 +1092,70 @@ function App() {
     scheduleFormatterPreview({ name: preset.name, description: preset.description });
   }
 
-  function applyFormatterJsonImport() {
-    try {
-      const parsed = JSON.parse(formatterJsonText);
-      const name = typeof parsed?.name === "string" ? parsed.name : "";
-      const description = typeof parsed?.description === "string" ? parsed.description : "";
-      if (!name.trim() && !description.trim()) {
-        setFormatterJsonError("That JSON has no usable \"name\" or \"description\" template.");
-        return;
+  // Task 136: Import in the Editor — a REAL file pick from the phone/computer.
+  // Every usable format in the selected file(s) lands in the Saved library
+  // (deduped by template pair) and the FIRST one is applied to the editor
+  // immediately, so importing a shared formatter is one tap: pick file → it
+  // renders. Shapes: {name,description}, {templates:[…]}, [{…},…], several
+  // files at once.
+  async function importFormatterFiles(e) {
+    const files = Array.from(e.target?.files || []);
+    e.target.value = ""; // allow re-picking the same file
+    if (!files.length) return;
+    const readText = (file) => new Promise((resolve, reject) => {
+      if (typeof file.text === "function") { file.text().then(resolve, reject); return; }
+      const reader = new FileReader(); // older iOS Safari fallback
+      reader.onload = () => resolve(String(reader.result || ""));
+      reader.onerror = () => reject(new Error("read failed"));
+      reader.readAsText(file);
+    });
+    const imported = [];
+    const errors = [];
+    for (const file of files) {
+      const base = (file.name || "Imported formatter").replace(/\.(json|txt)$/i, "").trim() || "Imported formatter";
+      try {
+        const parsed = JSON.parse(await readText(file));
+        const res = templatesFromFormatterJson(parsed, base);
+        if (res.error) { errors.push(`${file.name}: ${res.error}`); continue; }
+        imported.push({ base, templates: res.templates });
+      } catch {
+        errors.push(`${file.name}: not valid JSON`);
       }
-      setFormatterName(name);
-      setFormatterDescription(description);
-      setFormatterPreset(null);
-      setActiveTemplateId(null);
-      setFormatterJsonError("");
-      setFormatterJsonOpen(false);
-      setFormatterJsonText("");
-      scheduleFormatterPreview({ name, description });
-    } catch {
-      setFormatterJsonError("Could not parse that as JSON — paste the whole {\"name\": …, \"description\": …} object.");
     }
+    if (!imported.length) {
+      setFormatterImportMsg(errors.join(" · ") || "Nothing usable in that file.");
+      return;
+    }
+    const seenKey = (t) => `${t.name}\u0000${t.description}`;
+    const idByKey = new Map(savedTemplates.map((t) => [seenKey(t), t.id]));
+    const added = [];
+    let applied = null;
+    for (const { base, templates } of imported) {
+      templates.forEach((tpl, i) => {
+        const key = seenKey(tpl);
+        const existingId = idByKey.get(key);
+        const entry = {
+          id: existingId || `t${Date.now()}f${added.length}${Math.random().toString(36).slice(2, 6)}`,
+          label: tpl.label || `${base}${templates.length > 1 ? ` ${i + 1}` : ""}`,
+          name: tpl.name, description: tpl.description,
+          savedAt: new Date().toISOString(),
+        };
+        if (!existingId) { idByKey.set(key, entry.id); added.push(entry); }
+        if (!applied) applied = entry;
+      });
+    }
+    if (added.length) persistTemplates([...savedTemplates, ...added]);
+    setFormatterName(applied.name);
+    setFormatterDescription(applied.description);
+    setFormatterPreset(null);
+    setActiveTemplateId(applied.id);
+    scheduleFormatterPreview({ name: applied.name, description: applied.description });
+    const failed = errors.length ? ` (${errors.length} file${errors.length === 1 ? "" : "s"} failed)` : "";
+    const msg = added.length
+      ? `Imported ${added.length} format${added.length === 1 ? "" : "s"} from ${imported.length} file${imported.length === 1 ? "" : "s"}${failed} — applied "${applied.label}".`
+      : `Already in your saved formats — applied "${applied.label}".`;
+    setFormatterImportMsg(msg);
+    setTemplateLibraryMsg(msg);
   }
   // Task 103: editor Export — same file shape the reference page writes
   // (pretty-printed { name, description } as formatter.json).
@@ -2078,7 +2173,7 @@ function App() {
               h("span", { className: "section-meta" }, `${selectedProviderCount} selected`),
             ),
             h("div", { className: "preset-bar" },
-              presets().map((preset) => h("button", { key: preset.id, className: `preset-chip${isPresetActive(preset) ? " is-active" : ""}`, onClick: () => applyPreset(preset.ids) }, preset.label)),
+              presets().map((preset) => h("button", { key: preset.id, className: `preset-chip${isPresetActive(preset) ? " is-active" : ""}`, title: `${preset.ids.length} source${preset.ids.length === 1 ? "" : "s"}${typeof preset.match === "function" ? " — follows the registry tags, so new matching sources join automatically" : ""}`, onClick: () => applyPreset(preset.ids) }, preset.label)),
             ),
             h("div", { className: "provider-grid" },
               providers().map((provider) => h(ProviderCard, {
@@ -2179,18 +2274,11 @@ function App() {
                   ),
                 ),
                 // ── Editor tab — reference layout: templates, snippets hint,
-                // Import + Export side by side, presets with their details ──
+                // Import + Export side by side, presets with their details.
+                // Task 136: Import opens the DEVICE file picker (phone or
+                // computer) — the picked .json is read and applied directly;
+                // the old paste-a-shared-formatter textarea is gone. ──
                 formatterUiTab === "editor" ? h("div", null,
-                  formatterJsonOpen
-                    ? h("div", { style: { marginTop: "10px" } },
-                        h("textarea", { value: formatterJsonText, onChange: (e) => { setFormatterJsonText(e.target.value); setFormatterJsonError(""); }, rows: 4, spellCheck: false, placeholder: 'Paste a shared formatter, e.g. {"name": "…", "description": "…"}', style: textareaStyle }),
-                        formatterJsonError ? h("p", { style: { margin: "6px 0 0", color: "var(--danger)", fontSize: "0.78rem" } }, formatterJsonError) : null,
-                        h("div", { style: { display: "flex", gap: "8px", marginTop: "8px" } },
-                          h("button", { type: "button", className: "preset-chip", onClick: applyFormatterJsonImport }, "Apply"),
-                          h("button", { type: "button", className: "clear-button", onClick: () => { setFormatterJsonOpen(false); setFormatterJsonText(""); setFormatterJsonError(""); } }, "Cancel"),
-                        ),
-                      )
-                    : null,
                   h("div", { style: { margin: "12px 0 4px" } },
                     h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Name Template"),
                     h("textarea", { value: formatterName, onChange: (e) => { setFormatterName(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 4, spellCheck: false, placeholder: "Enter a template for the stream name", style: textareaStyle }),
@@ -2200,11 +2288,13 @@ function App() {
                     h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 4, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
                   ),
                   h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "10px" } },
-                    h("button", { className: "clear-button", type: "button", onClick: () => { setFormatterJsonOpen((v) => !v); setFormatterJsonError(""); } }, "Import JSON"),
+                    h("button", { className: "clear-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is read and applied right away" }, "Import file"),
+                    h("input", { ref: formatterImportRef, type: "file", multiple: true, style: { display: "none" }, "aria-hidden": "true", tabIndex: -1, onChange: importFormatterFiles }),
                     h("button", { className: "clear-button", type: "button", onClick: exportFormatterFile, title: "Download the current templates as formatter.json" }, "Export JSON"),
                     h("button", { className: "preset-chip", type: "button", onClick: openSaveDialog, title: "Save these templates to your Saved formats — you'll pick a name" }, h(Bookmark, { size: 13 }), "Save"),
                     h("button", { className: "clear-button", type: "button", onClick: handleUseDefaultFormatter, title: "Restore the built-in PhoeniX format" }, "Reset to Default"),
                   ),
+                  formatterImportMsg ? h("p", { style: { margin: "8px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, formatterImportMsg) : null,
                   h("div", { className: "preset-bar", role: "group", "aria-label": "Formatter template", style: { marginTop: "10px" } },
                     h("button", { type: "button", className: `preset-chip${formatterPreset === "default" ? " is-active" : ""}`, title: "The built-in PhoeniX format — the same card look as before the formatter UI", onClick: handleUseDefaultFormatter }, "Default"),
                     Object.entries(FORMATTER_PRESETS).map(([presetKey, preset]) => h("button", { key: presetKey, type: "button", className: `preset-chip${formatterPreset === presetKey ? " is-active" : ""}`, title: FORMATTER_PRESET_DETAILS[presetKey] || "", onClick: () => applyFormatterPreset(presetKey) }, preset.label)),

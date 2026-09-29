@@ -155,6 +155,14 @@ decrypted segments; the addon boot log must show zero errors; run a live
 3. [ ] Register: `NUVIO_SOURCE_IDS` in `src/extractor/NuvioExtractor.js`
       (mandatory — Referer!), `PRIORITY_SOURCE_IDS` in
       `src/utils/StreamResolver.js`, comment in `src/source/index.js`.
+3b. [ ] Tag the source so the configure page classifies it AND the preset
+      chips pick it up automatically (Task 136 tag-driven presets): curated
+      tags in `SOURCE_TAGS` (`src/utils/addonConfig.cjs`) or instance-declared
+      `this.tags = [...]` on the source class. The presets match on tags —
+      "4K" → 4K Cinema, "Anime" (or `animeOnly`) → Anime, "Fast" → Fast &
+      Light, "Regional"/"Hindi"/"Persian" → Regional / South Asian. A new
+      source with the right tag joins the matching preset with ZERO preset
+      edits; untagged sources only appear under "Everything".
 4. [ ] Secrets → `src/utils/site-secrets.cjs`; CDN header requirements → the
       table in `download/SECRETS.md`.
 5. [ ] `node --check` every touched file; boot the addon (expect 74 sources /
