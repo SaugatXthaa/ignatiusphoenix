@@ -2281,6 +2281,12 @@ function normalisePreviewSample(raw) {
     duration: previewNumber(metaIn.duration),
     message: previewString(metaIn.message, 300),
     infoHash: previewString(metaIn.infoHash, 64),
+    // Task 137: real-metadata tokens the engine now exposes — flow through
+    // the preview scenario surface the same way every other field does.
+    bitDepth: previewString(metaIn.bitDepth, 24),
+    specialTags: previewString(metaIn.specialTags, 120),
+    resolutionLabel: previewString(metaIn.resolutionLabel, 12),
+    subSource: previewString(metaIn.subSource, 60),
     year: typeof metaIn.year === 'number' && Number.isFinite(metaIn.year) ? metaIn.year : previewString(metaIn.year, 20),
     streamType: PREVIEW_STREAM_TYPES.has(metaIn.streamType) ? metaIn.streamType : '',
     // boolean only when the client actually sent one — absent keeps the
