@@ -325,7 +325,11 @@ try {
   console.log('\n── regression: malformed template still fails open ──');
   {
     const BAD = '{stream.resolution::exists["unterminated';
-    const cfg = { source_videasyto: 'on', formatter_name: BAD };
+    // Task 136: no single-source whitelist — videasyto's seed upstream gates by
+    // egress reputation (Seed HTTP 502 flake, proven by stash A/B) and a 0-card
+    // round would vacuously skip the junk check. Default source set = any alive
+    // source still exercises the malformed template.
+    const cfg = { formatter_name: BAD };
     const r = await j(`${BASE}/${encodeURIComponent(seg(cfg))}/stream/movie/${MOVIE}.json`);
     const streams = r.body?.streams || [];
     const junk = streams.filter(s => /\{stream\./.test(s.name || '')).length;

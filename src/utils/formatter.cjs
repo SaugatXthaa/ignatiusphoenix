@@ -323,6 +323,13 @@ function renderPattern(pattern, resolve) {
 }
 
 const DURATION_UNITS = ['H', 'M', 'S'];
+// Task 136 VERIFICATION (was an open question): the AIOStreams docs table says
+// "{stream.duration} | number | Media duration in seconds", but the REFERENCE
+// engine (Viren070/AIOStreams packages/core/src/formatters/utils.ts
+// normaliseDuration) treats < 1000 as MINUTES (×60×1000) and ≥ 1000 as
+// MILLISECONDS — this implementation is byte-equivalent to that logic. The
+// docs table is inaccurate; do NOT "fix" this to seconds. (Probes: 5025000 →
+// "1h:23m:45s" both engines; 83 → "83 min" both engines.)
 const normaliseDuration = (duration) => {
   if (!Number.isFinite(duration) || duration < 0) return 0;
   return duration < 1000 ? duration * 60 * 1000 : duration;
@@ -732,30 +739,48 @@ const unquote = (arg) => {
 };
 
 // object-list filter for ::where('cond', …) — cond: field, field=a|b,
-// field~a|b, !cond; case-insensitive
+// field~a|b, !cond; case-insensitive. A value part may be a {section.property}
+// reference ("References mix with literals, in both forms" — docs) resolved at
+// filter time via resolveValues, same mechanism as keep/remove/in. Semantics
+// mirror the reference engine's object-filter.ts: bare field = TRUTHINESS
+// (!!field — where('forced') must not match forced:false), = = includes,
+// ~ = contains, empty reference list contributes no values.
+const WHERE_REFERENCE = /^\{\s*([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*)\s*\}$/;
 function compileObjectFilter(conditions) {
+  const whereParts = (raw) => raw.split('|').map((v) => v.trim());
+  const whereRefs = (parts) => parts.map((v) => WHERE_REFERENCE.exec(v)?.[1]).filter(Boolean);
+  const whereLiterals = (parts) => parts.filter((v) => !WHERE_REFERENCE.test(v)).map((v) => v.toLowerCase());
   const parsed = conditions.map((raw) => {
     let cond = raw;
     let negate = false;
     if (cond.startsWith('!')) { negate = true; cond = cond.slice(1); }
     const contains = /^([^~]+)~(.*)$/.exec(cond);
     const equals = /^([^=]+)=(.*)$/.exec(cond);
-    if (contains) return { negate, field: contains[1], op: '~', values: contains[2].split('|').map((v) => v.toLowerCase()) };
-    if (equals) return { negate, field: equals[1], op: '=', values: equals[2].split('|').map((v) => v.toLowerCase()) };
-    return { negate, field: cond, op: 'set' };
+    if (contains) {
+      const parts = whereParts(contains[2]);
+      return { negate, field: contains[1].trim(), op: '~', literals: whereLiterals(parts), references: whereRefs(parts) };
+    }
+    if (equals) {
+      const parts = whereParts(equals[2]);
+      return { negate, field: equals[1].trim(), op: '=', literals: whereLiterals(parts), references: whereRefs(parts) };
+    }
+    return { negate, field: cond, op: 'set', literals: [], references: [] };
   });
   return (item, resolveValues) => {
-    const result = parsed.every(({ negate, field, op, values }) => {
-      let val = item?.[field];
+    const result = parsed.every(({ negate, field, op, literals, references }) => {
+      const val = item?.[field];
       if (op === 'set') {
-        let ok = isPresent(val);
-        if (!ok && resolveValues) {
-          const extra = resolveValues(field);
-          ok = Array.isArray(extra) && extra.length > 0;
-        }
-        return negate ? !ok : ok;
+        // reference engine: !!object[key] !== negate — truthiness, so a present
+        // boolean false does NOT satisfy the bare condition (Task 136)
+        return !!val !== negate;
       }
       if (val === undefined || val === null) return false;
+      const values = [...literals];
+      if (references.length && resolveValues) {
+        for (const ref of references) {
+          for (const v of resolveValues(ref) ?? []) values.push(String(v).toLowerCase());
+        }
+      }
       const list = Array.isArray(val) ? val.map((v) => String(v).toLowerCase()) : [String(val).toLowerCase()];
       const hit = values.some((v) => (op === '~' ? list.some((item2) => item2.includes(v)) : list.includes(v)));
       return negate ? !hit : hit;
