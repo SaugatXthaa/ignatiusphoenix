@@ -13,6 +13,12 @@ import seekGate from './seekGate.cjs';
 // Task 54: playback-priority — background (post-budget) source starts yield
 // to /proxy + /range-proxy traffic so players never queue behind scraping.
 import playbackGate from './playbackGate.cjs';
+// Task 137: REAL stream-metadata probe — HLS master manifests (bandwidth /
+// resolution / codecs) + direct-file sizes (1-byte Range probe). Universal:
+// every current and future source's stream URL is probeable, no id lists.
+// Runs BETWEEN enrichMeta's title parse and the display-height fallback so
+// REAL metadata wins over guesses; strictly fill-if-missing, fail-open.
+import { probeMissingMeta } from './metaProbe.js';
 // Task 90: passive per-source outcome recorder for the /status live page —
 // synchronous Map write of primitives, no I/O (see utils/SourceStatus.js).
 import { recordSourceOutcome } from './SourceStatus.js';
@@ -149,13 +155,11 @@ export function enrichMeta(urlResult) {
     if (urlHeightMatch) meta.height = parseInt(urlHeightMatch[1]);
   }
 
-  // 1c. If still no height and it's a video stream (HLS/MP4), default to 1080p
-  // Most anime/movie HLS streams are 1080p — this ensures all sources show
-  // a quality label in the enriched metadata.
-  if (!meta.height && (urlResult.format === Format.hls || urlResult.format === Format.mp4 ||
-      urlLower.includes('.m3u8') || urlLower.includes('/hls') || urlLower.includes('.mp4') || urlLower.includes('.mkv'))) {
-    meta.height = 1080;
-  }
+  // (Task 137: the old "1c. HLS with no height → default 1080p" GUESS moved
+  // out of enrichMeta into defaultDisplayHeight() in resolve() — it now runs
+  // AFTER the real-metadata probe, so a master manifest that reports the
+  // true resolution beats the blanket 1080p label, and the guess only fires
+  // when neither the source nor the manifest provided anything.)
 
   // 2. Parse video codec from title if not in meta
   if (!meta.codec && !meta.codecs) {
@@ -1055,6 +1059,29 @@ export class StreamResolver {
     // Enrich metadata for all results (parse from title/URL — no source changes)
     for (const r of urlResults) {
       if (!r.error) enrichMeta(r);
+    }
+
+    // Task 137: REAL metadata probe — bounded phase (≤3.5s inside the client
+    // budget, concurrency-capped) that reads each stream's OWN metadata:
+    // HLS master manifests (true bandwidth/resolution/codec) and direct-file
+    // Content-Range sizes. Fill-if-missing on top of the title parse; the
+    // 1080p display fallback only fires for streams the probe could not
+    // read, so every card shows REAL metadata when the source provides it.
+    try {
+      const probeWindowMs = Math.min(3500, CLIENT_BUDGET_MS - (Date.now() - resolveT0) - 800);
+      await probeMissingMeta(urlResults, { windowMs: probeWindowMs });
+    } catch { /* probes are strictly additive — never block the response */ }
+    // The old 1c default (was inside enrichMeta): a display label for video
+    // streams that carry NO real height anywhere — real data already landed
+    // above, so this guess is last-resort only.
+    for (const r of urlResults) {
+      if (r.error || r.meta?.height != null) continue;
+      const href = String(r.url?.href || '').toLowerCase();
+      if (r.format === Format.hls || r.format === Format.mp4 ||
+          href.includes('.m3u8') || href.includes('/hls') || href.includes('.mp4') || href.includes('.mkv')) {
+        if (!r.meta) r.meta = {};
+        r.meta.height = 1080;
+      }
     }
 
     // ─── Universal Subtitle Injection ───────────────────────────────────

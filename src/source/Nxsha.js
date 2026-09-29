@@ -56,7 +56,7 @@ export class Nxsha extends Source {
     this.ttl = 30 * 60 * 1000;
     // Task 110/112 auto-sync flags (read by createSources → sourceRegistry):
     this.usesNuvioExtractor = true;
-    this.tags = ['HLS', '4K', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime Sub+Dub'];
+    this.tags = ['HLS', '4K', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime', 'Anime Sub+Dub'];
   }
 
   async handleInternal(ctx, _type, id) {

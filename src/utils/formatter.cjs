@@ -129,6 +129,10 @@ const FIELD_REGISTRY = {
     'duration', 'infoHash', 'type', 'message', 'proxied', 'seadex',
     'seadexBest', 'seScore', 'nSeScore', 'seMatched', 'rseMatched',
     'preloading', 'idMatched',
+    // Task 137: remaining REAL stream metadata the sources provide (file
+    // names / release names / HLS manifests) — previously parsed by
+    // enrichMeta but not reachable from templates.
+    'bitDepth', 'specialTags', 'resolutionLabel', 'subSource', 'bitrateMbps',
     // addon-specific extensions (kept for existing user templates):
     // Task 118: releaseName = the RAW release/page title (source or
     // extractor-provided) — {stream.title} is its CLEANED form.
@@ -1737,6 +1741,17 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     size: bytes,
     folderSize: pvPos(meta?.folderSize),
     bitrate: Number(meta?.bandwidth) > 0 ? Number(meta.bandwidth) : null,
+    // Task 137: bitrate as Mbps (one decimal) — directly renders the
+    // "20mb speed" class of metadata the HLS manifests report.
+    bitrateMbps: Number(meta?.bandwidth) > 0 ? Math.round(Number(meta.bandwidth) / 100000) / 10 : null,
+    // Task 137: real metadata enrichMeta already parsed but the formatter
+    // never exposed: bit depth (10-bit/8-bit), special release tags
+    // (PROPER/REPACK/EXTENDED/IMAX/…), the UHD/FHD/HD label and the
+    // sub-source host the stream came from.
+    bitDepth: meta?.bitDepth ? String(meta.bitDepth) : null,
+    specialTags: meta?.specialTags ? String(meta.specialTags) : null,
+    resolutionLabel: meta?.resolutionLabel ? String(meta.resolutionLabel) : null,
+    subSource: meta?.subSource ? String(meta.subSource) : null,
     quality: meta?.sourceType ? String(meta.sourceType) : null,
     resolution,
     encode,

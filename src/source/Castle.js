@@ -56,7 +56,7 @@ export class Castle extends Source {
     this.ttl = 30 * 60 * 1000;
     // Task 110 auto-sync flags (read by createSources → sourceRegistry):
     this.usesNuvioExtractor = true;  // nuvioProvider-meta cards need an extractor
-    this.tags = ['HLS', 'Multi-Audio', 'Subtitles', '1080p'];
+    this.tags = ['HLS', 'Multi-Audio', 'Subtitles', '1080p', 'Anime'];
   }
 
   async handleInternal(ctx, _type, id) {

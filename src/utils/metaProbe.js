@@ -1,0 +1,372 @@
+// src/utils/metaProbe.js
+// ─── Task 137: REAL stream-metadata probe (universal, fail-open) ────────────
+//
+// The enrich layer (StreamResolver.enrichMeta) parses metadata that sources
+// STASH IN TITLES. But every source also provides metadata the title never
+// carries — and future sources provide it automatically because this module
+// reads it straight from the stream itself:
+//
+//   • HLS master playlists (#EXT-X-STREAM-INF) — the authoritative
+//     BANDWIDTH / AVERAGE-BANDWIDTH, RESOLUTION=WxH and CODECS="…"
+//     attributes per variant.
+//   • Direct files (.mp4/.mkv/…) — the real byte size from a 1-byte Range
+//     request (Content-Range total), so {stream.size} is the file's true
+//     size instead of a title parse.
+//
+// CONTRACT (mirrors enrichMeta):
+//   • Fill ONLY fields the source didn't provide — never overwrite.
+//   • Never touch the URL, format or playability of any stream.
+//   • Fail-open everywhere: any error/timeout/garbage → that probe is
+//     skipped, the card keeps whatever it had. No probe result can ever
+//     break a stream.
+//   • Bounded: per-probe deadline + concurrency cap + overall window, so
+//     the /stream response budget is never blown.
+//
+// No source-id lists, no per-source hacks — a stream URL is the only input,
+// so every current and future source gets this for free.
+
+const PROBE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+// A master-playlist response larger than this is not something we parse
+// (variants live in the first KBs; a huge body is an error page / abuse).
+const MAX_MANIFEST_BYTES = 192 * 1024;
+
+// Candidates probed per resolve — cards are capped well below this anyway.
+const MAX_CANDIDATES = 24;
+const CONCURRENCY = 6;
+const PER_PROBE_TIMEOUT_MS = 3000;
+
+// Direct-file extensions that carry a meaningful Content-Length total.
+const DIRECT_FILE_RE = /\.(mp4|m4v|mkv|avi|ts|webm|mov)(?:$|\?)/i;
+
+function fetchWithTimeout(url, { headers = {}, timeoutMs = PER_PROBE_TIMEOUT_MS, signal = null, range = true } = {}) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(new Error('probe timeout')), Math.max(250, timeoutMs));
+  // Chain an external signal (window expiry) into the per-probe one.
+  let external = null;
+  if (signal) {
+    if (signal.aborted) ac.abort(new Error('window closed'));
+    else {
+      external = () => ac.abort(new Error('window closed'));
+      signal.addEventListener('abort', external, { once: true });
+    }
+  }
+  return fetch(url, {
+    method: 'GET',
+    redirect: 'follow',
+    signal: ac.signal,
+    headers: {
+      'User-Agent': PROBE_UA,
+      Accept: '*/*',
+      // Range by default: direct-file probes get a 206 + Content-Range with
+      // ONE byte of body. Manifest probes send NO Range — CDNs that honor
+      // byte ranges on playlists (e.g. Apple's) would return a truncated
+      // "#E" body instead of the full manifest.
+      ...(range ? { Range: 'bytes=0-1' } : {}),
+      ...headers,
+    },
+  }).finally(() => {
+    clearTimeout(timer);
+    if (external) signal?.removeEventListener('abort', external);
+  });
+}
+
+// Pull a readable string out of a fetch Response without buffering the whole
+// body (manifests are small; direct-file probes must NOT read the body).
+async function readCappedText(res, capBytes) {
+  const len = Number(res.headers?.get('content-length') || 0);
+  if (len > capBytes) return null;
+  const reader = res.body?.getReader?.();
+  if (!reader) return null;
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < capBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
+      if (total > capBytes) break;
+    }
+  } catch { /* partial manifest is still parseable below */ }
+  try { await reader.cancel().catch(() => {}); } catch { /* noop */ }
+  return Buffer.concat(chunks).subarray(0, capBytes).toString('utf8');
+}
+
+// CODECS="hvc1.2.4.L153.B0,mp4a.40.2" → the first entry is the video codec.
+function codecFromCodecsAttr(codecs) {
+  if (!codecs) return null;
+  const first = String(codecs).split(',')[0]?.trim().toLowerCase() || '';
+  if (!first) return null;
+  if (/^(hvc1|hev1|h265|x265|vp09|av01)/.test(first)) {
+    if (first.startsWith('av01')) return 'AV1';
+    return 'HEVC';
+  }
+  if (/^(avc1|h264|x264|vp08)/.test(first)) return 'AVC';
+  return null;
+}
+
+// Parse a (master) playlist body into variant entries.
+// Returns [] when the body is a MEDIA playlist (no #EXT-X-STREAM-INF) —
+// probing a variant playlist yields nothing and that's fine.
+function parseHlsVariants(body) {
+  if (typeof body !== 'string' || !body.includes('#EXT-X-STREAM-INF')) return [];
+  const variants = [];
+  const lines = body.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
+    const attrs = line.slice('#EXT-X-STREAM-INF:'.length);
+    const bw = Number(/(?:^|,)(?:AVERAGE-BANDWIDTH|BANDWIDTH)=([0-9.]+)/i.exec(attrs)?.[1]);
+    const avgBw = Number(/(?:^|,)AVERAGE-BANDWIDTH=([0-9.]+)/i.exec(attrs)?.[1]);
+    const res = /(?:^|,)RESOLUTION=(\d{2,5})x(\d{2,5})/i.exec(attrs);
+    const codecs = /(?:^|,)CODECS=("([^"]*)"|[^,]*)/i.exec(attrs)?.[2] || null;
+    // The variant URI is the next non-empty, non-comment line.
+    let uri = null;
+    for (let j = i + 1; j < lines.length; j++) {
+      const t = lines[j].trim();
+      if (!t || t.startsWith('#')) continue;
+      uri = t;
+      break;
+    }
+    variants.push({
+      bandwidth: Number.isFinite(bw) && bw > 0 ? bw : (Number.isFinite(avgBw) && avgBw > 0 ? avgBw : null),
+      avgBandwidth: Number.isFinite(avgBw) && avgBw > 0 ? avgBw : null,
+      height: res ? parseInt(res[2], 10) : null,
+      codecs: codecs || null,
+      uri,
+    });
+  }
+  return variants;
+}
+
+// Probe an HLS stream: only a MASTER playlist carries variant metadata.
+// Returns the RAW variant list (cacheable per URL) or null (media playlist /
+// unreachable). The per-card pick happens separately, so a cached master
+// serves every card regardless of the card's own height.
+async function probeHlsVariants(url, timeoutMs, windowSignal) {
+  const res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal, range: false });
+  if (!res.ok || (res.status !== 200 && res.status !== 206)) return null;
+  const body = await readCappedText(res, MAX_MANIFEST_BYTES);
+  if (!body) return null;
+  const variants = parseHlsVariants(body);
+  if (!variants.length) return null; // media playlist → nothing to learn
+  return variants;
+}
+
+// Pick the variant closest to what the card claims; otherwise the top
+// rendition (players auto-select the highest variant on master URLs, so
+// the top one is what actually plays).
+function hlsMetaFromVariants(variants, preferHeight) {
+  if (!Array.isArray(variants) || !variants.length) return null;
+  const withHeight = variants.filter((v) => v.height);
+  let pick = null;
+  if (preferHeight && withHeight.length) {
+    pick = withHeight.reduce((best, v) =>
+      Math.abs(v.height - preferHeight) < Math.abs(best.height - preferHeight) ? v : best);
+  }
+  if (!pick) {
+    pick = variants.reduce((best, v) =>
+      (v.avgBandwidth || v.bandwidth || 0) > (best.avgBandwidth || best.bandwidth || 0) ? v : best);
+  }
+  if (!pick) return null;
+
+  const out = {};
+  if (pick.height && Number.isFinite(pick.height)) out.height = pick.height;
+  const bw = pick.avgBandwidth || pick.bandwidth;
+  if (bw && Number.isFinite(bw) && bw > 0) out.bandwidth = Math.round(bw);
+  const codec = codecFromCodecsAttr(pick.codecs);
+  if (codec) out.codec = codec;
+  return Object.keys(out).length ? out : null;
+}
+
+// Probe a direct file's true byte size via a 1-byte Range request.
+// The body is aborted immediately after headers — never downloaded.
+//
+// "Only real metadata" guards: an error page served with 200 + a small
+// Content-Length (or a bogus Content-Range total) must never become a card
+// size. Adopt the total only when it looks like an actual video file:
+// ≥ MIN_DIRECT_BYTES and a non-text Content-Type.
+const MIN_DIRECT_BYTES = 8 * 1024 * 1024;
+
+function looksLikeVideoContentType(res) {
+  const ct = String(res.headers?.get('content-type') || '').toLowerCase();
+  if (!ct || ct.startsWith('video/') || ct.includes('octet-stream') || ct.includes('mpegurl')) return true;
+  return !/^text\/|html|json|xml/.test(ct);
+}
+
+async function probeDirectFileSize(url, timeoutMs, windowSignal) {
+  const res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal });
+  try {
+    if (!looksLikeVideoContentType(res)) return null;
+    if (res.status === 206) {
+      const cr = res.headers?.get('content-range') || '';
+      const total = Number(/\/(\d+)\s*$/.exec(cr)?.[1]);
+      if (Number.isFinite(total) && total >= MIN_DIRECT_BYTES) return { bytes: total };
+      return null;
+    }
+    if (res.status === 200) {
+      // Server ignored the Range header. Content-Length is still the real
+      // file size — abort the body before it downloads.
+      const total = Number(res.headers?.get('content-length') || 0);
+      if (Number.isFinite(total) && total >= MIN_DIRECT_BYTES) return { bytes: total };
+    }
+    return null;
+  } finally {
+    try { await res.body?.cancel?.(); } catch { /* noop */ }
+  }
+}
+
+// Some sources hand back the addon's own /proxy(…)?url=<encoded> URL (the
+// card loop builds those). For probing, the INNER target is the real stream.
+function unwrapProxiedUrl(href) {
+  try {
+    const u = new URL(href);
+    if (!/\/(range-)?proxy(\?|$|\/)/.test(u.pathname)) return href;
+    const inner = u.searchParams.get('url');
+    if (inner && /^https?:\/\//i.test(inner)) return inner;
+  } catch { /* keep original */ }
+  return href;
+}
+
+// ── Probe-result cache (per stream URL) ─────────────────────────────────────
+// resolve() rebuilds its urlResults on EVERY request (warm requests included),
+// so without a cache the same manifests would be re-fetched per request.
+// Results (including failures) are cached per target URL: positives 10min
+// (mirrors typical source TTLs), negatives 60s so a dead host isn't hammered
+// but gets retried soon. Bounded map — oldest entries dropped first.
+const POSITIVE_TTL_MS = 10 * 60 * 1000;
+const NEGATIVE_TTL_MS = 60 * 1000;
+const PROBE_CACHE_MAX = 600;
+const probeCache = new Map(); // url → { ts, data } (data = object or null)
+
+function cacheGet(url) {
+  const e = probeCache.get(url);
+  if (!e) return undefined;
+  const ttl = e.data ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS;
+  if (Date.now() - e.ts > ttl) { probeCache.delete(url); return undefined; }
+  return e.data;
+}
+function cachePut(url, data) {
+  if (probeCache.size >= PROBE_CACHE_MAX) {
+    const oldest = probeCache.keys().next().value;
+    if (oldest) probeCache.delete(oldest);
+  }
+  probeCache.set(url, { ts: Date.now(), data });
+}
+
+// Choose probe targets for a batch of enriched urlResults.
+function candidatesFor(results) {
+  const out = [];
+  for (const r of results) {
+    if (!r || r.error || !r.url?.href) continue;
+    const meta = r.meta || {};
+    const href = String(r.url.href || '');
+    const target = unwrapProxiedUrl(href);
+    const isHls = r.format === 'hls' || /\.m3u8(?:$|\?)/i.test(target);
+    const isDirect = !isHls && (r.format === 'mp4' || DIRECT_FILE_RE.test(target));
+    if (isHls) {
+      // Real bandwidth/resolution/codec come from the master manifest.
+      if (meta.bandwidth == null || meta.height == null || (meta.codec == null && meta.codecs == null)) {
+        out.push({ r, kind: 'hls', target });
+      }
+    } else if (isDirect) {
+      if (meta.bytes == null && meta.folderSize == null && meta.bandwidth == null) {
+        out.push({ r, kind: 'direct', target });
+      }
+    }
+    if (out.length >= MAX_CANDIDATES) break;
+  }
+  return out;
+}
+
+// Merge a probe result into a stream's meta — ONLY missing fields, never
+// overwriting what the source (or title parse) already provided.
+function mergeProbeMeta(r, kind, probed) {
+  if (!probed) return;
+  if (!r.meta) r.meta = {};
+  const meta = r.meta;
+  if (probed.height != null && meta.height == null) meta.height = probed.height;
+  if (probed.bandwidth != null && meta.bandwidth == null) meta.bandwidth = probed.bandwidth;
+  if (probed.codec != null && meta.codec == null && meta.codecs == null) meta.codec = probed.codec;
+  if (kind === 'direct' && probed.bytes != null && meta.bytes == null) meta.bytes = probed.bytes;
+}
+
+// Public entry: probe a batch of urlResults inside a wall-clock window.
+// `windowMs` bounds the WHOLE phase; each probe additionally has its own
+// deadline. Results are cached per target URL (positives 10min, negatives
+// 60s), so warm requests fill from cache with ZERO network traffic.
+// Returns the number of streams whose meta gained real fields.
+export async function probeMissingMeta(results, { windowMs = 3000, signal = null } = {}) {
+  if (!Array.isArray(results) || results.length === 0) return 0;
+  if (!Number.isFinite(windowMs) || windowMs < 1200) return 0; // too tight — skip, fail-open
+  const candidates = candidatesFor(results);
+  if (!candidates.length) return 0;
+
+  let enriched = 0;
+  const apply = (c, probed) => {
+    const before = `${c.r.meta?.height}|${c.r.meta?.bandwidth}|${c.r.meta?.codec}|${c.r.meta?.bytes}`;
+    mergeProbeMeta(c.r, c.kind, probed);
+    const after = `${c.r.meta?.height}|${c.r.meta?.bandwidth}|${c.r.meta?.codec}|${c.r.meta?.bytes}`;
+    if (after !== before) enriched++;
+  };
+
+  // Cache hits fill immediately — no window needed for them.
+  const misses = [];
+  for (const c of candidates) {
+    const cached = cacheGet(c.target);
+    if (cached !== undefined) {
+      if (cached) {
+        const probed = c.kind === 'hls'
+          ? hlsMetaFromVariants(cached.hls || [], c.r.meta?.height ?? null)
+          : (cached.bytes != null ? { bytes: cached.bytes } : null);
+        if (probed) apply(c, probed);
+      }
+    } else {
+      misses.push(c);
+    }
+  }
+  if (!misses.length) return enriched;
+
+  const window = new AbortController();
+  const windowTimer = setTimeout(() => window.abort(new Error('probe window closed')), windowMs);
+  try {
+    let cursor = 0;
+    const worker = async () => {
+      while (cursor < misses.length && !window.signal.aborted) {
+        const c = misses[cursor++];
+        if (!c) return;
+        try {
+          const timeoutMs = Math.min(PER_PROBE_TIMEOUT_MS, Math.max(500, windowMs));
+          if (c.kind === 'hls') {
+            const variants = await probeHlsVariants(c.target, timeoutMs, window.signal);
+            cachePut(c.target, variants ? { hls: variants } : null);
+            const probed = hlsMetaFromVariants(variants || [], c.r.meta?.height ?? null);
+            if (probed && !window.signal.aborted) apply(c, probed);
+          } else {
+            const probed = await probeDirectFileSize(c.target, timeoutMs, window.signal);
+            cachePut(c.target, probed ? { bytes: probed.bytes } : null);
+            if (probed && !window.signal.aborted) apply(c, probed);
+          }
+        } catch { /* fail-open: unreachable/slow/garbage target → keep meta as-is */ }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, misses.length) }, worker));
+  } finally {
+    clearTimeout(windowTimer);
+  }
+  return enriched;
+}
+
+// Exported for tests only.
+export const __internals = {
+  parseHlsVariants,
+  codecFromCodecsAttr,
+  unwrapProxiedUrl,
+  candidatesFor,
+  mergeProbeMeta,
+  hlsMetaFromVariants,
+  cacheGet,
+  cachePut,
+  probeCache,
+};

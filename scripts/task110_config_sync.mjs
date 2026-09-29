@@ -31,7 +31,7 @@ ok('purstream gated hosts unregistered', !registry.isGatedSourceHost('a.111477.x
 ok('no purstream/dahmer instance in createSources', !sources.some(s => s.id === 'purstream' || s.id === 'dahmermovies4k'));
 ok('nxsha RE-ADDED (Task 112 multi-server aggregator, curl+got-scraping ladder)', registry.isNuvioRouted('nxsha') && sources.some(s => s.id === 'nxsha'));
 const nxshaSrc = sources.find(s => s.id === 'nxsha');
-ok("nxsha declares the user's coverage tags", nxshaSrc && JSON.stringify(nxshaSrc.tags) === JSON.stringify(['HLS', '4K', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime Sub+Dub']), JSON.stringify(nxshaSrc?.tags));
+ok("nxsha declares the user's coverage tags", nxshaSrc && JSON.stringify(nxshaSrc.tags) === JSON.stringify(['HLS', '4K', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime', 'Anime Sub+Dub']), JSON.stringify(nxshaSrc?.tags));
 ok('nxsha covers movies+series (anime rides TV)', nxshaSrc && nxshaSrc.contentTypes.includes('movie') && nxshaSrc.contentTypes.includes('series'));
 
 console.log('── 3. Task 110 survivor: castle still self-registered ──');
@@ -76,7 +76,7 @@ console.log('── 8. live API: /sources.json + /status/data sync (auto-sync pr
 try {
   const src = await (await fetch(`${BASE}/sources.json`)).json();
   const c = src.find(s => s.id === 'castle');
-  ok('/sources.json carries castle with instance tags', c && JSON.stringify(c.tags) === JSON.stringify(['HLS', 'Multi-Audio', 'Subtitles', '1080p']), JSON.stringify(c?.tags));
+  ok('/sources.json carries castle with instance tags', c && JSON.stringify(c.tags) === JSON.stringify(['HLS', 'Multi-Audio', 'Subtitles', '1080p', 'Anime']), JSON.stringify(c?.tags));
   ok('/sources.json has NO purstream row (deletion synced)', !src.some(s => s.id === 'purstream'));
   ok('/sources.json has NO dahmermovies4k row (deletion synced)', !src.some(s => s.id === 'dahmermovies4k'));
   ok('/sources.json carries the re-added nxsha row', src.some(s => s.id === 'nxsha'));
