@@ -37,10 +37,7 @@ const MARK = /\{(?:stream|addon|source|service|metadata|user|config|debug|tools)
 let markerCards = 0, descOk = 0;
 for (const s of samples) {
   if (MARK.test(s.name || '') || MARK.test(s.description || '')) markerCards++;
-  if (s.description && s.description !== (s.description.length ? s.description : '')) {
-    // description actually rendered the template: contains the small-caps quality rows or the title row
-    if (/ʀᴇᴍᴜx|ʙʟᴜʀᴀʏ|ᴡᴇʙ-ᴅʟ|🎬 /.test(s.description)) descOk++;
-  }
+  if (s.description && /ʀᴇᴍᴜx|ʙʟᴜʀᴀʏ|ᴡᴇʙ-ᴅʟ|🎬 /.test(s.description)) descOk++;
 }
 check('ZERO cards carry engine markers', markerCards === 0, `${markerCards} marked`);
 check('descriptions render the user template rows', descOk === samples.length, `${descOk}/${samples.length}`);
