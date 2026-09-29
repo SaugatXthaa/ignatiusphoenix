@@ -286,6 +286,10 @@ const DEFAULT_PREVIEW_INPUT = {
   sourceLabel: "4KHDHub",
   indexer: "RARBG", seeders: 125, age: "10d", duration: 9120000,
   size: 62500000000, folderSize: 125000000000, bitrate: "",
+  // Task 138: the Task 137 real-metadata tokens are scenario-editable too —
+  // blank by default (absence is the honest state) and the Movie scenario
+  // fills them with sample facts so the tokens render out of the box.
+  bitDepth: "", specialTags: "", resolutionLabel: "", subSource: "",
   infoHash: "dd8255ecdc7ca55fb0bbf81323d87062db1f6d1c",
   message: "This is a message", library: false, proxied: false, private: false,
   freeleech: false, preloading: false,
@@ -295,7 +299,19 @@ const DEFAULT_PREVIEW_INPUT = {
   seadex: false, seadexBest: false,
 };
 const PREVIEW_SCENARIOS = [
-  { id: "movie", label: "Movie", input: { sourceLabel: "4KHDHub" } },
+  {
+    id: "movie", label: "Movie",
+    // Task 138: the movie sample carries real-metadata facts (10-bit, PROPER,
+    // UHD, HubCloud host, 20 Mb/s manifest bandwidth) so templates using the
+    // Task 137 tokens ({stream.bitDepth} / {stream.specialTags} /
+    // {stream.resolutionLabel} / {stream.subSource} / {stream.bitrateMbps})
+    // render actual values instead of empty strings.
+    input: {
+      sourceLabel: "4KHDHub", bitrate: 20000000,
+      bitDepth: "10-bit", specialTags: "PROPER", resolutionLabel: "UHD",
+      subSource: "HubCloud",
+    },
+  },
   {
     id: "series", label: "Series episode",
     input: {
@@ -393,7 +409,9 @@ const PREVIEW_TAB_FIELDS = {
     ["stream.folderSize"], ["stream.message"], ["service.cached"],
     ["stream.library"], ["stream.private"], ["stream.freeleech"],
     ["stream.proxied"], ["stream.preloading"], ["stream.infoHash"],
-    ["stream.bitrate"], ["addon.presetId"], ["addon.manifestUrl"],
+    ["stream.bitrate", "stream.bitrateMbps"], ["addon.presetId"], ["addon.manifestUrl"],
+    // Task 138: the real-metadata tokens are driven by these Stream-tab rows
+    ["stream.bitDepth"], ["stream.specialTags"], ["stream.resolutionLabel"], ["stream.subSource"],
   ],
   parsed: [
     ["stream.title"], ["stream.releaseName"], ["stream.year"], ["stream.quality"], ["stream.encode"],
@@ -477,6 +495,13 @@ function buildScenarioSample(input, scenarioLabel) {
       subtitles: codesFromCsv(parsed.subtitles).map((lang) => ({ lang })),
       filename: input.filename || "",
       folderName: input.folderName || "",
+      // Task 138: real-metadata token passthrough — the normaliser on the
+      // server already accepts these keys (Task 137); the client sample just
+      // never sent them, which is why the tokens previewed empty.
+      bitDepth: input.bitDepth || "",
+      specialTags: input.specialTags || "",
+      resolutionLabel: input.resolutionLabel || "",
+      subSource: input.subSource || "",
       year: parsed.year || "",
       indexer: input.indexer || "",
       seeders: numOrNull(input.seeders) ?? 0,
@@ -2281,11 +2306,11 @@ function App() {
                 formatterUiTab === "editor" ? h("div", null,
                   h("div", { style: { margin: "12px 0 4px" } },
                     h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Name Template"),
-                    h("textarea", { value: formatterName, onChange: (e) => { setFormatterName(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 4, spellCheck: false, placeholder: "Enter a template for the stream name", style: textareaStyle }),
+                    h("textarea", { value: formatterName, onChange: (e) => { setFormatterName(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 8, spellCheck: false, placeholder: "Enter a template for the stream name", style: textareaStyle }),
                   ),
                   h("div", { style: { margin: "12px 0 4px" } },
                     h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Description Template"),
-                    h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 4, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
+                    h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 10, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
                   ),
                   h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "10px" } },
                     h("button", { className: "clear-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is read and applied right away" }, "Import file"),
@@ -2415,7 +2440,11 @@ function App() {
                       scenarioSwitch("", "proxied", "Proxied", "{stream.proxied}"),
                       scenarioSwitch("", "preloading", "Preloading", "{stream.preloading}"),
                       fieldVisible(["stream.infoHash"]) ? scenarioInput("", "infoHash", "Info hash", "Only sent for p2p streams — {stream.infoHash}") : null,
-                      fieldVisible(["stream.bitrate"]) ? scenarioNumber("", "bitrate", "Bitrate (bps)", "Blank derives it from size and duration — {stream.bitrate::sbitrate}", { step: 1000000 }) : null,
+                      fieldVisible(["stream.bitrate", "stream.bitrateMbps"]) ? scenarioNumber("", "bitrate", "Bitrate (bps)", "Blank derives it from size and duration — {stream.bitrate::sbitrate} / {stream.bitrateMbps}", { step: 1000000 }) : null,
+                      fieldVisible(["stream.bitDepth"]) ? scenarioSelect("", "bitDepth", "Bit depth", [["", "Unknown"], ["8-bit", "8-bit"], ["10-bit", "10-bit"]], "Parsed from the release title (10bit/8bit) — {stream.bitDepth}") : null,
+                      fieldVisible(["stream.specialTags"]) ? scenarioInput("", "specialTags", "Special tags", "PROPER, REPACK, EXTENDED, IMAX — {stream.specialTags}") : null,
+                      fieldVisible(["stream.resolutionLabel"]) ? scenarioSelect("", "resolutionLabel", "Resolution label", [["", "Unknown"], ["UHD", "UHD"], ["FHD", "FHD"], ["HD", "HD"]], "UHD / FHD / HD — {stream.resolutionLabel}") : null,
+                      fieldVisible(["stream.subSource"]) ? scenarioInput("", "subSource", "Sub-source", "HubCloud, MegaPlay — the host behind the stream — {stream.subSource}") : null,
                       fieldVisible(["addon.presetId"]) ? scenarioInput("", "presetId", "Preset ID", "{addon.presetId}") : null,
                       fieldVisible(["addon.manifestUrl"]) ? scenarioInput("", "manifestUrl", "Manifest URL", "{addon.manifestUrl}") : null,
                     ].filter(Boolean)

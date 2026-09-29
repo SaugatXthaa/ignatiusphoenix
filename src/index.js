@@ -2158,30 +2158,36 @@ const FORMATTER_DEFAULTS = { name: '{stream.provider}', description: '{stream.fu
 // FULL cards instead of mostly-empty ones. stream.name/title stay native —
 // they feed the Default pass-through preview and the template path's
 // stream text (byte-exact with real cards).
+// Task 138: every sample also carries the Task 137 real-metadata fields
+// (bitDepth / specialTags / resolutionLabel / subSource / bandwidth) —
+// without them {stream.bitDepth} & co. rendered EMPTY in the editor preview
+// (the user's "new formatting tokens show nothing" report). Values mirror
+// what the real probe/parser produces for such streams; samples without a
+// given fact omit it so conditional rendering still demonstrates absence.
 const FORMATTER_SAMPLES = [
   {
     label: '4K Remux',
-    meta: { height: 2160, bytes: 51_611_776_512, folderSize: 51_611_776_512, sourceLabel: '4KHDHub', serverName: '10Gbps', countryCodes: ['en', 'hi'], format: 'mp4', title: 'Dune Part Two', year: '2024', sourceType: 'BluRay Remux', codec: 'HEVC', audioCodec: 'TrueHD', audioChannels: '5.1', hdr: 'DV,HDR10', releaseGroup: 'FRAM', filename: 'Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.DV.HDR10.TrueHD.5.1-GROUP.mkv', folderName: 'Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.DV.HDR10.TrueHD.5.1-GROUP', indexer: 'RARBG', seeders: 125, age: '10d', duration: 9_120_000 },
+    meta: { height: 2160, bytes: 51_611_776_512, folderSize: 51_611_776_512, sourceLabel: '4KHDHub', serverName: '10Gbps', countryCodes: ['en', 'hi'], format: 'mp4', title: 'Dune Part Two', year: '2024', sourceType: 'BluRay Remux', codec: 'HEVC', audioCodec: 'TrueHD', audioChannels: '5.1', hdr: 'DV,HDR10', releaseGroup: 'FRAM', filename: 'Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.DV.HDR10.TrueHD.5.1-GROUP.mkv', folderName: 'Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.DV.HDR10.TrueHD.5.1-GROUP', indexer: 'RARBG', seeders: 125, age: '10d', duration: 9_120_000, bitDepth: '10-bit', specialTags: 'IMAX', resolutionLabel: 'UHD', subSource: '10Gbps', bandwidth: 20_400_000 },
     stream: { name: '🐦‍🔥 PhoeniX · 4K · 4KHDHub · 10Gbps', title: 'Dune Part Two · 2024 · HDR · DTS-HD MA 5.1 · 48.1 GB' },
     service: { id: 'realdebrid', cached: true },
     url: 'https://dl.example.com/Dune.Part.Two.2024.2160p.BluRay.Remux.HEVC.mkv', requestType: 'movie', requestId: 'tt15239678',
   },
   {
     label: '1080p Web-DL',
-    meta: { height: 1080, bytes: 3_221_225_472, folderSize: 3_221_225_472, sourceLabel: 'HDHub4u', serverName: '', countryCodes: ['hi', 'en'], format: 'mp4', title: 'The Batman', year: '2022', sourceType: 'Web-DL', codec: 'AVC', audioCodec: 'DD+', audioChannels: '5.1', releaseGroup: 'HDHub4u', filename: 'The.Batman.2022.1080p.WEB-DL.DD5.1.H.264-HDHub4u.mp4', folderName: 'The.Batman.2022.1080p.WEB-DL.DD5.1.H.264-HDHub4u', indexer: 'RARBG', seeders: 42, age: '2d', duration: 10_800_000 },
+    meta: { height: 1080, bytes: 3_221_225_472, folderSize: 3_221_225_472, sourceLabel: 'HDHub4u', serverName: '', countryCodes: ['hi', 'en'], format: 'mp4', title: 'The Batman', year: '2022', sourceType: 'Web-DL', codec: 'AVC', audioCodec: 'DD+', audioChannels: '5.1', releaseGroup: 'HDHub4u', filename: 'The.Batman.2022.1080p.WEB-DL.DD5.1.H.264-HDHub4u.mp4', folderName: 'The.Batman.2022.1080p.WEB-DL.DD5.1.H.264-HDHub4u', indexer: 'RARBG', seeders: 42, age: '2d', duration: 10_800_000, bitDepth: '8-bit', resolutionLabel: 'FHD', bandwidth: 9_600_000 },
     stream: { name: '🐦‍🔥 PhoeniX · 1080p · HDHub4u', title: 'The Batman · 2022 · WEB-DL · DD5.1 · 3.0 GB' },
     service: { id: 'realdebrid', cached: true },
     url: 'https://cdn.example/The.Batman.2022.1080p.WEB-DL.mp4', requestType: 'movie', requestId: 'tt1877830',
   },
   {
     label: '1440p QHD',
-    meta: { height: 1440, bytes: 7_032_530_944, folderSize: 7_032_530_944, sourceLabel: 'VidLink', serverName: '', countryCodes: ['en'], format: 'hls', title: 'Interstellar', year: '2014', sourceType: 'Web-DL', codec: 'x264', hdr: 'HDR', audioCodec: 'AAC', audioChannels: '5.1', filename: 'Interstellar.2014.1440p.WEB-DL.AAC.H.264-GROUP.mkv', folderName: 'Interstellar.2014.1440p.WEB-DL.AAC.H.264-GROUP', duration: 10_200_000 },
+    meta: { height: 1440, bytes: 7_032_530_944, folderSize: 7_032_530_944, sourceLabel: 'VidLink', serverName: '', countryCodes: ['en'], format: 'hls', title: 'Interstellar', year: '2014', sourceType: 'Web-DL', codec: 'x264', hdr: 'HDR', audioCodec: 'AAC', audioChannels: '5.1', filename: 'Interstellar.2014.1440p.WEB-DL.AAC.H.264-GROUP.mkv', folderName: 'Interstellar.2014.1440p.WEB-DL.AAC.H.264-GROUP', duration: 10_200_000, bitDepth: '10-bit', bandwidth: 12_000_000 },
     stream: { name: '🐦‍🔥 PhoeniX · 1440p · VidLink', title: 'Interstellar · 2014 · WEB-DL · 6.5 GB' },
     url: 'https://addon.example/proxy?url=https%3A%2F%2Fcdn.example%2Finter.m3u8', requestType: 'movie', requestId: 'tt0816692',
   },
   {
     label: 'HLS Anime',
-    meta: { height: 1080, bytes: 1_400_000_000, folderSize: 33_600_000_000, sourceLabel: 'HiAnime', serverName: 'MegaPlay', countryCodes: ['ja', 'en'], format: 'hls', title: 'Sousou no Frieren', sourceType: 'Web-DL', codec: 'HEVC', audioCodec: 'AAC', audioChannels: '2.0', filename: '[SubsPlease] Sousou.no.Frieren.S02E01.1080p.WEB-DL.AAC.HEVC-GROUP.mkv', folderName: '[SubsPlease] Sousou no Frieren (01-24) (1080p)', indexer: 'NyaaSi', seeders: 320, age: '6h', duration: 1_440_000 },
+    meta: { height: 1080, bytes: 1_400_000_000, folderSize: 33_600_000_000, sourceLabel: 'HiAnime', serverName: 'MegaPlay', countryCodes: ['ja', 'en'], format: 'hls', title: 'Sousou no Frieren', sourceType: 'Web-DL', codec: 'HEVC', audioCodec: 'AAC', audioChannels: '2.0', filename: '[SubsPlease] Sousou.no.Frieren.S02E01.1080p.WEB-DL.AAC.HEVC-GROUP.mkv', folderName: '[SubsPlease] Sousou no Frieren (01-24) (1080p)', indexer: 'NyaaSi', seeders: 320, age: '6h', duration: 1_440_000, bitDepth: '10-bit', subSource: 'MegaPlay', bandwidth: 8_200_000 },
     stream: { name: '🐦‍🔥 PhoeniX · 1080p · HiAnime · MegaPlay', title: 'Sousou no Frieren · S2E1 · Sub+Dub' },
     service: { id: 'realdebrid', cached: true },
     url: 'https://addon.example/proxy?url=https%3A%2F%2Fcdn.example%2Ffrieren.m3u8', requestType: 'series', requestId: 'tt209867:2:1',
@@ -2359,6 +2365,16 @@ function normalisePreviewSample(raw) {
   };
   // sanity: a sample with no display text at all would render empty cards
   if (!sample.stream.name && !sample.stream.title && !sample.meta.title) return null;
+  // Task 138: the bitrate input documents "blank derives it from size and
+  // duration" — actually implement that fallback so {stream.bitrate} /
+  // {stream.bitrateMbps} render from the size+duration the user typed
+  // instead of silently staying empty. Duration is engine ms (values < 1000
+  // mean minutes per normaliseDuration); an explicit bandwidth (HLS manifest
+  // fact) always wins. Nothing here touches real cards.
+  if (!sample.meta.bandwidth && sample.meta.bytes > 0 && sample.meta.duration > 0) {
+    const seconds = sample.meta.duration < 1000 ? sample.meta.duration * 60 : sample.meta.duration / 1000;
+    if (seconds > 0) sample.meta.bandwidth = Math.round((sample.meta.bytes * 8) / seconds);
+  }
   return sample;
 }
 
