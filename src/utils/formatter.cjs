@@ -507,10 +507,25 @@ function parseModifier(src, pos) {
   }
   for (const operator of PREFIX_OPERATORS_PARSE) {
     if (!src.startsWith(operator, pos)) continue;
+    // Task 142: AIOStreams check values may contain hyphens AND spaces
+    // ('WEB-DL', 'HC HD-Rip', 'DD+ Atmos') and whitespace may sit between
+    // the value and the [check] bracket ('=BluRay ["…"||""]'). The old
+    // ident-char scan stopped at the first non-[A-Za-z0-9_] char, so
+    // '=WEB-DL' parsed as 'WEB' and '=BluRay [' lost its check entirely →
+    // invalid_expression → the fail-open guard then discarded the WHOLE
+    // template (imported community formatters silently fell back to the
+    // built-in card text). Scan to the real boundary — '[' check opener,
+    // the '::' of a chained comparator, or the '}' expression end — then
+    // trim trailing whitespace. Identical results for every previously
+    // parsing template (their values never contained these chars).
     let p = pos + operator.length;
-    while (p < src.length && isIdentChar(src[p])) p += 1;
-    if (p === pos + operator.length) return undefined; // operator with no check value
-    return { source: src.slice(start, p), end: p };
+    let vStart = p;
+    while (vStart < src.length && /\s/.test(src[vStart])) vStart += 1;
+    let vEnd = vStart;
+    while (vEnd < src.length && src[vEnd] !== '[' && src[vEnd] !== '}' && !src.startsWith('::', vEnd)) vEnd += 1;
+    while (vEnd > vStart && /\s/.test(src[vEnd - 1])) vEnd -= 1;
+    if (vEnd === vStart) return undefined; // operator with no check value
+    return { source: src.slice(start, vEnd), end: vEnd };
   }
   {
     let p = pos;
@@ -586,9 +601,14 @@ function parseExpression(src, pos) {
     p = next.end;
   }
   let check;
-  const beforeCheck = skipWsBack(src, p);
-  if (src[beforeCheck] === '[') {
-    check = parseCheck(src, beforeCheck);
+  // Task 142: whitespace may sit between the operand and the [check]
+  // bracket ('=BluRay ["…"||""]' — AIOStreams community formatters style).
+  // The old code only found the bracket when it directly touched the
+  // operand (skipWsBack cannot cross the gap it backs into), so any
+  // spaced form degraded to invalid_expression.
+  const q = skipWs(src, p);
+  if (src[q] === '[') {
+    check = parseCheck(src, q);
     if (check) p = check.end;
   }
   p = skipWs(src, p);
