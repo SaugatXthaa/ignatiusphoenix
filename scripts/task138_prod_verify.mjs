@@ -26,7 +26,11 @@ t('Stream-tab new inputs present', js.includes('"Bit depth"') && js.includes('"S
 t('name textarea rows=8', /rows: 8, spellCheck: false, placeholder: "Enter a template for the stream name"/.test(js));
 t('description textarea rows=10', /rows: 10, spellCheck: false, placeholder: "Enter a template for the stream description"/.test(js));
 const html = await txt('/configure');
-t('configure.html references v=128 bundle', html.includes('configure.js?v=128'), html.match(/configure\.js\?v=\d+/)?.[0]);
+// Task 136: version-agnostic — assert the HTML references SOME versioned
+// bundle and that exact bundle serves (pinned numbers go stale every bump).
+const ref = html.match(/configure\.js\?v=(\d+)/)?.[1];
+const bundleOk = ref ? (await fetch(`${BASE}/public/configure.js?v=${ref}`)).ok : false;
+t(`configure.html references a serving versioned bundle (v=${ref})`, !!ref && bundleOk, html.match(/configure\.js\?v=\d+/)?.[0]);
 
 console.log('S2. editor samples render the new tokens (built-in samples path)');
 const ed = await j('/api/formatter-preview', {
