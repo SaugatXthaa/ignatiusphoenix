@@ -8,7 +8,11 @@
 // Now the configure page stamps every generated URL with a stable SYNC ID
 // (sync_id inside the embedded config JSON) and POSTs the current config to
 // the store under that id on every change. The addon resolves the effective
-// config as   STORE[sync_id]  >  embedded segment  >  query params —
+// config as   STORE[sync_id] REPLACES everything   — on a store hit the
+// snapshot IS the whole config (Task 133: version switches legitimately
+// DROP keys, so merging with the embedded segment or the player's echoed
+// query params would resurrect exactly the keys the switch removed).
+// On a store miss the embedded bootstrap applies over the query params —
 // the installed URL never changes, the behaviour does. If the store misses
 // (fresh boot, multi-instance re-route) the embedded bootstrap keeps the
 // install fully functional — sync degrades to the install-time snapshot

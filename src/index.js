@@ -146,9 +146,18 @@ function segmentConfigMiddleware(req, res, next) {
   rewrite();
   req.configSyncId = syncId;
   if (stored && typeof stored === 'object') {
-    // STORE WINS over the embedded bootstrap; embedded keys the store does
-    // not define survive (forward-compat when the page ships new keys).
-    req.rawConfig = { ...raw, ...stored };
+    // Task 133: the store snapshot IS the whole config — it REPLACES the
+    // embedded bootstrap and the query echo, it never merges with them.
+    // The page POSTs the complete configuration on every change, and a
+    // version switch legitimately DROPS keys (activating a 5-source
+    // version must turn the other 64 OFF). The old spread-merge kept every
+    // install-time key the snapshot did not redefine — so the segment's
+    // source_<every>=on keys survived a version switch and only the
+    // formatter (defined by both) appeared to sync. With replace, absent
+    // = off for whitelists and = unset for optional keys, which is exactly
+    // the saved version's semantics.
+    req.rawConfig = stored;
+    req.configSyncHit = true;
   } else {
     req.rawConfig = raw || {};
     req.configSyncMiss = true;
@@ -249,7 +258,15 @@ app.get('/stream/:type/:id.json', async (req, res) => {
   // query-only installs (no segment) behave exactly as before. The
   // normalized config rides ctx.addonConfig into the resolver; an empty
   // config is a no-op (legacy installs stay byte-identical).
-  const rawAddonConfig = { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
+  // Task 133: when the config-sync STORE resolved this install
+  // (req.configSyncHit), the store snapshot is the ENTIRE config — query
+  // params are ignored completely. The player echoes its install-time
+  // schema snapshot (source_<every>=on for all 69 checkboxes) on every
+  // request; letting any of that through would resurrect exactly the keys
+  // a version switch dropped (the "sources don't turn off" bug).
+  const rawAddonConfig = req.configSyncHit
+    ? { ...(req.rawConfig || {}) }
+    : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
   const normalizedAddonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
   ctx.addonConfig = normalizedAddonConfig;
 
@@ -266,7 +283,9 @@ app.get('/stream/:type/:id.json', async (req, res) => {
   // same-to-same UI's schema). The sources= param keeps precedence for
   // compatibility with installs made through the Task 94 page.
   let activeSources = sources;
-  const selRaw = String(req.query.sources || '').trim();
+  // Task 133: on a store hit the legacy sources= param is stale client echo
+  // too (the current schema never advertises it) — the snapshot decides.
+  const selRaw = req.configSyncHit ? "" : String(req.query.sources || "").trim();
   if (selRaw) {
     const wanted = new Set(selRaw.split(/[|,]/).map(x => x.trim()).filter(Boolean));
     const filtered = sources.filter(s => wanted.has(s.id));
