@@ -297,7 +297,51 @@ const DEFAULT_PREVIEW_INPUT = {
   regexMatched: "", regexScore: 25, maxRegexScore: 50, rankedRegexMatched: "",
   seMatched: "", seScore: 150, maxSeScore: 100, rseMatched: "",
   seadex: false, seadexBest: false,
+  // Task 143: docs track[] + {user.*} scenario surface. Compact CSV inputs
+  // parsed by parseTrackInput below; user lists ride listFromCsv. The audio
+  // set matches the official docs' ::each example output
+  // ("EN TrueHD 7.1 | EN DD 2.0 | FR DD+ 5.1"); user.languages mirrors the
+  // docs' ::in({user.languages}) example ("English").
+  audioTracks: "en:TrueHD:7.1:default, en:DD:2.0:commentary, fr:DD+:5.1:dub",
+  subtitleTracks: "en:SDH:hearingImpaired, en:Forced:forced, ja",
+  userLanguages: "English", userSubtitles: "", userResolutions: "",
+  userQualities: "", userVisualTags: "", userAudioTags: "Atmos",
+  userAudioChannels: "", userEncodes: "", userStreamTypes: "",
+  userReleaseGroups: "", userKeywords: "",
+  // Task 143: Release-tab scenario surface (docs Release + Season/Episode
+  // variables). date defaults to the docs' date-pattern example value.
+  site: "", country: "", date: "2023-07-04", episodeTitle: "", editions: "",
+  proper: false, repack: false, remastered: false, regraded: false,
+  uncensored: false, unrated: false, upscaled: false, hasChapters: false,
+  idMatched: false, seasonPack: false,
+  seasons: "", formattedSeasons: "", folderSeasons: "", formattedFolderSeasons: "",
+  episodes: "", formattedEpisodes: "", folderEpisodes: "", formattedFolderEpisodes: "",
+  seasonEpisode: "",
 };
+// Task 143: compact track inputs for the docs' track[] surface —
+//   audio "lang:tag:channels[:flags]"  flags: default|commentary|dub|original|visualImpaired
+//   subs  "lang[:title[:flags]]"       flags: forced|hearingImpaired|default|commentary
+// Entries are comma separated; flags are '+' joined. Values pass through as
+// typed (codes or names — matched case-insensitively, like the docs say).
+function parseTrackInput(value, kind) {
+  const flags = kind === "audio"
+    ? ["default", "commentary", "dub", "original", "visualImpaired"]
+    : ["forced", "hearingImpaired", "default", "commentary"];
+  return String(value || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 16).map((entry) => {
+    const parts = entry.split(":").map((p) => p.trim());
+    const t = {};
+    if (parts[0]) t.lang = parts[0];
+    if (kind === "audio") {
+      if (parts[1]) t.tag = parts[1];
+      if (parts[2]) t.channels = parts[2];
+      String(parts[3] || "").split("+").map((f) => f.trim()).filter(Boolean).forEach((f) => { if (flags.includes(f)) t[f] = true; });
+      return t.lang ? t : null;
+    }
+    if (parts[1]) t.title = parts[1];
+    String(parts[2] || "").split("+").map((f) => f.trim()).filter(Boolean).forEach((f) => { if (flags.includes(f)) t[f] = true; });
+    return t.lang || t.title ? t : null;
+  }).filter(Boolean);
+}
 const PREVIEW_SCENARIOS = [
   {
     id: "movie", label: "Movie",
@@ -425,6 +469,22 @@ const PREVIEW_TAB_FIELDS = {
     ["stream.seadex"], ["stream.seadexBest"], ["stream.rankedRegexMatched"],
     ["stream.rseMatched"],
   ],
+  // Task 143: docs track[] + user-list scenario tabs
+  tracks: [["stream.audioTracks"], ["stream.subtitleTracks"]],
+  release: [
+    ["stream.site"], ["stream.country"], ["stream.date"], ["stream.episodeTitle"],
+    ["stream.editions"], ["stream.proper"], ["stream.repack"], ["stream.remastered"],
+    ["stream.regraded"], ["stream.uncensored"], ["stream.unrated"], ["stream.upscaled"],
+    ["stream.hasChapters"], ["stream.idMatched"], ["stream.seasonPack"],
+    ["stream.seasons"], ["stream.formattedSeasons"], ["stream.folderSeasons"],
+    ["stream.formattedFolderSeasons"], ["stream.episodes"], ["stream.formattedEpisodes"],
+    ["stream.folderEpisodes"], ["stream.formattedFolderEpisodes"], ["stream.seasonEpisode"],
+  ],
+  user: [
+    ["user.languages"], ["user.subtitles"], ["user.resolutions"], ["user.qualities"],
+    ["user.visualTags"], ["user.audioTags"], ["user.audioChannels"], ["user.encodes"],
+    ["user.streamTypes"], ["user.releaseGroups"], ["user.keywords"],
+  ],
   metadata: null, // every metadata.* field, matched by prefix
 };
 function collectUsedFields(nameTemplate, descriptionTemplate) {
@@ -459,6 +519,8 @@ const numOrNull = (v) => {
   return Number.isFinite(n) ? n : null;
 };
 const listFromCsv = (v) => String(v || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 8);
+// Task 143: "1,2,5" → [1, 2, 5] for the docs' number[] fields
+const numbersFromCsv = (v) => listFromCsv(v).map((s) => Number(s)).filter((n) => Number.isFinite(n));
 const codesFromCsv = (v) => listFromCsv(v).filter((c) => /^[a-z][a-z-]{1,11}$/i.test(c)).map((c) => c.toLowerCase());
 // Wire shape for /api/formatter-preview — mirrors exactly what the resolver
 // passes into fieldsForStream for a real card. stream.name/title stay empty:
@@ -524,6 +586,26 @@ function buildScenarioSample(input, scenarioLabel) {
       rseMatched: listFromCsv(input.rseMatched),
       seadex: !!input.seadex,
       seadexBest: !!input.seadexBest,
+      // Task 143: track[] scenario values — structured here so the server
+      // normaliser's previewTrackList accepts them untouched.
+      audioTracks: parseTrackInput(input.audioTracks, "audio"),
+      subtitleTracks: parseTrackInput(input.subtitleTracks, "sub"),
+      // Task 143: Release / Season-Episode scenario values
+      site: input.site || "", country: input.country || "", date: input.date || "",
+      episodeTitle: input.episodeTitle || "", editions: listFromCsv(input.editions),
+      proper: !!input.proper, repack: !!input.repack, remastered: !!input.remastered,
+      regraded: !!input.regraded, uncensored: !!input.uncensored, unrated: !!input.unrated,
+      upscaled: !!input.upscaled, hasChapters: !!input.hasChapters,
+      idMatched: !!input.idMatched, seasonPack: !!input.seasonPack,
+      seasons: numbersFromCsv(input.seasons),
+      formattedSeasons: input.formattedSeasons || "",
+      folderSeasons: numbersFromCsv(input.folderSeasons),
+      formattedFolderSeasons: input.formattedFolderSeasons || "",
+      episodes: numbersFromCsv(input.episodes),
+      formattedEpisodes: input.formattedEpisodes || "",
+      folderEpisodes: numbersFromCsv(input.folderEpisodes),
+      formattedFolderEpisodes: input.formattedFolderEpisodes || "",
+      seasonEpisode: listFromCsv(input.seasonEpisode),
     },
     stream: { name: "", title: "" },
     url,
@@ -532,6 +614,22 @@ function buildScenarioSample(input, scenarioLabel) {
     addonName: input.addonName || "",
     service: input.serviceId && input.serviceId !== "none" ? { id: input.serviceId, cached: !!input.cached } : null,
     addon: { presetId: input.presetId || "", manifestUrl: input.manifestUrl || "" },
+    // Task 143: docs {user.*} lists — the configured-lists surface the
+    // reference templates compare against (::in({user.languages}),
+    // ::keep({user.audioTags}), ::where('lang={user.languages}')).
+    user: {
+      languages: listFromCsv(input.userLanguages),
+      subtitles: listFromCsv(input.userSubtitles),
+      resolutions: listFromCsv(input.userResolutions),
+      qualities: listFromCsv(input.userQualities),
+      visualTags: listFromCsv(input.userVisualTags),
+      audioTags: listFromCsv(input.userAudioTags),
+      audioChannels: listFromCsv(input.userAudioChannels),
+      encodes: listFromCsv(input.userEncodes),
+      streamTypes: listFromCsv(input.userStreamTypes),
+      releaseGroups: listFromCsv(input.userReleaseGroups),
+      keywords: listFromCsv(input.userKeywords),
+    },
     metadata: {
       type: meta.type || "",
       isAnime: !!meta.isAnime,
@@ -1488,7 +1586,8 @@ function App() {
   // Tabs that survive the "Used only" filter (all of them when it is off).
   const visiblePreviewTabs = [
     ["source", "Source"], ["stream", "Stream"], ["parsed", "Parsed File"],
-    ["scoring", "Scoring"], ["metadata", "Metadata"],
+    ["scoring", "Scoring"], ["tracks", "Tracks"], ["release", "Release"],
+    ["user", "User lists"], ["metadata", "Metadata"],
   ].filter(([tabId]) => !onlyUsed || tabHasUsedField(tabId, usedFields));
   // keep the active field tab valid when the filter hides it (reference parity)
   useEffect(() => {
@@ -2328,7 +2427,7 @@ function App() {
                     h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 10, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
                   ),
                   h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
-                    "Type {debug.jsonf} to see all available variables. Template syntax: {stream.resolution}, {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::, optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format."),
+                    "Type {debug.jsonf} to see all available variables. Template syntax: {stream.resolution}, {config.addonName}, {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format."),
                   formatterPreview != null && typeof formatterPreview === "object" && formatterPreview.ok && Array.isArray(formatterPreview.samples)
                     ? h("div", { className: "formatter-preview" },
                         formatterPreset === "default"
@@ -2476,6 +2575,51 @@ function App() {
                       scenarioSwitch("", "seadexBest", "SeaDex best", "{stream.seadexBest}", !previewInput.seadex),
                       scenarioInput("", "rankedRegexMatched", "Ranked regexes matched", "Comma separated — {stream.rankedRegexMatched}"),
                       scenarioInput("", "rseMatched", "Ranked expressions matched", "Comma separated — {stream.rseMatched}"),
+                    ]
+                    : previewFieldTab === "tracks" ? [
+                      scenarioInput("", "audioTracks", "Audio tracks", "lang:tag:channels:flags — flags: default/commentary/dub/original/visualImpaired — {stream.audioTracks}"),
+                      scenarioInput("", "subtitleTracks", "Subtitle tracks", "lang:title:flags — flags: forced/hearingImpaired/default/commentary — {stream.subtitleTracks}"),
+                      h("p", { key: "tracknote", style: { gridColumn: "1 / -1", margin: "0", color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } },
+                        "Track lists power ::where / ::pluck / ::each — e.g. {stream.subtitleTracks::where('forced')::pluck('lang')::languageEmoji::join(' ')} or {stream.audioTracks::each(\"{track.lang::languageCode} {track.tag} {track.channels}\")::join(' | ')}"),
+                    ]
+                    : previewFieldTab === "release" ? [
+                      scenarioInput("", "site", "Site", "www.UIndex.org — {stream.site}"),
+                      scenarioInput("", "country", "Country tag", "UK, US — {stream.country}"),
+                      scenarioInput("", "date", "Date", "YYYY-MM-DD — {stream.date::date('%B %o, %Y')}"),
+                      scenarioInput("", "episodeTitle", "Episode title", "Parsed from the release name — {stream.episodeTitle}"),
+                      scenarioInput("", "editions", "Editions", "Director's Cut, Extended — {stream.editions}"),
+                      scenarioSwitch("", "proper", "Proper", "{stream.proper}"),
+                      scenarioSwitch("", "repack", "Repack", "{stream.repack}"),
+                      scenarioSwitch("", "remastered", "Remastered", "{stream.remastered}"),
+                      scenarioSwitch("", "regraded", "Regraded", "{stream.regraded}"),
+                      scenarioSwitch("", "uncensored", "Uncensored", "{stream.uncensored}"),
+                      scenarioSwitch("", "unrated", "Unrated", "{stream.unrated}"),
+                      scenarioSwitch("", "upscaled", "Upscaled", "{stream.upscaled}"),
+                      scenarioSwitch("", "hasChapters", "Has chapters", "{stream.hasChapters}"),
+                      scenarioSwitch("", "idMatched", "ID matched", "{stream.idMatched}"),
+                      scenarioSwitch("", "seasonPack", "Season pack", "{stream.seasonPack}"),
+                      scenarioInput("", "seasons", "Seasons", "1,2 — {stream.seasons}"),
+                      scenarioInput("", "formattedSeasons", "Formatted seasons", "S01-05 — {stream.formattedSeasons}"),
+                      scenarioInput("", "folderSeasons", "Folder seasons", "{stream.folderSeasons}"),
+                      scenarioInput("", "formattedFolderSeasons", "Formatted folder seasons", "{stream.formattedFolderSeasons}"),
+                      scenarioInput("", "episodes", "Episodes", "1,2,3 — {stream.episodes}"),
+                      scenarioInput("", "formattedEpisodes", "Formatted episodes", "E01-05 — {stream.formattedEpisodes}"),
+                      scenarioInput("", "folderEpisodes", "Folder episodes", "{stream.folderEpisodes}"),
+                      scenarioInput("", "formattedFolderEpisodes", "Formatted folder episodes", "{stream.formattedFolderEpisodes}"),
+                      scenarioInput("", "seasonEpisode", "Season/episode strings", "S01,E05 — {stream.seasonEpisode}"),
+                    ]
+                    : previewFieldTab === "user" ? [
+                      scenarioInput("", "userLanguages", "Languages", "Comma separated — {user.languages} — mixes with ::in({user.languages}) / ::where('lang={user.languages}')"),
+                      scenarioInput("", "userSubtitles", "Subtitles", "Falls back to Languages when unset — {user.subtitles}"),
+                      scenarioInput("", "userResolutions", "Resolutions", "{user.resolutions}"),
+                      scenarioInput("", "userQualities", "Qualities", "{user.qualities}"),
+                      scenarioInput("", "userVisualTags", "Visual tags", "Pairs with ::keep / ::remove — {user.visualTags}"),
+                      scenarioInput("", "userAudioTags", "Audio tags", "{stream.audioTags::keep({user.audioTags})} — {user.audioTags}"),
+                      scenarioInput("", "userAudioChannels", "Audio channels", "{user.audioChannels}"),
+                      scenarioInput("", "userEncodes", "Encodes", "{user.encodes}"),
+                      scenarioInput("", "userStreamTypes", "Stream types", "{user.streamTypes}"),
+                      scenarioInput("", "userReleaseGroups", "Release groups", "{user.releaseGroups}"),
+                      scenarioInput("", "userKeywords", "Keywords", "{user.keywords}"),
                     ]
                     : [
                       scenarioSelect("metadata", "type", "Type", [["movie", "Movie"], ["series", "Series"]]),

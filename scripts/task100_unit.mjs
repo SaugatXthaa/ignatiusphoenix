@@ -78,7 +78,7 @@ ok('remove', eq(renderTemplate("{stream.visualTags::remove('DV')::join(',')}", V
 ok('replace on array', eq(renderTemplate("{stream.visualTags::replace('HDR10+','HDR')::unique::join(' | ')}", V({ visualTags: ['HDR10+', 'DV', 'HDR'] })), 'HDR | DV'));
 ok('languageEmoji', eq(renderTemplate('{stream.languages::languageEmoji::join("")}', V({ languages: ['Japanese', 'English'] })), '🇯🇵🇺🇸'));
 ok('languageCode', eq(renderTemplate('{stream.languages::languageCode::join(",")}', V({ languages: ['Japanese', 'English'] })), 'JA,EN'));
-ok('smallcaps on string (arrays reject smallcaps → error → renderTemplate empty)', eq(renderTemplate('{stream.languageCodes::smallcaps}', V({ languageCodes: ['JA'] })), '') && eq(renderTemplate('{stream.languageCodes::first::smallcaps}', V({ languageCodes: ['JA', 'EN'] })), 'ᴊᴀ'));
+ok('smallcaps on array renders the docs inline marker; ::first::smallcaps small-caps (Task 143: errors are inline, real cards fail-open via the UNRENDERED_TOKEN guard)', eq(renderTemplate('{stream.languageCodes::smallcaps}', V({ languageCodes: ['JA'] })), '{unknown_array_modifier(smallcaps)}') && eq(renderTemplate('{stream.languageCodes::first::smallcaps}', V({ languageCodes: ['JA', 'EN'] })), 'ᴊᴀ'));
 
 console.log('── conditionals ──');
 ok('exists true/false', eq(renderTemplate('{stream.quality::exists["Q"||"N"]}', V({ quality: 'BluRay' })), 'Q') && eq(renderTemplate('{stream.quality::exists["Q"||"N"]}', V({ quality: null })), 'N'));

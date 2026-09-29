@@ -25,11 +25,20 @@
 //   {source.name}                              → the provider source that
 //                                                returned the stream
 //                                                ("4KHDHub", "Videasy", …)
-//   {config.addonName}                         → REMOVED (Task 125) — use
-//                                                {addon.name}; legacy templates
-//                                                carrying it fail open to the
-//                                                native card
+//   {config.addonName}                         → the addon instance's display
+//                                                name (official docs; Task 143
+//                                                re-added it as an alias of
+//                                                {addon.name} — Task 125 had
+//                                                removed OUR old config section
+//                                                whose shape no longer exists)
 //   {metadata.*} {user.*} {service.*}          → request/config/service data
+//
+// TRACK LISTS (Task 143): {stream.audioTracks} / {stream.subtitleTracks}
+//   materialise as track[] — narrow with ::where, take fields with ::pluck,
+//   or render each item with ::each ({track.*} inside). Docs examples:
+//   {stream.subtitleTracks::where('forced')::pluck('lang')::languageEmoji}
+//   {stream.audioTracks::each("{track.lang::languageCode} {track.tag}
+//   {track.channels}")::join(' | ')}
 //
 // COMPARATORS (return booleans; chainable with and/or/xor):
 //   exists, istrue, isfalse, in('a','b'), =X, >X, >=X, <X, <=X,
@@ -95,9 +104,11 @@ const INVISIBLE_CHARS = /[\u200b\u200c\u200e\u200f\u202a-\u202e\u2060-\u206f\ufe
 // legit emoji sequences (the 🐦‍🔥 brand glyph in the Default preset and native
 // buildName needs it; stripping it degraded cards to two loose emojis 🐦🔥).
 function tidyRenderedText(out) {
-  if (!out || out.indexOf('\n') === -1) {
-    return typeof out === 'string' ? out.replace(INVISIBLE_CHARS, '').replace(/\u00a0/g, ' ') : out;
-  }
+  if (!out) return out;
+  // Task 143: single-line outputs go through the same per-line pass as
+  // multi-line ones — the docs' optional-group example "{?📅 {stream.age} ?}"
+  // renders "📅 30d" with NO trailing space (the group's inner tail gap dies
+  // with the line-trim; single-line renders kept it before).
   return String(out)
     .replace(INVISIBLE_CHARS, '')
     .replace(/\u00a0/g, ' ')
@@ -157,6 +168,12 @@ const FIELD_REGISTRY = {
   ],
   service: ['id', 'shortName', 'name', 'cached'],
   addon: ['name', 'presetId', 'manifestUrl'],
+  // Task 143 (official docs): {config.addonName} — "The name of the
+  // AIOStreams instance (Branding → Addon name; ADDON_NAME)". Same value
+  // as {addon.name}; community templates carry it, and until now they
+  // fail-opened to the built-in card. (Task 125 removed OUR old config
+  // section; the docs-documented shape is the addon display name.)
+  config: ['addonName'],
   // Task 125 (USER CONTRACT, memory.md §30): the provider source that
   // returned the stream, as its own easy-to-use section.
   source: ['name'],
@@ -713,6 +730,28 @@ const isPresent = (value) => {
 const isObjectList = (value) => Array.isArray(value) && typeof value[0] === 'object' && value[0] !== null;
 const isReplaceable = (value) => typeof value === 'string' || (Array.isArray(value) && !isObjectList(value));
 
+// Task 143: track-list materialisation ({stream.audioTracks} /
+// {stream.subtitleTracks} — docs type track[]). Only the registry fields are
+// kept (a real meta.subtitles item carries a URL — never leaks), strings are
+// capped, booleans strict. null when nothing usable → renders absent.
+const TRACK_STRING_FIELDS = ['lang', 'title', 'codec', 'tag', 'channels'];
+const TRACK_BOOL_FIELDS = ['default', 'forced', 'hearingImpaired', 'commentary', 'dub', 'original', 'visualImpaired'];
+function pvTrack(t) {
+  if (!t || typeof t !== 'object' || Array.isArray(t)) return null;
+  const out = {};
+  for (const f of TRACK_STRING_FIELDS) {
+    const s = typeof t[f] === 'string' ? t[f].trim().slice(0, 80) : '';
+    if (s) out[f] = s;
+  }
+  for (const f of TRACK_BOOL_FIELDS) if (t[f] === true) out[f] = true;
+  return Object.keys(out).length ? out : null;
+}
+function pvTrackList(v, max = 16) {
+  if (!Array.isArray(v)) return null;
+  const items = v.slice(0, max).map(pvTrack).filter(Boolean);
+  return items.length ? items : null;
+}
+
 // replaceAll bounded by MAX_RENDER_LENGTH (a modifier can multiply its input)
 function boundedReplaceAll(value, search, replacement) {
   if (!search) return value;
@@ -1215,9 +1254,22 @@ function resolveOperand(operand, values, ctx) {
     }
     // a modifier on an absent value renders nothing
     if (input === null || input === undefined) return { result: '', present };
-    throw new EngineError(`{unknown_${Array.isArray(input) ? 'array' : typeof input}_modifier(${source})}`);
+    // Task 143: docs-exact inline errors — "Applying one to the wrong type is
+    // an error and is shown inline, e.g. {stream.filename::bytes} renders
+    // {unknown_string_modifier(bytes)}." The marker becomes the operand's
+    // value and the REST of the template keeps rendering around it. Real
+    // cards are still protected: the marker matches the UNRENDERED_TOKEN
+    // fail-open guard, so broken templates never ship to Stremio.
+    const marker = `{unknown_${Array.isArray(input) ? 'array' : typeof input}_modifier(${source})}`;
+    return { result: marker, present, error: marker };
   }
-  if (isObjectList(result)) throw new EngineError(`{unrenderable_list(${section}.${property})}`);
+  if (isObjectList(result)) {
+    // docs: "A track list can't be printed directly: narrow it with ::where,
+    // then … ::pluck, or render each track with ::each" — the direct print is
+    // an inline error, not an abort.
+    const marker = `{unrenderable_list(${section}.${property})}`;
+    return { result: marker, present, error: marker };
+  }
   return { result, present };
 }
 
@@ -1288,7 +1340,10 @@ function renderExpression(node, values, depth, ctx, inEach) {
       : '';
   }
   if (resolved.result !== true && resolved.result !== false) {
-    throw new EngineError(`{cannot_coerce_boolean_for_check_from(${resolved.result})}`);
+    // Task 143: inline error (docs behaviour) — a non-boolean operand under a
+    // [check] renders its marker in place; the fail-open guard catches it on
+    // real cards.
+    return `{cannot_coerce_boolean_for_check_from(${resolved.result})}`;
   }
   const branchText = resolved.result ? node.check.yes : node.check.no;
   return renderNodes(parseTemplate(branchText), values, depth + 1, ctx, inEach);
@@ -1406,6 +1461,13 @@ const pvList = (v, itemCap = 120, maxItems = 8) => {
   const items = [...new Set(v
     .map((x) => (typeof x === 'string' ? x.trim().slice(0, itemCap) : ''))
     .filter(Boolean))];
+  return items.length ? items.slice(0, maxItems) : null;
+};
+// Task 143: number[] scenario fields ({stream.seasons} / {stream.episodes} /
+// {stream.folderSeasons} / {stream.folderEpisodes} — docs type number[])
+const pvNumList = (v, maxItems = 16) => {
+  if (!Array.isArray(v)) return null;
+  const items = v.map((x) => Number(x)).filter((n) => Number.isFinite(n)).map((n) => Math.floor(n));
   return items.length ? items.slice(0, maxItems) : null;
 };
 // '10d'/'12h'/'30m'/'2y' → hours (mirrors the reference preview's age input)
@@ -1775,6 +1837,50 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     if (Number.isFinite(e)) metadataEpisode = e;
   }
 
+  // Task 143: docs u* contract — "languages filtered to those you have
+  // configured (preferred, required, or included but not excluded)". The
+  // preview scenario supplies the configured lists (extras.user); real cards
+  // have no language configuration, so the lists pass through unfiltered.
+  const uIn = extras.user && typeof extras.user === 'object' ? extras.user : null;
+  const uList = (key) => {
+    const v = uIn?.[key];
+    return Array.isArray(v) && v.length ? v.map((i) => String(i).slice(0, 80)) : null;
+  };
+  const userLanguagesList = uList('languages');
+  // docs: "{user.subtitles} — Configured subtitles, falling back to languages
+  // when unset"
+  const userSubtitlesList = uList('subtitles') ?? userLanguagesList;
+  // Task 143: the u* filter matches across the docs' accepted shapes — a
+  // user list may hold NAMES ('English') or ISO codes ('en'); stream lists
+  // hold names / codes / emojis. Everything resolves to a base code before
+  // comparing (English→en, EN→en, 🇺🇸→en).
+  const emojiToCode = (v) => {
+    for (const [code, [, emoji]] of Object.entries(LANGUAGE_MAP)) if (emoji === v) return code;
+    return null;
+  };
+  const langCodeOf = (value) => {
+    const s = String(value ?? '').trim();
+    if (!s) return null;
+    const asEmoji = emojiToCode(s);
+    if (asEmoji) return normaliseLangCode(asEmoji);
+    return normaliseLangCode(languageCode(s));
+  };
+  const userLangCodeSet = new Set((userLanguagesList ?? []).map(langCodeOf).filter(Boolean));
+  const userSubCodeSet = new Set((userSubtitlesList ?? []).map(langCodeOf).filter(Boolean));
+  const filterByUserLang = (list, set) => {
+    if (!set || !set.size) return list;
+    return list.filter((x) => set.has(langCodeOf(x)));
+  };
+  const uLangNames = filterByUserLang(langNames, userLangCodeSet);
+  const uLangCodes = filterByUserLang(langCodes, userLangCodeSet);
+  const uLangEmojis = filterByUserLang(langEmojis, userLangCodeSet);
+  // small-caps variants are 1:1 maps of the code lists — derive from the
+  // FILTERED codes (a small-caps string can't round-trip langCodeOf)
+  const uSmallLangCodes = uLangCodes.map((c) => makeSmall(c));
+  const uSubNames = filterByUserLang(subNames, userSubCodeSet);
+  const uSubCodes = filterByUserLang(subCodes, userSubCodeSet);
+  const uSubEmojis = filterByUserLang(subEmojis, userSubCodeSet);
+
   const streamSection = {
     ...sectionDefaults('stream'),
     // scenario overrides first: explicit filename/folderName input beats URL
@@ -1804,23 +1910,68 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     languageCodes: langCodes.length ? langCodes : null,
     languageEmojis: langEmojis.length ? langEmojis : null,
     smallLanguageCodes: smallLangCodes.length ? smallLangCodes : null,
-    uLanguages: langNames.length ? langNames : null,
-    uLanguageCodes: langCodes.length ? langCodes : null,
-    uLanguageEmojis: langEmojis.length ? langEmojis : null,
-    uSmallLanguageCodes: smallLangCodes.length ? smallLangCodes : null,
+    uLanguages: uLangNames.length ? uLangNames : null,
+    uLanguageCodes: uLangCodes.length ? uLangCodes : null,
+    uLanguageEmojis: uLangEmojis.length ? uLangEmojis : null,
+    uSmallLanguageCodes: uSmallLangCodes.length ? uSmallLangCodes : null,
     subtitles: subNames.length ? subNames : null,
     subtitleCodes: subCodes.length ? subCodes : null,
     subtitleEmojis: subEmojis.length ? subEmojis : null,
     smallSubtitleCodes: subCodes.length ? subCodes.map((c) => makeSmall(c)) : null,
-    uSubtitles: subNames.length ? subNames : null,
-    uSubtitleCodes: subCodes.length ? subCodes : null,
-    uSubtitleEmojis: subEmojis.length ? subEmojis : null,
-    uSmallSubtitleCodes: subCodes.length ? subCodes.map((c) => makeSmall(c)) : null,
+    uSubtitles: uSubNames.length ? uSubNames : null,
+    uSubtitleCodes: uSubCodes.length ? uSubCodes : null,
+    uSubtitleEmojis: uSubEmojis.length ? uSubEmojis : null,
+    uSmallSubtitleCodes: uSubCodes.length ? uSubCodes.map((c) => makeSmall(c)) : null,
     visualTags: visualTags && visualTags.length ? visualTags : null,
     audioTags: audioTags && audioTags.length ? audioTags : null,
     audioChannels: audioChannels && audioChannels.length ? audioChannels : null,
+    // Task 143: track[] fields — the docs' ::where/::pluck/::each surface.
+    // audioTracks arrives only from the preview scenario (no real probing
+    // yet); subtitleTracks prefers a rich scenario list and falls back to
+    // the lang-only list built from meta.subtitles (real + preview).
+    audioTracks: pvTrackList(meta?.audioTracks),
+    subtitleTracks: pvTrackList(meta?.subtitleTracks)
+      ?? (subTracks.length
+        ? subTracks.slice(0, 16).map((t) => {
+            const lang = String(t?.lang || '').trim().slice(0, 80);
+            return lang ? { lang } : null;
+          }).filter(Boolean)
+        : null),
     releaseGroup: meta?.releaseGroup ? String(meta.releaseGroup) : null,
     network: meta?.streamingPlatform ? String(meta.streamingPlatform) : null,
+    // Task 143: remaining docs Release / Season-Episode fields materialise
+    // from meta (scenario surface; real meta simply never carries them, so
+    // real cards keep rendering these absent — unchanged).
+    // BOOLEANS STAY ABSENT WHEN UNKNOWN (pvBool without ?? false): the docs'
+    // 3-branch form {field["yes"||"no"||""]} only makes sense when "unknown"
+    // is distinguishable from false — the authentic tamtaro community
+    // template depends on it ({stream.seasonPack["❖ "||"◈ "||""]} must render
+    // NOTHING for regular movies, not the ◈ glyph).
+    site: pvStr(meta?.site, 120),
+    country: pvStr(meta?.country, 40),
+    date: pvStr(meta?.date, 32),
+    episodeTitle: pvStr(meta?.episodeTitle, 200),
+    editions: pvList(meta?.editions, 80),
+    edition: pvStr(meta?.edition, 80),
+    remastered: pvBool(meta?.remastered),
+    regraded: pvBool(meta?.regraded),
+    repack: pvBool(meta?.repack),
+    proper: pvBool(meta?.proper),
+    uncensored: pvBool(meta?.uncensored),
+    unrated: pvBool(meta?.unrated),
+    upscaled: pvBool(meta?.upscaled),
+    hasChapters: pvBool(meta?.hasChapters),
+    idMatched: pvBool(meta?.idMatched),
+    seasonPack: pvBool(meta?.seasonPack),
+    seasons: pvNumList(meta?.seasons),
+    formattedSeasons: pvStr(meta?.formattedSeasons, 40),
+    folderSeasons: pvNumList(meta?.folderSeasons),
+    formattedFolderSeasons: pvStr(meta?.formattedFolderSeasons, 40),
+    episodes: pvNumList(meta?.episodes),
+    formattedEpisodes: pvStr(meta?.formattedEpisodes, 40),
+    folderEpisodes: pvNumList(meta?.folderEpisodes),
+    formattedFolderEpisodes: pvStr(meta?.formattedFolderEpisodes, 40),
+    seasonEpisode: pvList(meta?.seasonEpisode, 12, 8),
     // Task 118: {stream.title} is the CLEAN content title — release/page
     // titles that look like "Name.Year.2160p.DV.HEVC…" / "Name (4KHDHub
     // 2160p) [12.4GB]" / "[MoviesDrive …]Name… — file" are parsed down to
@@ -1935,7 +2086,32 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
       malId: mo?.malId != null ? pvInt(mo.malId) : null,
       hasSeaDex: pvBool(mo?.hasSeaDex) ?? false,
     },
-    user: { ...sectionDefaults('user'), resolutions: userRes },
+    // Task 143: {user.*} lists. Real cards only ever had resolutions (the
+    // quality whitelist); the docs' remaining lists (languages, subtitles,
+    // visualTags, …) are preview-scenario input via extras.user so templates
+    // using ::in({user.languages}) / ::keep({user.audioTags}) /
+    // ::where('lang={user.languages}') can be exercised. Docs contract:
+    // "{user.subtitles} — Configured subtitles, falling back to languages
+    // when unset". Scenario lists override; empty scenario lists lose.
+    user: {
+      ...sectionDefaults('user'),
+      resolutions: (uIn && uList('resolutions')) || userRes,
+      languages: userLanguagesList,
+      subtitles: userSubtitlesList,
+      qualities: uList('qualities'),
+      visualTags: uList('visualTags'),
+      audioTags: uList('audioTags'),
+      audioChannels: uList('audioChannels'),
+      encodes: uList('encodes'),
+      streamTypes: uList('streamTypes'),
+      releaseGroups: uList('releaseGroups'),
+      keywords: uList('keywords'),
+    },
+    config: {
+      ...sectionDefaults('config'),
+      // docs: "The name of the AIOStreams instance (Branding → Addon name)"
+      addonName: addonLabel,
+    },
     debug: {
       json: JSON.stringify(streamSection).slice(0, 2000),
       jsonf: JSON.stringify(streamSection, null, 2).slice(0, 2000),
@@ -1959,13 +2135,20 @@ function humanSize(n) {
 // (fail-open, same contract as before; junk can never reach a card).
 const UNRENDERED_TOKEN = /\{(?:stream|addon|source|service|metadata|user|config|debug|tools)\.|invalid_expression|unknown_variableType|unknown_propertyName|unknown_(?:string|number|array|boolean|object)_modifier|cannot_coerce_boolean|unrenderable_list|unable_to_compare/;
 
-function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonName, config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata }) {
+function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonName, config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata, user, inlineErrors }) {
+  // Task 143: docs-exact preview mode. Official behaviour: "Applying one to
+  // the wrong type is an error and is shown inline, e.g. {stream.filename::bytes}
+  // renders {unknown_string_modifier(bytes)}." Real cards keep the fail-open
+  // contract (a broken template ships the card's ORIGINAL text — junk never
+  // reaches Stremio); the editor's preview surfaces the marker INLINE so the
+  // user can see exactly which token broke instead of silently getting the
+  // built-in card.
   const build = (tpl, fallback) => {
     if (!tpl || !String(tpl).trim()) return tidyRenderedText(fallback);
     try {
-      const values = fieldsForStream(meta, stream, addonName, { config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata });
+      const values = fieldsForStream(meta, stream, addonName, { config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata, user });
       const raw = capRender(renderParsed(parseTemplate(String(tpl)), values));
-      if (UNRENDERED_TOKEN.test(raw)) {
+      if (UNRENDERED_TOKEN.test(raw) && !inlineErrors) {
         if (process.env.FORMATTER_DEBUG) console.error('[formatter] unrendered token → fallback:', JSON.stringify(raw.slice(0, 120)));
         return tidyRenderedText(fallback);
       }
@@ -1974,11 +2157,22 @@ function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonNa
       // line is not blank, so intentional blank lines survive.
       const out = applyTools(tidyRenderedText(raw));
       if (!out.trim()) {
-        if (process.env.FORMATTER_DEBUG) console.error('[formatter] rendered empty → fallback');
-        return tidyRenderedText(fallback);
+        // Task 143: the preview shows the TRUTH — a template whose branches
+        // legitimately render empty ("...||\"\"") displays empty, exactly like
+        // the docs. Only real cards fall back to the native text so a stream
+        // never ships with a blank card.
+        if (!inlineErrors) {
+          if (process.env.FORMATTER_DEBUG) console.error('[formatter] rendered empty → fallback');
+          return tidyRenderedText(fallback);
+        }
+        return '';
       }
       return out;
     } catch (e) {
+      if (inlineErrors && e instanceof EngineError && /^\{[a-z_]+\(/.test(String(e.message))) {
+        // docs: the error marker itself is the rendered output
+        return String(e.message);
+      }
       if (process.env.FORMATTER_DEBUG) console.error('[formatter] render threw → fallback:', e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e);
       return tidyRenderedText(fallback);
     }

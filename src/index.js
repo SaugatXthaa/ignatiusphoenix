@@ -2235,6 +2235,44 @@ function previewList(value, itemCap = 120, maxItems = 8) {
     .filter(Boolean)
     .slice(0, maxItems);
 }
+// Task 143: track[] scenario validation ({stream.audioTracks} /
+// {stream.subtitleTracks}) — same shape the engine's pvTrack keeps: registry
+// string fields capped, flag booleans strict, junk items dropped.
+const PREVIEW_TRACK_STRING_FIELDS = ['lang', 'title', 'codec', 'tag', 'channels'];
+const PREVIEW_TRACK_BOOL_FIELDS = ['default', 'forced', 'hearingImpaired', 'commentary', 'dub', 'original', 'visualImpaired'];
+function previewTrackList(value, maxItems = 16) {
+  if (!Array.isArray(value)) return undefined;
+  const items = [];
+  for (const raw of value.slice(0, maxItems)) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const t = {};
+    for (const f of PREVIEW_TRACK_STRING_FIELDS) {
+      const s = previewString(raw[f], 80);
+      if (s) t[f] = s;
+    }
+    for (const f of PREVIEW_TRACK_BOOL_FIELDS) if (raw[f] === true) t[f] = true;
+    if (Object.keys(t).length) items.push(t);
+  }
+  return items.length ? items : undefined;
+}
+// Task 143: {user.*} scenario lists — the docs' configured-list surface
+// ("each the union of its preferred, required and included values").
+function previewUserLists(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const keys = ['languages', 'subtitles', 'resolutions', 'qualities', 'visualTags', 'audioTags', 'audioChannels', 'encodes', 'streamTypes', 'releaseGroups', 'keywords'];
+  const out = {};
+  for (const key of keys) {
+    const list = previewList(value[key], 80, 16);
+    if (list.length) out[key] = list;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+// Task 143: number[] scenario fields ({stream.seasons}/{stream.episodes}/…)
+function previewNumberList(value, maxItems = 16) {
+  if (!Array.isArray(value)) return undefined;
+  const items = value.map((v) => Number(v)).filter((n) => Number.isFinite(n)).map((n) => Math.floor(n));
+  return items.length ? items.slice(0, maxItems) : undefined;
+}
 // Preview display tidy — template groups whose fields are absent collapse to
 // empty strings but leave their surrounding newlines behind, so cards could
 // open with 2-3 BLANK lines (the "just gaps" look) or carry trailing blanks.
@@ -2312,11 +2350,42 @@ function normalisePreviewSample(raw) {
     maxSeScore: Math.floor(Number(metaIn.maxSeScore) || 0),
     seadex: previewBool(metaIn.seadex),
     seadexBest: previewBool(metaIn.seadexBest),
+    // Task 143: track[] scenario surface — the docs' ::where/::pluck/::each
+    // examples need probed-shape tracks; nothing here touches real cards.
+    audioTracks: previewTrackList(metaIn.audioTracks),
+    subtitleTracks: previewTrackList(metaIn.subtitleTracks),
+    // Task 143: docs Release / Season-Episode scenario surface
+    site: previewString(metaIn.site, 120),
+    country: previewString(metaIn.country, 40),
+    date: previewString(metaIn.date, 32),
+    episodeTitle: previewString(metaIn.episodeTitle, 200),
+    editions: previewList(metaIn.editions, 80),
+    edition: previewString(metaIn.edition, 80),
+    remastered: previewBool(metaIn.remastered),
+    regraded: previewBool(metaIn.regraded),
+    repack: previewBool(metaIn.repack),
+    proper: previewBool(metaIn.proper),
+    uncensored: previewBool(metaIn.uncensored),
+    unrated: previewBool(metaIn.unrated),
+    upscaled: previewBool(metaIn.upscaled),
+    hasChapters: previewBool(metaIn.hasChapters),
+    idMatched: previewBool(metaIn.idMatched),
+    seasonPack: previewBool(metaIn.seasonPack),
+    seasons: previewNumberList(metaIn.seasons),
+    formattedSeasons: previewString(metaIn.formattedSeasons, 40),
+    folderSeasons: previewNumberList(metaIn.folderSeasons),
+    formattedFolderSeasons: previewString(metaIn.formattedFolderSeasons, 40),
+    episodes: previewNumberList(metaIn.episodes),
+    formattedEpisodes: previewString(metaIn.formattedEpisodes, 40),
+    folderEpisodes: previewNumberList(metaIn.folderEpisodes),
+    formattedFolderEpisodes: previewString(metaIn.formattedFolderEpisodes, 40),
+    seasonEpisode: previewList(metaIn.seasonEpisode, 12),
   };
   const streamIn = typeof raw.stream === 'object' && raw.stream ? raw.stream : {};
   const svcIn = typeof raw.service === 'object' && raw.service ? raw.service : null;
   const addonIn = typeof raw.addon === 'object' && raw.addon ? raw.addon : {};
   const mdIn = typeof raw.metadata === 'object' && raw.metadata ? raw.metadata : {};
+  const userIn = previewUserLists(raw.user);
   const sample = {
     label,
     meta,
@@ -2335,6 +2404,8 @@ function normalisePreviewSample(raw) {
       presetId: previewString(addonIn.presetId, 120),
       manifestUrl: previewString(addonIn.manifestUrl, 2000),
     },
+    // Task 143: docs user lists ride the scenario sample
+    user: userIn || null,
     metadata: {
       type: mdIn.type === 'series' ? 'series' : mdIn.type === 'movie' ? 'movie' : '',
       isAnime: previewBool(mdIn.isAnime),
@@ -2523,6 +2594,11 @@ app.post('/api/formatter-preview', (req, res) => {
         service: sample.service,
         addon: sample.addon,
         metadata: sample.metadata,
+        user: sample.user,
+        // Task 143: docs behaviour — engine error markers render INLINE in
+        // the preview so the user can see exactly which token broke, instead
+        // of the card silently falling back to the built-in format.
+        inlineErrors: true,
       });
       return { label: sample.label, name: tidyPreviewText(formatted.name), description: tidyPreviewText(formatted.description), error: null };
     } catch (e) {

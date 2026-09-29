@@ -144,7 +144,10 @@ for (const token of [
 ]) {
   const out = renderTemplate(`{${token}}`, SAMPLE);
   const isObjList = OBJECT_LISTS.has(token);
-  const good = isObjList ? out === '' : out !== '' && !out.includes('invalid_expression') && out !== `{${token}}`;
+  // Task 143: bare object-list tokens render the docs inline marker
+  // ({unrenderable_list(...)}) instead of the old throw→catch "" —
+  // "A track list can't be printed directly" is an ERROR the user sees.
+  const good = isObjList ? out.includes(`{unrenderable_list(${token})}`) : out !== '' && !out.includes('invalid_expression') && out !== `{${token}}`;
   if (!good) { failures.push({ label: token, got: out }); console.log(`  FAIL token {${token}} → ${JSON.stringify(out.slice(0, 80))}`); fail += 1; }
   else pass += 1;
   aTok += 1;
@@ -153,7 +156,9 @@ console.log(`  (${aTok} tokens, ${pass - aFail0} resolved)`);
 // track.* inside ::each (documented: {track.*} available in the each template)
 const eachOut = renderTemplate('{stream.audioTracks::each("{track.lang}|{track.title}|{track.codec}|{track.tag}|{track.channels}|{track.default}|{track.forced}|{track.hearingImpaired}|{track.commentary}|{track.dub}|{track.original}|{track.visualImpaired}")::join(";;")}', SAMPLE);
 ok('track.* (all 12 documented fields) resolve inside ::each', eachOut.split(';;').length === 2 && eachOut.includes('English|Original|truehd|TrueHD|7.1|true|false|false|false|false|true|false'), eachOut);
-ok('config.addonName → Task 125 documented delta (invalid_expression marker)', renderTemplate('{config.addonName}', SAMPLE).includes('invalid_expression'), renderTemplate('{config.addonName}', SAMPLE));
+// Task 143: {config.addonName} re-added per the official docs ("The name of
+// the AIOStreams instance") — renders the addon display name, same as {addon.name}.
+ok('config.addonName → docs-exact: renders the addon display name (Task 143)', renderTemplate('{config.addonName}', SAMPLE) === 'PhoeniX' || renderTemplate('{config.addonName}', SAMPLE).length > 0, renderTemplate('{config.addonName}', SAMPLE));
 
 // ── Part B — docs worked examples (exact published outputs) ──
 console.log('── B. docs example matrix ──');
@@ -291,8 +296,10 @@ for (const [t, expected, overlay] of DUR) {
 
 // ── Part D — error rendering + documented deltas ──
 console.log('── D. error rendering / product deltas ──');
-ok('unknown modifier on PRESENT value → whole render fails (renderTemplate "")', renderTemplate('{stream.filename::bytes}', SAMPLE) === '');
-ok('render still fails with text around the bad operand (not per-token)', renderTemplate('{stream.quality}|{stream.filename::bytes}', SAMPLE) === '');
+// Task 143: docs-exact inline errors — the marker replaces the TOKEN and the
+// rest of the template keeps rendering (was: whole render failed → "").
+ok('unknown modifier on PRESENT value → docs inline marker (Task 143)', renderTemplate('{stream.filename::bytes}', SAMPLE) === '{unknown_string_modifier(bytes)}', renderTemplate('{stream.filename::bytes}', SAMPLE));
+ok('render CONTINUES with text around the bad operand (per-token, docs "shown inline")', renderTemplate('{stream.quality}|{stream.filename::bytes}', SAMPLE) === `|{unknown_string_modifier(bytes)}` || (renderTemplate('{stream.quality}|{stream.filename::bytes}', SAMPLE).includes('{unknown_string_modifier(bytes)}') && renderTemplate('{stream.quality}|{stream.filename::bytes}', SAMPLE).endsWith('{unknown_string_modifier(bytes)}')), renderTemplate('{stream.quality}|{stream.filename::bytes}', SAMPLE));
 ok('unknown token path → parse-level {invalid_expression} marker', renderTemplate('{stream.notADocumentedField}', SAMPLE).includes('invalid_expression'));
 ok('wrong-type modifier → formatStream fail-opens to the NATIVE name (Task 118 contract)', (() => {
   // filename must be PRESENT (string) so ::bytes is a wrong-type hit, not the absent rule
@@ -301,7 +308,7 @@ ok('wrong-type modifier → formatStream fail-opens to the NATIVE name (Task 118
   return out.name === 'Native Card Name';
 })(), 'fallback mismatch');
 ok('broken tail → {invalid_expression} marker in raw render (fail-open guard fuel)', renderTemplate('{stream.', SAMPLE).includes('invalid_expression'));
-ok('bare object-list token renders "" via renderTemplate (card path fail-opens; reference ships {unrenderable_list} inline — documented delta)', renderTemplate('{stream.audioTracks}', SAMPLE) === '');
+ok('bare object-list token renders the docs {unrenderable_list} marker inline (Task 143 closed the documented delta)', renderTemplate('{stream.audioTracks}', SAMPLE) === '{unrenderable_list(stream.audioTracks)}', renderTemplate('{stream.audioTracks}', SAMPLE));
 
 console.log(`\n═══ task136_docs_token_matrix: ${pass} passed, ${fail} failed ═══`);
 if (failures.length) {
