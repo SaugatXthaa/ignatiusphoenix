@@ -117,7 +117,11 @@ function manifestConfigArray() {
 function segmentConfigMiddleware(req, res, next) {
   // Task 117: optional trailing slash — clients/apps that append one to the
   // install URL previously 404'd the whole configured route.
-  const m = /^\/([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+))\/?$/.exec(req.url.split('?')[0]);
+  // Task 134: debug/stream is a recognized resource too, so a configured
+  // install can call /<segment>/debug/stream and the debug telemetry
+  // (clientBudgetMs, per-source timings) reflects the REAL config — the
+  // store snapshot on a sync hit, the segment/query otherwise.
+  const m = /^\/([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+|debug\/stream))\/?$/.exec(req.url.split('?')[0]);
   if (!m) return next();
   const raw = decodeSegment(m[1]);
   // Task 124: SYNC-ID RESOLUTION. Three segment forms:
@@ -1774,6 +1778,17 @@ app.get('/debug/stream', async (req, res) => {
     ip: req.ip,
     config: { multi: 'on', en: 'on' },
   };
+
+  // Task 134: resolve the addon config EXACTLY like /stream does — store
+  // snapshot on a sync hit (req.configSyncHit via the /<segment>/ prefix),
+  // segment-over-query otherwise. Without this the debug endpoint always ran
+  // with the env default budget and lied about what a configured install
+  // actually experiences (its clientBudgetMs never matched the user's
+  // Load timeout setting).
+  const rawAddonConfig = req.configSyncHit
+    ? { ...(req.rawConfig || {}) }
+    : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
+  ctx.addonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
 
   const t0 = Date.now();
   try {

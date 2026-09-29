@@ -773,7 +773,19 @@ export class StreamResolver {
     // free-tier deployments never see again (memory caches are per-instance,
     // so background-cached results were frequently lost on the next refresh —
     // the real root cause of "source shows nothing until refresh 4-5").
-    const MAX_CONCURRENT_SOURCES = 15;
+    // Task 134: BUDGET-AWARE CONCURRENCY. Every in-flight chain burns sync
+    // CPU (TLS handshakes, cheerio parsing, embed crypto) on the SAME event
+    // loop the client-budget poll (250ms setInterval) lives on. Sandbox
+    // evidence with a user-configured 5s budget and all 69 sources: the cut
+    // fired at +29.2s (11/49 settled) — fifteen concurrent chains starved the
+    // timer for ~24s, so the user's "5s" load timeout felt like 30s. When the
+    // user configures a SHORT budget (≤10s), run fewer chains concurrently:
+    // wave-0 deliverers start first either way, the loop stays responsive,
+    // and the budget actually lands. Ops escape hatch: STREAM_MAX_CONCURRENT_SOURCES.
+    const budgetSec = ctx.addonConfig?.maxTimeoutSec;
+    const shortConfigBudget = budgetSec != null && budgetSec <= 10;
+    const MAX_CONCURRENT_SOURCES = Math.max(1,
+      parseInt(process.env.STREAM_MAX_CONCURRENT_SOURCES, 10) || (shortConfigBudget ? 6 : 15));
 
     // ─── THREE-WAVE SCHEDULING (Task 43 — data-driven, production-measured) ───
     // Task 74: the wave tables + ordering logic live at MODULE scope as the
@@ -1465,17 +1477,27 @@ export class StreamResolver {
       // one resolution share a name). The custom formatter templates, when
       // set, override name/description entirely (fields from urlResult.meta;
       // engine never throws — see utils/formatter.cjs).
+      // Task 134: Stremio clusters cards by EXACT name equality, so grouping
+      // must own the final name line: ① provider groups use the bare source
+      // label (the old "Label · sub" form split one source into several
+      // clusters — the tooltip promises ONE group per source); ② the grouped
+      // label is re-applied AFTER the formatter runs — templates that render
+      // {stream.name}/{stream.provider} stay byte-identical, while any other
+      // template keeps its formatted description but yields the name line to
+      // the grouping toggle (otherwise a per-card-varying template silently
+      // defeats the clustering the user explicitly switched on).
       let builtName = this.buildName(urlResult);
       let builtTitle = this.buildTitle(urlResult);
       if (ac && ac.hasAny) {
         const meta = urlResult.meta || {};
+        let groupLabel = null;
         if (ac.groupBy === 'provider' && meta.sourceLabel) {
-          const sub = meta.serverName || meta.extractorLabel || meta.provider;
-          builtName = sub && sub !== meta.sourceLabel ? `${meta.sourceLabel} · ${sub}` : String(meta.sourceLabel);
+          groupLabel = String(meta.sourceLabel);
         } else if (ac.groupBy === 'quality') {
           const h = Number(meta.height) || 0;
-          builtName = h >= 2160 ? '4K' : h >= 1440 ? '1440p' : h >= 1080 ? '1080p' : h >= 720 ? '720p' : h >= 480 ? '480p' : h > 0 ? 'SD' : builtName;
+          if (h > 0) groupLabel = h >= 2160 ? '4K' : h >= 1440 ? '1440p' : h >= 1080 ? '1080p' : h >= 720 ? '720p' : h >= 480 ? '480p' : 'SD';
         }
+        if (groupLabel) builtName = groupLabel;
         if (ac.formatterName || ac.formatterDescription) {
           const formatted = formatter.formatStream({
             nameTemplate: ac.formatterName,
@@ -1496,6 +1518,11 @@ export class StreamResolver {
           builtName = formatted.name;
           builtTitle = formatted.description;
         }
+        // Task 134: grouping owns the name line AFTER the formatter too —
+        // a template that varies the name per card (anything not rendering
+        // {stream.name}/{stream.provider}) would otherwise defeat the exact
+        // name equality Stremio clusters by.
+        if (groupLabel) builtName = groupLabel;
       }
 
       const stream = {
