@@ -2,6 +2,39 @@
 
 import { Format } from '../types.js';
 
+// ─── Task 141: SELF-HOST PLAYABLE WRAPPER RESCUE (all sources) ─────────────
+// Every source result URL enters ExtractorRegistry.handle (StreamResolver
+// handleSource). A source that returns an ALREADY-WRAPPED self-host URL —
+// /proxy, /range-proxy or /reanime-proxy on OUR OWN host — used to match NO
+// extractor:
+//   - dedicated extractors claim upstream hosts or nuvio-routed sourceIds only
+//     (NuvioExtractor's /proxy passthrough is gated on NUVIO_ROUTED_SOURCE_IDS)
+//   - ExternalUrl only claims when `includeExternalUrls` is configured — and
+//     even then the card builder ships it as externalUrl (never a playable
+//     url card) and ac.disableDirect filters it out entirely
+//   - default config → `if (!extractor) return []` — SILENTLY DROPPED.
+// Raflix(VidStorm)/IMDBPlay survived only because their sourceIds happen to
+// sit in NUVIO_ROUTED_SOURCE_IDS; any source emitting self-host wrappers
+// without that registration repeated the drop class (same family as the
+// Task-25/48/110 hand-maintained-list silent-drop incidents).
+// RESCUE: when NO DEDICATED extractor claims the URL (ExternalUrl does not
+// count as dedicated), these wrappers pass through unchanged — they are
+// already direct-playable, the proxy endpoints do the heavy lifting at
+// playback time. Zero I/O, zero sourceId coupling, config-independent.
+// Per-path shapes mirror the established passthrough outputs so rescued
+// cards carry the same format/ttl semantics as the extractor-routed ones.
+const SELF_HOST_WRAPPERS = [
+  { test: (p) => p === '/proxy', format: Format.hls, label: 'Proxy', ttl: 1800000 },
+  { test: (p) => p === '/range-proxy', format: Format.mp4, label: 'Proxy', ttl: 1800000 },
+  { test: (p) => p.startsWith('/reanime-proxy'), format: Format.hls, label: 'ReAnime', ttl: 300000 },
+];
+
+function matchSelfHostWrapper(ctx, url) {
+  if (!ctx?.hostUrl || !url) return null;
+  if (url.hostname !== ctx.hostUrl.hostname) return null;
+  return SELF_HOST_WRAPPERS.find(w => w.test(url.pathname)) || null;
+}
+
 export class ExtractorRegistry {
   constructor(logger, extractors) {
     this.logger = logger;
@@ -18,6 +51,26 @@ export class ExtractorRegistry {
     // dedicated extractors (Voe, Mixdrop, VidSrc) fail to resolve.
     const matchingExtractors = this.extractors.filter(e => e.supports(ctx, url, meta));
     let extractor = matchingExtractors[0];
+
+    // Task 141: SELF-HOST WRAPPER RESCUE — fires ONLY when no DEDICATED
+    // extractor claimed the URL. If a dedicated one did (NuvioExtractor for
+    // nuvio-routed sourceIds, ReAnime for its own source), the normal flow
+    // below stays byte-identical. ExternalUrl matching does NOT block the
+    // rescue: with `includeExternalUrls` configured, ExternalUrl claimed
+    // every unmatched URL and the card builder turned our own playable
+    // /proxy wrappers into externalUrl cards (or dropped them under
+    // disableDirect) — both lose a playable stream.
+    const selfHostWrapper = matchSelfHostWrapper(ctx, url);
+    if (selfHostWrapper && !matchingExtractors.some(e => e.id !== 'external')) {
+      this.logger.info(`Self-host wrapper passthrough (Task 141): ${url.pathname} → ${selfHostWrapper.label}`);
+      return [{
+        url,
+        format: selfHostWrapper.format,
+        label: selfHostWrapper.label,
+        ttl: selfHostWrapper.ttl,
+        meta: { ...meta, extractorLabel: selfHostWrapper.label },
+      }];
+    }
 
     // Fallback: if no URL-matched extractor but meta.vidking is present
     // (with a TMDB ID), route to the VidKing extractor.
