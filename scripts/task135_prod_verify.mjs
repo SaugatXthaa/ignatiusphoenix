@@ -93,8 +93,13 @@ try {
   t('S1b ON: zero cards carry subtitle tracks', subsOnCards.length > 0 && withTracksOn.length === 0,
     `cards=${subsOnCards.length} withTracks=${withTracksOn.length}`);
   const subsOnRoute = await getSubs(seg);
-  t('S1c ON: /subtitles short-circuits to [] (fast, empty)',
-    subsOnRoute.list !== null && subsOnRoute.list.length === 0 && subsOnRoute.ms < 1500,
+  // NOTE: the <1500ms short-circuit timing proof lives in the LOCALHOST e2e
+  // (task135_subs_order_timeout_e2e, S1c). Over the network a Render edge
+  // round-trip alone costs ~1.5s even for an instant handler, so timing
+  // cannot distinguish short-circuit from real-work-here — the prod
+  // assertions are the CONTRACT ones: empty list + every card stripped (S1b).
+  t('S1c ON: /subtitles returns an empty list (route honors the toggle)',
+    subsOnRoute.list !== null && subsOnRoute.list.length === 0 && subsOnRoute.ms < 8000,
     `ms=${subsOnRoute.ms} len=${subsOnRoute.list?.length}`);
 
   const vSubsOff = { ...bootstrap };
