@@ -1801,6 +1801,14 @@ function App() {
   // follow activations too.
   // Task 132: the marker survives later edits — it only moves when another
   // version is activated, never when settings change.
+  // Task 135: the DEVICE sync id is now pushed here unconditionally too —
+  // previously it relied on the autosave effect re-running after the state
+  // flush, which only happens when applyServerConfig actually CHANGED some
+  // state. Activating a version whose snapshot already equals the live state
+  // (re-activate after reload, re-activate after a server redeploy wiped the
+  // store) fired NO device push, so the main install kept the store's stale
+  // snapshot until an unrelated edit. Pushing here is idempotent with the
+  // effect's push (same payload, last-write-wins).
   function activateVersion(id) {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
@@ -1811,8 +1819,9 @@ function App() {
     try { localStorage.setItem(LS.activeVersion, id); } catch {}
     // The snapshot IS the restored config (applyServerConfig just applied it);
     // the autosave effect pushes it under the device id after the state flush,
-    // this covers every version id as well.
-    pushConfigToSyncIds(version.config, localVersions.map((v) => v.id));
+    // this covers every version id as well — plus the device id directly so
+    // the push never depends on the state flush differing at all.
+    pushConfigToSyncIds(version.config, [deviceSyncId(), ...localVersions.map((v) => v.id)]);
   }
   // Task 132: "Save this change" — offered ONLY on the activated version's
   // card while the live settings differ from its snapshot. Saves the current
@@ -2395,7 +2404,7 @@ function App() {
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(SlidersHorizontal, { size: 14 }), "Preferences")),
                 h("div", { className: "options-block" },
                   h("label", { className: "option-row" },
-                    h("span", { className: "option-label" }, "Hide subtitles", h("span", { className: "help-icon", "data-tooltip": "Removes the subtitles resource from the manifest and strips subtitle tracks from every stream." }, "?")),
+                    h("span", { className: "option-label" }, "Hide subtitles", h("span", { className: "help-icon", "data-tooltip": "Strips subtitle tracks from every stream and serves an empty list for subtitle requests. On = hidden everywhere, Off = subtitles back — both apply to the installed addon on its next load, no reinstall." }, "?")),
                     h("button", { type: "button", role: "switch", "aria-checked": subtitlesDisabled, className: `switch${subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
                   ),
                 ),
