@@ -23,17 +23,19 @@
 //      GET /stream/getSources?t={token} (Referer: embed page URL)
 //      → {sources:[{file}], tracks:[{file,label,kind}]}
 //      file is a RELATIVE /p?t={token} URL → https://cdn.4animo.xyz/p?t=…
-//   6. The /p?t= master IS header-gated AND TLS-fingerprint-gated (measured:
-//      header-free plain fetch → 403; correct Referer via plain undici fetch
-//      → 403; got-scraping (Chrome TLS) + Referer → 200 #EXTM3U master).
-//      Only the addon's got-scraping-backed /proxy passes. Its /p?t= path
-//      shape matches no m3u8 URL pattern, so cards ship the RAW master URL
-//      + requestHeaders.Referer (the per-embed page URL) + meta.forceHls —
-//      the AnimeDirect extractor claims cdn.4animo.xyz and routes through
-//      /proxy with hls=1 so the whole variant/segment tree is rewritten
-//      with the Referer propagated. Subtitle /p?t= files ship as
-//      in-source-proxied URLs (Stremio cannot send headers; got-scraping
-//      inside the proxy passes the gate).
+//   6. The /p?t= master IS header-gated AND tarpits Render's /proxy path:
+//      measured live — header-free plain fetch → 403; got-scraping
+//      sequential fetch (the source's own validation) → 200 #EXTM3U from
+//      BOTH sandbox and prod egress; the /proxy forceHls HEAD+GET path →
+//      NEVER responds (>180s, prod measured). curl (Stremio's libcurl
+//      fingerprint) + Referer → 200. So cards ship the RAW master URL +
+//      requestHeaders.Referer (the per-embed page URL) — DirectStream
+//      passes them through and StreamResolver turns them into
+//      behaviorHints.proxyHeaders: the PLAYER's own IP fetches the whole
+//      HLS tree with the Referer (§C#19 datacenter-hostile class — never
+//      /proxy them from Render). Subtitle /p?t= files ship as
+//      in-source-proxied URLs — the no-hls proxy path measured 206 VTT
+//      in <1s on prod (Stremio cannot send headers on subtitle fetches).
 //   7. Card validation: the source fetches the master itself and only ships
 //      cards whose master returns #EXTM3U (fail-honest — a dead token never
 //      becomes a card). Real height parsed from the master's RESOLUTION
@@ -432,10 +434,10 @@ export class Animo extends Source {
   buildCard(ctx, title, resolved) {
     const { target, audioType, masterUrl, height, subtitles } = resolved;
 
-    // Raw master URL — AnimeDirect claims cdn.4animo.xyz and routes through
-    // /proxy with the per-embed Referer + hls=1 (from meta.forceHls) so the
-    // whole /p?t= variant/segment tree rewrites with the Referer. Measured:
-    // got-scraping TLS + this Referer → 200 #EXTM3U; anything less → 403.
+    // RAW master URL + requestHeaders — DirectStream passes cdn.4animo.xyz
+    // through untouched and StreamResolver ships the card DIRECT with
+    // behaviorHints.proxyHeaders (player's IP + Referer; the /proxy hls=1
+    // path tarpits from Render's egress — measured, see header).
     let parsed;
     try { parsed = new URL(masterUrl); } catch { return null; }
 
@@ -448,7 +450,6 @@ export class Animo extends Source {
       format: Format.hls,
       requestHeaders: { Referer: target.url },
       meta: {
-        forceHls: true,
         countryCodes: isDub
           ? [CountryCode.multi, CountryCode.en]
           : [CountryCode.multi, CountryCode.ja],

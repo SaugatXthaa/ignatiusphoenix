@@ -2,6 +2,7 @@
 // subtitle-carrying sub+dub cards through the REAL /stream route, and the
 // formatter Editor layout ships the user-ordered restructure.
 // Run against a locally booted addon (PORT=7140).
+import { execSync } from "child_process";
 const BASE = process.env.BASE || 'http://127.0.0.1:7140';
 
 let pass = 0, fail = 0;
@@ -60,9 +61,15 @@ check('Animo servers seen', animoServers.size >= 1, [...animoServers].join(','))
 const withSubs = [...anikageCards, ...animoCards].filter(s => Array.isArray(s.subtitles) && s.subtitles.length > 0);
 check('subtitle tracks attached to cards', withSubs.length > 0, `${withSubs.length}/${anikageCards.length + animoCards.length} cards carry subs`);
 
-// All new-source cards are proxy URLs (never raw header-gated URLs)
-const nonProxy = [...anikageCards, ...animoCards].filter(s => !String(s.url || '').includes('/proxy?'));
-check('every card routed via /proxy', nonProxy.length === 0, nonProxy.length ? nonProxy[0].url?.slice(0, 100) : '');
+// Card routing contract (Task 140):
+//   AniKage → /proxy cards (server-side Referer, measured playing)
+//   Animo   → DIRECT cdn.4animo.xyz cards + behaviorHints.proxyHeaders
+//             (the /proxy hls=1 path TARPITS from Render's egress — §C#19)
+const akNonProxy = anikageCards.filter(s => !String(s.url || '').includes('/proxy?'));
+check('AniKage cards routed via /proxy', akNonProxy.length === 0);
+const amDirect = animoCards.filter(s => /^https:\/\/cdn\.4animo\.xyz\//.test(String(s.url || '')));
+const amProxy = animoCards.filter(s => String(s.url || '').includes('/proxy?'));
+check('Animo cards ship DIRECT (cdn.4animo.xyz) for device proxyHeaders', amDirect.length === animoCards.length, `${amDirect.length}/${animoCards.length} direct, ${amProxy.length} proxied`);
 
 console.log('\n== 3. Playability of the shipped cards ==');
 // Local-host artifact: card URLs carry ctx.hostUrl's https scheme even on
@@ -81,21 +88,28 @@ async function playcheck(card, label, expectHls) {
   }
 }
 if (anikageCards[0]) await playcheck(anikageCards[0], 'AniKage card', true);
-let animoMaster = '';
-if (animoCards[0]) animoMaster = await playcheck(animoCards[0], 'Animo card', true);
-// Animo tree: /p?t= children match no m3u8 pattern — the hls=1 rewrite must
-// turn them into /proxy children. Fetch the first child to prove it.
-if (animoMaster) {
-  const child = animoMaster.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'))[0];
-  if (child) {
-    try {
-      const cUrl = child.startsWith('http') ? child : new URL(child, 'http://127.0.0.1:7140').href;
-      const res = await localFetch(cUrl, { signal: AbortSignal.timeout(40000) });
-      const text = await res.text();
-      check('Animo variant child rewritten+playable', res.ok && text.trimStart().startsWith('#EXTM3U') && child.includes('/proxy?'), text.slice(0, 50).replace(/\s+/g, ' '));
-    } catch (e) {
-      check('Animo variant child rewritten+playable', false, e.message);
+// Animo: device-direct contract — the card URL is raw; the PLAYER (libcurl
+// fingerprint) sends the Referer from proxyHeaders. node fetch's undici
+// fingerprint is 403'd BY DESIGN of the gate — use real curl for the check.
+function curlBody(url, referer) {
+  const ref = referer ? `-H "Referer: ${referer}"` : '';
+  return execSync(`curl -s --max-time 30 ${ref} -H "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36" "${url}"`, { encoding: 'utf8', maxBuffer: 10 * 1024 * 1024 });
+}
+if (animoCards[0]) {
+  try {
+    const ref = animoCards[0].proxyHeaders?.request?.Referer;
+    const text = curlBody(String(animoCards[0].url), ref);
+    const ok = text.trimStart().startsWith('#EXTM3U');
+    check('Animo direct card + curl Referer (device contract)', ok, text.slice(0, 45).replace(/\s+/g, ' '));
+    if (ok) {
+      const child = text.split('\n').map(l => l.trim()).filter(l => l && !l.startsWith('#'))[0];
+      if (child && child.includes('cdn.4animo.xyz')) {
+        const cText = curlBody(child, ref);
+        check('Animo direct child + curl Referer plays', cText.trimStart().startsWith('#EXTM3U'), cText.slice(0, 40).replace(/\s+/g, ' '));
+      }
     }
+  } catch (e) {
+    check('Animo direct card + curl Referer (device contract)', false, String(e.message).slice(0, 80));
   }
 }
 if (withSubs[0]) {
@@ -122,31 +136,30 @@ for (const [sid, min] of [['animo', 4], ['anikage', 2]]) {
     check(`${sid} resolves the anime movie (direct probe)`, (dbg.count || 0) >= min, `${dbg.count} cards in ${dbg.durationMs}ms`);
     if (dbg.results && dbg.results.length) {
       // /debug/source returns handleInternal output = RAW url + requestHeaders
-      // (pre-extraction). Mirror the AnimeDirect extractor to build the proxy
-      // URL exactly as the pipeline would at playback time. Upstreams soft-
-      // rate-limit bursts (measured: same token 403s once, 200s on a later
-      // identical request) — try up to 3 different providers' cards.
+      // (pre-extraction). AniKage → proxy URL; Animo → direct URL + Referer
+      // (device contract). Upstreams soft-rate-limit bursts — try up to 3
+      // different providers' cards.
       let ok = false, snippet = '';
       for (const card of dbg.results.slice(0, 3)) {
         if (ok) break;
+        const ref = card.requestHeaders?.Referer;
         let playUrl = String(card.url);
-        if (!playUrl.includes('/proxy?')) {
-          const p = new URL('/proxy', 'http://127.0.0.1:7140');
-          p.searchParams.set('url', playUrl);
-          const ref = card.requestHeaders?.Referer;
-          if (ref) p.searchParams.set('referer', ref);
-          if (card.meta?.forceHls) p.searchParams.set('hls', '1');
-          playUrl = p.href;
-        }
+        const isDirect = !playUrl.includes('/proxy?');
         for (let attempt = 0; attempt < 2 && !ok; attempt++) {
-          const res2 = await localFetch(playUrl, { signal: AbortSignal.timeout(40000) });
-          const text2 = await res2.text();
-          ok = res2.ok && text2.trimStart().startsWith('#EXTM3U');
+          let text2 = '';
+          if (isDirect) {
+            // device-direct card — curl = libcurl fingerprint (node undici is 403'd by design)
+            try { text2 = curlBody(playUrl, ref); } catch (e2) { text2 = String(e2.message).slice(0, 60); }
+          } else {
+            const res2 = await localFetch(playUrl, { signal: AbortSignal.timeout(40000) });
+            text2 = await res2.text();
+          }
+          ok = text2.trimStart().startsWith('#EXTM3U');
           snippet = text2.slice(0, 40).replace(/\s+/g, ' ');
           if (!ok) await new Promise(r => setTimeout(r, 1500));
         }
       }
-      check(`${sid} movie card plays via /proxy`, ok, snippet);
+      check(`${sid} movie card plays (device/proxy contract)`, ok, snippet);
     }
   } catch (e) {
     check(`${sid} resolves the anime movie (direct probe)`, false, e.message);

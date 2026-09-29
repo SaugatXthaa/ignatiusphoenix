@@ -28,11 +28,11 @@ const DIRECT_HLS_HOSTS = [
   // prox.anicore.tv is kept as a fallback rung). Header-free fetch → 403
   // "forbidden origin"; Referer anikage.cc alone → 200 (Origin optional).
   'og.bakayaro.live',
-  // Task 140: Animo (4animo.xyz) — cdn.4animo.xyz /p?t= token masters.
-  // TLS-fingerprint-gated (plain fetch 403, got-scraping passes) + Referer
-  // per-embed page (meta.requestHeaders) + forceHls (/p?t= matches no m3u8
-  // URL pattern — the proxy must buffer-rewrite the whole tree).
-  'cdn.4animo.xyz',
+  // cdn.4animo.xyz is NOT here — see src/extractor/DirectStream.js: the
+  // /p?t= masters TARPIT the /proxy forceHls path from Render's egress
+  // (measured live: never responds >180s) while the SAME masters fetch
+  // fine sequentially during source validation. §C#19 class — ship
+  // direct+proxyHeaders so the player's own IP fetches them.
   // AniBD — playeng.animeapps.top serves direct HLS (requires Referer: anibd.app)
   'playeng.animeapps.top',
   // AniVault — megap.* serves direct HLS (requires Referer: megaplay.buzz)
@@ -110,9 +110,9 @@ export class AnimeDirect extends Extractor {
       proxyUrl.searchParams.set('referer', referer);
       // Task 140: header passthroughs where the source measured them —
       // Origin rides along when the source provided one, and forceHls
-      // (Animo's /p?t= tree) marks the proxy to buffer-rewrite children
-      // that match no m3u8 URL pattern. Absent for every pre-existing
-      // host → byte-identical behavior for them.
+      // marks the proxy to buffer-rewrite children that match no m3u8 URL
+      // pattern (currently no consumer; kept generic). Absent for every
+      // pre-existing host → byte-identical behavior for them.
       const origin = meta?.requestHeaders?.Origin;
       if (origin) proxyUrl.searchParams.set('origin', origin);
       if (meta?.forceHls) proxyUrl.searchParams.set('hls', '1');

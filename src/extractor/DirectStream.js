@@ -44,6 +44,14 @@ const DIRECT_CDN_HOSTS = [
   'vcloud.fit',
   'new26.gdtot.dad',
   'gdtot.dad',
+  // Task 140: Animo (4animo.xyz) /p?t= HLS token masters — Referer-gated
+  // (per-embed page from meta.requestHeaders; curl+Referer measured 200).
+  // MUST NOT go through /proxy: the forceHls HEAD+GET path TARPITS from
+  // Render's egress (measured: no response >180s) while the same masters
+  // fetch fine during source-side validation — §C#19 datacenter-hostile
+  // class → passthrough + requestHeaders so the PLAYER's IP fetches the
+  // whole HLS tree with its own proxyHeaders.
+  'cdn.4animo.xyz',
   // AniVault — AnimeHeaven direct MP4 (but returns Connection reset by peer
   // when Stremio's player accesses directly — needsProxy in StreamResolver
   // routes these through /proxy)
