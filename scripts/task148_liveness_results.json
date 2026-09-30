@@ -1,0 +1,1372 @@
+{
+ "at": "2026-09-30T21:15:54.248Z",
+ "egress": "sandbox",
+ "results": [
+  {
+   "id": "4khdhub",
+   "label": "4KHDHub",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://4khdhub.one",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 123,
+    "finalUrl": "https://4khdhub.one/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "cinefreak",
+   "label": "CineFreak",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://cinefreak.net",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 165,
+    "finalUrl": "https://cinefreak.net/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "moviebox",
+   "label": "MovieBox",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://movie-box.co",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 204,
+    "finalUrl": "https://movie-box.co/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "necro",
+   "label": "Necro",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://necro.pages.dev",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 265,
+    "finalUrl": "https://necro.pages.dev/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "vidfast",
+   "label": "VidFast",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://vidfast.vc",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 97,
+    "finalUrl": "https://vidfast.vc/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "vidsrcsbs",
+   "label": "VidSrcSbs",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://vidsrc.sbs",
+   "gatedHosts": [],
+   "got": {
+    "kind": "GATED_CF",
+    "status": 403,
+    "ms": 205
+   },
+   "curl": {
+    "status": 403,
+    "curlExit": 0,
+    "ms": 28,
+    "finalUrl": "https://vidsrc.sbs/"
+   },
+   "dnsOk": null,
+   "verdict": "GATED_CF"
+  },
+  {
+   "id": "vidking",
+   "label": "VidKing",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://www.vidking.net",
+   "gatedHosts": [],
+   "got": {
+    "kind": "DEAD_DNS",
+    "error": "EAI_AGAIN",
+    "ms": 85
+   },
+   "curl": {
+    "status": 0,
+    "curlExit": 6,
+    "ms": -1,
+    "finalUrl": ""
+   },
+   "dnsOk": true,
+   "verdict": "DNS_WILD?:DEAD_DNS"
+  },
+  {
+   "id": "vidlink2",
+   "label": "VidLink",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://vidlink.pro",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 844,
+    "finalUrl": "https://vidlink.pro/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "vegamovies",
+   "label": "VegaMovies",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://vegamovies.enterprises",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 769,
+    "finalUrl": "https://vegamovies.estate/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "primeshows",
+   "label": "PrimeShows",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://primeshows.gd",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 860,
+    "finalUrl": "https://primeshows.gd/to"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "acermovies",
+   "label": "AcerMovies",
+   "contentTypes": [
+    "movie"
+   ],
+   "baseUrl": "https://acermovies.fun",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 132,
+    "finalUrl": "https://acermovies.fun/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "cinewave",
+   "label": "CineWave",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://watch.cinewave.qzz.io",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1269,
+    "finalUrl": "https://watch.cinewave.qzz.io/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "streamxtv",
+   "label": "StreamXTV",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://streamxtv.tech",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 113,
+    "finalUrl": "https://streamxtv.tech/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "watchseries",
+   "label": "WatchSeries",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://watchseries.lc",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1535,
+    "finalUrl": "https://watchseries.lc/to"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "animeflix",
+   "label": "AnimeFlix",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://9animes.me.uk",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1140,
+    "finalUrl": "https://9animes.me.uk/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "anikoto",
+   "label": "Anikoto",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://anikoto.cz",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 432,
+    "finalUrl": "https://anikoto.cz/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "anidoor",
+   "label": "AniDoor",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://anidoor.me",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 94,
+    "finalUrl": "https://anidoor.me/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "anibd",
+   "label": "AniBD",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://anibd.app",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 277,
+    "finalUrl": "https://anibd.app/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "animo",
+   "label": "Animo",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://4animo.xyz",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 666,
+    "finalUrl": "https://4animo.xyz/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "2dhive",
+   "label": "2Dhive",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://2dhive.com",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 532,
+    "finalUrl": "https://2dhive.com/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "animegg",
+   "label": "AnimeGG",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://www.animegg.org",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 437,
+    "finalUrl": "https://www.animegg.org/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "anikage",
+   "label": "AniKage",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://anikage.cc",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1053,
+    "finalUrl": "https://anikage.cc/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "pantyflix",
+   "label": "Pantyflix",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://pantyflix.org",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 636,
+    "finalUrl": "https://pantyflix.org/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "hindmoviez",
+   "label": "HindMoviez",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://hindmoviez.ink",
+   "gatedHosts": [],
+   "got": {
+    "kind": "DEAD_DNS",
+    "error": "ENOTFOUND",
+    "ms": 11
+   },
+   "curl": {
+    "status": 0,
+    "curlExit": 6,
+    "ms": -1,
+    "finalUrl": ""
+   },
+   "dnsOk": false,
+   "verdict": "DEAD_DNS"
+  },
+  {
+   "id": "hianime",
+   "label": "HiAnime",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://hianime.at",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 329,
+    "finalUrl": "https://hianime.at/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "movieblast",
+   "label": "MovieBlast",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://movieblast.co",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1140,
+    "finalUrl": "https://movieblast.co/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "animekai",
+   "label": "AnimeKai",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://animekai.at",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1526,
+    "finalUrl": "https://www.animekai.at/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "animezey",
+   "label": "AnimeZeY",
+   "contentTypes": [
+    "series"
+   ],
+   "baseUrl": "https://animezey.com",
+   "gatedHosts": [],
+   "got": {
+    "kind": "DEAD_DNS",
+    "error": "ENOTFOUND",
+    "ms": 40
+   },
+   "curl": {
+    "status": 0,
+    "curlExit": 6,
+    "ms": -1,
+    "finalUrl": ""
+   },
+   "dnsOk": false,
+   "verdict": "DEAD_DNS"
+  },
+  {
+   "id": "zxcstream",
+   "label": "ZXCStream",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://player.zxcstream.xyz",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 323,
+    "finalUrl": "https://player.zxcprime.xyz/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "peckle",
+   "label": "2Peckle",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://showbox.media",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1971,
+    "finalUrl": "https://showbox.media/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "cineby",
+   "label": "Cineby",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://cineby.by",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1674,
+    "finalUrl": "https://cineby.by/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "anikototv",
+   "label": "AnikotoTV",
+   "contentTypes": [
+    "series"
+   ],
+   "baseUrl": "https://anikototv.com",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 190,
+    "finalUrl": "https://anikototv.com/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "itachi",
+   "label": "Itachi",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://itachi.tv",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 715,
+    "finalUrl": "https://itachi.tv/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "videasy",
+   "label": "VidEasy",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://player.videasy.net",
+   "gatedHosts": [],
+   "got": {
+    "kind": "GATED_403",
+    "status": 403,
+    "ms": 441
+   },
+   "curl": {
+    "status": 200,
+    "curlExit": 0,
+    "ms": 558,
+    "finalUrl": "https://player.videasy.to/"
+   },
+   "dnsOk": null,
+   "verdict": "UP_VIA_CURL"
+  },
+  {
+   "id": "raflix",
+   "label": "Raflix",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://raflixx.vercel.app",
+   "gatedHosts": [],
+   "got": {
+    "kind": "HTTP_402",
+    "status": 402,
+    "ms": 307
+   },
+   "curl": {
+    "status": 402,
+    "curlExit": 0,
+    "ms": 90,
+    "finalUrl": "https://raflixx.vercel.app/"
+   },
+   "dnsOk": null,
+   "verdict": "HTTP_402"
+  },
+  {
+   "id": "imdbplay",
+   "label": "IMDBPlay",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://www.imdbplay.tech",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 559,
+    "finalUrl": "https://www.imdbplay.tech/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "hindmovie",
+   "label": "HindMovie",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://hindmovie.fit",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 207,
+    "finalUrl": "https://hindmovie.dev/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "rivestream",
+   "label": "RiveStream",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://rivestream.ru",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 171,
+    "finalUrl": "https://rivestream.ru/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "reanime",
+   "label": "ReAnime",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://reanime.to",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 439,
+    "finalUrl": "https://reanime.to/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "animesdigital",
+   "label": "AnimesDigital",
+   "contentTypes": [
+    "series"
+   ],
+   "baseUrl": "https://animesdigital.org",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 2081,
+    "finalUrl": "https://animesdigital.org/index"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "persianstremio",
+   "label": "PersianStremio",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://persianstremio.vercel.app",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 345,
+    "finalUrl": "https://persianstremio.vercel.app/install"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "desiflix",
+   "label": "DesiFlix",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://manifest.desitvhub.eu.org",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1382,
+    "finalUrl": "https://manifest.desitvhub.eu.org/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "anichan",
+   "label": "AniChan",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://anichan.to",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1250,
+    "finalUrl": "https://anichan.to/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "animesuge",
+   "label": "AnimeSuge",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://animesuge.at",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 999,
+    "finalUrl": "https://animesuge.at/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "fourkhdhubone",
+   "label": "4KHDHub.one",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://4khdhub.one",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 11,
+    "finalUrl": "https://4khdhub.one/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "framextv",
+   "label": "FrameX",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://framextv.tech",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 74,
+    "finalUrl": "https://framextv.tech/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "cinejoyaio",
+   "label": "CineJoy",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://cinejoy.pk",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 300,
+    "finalUrl": "https://cinejoy.pk/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "nikastream",
+   "label": "NikaStream",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://nikastream.blog",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 138,
+    "finalUrl": "https://nikastream.blog/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "animotvslash",
+   "label": "AniMoTVSlash",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://animotvslash.org",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1230,
+    "finalUrl": "https://animotvslash.org/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "bollyflix",
+   "label": "BollyFlix",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://bollyflix.free",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 981,
+    "finalUrl": "https://bollyflix.bi/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "hdhub4uv2",
+   "label": "HDHub4u",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://new5.hdhub4u.cl",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 353,
+    "finalUrl": "https://new1.hdhub4u.free/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "cinebyrocks",
+   "label": "CinebyRocks",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://cineby.rocks",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1121,
+    "finalUrl": "https://cineby.rocks/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "stellar",
+   "label": "Stellar",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://stellar.gdn",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1078,
+    "finalUrl": "https://stellar.gdn/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "vegamovies2",
+   "label": "VegaMovies Direct",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://new2.vegamovies.futbol",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 308,
+    "finalUrl": "https://vegamovies.gallery/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "cinehdplus",
+   "label": "CineHDPlus",
+   "contentTypes": [
+    "series"
+   ],
+   "baseUrl": "https://cinehdplus.surf",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 64,
+    "finalUrl": "https://cinehdplus.surf/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "movieshuntv2",
+   "label": "MoviesHunt",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://movieshunt.casa",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1147,
+    "finalUrl": "https://movieshunt.beer/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "moviesdrivev2",
+   "label": "MoviesDrive",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://new3.moviesdrive.christmas",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 858,
+    "finalUrl": "https://new5.moviesdrive.christmas/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "vixsrc",
+   "label": "VixSrc",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://vixsrc.to",
+   "gatedHosts": [],
+   "got": {
+    "kind": "GATED_CF",
+    "status": 403,
+    "ms": 48
+   },
+   "curl": {
+    "status": 403,
+    "curlExit": 0,
+    "ms": 27,
+    "finalUrl": "https://vixsrc.to/"
+   },
+   "dnsOk": null,
+   "verdict": "GATED_CF"
+  },
+  {
+   "id": "vidzee",
+   "label": "VidZee",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://player.vidzee.wtf",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 804,
+    "finalUrl": "https://player.vidzee.wtf/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "allwish",
+   "label": "AllWish",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://all-wish.me",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 675,
+    "finalUrl": "https://all-wish.me/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "videasyto",
+   "label": "Videasy.to",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://player.videasy.to",
+   "gatedHosts": [],
+   "got": {
+    "kind": "GATED_403",
+    "status": 403,
+    "ms": 253
+   },
+   "curl": {
+    "status": 200,
+    "curlExit": 0,
+    "ms": 486,
+    "finalUrl": "https://player.videasy.to/"
+   },
+   "dnsOk": null,
+   "verdict": "UP_VIA_CURL"
+  },
+  {
+   "id": "movielinkbd",
+   "label": "MovieLinkBD",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://movielinkbd.one",
+   "gatedHosts": [],
+   "got": {
+    "kind": "GATED_CF",
+    "status": 403,
+    "ms": 72
+   },
+   "curl": {
+    "status": 403,
+    "curlExit": 0,
+    "ms": 41,
+    "finalUrl": "https://movielinkbd.one/"
+   },
+   "dnsOk": null,
+   "verdict": "GATED_CF"
+  },
+  {
+   "id": "castle",
+   "label": "Castle",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://api.hlowb.com",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP_API",
+    "status": 404,
+    "ms": 231
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP_API"
+  },
+  {
+   "id": "atlantic",
+   "label": "Atlantic",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://atlantic.st",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 774,
+    "finalUrl": "https://atlantic.st/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "anisnatch",
+   "label": "AniSnatch",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://anisnatch.top",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 571,
+    "finalUrl": "https://anisnatch.top/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "nxsha",
+   "label": "NxSHA",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://nxsha.space",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 926,
+    "finalUrl": "https://nxsha.space/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "devideosrc",
+   "label": "DeVideoSRC",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://meinecloud.click",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 1659,
+    "finalUrl": "https://devideosrc.co/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "verhdlink",
+   "label": "VerHdLink",
+   "contentTypes": [
+    "movie"
+   ],
+   "baseUrl": "https://verhdlink.cam",
+   "gatedHosts": [],
+   "got": {
+    "kind": "UP",
+    "status": 200,
+    "ms": 19583,
+    "finalUrl": "https://verhdlink.cam/"
+   },
+   "curl": null,
+   "dnsOk": null,
+   "verdict": "UP"
+  },
+  {
+   "id": "playimdb",
+   "label": "PlayIMDb",
+   "contentTypes": [
+    "movie",
+    "series"
+   ],
+   "baseUrl": "https://playimdb.com",
+   "gatedHosts": [],
+   "got": {
+    "kind": "TIMEOUT_CLASS",
+    "error": "ETIMEDOUT",
+    "ms": 50055
+   },
+   "curl": {
+    "status": 0,
+    "curlExit": 28,
+    "ms": -1,
+    "finalUrl": ""
+   },
+   "dnsOk": true,
+   "verdict": "DEAD_TIMEOUT"
+  },
+  {
+   "id": "uhdmovies",
+   "label": "UHDMovies",
+   "contentTypes": [
+    "movie"
+   ],
+   "baseUrl": "https://uhdmovies.co",
+   "gatedHosts": [],
+   "got": {
+    "kind": "TIMEOUT_CLASS",
+    "error": "ETIMEDOUT",
+    "ms": 50162
+   },
+   "curl": {
+    "status": 0,
+    "curlExit": 28,
+    "ms": -1,
+    "finalUrl": ""
+   },
+   "dnsOk": true,
+   "verdict": "DEAD_TIMEOUT"
+  }
+ ]
+}

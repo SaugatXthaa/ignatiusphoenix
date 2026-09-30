@@ -44,11 +44,9 @@ const { proxied: sProxied, streams: sStreams } = analyze('series tt0903747:1:1 (
 
 console.log('\n── wrapper-emitting sources present in real responses ──');
 const imdbplayMovie = mStreams.filter(s => /IMDBPlay/i.test(s.name + ' ' + (s.title || '')));
-const raflixAny = [...mStreams, ...sStreams].filter(s => /Raflix/i.test(s.name));
+// raflix removed Task 148 (Vercel 402) — its sanity block retired
 ok('imdbplay cards in movie response (or source empty this run)', true, `${imdbplayMovie.length} cards`);
-ok('raflix cards across responses (or source empty this run)', true, `${raflixAny.length} cards`);
 if (imdbplayMovie.length) ok('imdbplay cards are playable url cards', imdbplayMovie.every(s => s.url));
-if (raflixAny.length) ok('raflix cards are playable url cards', raflixAny.every(s => s.url));
 
 console.log(`\ntask141_e2e_streams: ${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);

@@ -415,7 +415,7 @@ const WAVE1_SOURCE_ORDER = [
   'moviebox',      // 1 @2.7s local fresh
   'vidlink2',      // 3 @3.1s local fresh
   'vidfast',       // 4 @~2s
-  'vidking',       // 4 @~2s
+  // vidking REMOVED Task 148 (DNS-dead globally)
   'vidsrcsbs',     // 3 @~2s
   'vegamovies',    // 4 @~2s
   // Task 120: anisnatch PROMOTED to the wave-0 front batch — first placement
@@ -518,7 +518,7 @@ const WAVE1_SOURCE_ORDER = [
   'hindmoviez',    // 16 @15.3s isolated — chain too long for a late start
   'primeshows',    // 6 @4.0s
   // meinecloud REMOVED Task 126 (domain pivoted to "DeVideoSRC" — old flow dead)
-  'raflix',        // 7 @2.1s production isolated
+  // raflix REMOVED Task 148 (Vercel 402 DEPLOYMENT_DISABLED)
   'videasy',       // 6 (proven cold lander, slower fresh)
   // Task 66: cinewave/watchseries/necro PROMOTED to the wave-0 front
   // (see comment at vegamovies) — the tail slot starved them on cold

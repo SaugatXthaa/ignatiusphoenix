@@ -38,7 +38,8 @@ import { PrimeShows } from './PrimeShows.js';
 import { VerHdLink } from './VerHdLink.js';
 import { VidSrcSbs } from './VidSrcSbs.js';
 import { WatchSeries } from './WatchSeries.js';
-import { VidKing } from './VidKing.js';
+// vidking source REMOVED Task 148 (dead-source audit): www.vidking.net DNS
+//   A-records empty globally — the VidKing EXTRACTOR (src/extractor/) stays.
 import { VidFast } from './VidFast.js';
 import { VidLink } from './VidLink.js';
 import { VegaMovies } from './VegaMovies.js';
@@ -82,7 +83,6 @@ import { PlayImdb } from './PlayImdb.js';
 import { MovieBlast } from './MovieBlast.js';
 // Re-added sources (from uploaded Nuvio scrapers — each with dedicated source file)
 import { ZXCStream } from './ZXCStream.js';
-import { AnimeZeY } from './AnimeZeY.js';
 import { UHDMovies } from './UHDMovies.js';
 // Nuvio provider sources — Batch 2 (each has its own dedicated source file)
 import { VidEasy } from './VidEasy.js';
@@ -95,9 +95,8 @@ import { Itachi } from './Itachi.js';
 // imdbplay.tech — movies/TV/anime via vidsrc.me backend (up to 4K)
 //   Returns external embed URLs with enriched metadata from vidsrc.me API
 import { IMDBPlay } from './IMDBPlay.js';
-// raflixx.vercel.app — movies/TV/anime via multiple embed providers (8+17 sources)
-//   Movies/TV: 8 servers | Anime: 17 servers (sub + dub) via /api/media/sources + /api/anime/sources
-import { Raflix } from './Raflix.js';
+// raflix source REMOVED Task 148 (dead-source audit): raflixx.vercel.app
+//   HTTP 402 — Vercel DEPLOYMENT_DISABLED.
 // hindmovie.fit — movies/TV/anime via GDShine API (direct MKV, up to 4K)
 import { HindMovie } from './HindMovie.js';
 // rivestream.ru — multi-server direct HLS (11 providers, up to 4K)
@@ -183,7 +182,10 @@ export const createSources = (fetcher) => {
     new Necro(fetcher),
     new VidSrcSbs(fetcher),
     new VidLink(fetcher),
-    new VidKing(fetcher),
+    // vidking REMOVED Task 148 (dead-source audit): www.vidking.net DNS
+    //   A-records empty globally (check-host.net 12-node evidence) — the
+    //   domain dropped its records; the source shipped dead embed cards.
+    //   The VidKing EXTRACTOR stays (resolves foreign vidking.net URLs).
     new VidFast(fetcher),
     new VegaMovies(fetcher),
     new PrimeShows(fetcher),
@@ -252,8 +254,8 @@ export const createSources = (fetcher) => {
     // ─── Re-added sources (from uploaded Nuvio scrapers) ───
     // zxcstream — movies/series/anime via player.zxcstream.xyz embed URLs
     new ZXCStream(fetcher),
-    // animezey — anime-only sub+dub (workers.dev)
-    new AnimeZeY(fetcher),
+    // animezey REMOVED Task 148 (dead-source audit): animezey.com ENOTFOUND +
+    //   worker ENOTFOUND + upstream blob-crypto break (Task 62) — triple-dead.
     // uhdmovies — movies-only (googleusercontent, 4K/1080p)
     new UHDMovies(fetcher),
     // ─── Nuvio provider sources — Batch 2 ───
@@ -269,8 +271,8 @@ export const createSources = (fetcher) => {
     new Itachi(fetcher),
     // imdbplay.tech — movies/TV/anime via vidsrc.me backend (up to 4K)
     new IMDBPlay(fetcher),
-    // raflixx.vercel.app — movies/TV/anime via multiple embed providers (8+17 sources)
-    new Raflix(fetcher),
+    // raflix REMOVED Task 148 (dead-source audit): raflixx.vercel.app HTTP 402
+    //   — Vercel DEPLOYMENT_DISABLED killed the upstream deployment.
     // hindmovie.fit — movies/TV/anime via GDShine API (direct MKV, up to 4K)
     new HindMovie(fetcher),
     // rivestream.ru — multi-server direct HLS (11 providers, up to 4K)

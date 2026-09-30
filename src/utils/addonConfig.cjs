@@ -44,7 +44,8 @@ const SOURCE_TAGS = {
   'cinewave':       ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Subtitles', 'Anime'],
   'vidfast':        ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Fast'],
   'vidlink2':       ['HLS', '4K', '1440p', '1080p', 'Mainstream', 'Classic TV', 'Fast', 'Anime'],
-  'vidking':        ['HLS', '4K', '1080p', 'Multi-Server', 'Series'],
+  // vidking REMOVED Task 148 — www.vidking.net DNS A-records empty globally
+  // (check-host.net multi-location evidence); source shipped dead embeds.
   'vidsrcsbs':      ['HLS', '1080p', 'Mainstream'],
   'watchseries':    ['HLS', '1080p', 'Series', 'Classic TV'],
   'necro':          ['HLS', '1080p', 'Multi-Source', 'Anime'],
@@ -75,7 +76,8 @@ const SOURCE_TAGS = {
   'peckle':         ['4K', '1080p', 'Mainstream', 'Series'],
   'hianime':        ['Anime', 'HLS', 'Dub', 'Subtitles'],
   'animekai':       ['Anime', 'HLS', 'Subtitles'],
-  'animezey':       ['Anime', 'Series Only'],
+  // animezey REMOVED Task 148 — animezey.com ENOTFOUND + worker ENOTFOUND +
+  // upstream crypto break (Task 62); triple-dead upstream.
   'animesdigital':  ['Anime', 'Series Only', 'Dub'],
   'itachi':         ['Anime', 'HLS', 'Dub'],
   'reanime':        ['Anime', 'HLS', 'Dub', 'Subtitles'],
@@ -93,7 +95,8 @@ const SOURCE_TAGS = {
   'movielinkbd':    ['4K', '1080p', 'Regional', 'Dual Audio', 'Direct', 'Anime'],
   'playimdb':       ['HLS', '1080p', 'Mainstream'],
   'imdbplay':       ['4K', 'HLS', '1080p', 'Mainstream', 'Anime'],
-  'raflix':         ['HLS', '1080p', 'Mainstream', 'Anime'],
+  // raflix REMOVED Task 148 — raflixx.vercel.app HTTP 402 (Vercel
+  // DEPLOYMENT_DISABLED); upstream deployment killed by Vercel.
   'rivestream':     ['4K', 'HLS', '1080p', 'Multi-Server', 'Anime'],
   'movieblast':     ['HLS', '1080p', 'Mainstream'],
   'uhdmovies':      ['4K', '1080p', 'Direct', 'Movies Only', 'Dual Audio'],

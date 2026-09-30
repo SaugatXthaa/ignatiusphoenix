@@ -99,7 +99,14 @@ var PLAYER_BASES = ["https://player.zxcprime.xyz", "https://player.zxcstream.xyz
 // 5-field body (path + mediaType) is still REQUIRED (measured: 3-field 400,
 // 5-field 200 {token,ts}). Sentinel route /backend_/embed/sentinel unchanged.
 var TOKEN_ROUTES = [
-  "/backend_/tigasmukha", // Task 147: current (7th rotation)
+  "/backend/gago", // Task 148: current (9th rotation) — RE'd live 2026-09-30 from
+                   // the deployed Next.js bundle (chunk 0meynelmi8pdl.js calls
+                   // post("/backend/gago"); module 55790 in 106j4ek7d3v5x.js
+                   // re-confirmed SECRET "23423653" + FIELD_MAP byte-identical).
+                   // Measured: 5-field body (path+mediaType included) → 200
+                   // {token,ts}; the site bundle's own 3-field call → 400
+                   // "Invalid request", so our existing body shape stays.
+  "/backend_/tigasmukha", // Task 147: 7th rotation (dead — ladder history)
   "/backend_/tanginamogagotarantado", // Task 93: 6th rotation
   "/backend/ololmo", "/backend/burat", "/backend/bugok", "/backend/abaygagoka",
 ];
@@ -159,20 +166,26 @@ async function resolveEmbed(tmdbId, type, season, episode, imdbId) {
     var base = PLAYER_BASES[b];
     var tokRes = null;
     for (var ri = 0; ri < TOKEN_ROUTES.length; ri++) {
-      tokRes = await fetchRaw(base + TOKEN_ROUTES[ri], {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Accept": "application/json, text/plain, */*",
-          "Origin": base,
-          "Referer": base + pagePath,
-        },
-        body: JSON.stringify(body),
-        timeout: 12000,
-      });
-      if (tokRes.status === 200) break;
-      console.log("[ZXCStream] token POST " + tokRes.status + " on " + base + TOKEN_ROUTES[ri]);
-      tokRes = null;
+      // Task 148: 2 tries per route — the 9th-route backend flaps 502 on a
+      // large fraction of POSTs (measured live); a single miss would fall
+      // through to the dead legacy routes and waste the resolve window.
+      for (var att = 0; att < 2 && !tokRes; att++) {
+        tokRes = await fetchRaw(base + TOKEN_ROUTES[ri], {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/plain, */*",
+            "Origin": base,
+            "Referer": base + pagePath,
+          },
+          body: JSON.stringify(body),
+          timeout: 12000,
+        });
+        if (tokRes.status === 200) break;
+        console.log("[ZXCStream] token POST " + tokRes.status + " on " + base + TOKEN_ROUTES[ri] + (att === 0 ? ", retrying" : ""));
+        tokRes = null;
+      }
+      if (tokRes) break;
     }
     if (!tokRes) continue;
     var j = null;

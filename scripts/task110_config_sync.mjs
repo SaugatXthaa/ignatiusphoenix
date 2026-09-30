@@ -16,9 +16,9 @@ const ok = (name, cond, extra = '') => {
 
 console.log('── 1. sourceRegistry seed integrity (legacy sets byte-equivalent) ──');
 const registry = require_('/home/z/my-project/phoenix-analysis/src/utils/sourceRegistry.cjs');
-const legacyNuvio = ['cineby','hindmoviez','movies4u','playimdb','videasy','anikototv','animesalt','animesdigital','anichan','zinkmovies','oneembed','zxcstream','animezey','uhdmovies','moviesdrive','framextv','cinejoyaio','nikastream','animesuge','streamxtv','atlantic','cinebyrocks','stellar','raflix','raflixnuvio','raflixvidstorm','desiflix','hindmovie','hdhub4uv2','movieshuntv2','moviesdrivev2','vixsrc','persianstremio','videasyto','imdbplay','animotvslash'];
+const legacyNuvio = ['cineby','hindmoviez','movies4u','playimdb','videasy','anikototv','animesalt','animesdigital','anichan','zinkmovies','oneembed','zxcstream','uhdmovies','moviesdrive','framextv','cinejoyaio','nikastream','animesuge','streamxtv','atlantic','cinebyrocks','stellar','desiflix','hindmovie','hdhub4uv2','movieshuntv2','moviesdrivev2','vixsrc','persianstremio','videasyto','imdbplay','animotvslash'];
 ok('NUVIO routed seed complete (36 legacy ids)', legacyNuvio.every(id => registry.isNuvioRouted(id)), `${registry.NUVIO_ROUTED_SOURCE_IDS.size} ids in set`);
-const legacyAnime = ['animeflix','anikoto','anikage','anibd','2dhive','anidoor','animegg','hianime','animekai','animesdigital','itachi','anikototv','animezey','animotvslash','allwish','animesuge','reanime','nikastream','anichan'];
+const legacyAnime = ['animeflix','anikoto','anikage','anibd','2dhive','anidoor','animegg','hianime','animekai','animesdigital','itachi','anikototv','animotvslash','allwish','animesuge','reanime','nikastream','anichan'];
 ok('anime-only seed complete (19 legacy ids)', legacyAnime.every(id => registry.isAnimeOnly(id)), `${registry.ANIME_ONLY_SOURCE_IDS.size} ids in set`);
 
 console.log('── 2. Task 111 removals + Task 112 nxsha re-add: registry truth ──');
@@ -89,7 +89,7 @@ try {
   ok('status kinds: castle = Movies+Series', JSON.stringify(kinds.castle) === JSON.stringify(['Movies', 'Series']));
   ok('status has NO purstream row (deletion synced)', !(st.sources.some(s => s.id === 'purstream')));
   ok('status carries the re-added nxsha row', (st.sources.some(s => s.id === 'nxsha')));
-  ok('status kinds: anime-only legacy row keeps Anime kind', (kinds.animezey || []).includes('Anime'));
+  ok('status kinds: anime-only legacy row keeps Anime kind', (kinds.hianime || []).includes('Anime')); // animezey removed Task 148
 } catch (e) {
   ok('live API reachable (BASE server)', false, e.message);
 }

@@ -20,7 +20,7 @@ const DESC_TPL = 'ZDESC|{stream.title}';
 function buildConfig() {
   const config = {};
   // UI-shaped source keys (providerKey = `source_${id}`)
-  for (const id of ['vidlink2', 'videasy', 'vidking', 'moviebox', 'cineby']) config[`source_${id}`] = 'on';
+  for (const id of ['vidlink2', 'videasy', 'moviebox', 'cineby']) config[`source_${id}`] = 'on'; // vidking removed Task 148
   for (const r of [2160, 1440, 1080, 720, 480, 360]) config[`res_${r}`] = 'on';
   config.max_timeout = 15;
   config.formatter_name = NAME_TPL;
@@ -129,7 +129,7 @@ console.log(`name template: ${NAME_TPL}`);
 
 // ── G. segment + full client noise (empty texts + checkbox echoes + unknown keys) ──
 {
-  const q = new URLSearchParams({ formatter_name: '', formatter_description: '', source_vidlink2: 'on', source_videasy: 'on', source_vidking: 'on', source_moviebox: 'on', source_cineby: 'on', res_2160: 'on', res_1440: 'on', res_1080: 'on', res_720: 'on', res_480: 'on', res_360: 'on', group_by: '', provider_order: '', unknown_future_key: 'x' });
+  const q = new URLSearchParams({ formatter_name: '', formatter_description: '', source_vidlink2: 'on', source_videasy: 'on', source_moviebox: 'on', source_cineby: 'on', res_2160: 'on', res_1440: 'on', res_1080: 'on', res_720: 'on', res_480: 'on', res_360: 'on', group_by: '', provider_order: '', unknown_future_key: 'x' });
   const url = `${BASE}/${plainSegment(json)}/stream/movie/${MOVIE}.json?${q.toString()}`;
   const r = await fetchStream(url);
   console.log(`\n[G] segment + full client noise — ${r.streams.length} streams in ${r.ms}ms`);

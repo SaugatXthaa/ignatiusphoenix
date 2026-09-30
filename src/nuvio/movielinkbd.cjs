@@ -58,9 +58,14 @@
 
 const TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
 const BASE_CANDIDATES = [
-  'https://w23gdv.movielinkbd.pw',   // verified-open rotating subdomain
-  'https://vpha33.movielinkbd.pw',   // redirects to the current one
-  'https://movielinkbd.pw',          // apex
+  'https://w23gdv.movielinkbd.pw',   // rotating redirector — 302s the root to the
+                                     // CURRENT subdomain (measured 2026-09-30:
+                                     // → 7wjhad.movielinkbd.pw); getBase follows
+  'https://vpha33.movielinkbd.pw',   // second redirector (same 302 behavior)
+  'https://7wjhad.movielinkbd.pw',   // Task 148: current rotating subdomain
+                                     // (root 200, MovieLinkBD marker ×25, live)
+  'https://movielinkbd.pw',          // apex (wildcard-serves "Unknown Host" for
+                                     // unregistered subdomains — probe drops it)
   'https://ssged4.movielinkbd.li',   // CF-gated (user-provided URL)
   'https://movielinkbd.one',         // CF-gated official alternative
 ];
@@ -142,10 +147,41 @@ async function fetchText(url, options = {}) {
 
 // Base resolution: first candidate that answers with the real site (not a
 // CF challenge). Cached 10min; re-probes expire automatically.
+// Task 148: one-hop redirect resolution — the family rotates subdomains and
+// the OLD mirrors 302 only the ROOT to the current one (measured: w23gdv/
+// vpha33 → 7wjhad.movielinkbd.pw) while their /search keeps 503ing. Caching
+// the redirector as base made every search hit a dead shell. Probe with
+// followRedirect: false, read Location, prefer the family target.
+const _mirrorRedir = new Map(); // candidate → resolved origin (cache 10min)
+async function resolveMirrorOrigin(candidate) {
+  const now = Date.now();
+  const hit = _mirrorRedir.get(candidate);
+  if (hit && now - hit.ts < BASE_CACHE_TTL) return hit.url;
+  let out = candidate;
+  try {
+    const { gotScraping } = await import('got-scraping');
+    const r = await gotScraping.get(candidate + '/', {
+      headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
+      timeout: { request: PROBE_TIMEOUT }, throwHttpErrors: false, followRedirect: false,
+    });
+    const loc = r.headers && r.headers.location;
+    if (r.statusCode >= 300 && r.statusCode < 400 && typeof loc === 'string'
+        && /^https:\/\/[a-z0-9.-]*movielinkbd\.(pw|one|li)\/?/i.test(loc)) {
+      out = loc.replace(/\/$/, '');
+    }
+  } catch { /* keep candidate */ }
+  _mirrorRedir.set(candidate, { url: out, ts: now });
+  return out;
+}
+
 async function getBase(fetcher, ctx) {
   const now = Date.now();
   if (_baseCache.url && now - _baseCache.ts < BASE_CACHE_TTL) return _baseCache.url;
-  for (const base of BASE_CANDIDATES) {
+  const seen = new Set();
+  for (const candidate of BASE_CANDIDATES) {
+    const base = await resolveMirrorOrigin(candidate);
+    if (seen.has(base)) continue; // both redirectors → same target: probe once
+    seen.add(base);
     try {
       const html = await fetchText(base + '/', { fetcher, ctx, timeout: PROBE_TIMEOUT });
       if (html && html.includes('MovieLinkBD') && !html.includes('Just a moment')) {

@@ -38,9 +38,10 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   'cineby', 'hindmoviez', 'movies4u', 'playimdb',
   'videasy', 'anikototv', 'animesalt', 'animesdigital',
   'anichan', 'zinkmovies', 'oneembed',
-  'zxcstream', 'animezey', 'uhdmovies', 'moviesdrive', 'framextv', 'cinejoyaio',
+  'zxcstream', 'uhdmovies', 'moviesdrive', 'framextv', 'cinejoyaio',
   'nikastream', 'animesuge', 'streamxtv', 'atlantic', 'cinebyrocks', 'stellar',
-  'raflix', 'raflixnuvio', 'raflixvidstorm', 'desiflix',
+  // ('raflix' family REMOVED Task 148 — Vercel DEPLOYMENT_DISABLED)
+  'desiflix',
   'hindmovie', 'hdhub4uv2', 'movieshuntv2', 'moviesdrivev2',
   'vixsrc', 'persianstremio', 'videasyto', 'imdbplay', 'animotvslash',
   // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip removed)
@@ -51,7 +52,7 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
 const ANIME_ONLY_SOURCE_IDS = new Set([
   'animeflix', 'anikoto', 'anikage', 'anibd', '2dhive',
   'anidoor', 'animegg', 'hianime', 'animekai', 'animesdigital',
-  'itachi', 'anikototv', 'animezey', 'animotvslash',
+  'itachi', 'anikototv', 'animotvslash',
   'allwish', 'animesuge', 'reanime', 'nikastream', 'anichan',
   'animo', // Task 140 — 4animo.xyz (anime movies+series only, kryzox API)
   // (anineko + animeworldindia REMOVED 2026-09 — dead upstreams)

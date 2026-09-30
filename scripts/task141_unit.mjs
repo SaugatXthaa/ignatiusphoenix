@@ -69,8 +69,8 @@ console.log('── meta passthrough on rescued cards ──');
 
 console.log('── byte-identical: dedicated-extractor paths untouched ──');
 {
-  const r = await buildRegistry().handle(ctx(DEFAULT), selfProxy(), { sourceId: 'raflix', sourceLabel: 'Raflix' }, true);
-  ok('raflix /proxy still routes via NuvioExtractor', r.length === 1 && r[0]?.meta?.extractorLabel === 'Nuvio');
+  const r = await buildRegistry().handle(ctx(DEFAULT), selfProxy(), { sourceId: 'imdbplay', sourceLabel: 'IMDBPlay' }, true);
+  ok('imdbplay /proxy still routes via NuvioExtractor', r.length === 1 && r[0]?.meta?.extractorLabel === 'Nuvio');
   ok('…and stays a plain playable url card', !r[0]?.isExternal && r[0]?.url?.href === selfProxy().href);
 }
 {
@@ -81,9 +81,9 @@ console.log('── byte-identical: dedicated-extractor paths untouched ──')
 console.log('── hardening: nuvio extractor disabled → rescue still covers ──');
 {
   process.env.DISABLED_EXTRACTORS = 'nuvio';
-  const r = await buildRegistry().handle(ctx(DEFAULT), selfProxy(), { sourceId: 'raflix' }, true);
+  const r = await buildRegistry().handle(ctx(DEFAULT), selfProxy(), { sourceId: 'imdbplay' }, true);
   delete process.env.DISABLED_EXTRACTORS;
-  ok('raflix /proxy rescued with nuvio extractor removed',
+  ok('imdbplay /proxy rescued with nuvio extractor removed',
     r.length === 1 && r[0].format === Format.hls && !r[0].isExternal && r[0].meta.extractorLabel === 'Proxy');
 }
 
