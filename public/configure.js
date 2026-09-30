@@ -1082,9 +1082,19 @@ function App() {
           key: providerKey(s.id),
         }));
         // First visit: everything selected (the addon's fail-open default).
+        // Task 144: a SAVED selection predating a newly-added source used to
+        // keep the newcomer UNCHECKED (absent key → Boolean() false at
+        // render), so every re-save whitelisted the addon WITHOUT it — the
+        // addon then filtered that source out of /stream entirely ("Animo is
+        // not showing": added at v=130 but the user's stored snapshot was
+        // written before it existed). Merge: saved keys keep their explicit
+        // value (a deliberate OFF stays OFF); registry keys ABSENT from the
+        // saved map default to CHECKED — the addon's own no-key = all-sources
+        // fail-open default. Version activation (applyServerConfig) keeps
+        // absent=off semantics deliberately (Task 133).
         setSelectedSources((prev) => {
-          if (prev) return prev;
-          return Object.fromEntries(REGISTRY.map((p) => [p.key, true]));
+          const defaults = Object.fromEntries(REGISTRY.map((p) => [p.key, true]));
+          return prev ? { ...defaults, ...prev } : defaults;
         });
         setSourcesReady(true);
       })

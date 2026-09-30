@@ -598,7 +598,44 @@ export const ANIME_ONLY_SOURCE_IDS = sourceRegistry.ANIME_ONLY_SOURCE_IDS;
 // the direct cause of "next movie opens with 3-5 streams". Skip them
 // entirely for movies. Series behavior is unchanged (anime sources are
 // the primary deliverers there). Env escape hatch kept for diagnostics.
-const ANIME_SOURCES_ON_MOVIES = process.env.ANIME_SOURCES_ON_MOVIES === '1';
+//
+// Task 144 REVISION (prod-measured, the user report "Animo is not showing"):
+// the unconditional movie skip ALSO made the Task 140 anime sources invisible
+// on every anime MOVIE — Your Name returned 0 animo cards via /stream while
+// /debug/source/animo delivered 5 valid cards @5.9s on the SAME prod egress.
+// The title itself now decides: when the active set carries anime-only
+// sources AND the request is a movie, the resolver fetches TMDB /movie
+// details once (24h verdict cache) and schedules anime-only sources iff the
+// movie is anime (Animation genre + Japanese original language). Generic
+// movies keep the Task 69 fast path; TMDB failure stays fail-closed (= the
+// old skip). Env semantics: ANIME_SOURCES_ON_MOVIES='1' = old always-on
+// hatch, '0' = hard off (diagnostics), unset = verdict gate (default).
+const animeOnMoviesMode = () => {
+  // Read LIVE (not module-load-captured) — semantics unchanged (Render env
+  // never mutates mid-process), but diagnostics/env flips are honored and
+  // the Task 144 unit tests can exercise all three modes in one process.
+  const v = process.env.ANIME_SOURCES_ON_MOVIES;
+  return v === '1' ? 'always'
+    : v === '0' ? 'never'
+    : 'verdict'; // Task 144 default
+};
+
+// Task 144: user-named anime sources promoted ABOVE the generic wave-100
+// anime tier (Task 140 request: "Make it work for this source also...").
+// Measured on prod egress cold (/debug/source): animo 5 cards @5.8s series /
+// 5 @5.9s movie — fast + productive, yet at wave 100 (series) it queued
+// behind ~39 settled sources and structurally MISSED the 40s budget on every
+// cold first response (probe: 0 animo cards shipped while direct run gave 5;
+// only refreshes served it from the warm cache — a source the user never
+// sees on new titles). Wave 50 = start at the first freed slot, land in the
+// FIRST response, WITHOUT coupling to the wave-0 ship gate (wave0Ids is
+// untouched — a flapping upstream here delays scheduling order, never the
+// response itself).
+const PROMOTED_ANIME_SOURCES = new Set(['animo', 'anikage']);
+
+// Task 144: anime-movie verdict cache (tmdb numeric id → {verdict, ts}).
+const ANIME_MOVIE_VERDICT_TTL = 24 * 60 * 60 * 1000;
+const animeMovieVerdicts = new Map();
 
 // Task 91: honor each source's declared contentTypes. Series-only sources can
 // never deliver on movies (cinehdplus needs an episode for every one of its
@@ -611,13 +648,20 @@ export function supportsType(source, type) {
   if (!Array.isArray(source.contentTypes) || source.contentTypes.length === 0) return true;
   return source.contentTypes.includes(type);
 }
-const isScheduled = (source, requestType) =>
-  (ANIME_SOURCES_ON_MOVIES || requestType !== 'movie' || !ANIME_ONLY_SOURCE_IDS.has(source.id))
+// NOTE: mirrors the function-scoped logic inside orderSourcesForRequest —
+// kept only for reference; the live copy is the one inside the function.
+// (Task 144: both updated; do not let them drift again.)
+const isScheduled = (source, requestType, animeOnMovies = false) =>
+  (requestType !== 'movie' || !ANIME_ONLY_SOURCE_IDS.has(source.id) || animeOnMovies)
   && supportsType(source, requestType);
-const waveOf = (sourceId, requestType) => {
+const waveOf = (sourceId, requestType, animeOnMovies = false) => {
   const w1 = WAVE1_SOURCE_ORDER.indexOf(sourceId);
   if (w1 !== -1) return w1; // 0..19 — exact start order within wave 0
-  if (ANIME_ONLY_SOURCE_IDS.has(sourceId)) return requestType === 'series' ? 100 : 200;
+  if (PROMOTED_ANIME_SOURCES.has(sourceId)) return 50; // Task 144 — first-response tier
+  if (ANIME_ONLY_SOURCE_IDS.has(sourceId)) {
+    if (requestType === 'series') return 100;
+    return animeOnMovies ? 100 : 200;
+  }
   if (WAVE2_SOURCE_IDS.has(sourceId)) return 100;
   if (BACKGROUND_ONLY_SOURCE_IDS.has(sourceId)) return 200;
   return 100; // unclassified future sources: medium — get a chance, never starve wave-0
@@ -627,14 +671,24 @@ const waveOf = (sourceId, requestType) => {
 // a keeper pass populates exactly the sources resolve() would schedule for the
 // same request type (same movie anime-skip, same wave priority). Pure reorder
 // + filter — identical behavior to the previous function-scoped code.
-export function orderSourcesForRequest(sources, requestType) {
+// Task 144: third param includeAnimeMovies (default false = the exact Task 69
+// behavior for existing callers, incl. the Cache-Keeper's 2-arg call). The
+// resolver passes the TMDB verdict for movie rounds; true schedules the
+// anime-only sources on a movie (animo/anikage at wave 50, the rest at 100).
+export function orderSourcesForRequest(sources, requestType, includeAnimeMovies = false) {
+  const mode = animeOnMoviesMode();
+  const animeOnMovies = mode === 'always' || (mode === 'verdict' && includeAnimeMovies === true);
   const isScheduled = (source, type) =>
-    (ANIME_SOURCES_ON_MOVIES || type !== 'movie' || !ANIME_ONLY_SOURCE_IDS.has(source.id))
+    (type !== 'movie' || !ANIME_ONLY_SOURCE_IDS.has(source.id) || animeOnMovies)
     && supportsType(source, type);
   const waveOf = (sourceId, type) => {
     const w1 = WAVE1_SOURCE_ORDER.indexOf(sourceId);
     if (w1 !== -1) return w1; // 0..19 — exact start order within wave 0
-    if (ANIME_ONLY_SOURCE_IDS.has(sourceId)) return requestType === 'series' ? 100 : 200;
+    if (PROMOTED_ANIME_SOURCES.has(sourceId)) return 50; // Task 144 — first-response tier
+    if (ANIME_ONLY_SOURCE_IDS.has(sourceId)) {
+      if (requestType === 'series') return 100;
+      return animeOnMovies ? 100 : 200;
+    }
     if (WAVE2_SOURCE_IDS.has(sourceId)) return 100;
     if (BACKGROUND_ONLY_SOURCE_IDS.has(sourceId)) return 200;
     return 100; // unclassified future sources: medium — get a chance, never starve wave-0
@@ -656,6 +710,37 @@ export class StreamResolver {
     // timeout/error. With dedup, the 2nd/3rd request waits for the 1st
     // to complete and reuses its result.
     this.inFlight = new Map();
+  }
+
+  // Task 144 — is this MOVIE anime? One TMDB /movie details call: Animation
+  // genre (id 16) AND Japanese original language. Genre 16 alone would also
+  // catch Western animation (Pixar/Dreamworks, original_language en) where
+  // the anime scrapers 0-yield and their title searches risk wrong-content
+  // matches — the ja check keeps the gate precise. Fail-closed: any error →
+  // false → the Task 69 skip stands on TMDB hiccups (generic-movie latency
+  // can never regress beyond this one guarded call).
+  async isAnimeTitle(ctx, id) {
+    try {
+      const { getTmdbId } = await import('./id.js');
+      const tmdb = await getTmdbId(this.fetcher, ctx, id);
+      const tmdbNum = Number(tmdb && tmdb.id);
+      if (!Number.isFinite(tmdbNum)) return false;
+      const cached = animeMovieVerdicts.get(tmdbNum);
+      if (cached && Date.now() - cached.ts < ANIME_MOVIE_VERDICT_TTL) return cached.verdict;
+      const { TMDB_PRIMARY } = await import('./site-secrets.cjs');
+      const details = await this.fetcher.json(ctx, new URL(
+        `https://api.themoviedb.org/3/movie/${tmdbNum}?api_key=${TMDB_PRIMARY}`
+      ));
+      const genres = Array.isArray(details && details.genres)
+        ? details.genres.map((g) => Number(g && g.id))
+        : [];
+      const verdict = genres.includes(16) && details.original_language === 'ja';
+      if (animeMovieVerdicts.size > 1000) animeMovieVerdicts.clear();
+      animeMovieVerdicts.set(tmdbNum, { verdict, ts: Date.now() });
+      return verdict;
+    } catch {
+      return false;
+    }
   }
 
   async resolve(ctx, sources, type, id) {
@@ -796,12 +881,28 @@ export class StreamResolver {
     // exported orderSourcesForRequest() — identical tables, identical order,
     // zero behavior change. The idle Cache-Keeper imports the same function so
     // a keeper-warmed cache matches exactly what this resolve would schedule.
-    const sortedSources = orderSourcesForRequest(sources, type);
+    //
+    // Task 144: the anime-movie verdict. Only paid when the active set actually
+    // carries anime-only sources AND the request is a movie AND the env hatch
+    // hasn't forced a mode — one TMDB /movie details call per unknown title
+    // (24h verdict cache), generic movies keep the Task 69 fast path.
+    let includeAnimeMovies = false;
+    if (type === 'movie' && animeOnMoviesMode() === 'verdict'
+        && sources.some(s => ANIME_ONLY_SOURCE_IDS.has(s.id))) {
+      includeAnimeMovies = await this.isAnimeTitle(ctx, id);
+      if (includeAnimeMovies) {
+        this.logger.info(`StreamResolver: ${typeof id === 'object' ? (id.id || id) : id} is an anime movie — anime-only sources scheduled (Task 144)`);
+      }
+    }
+    const sortedSources = orderSourcesForRequest(sources, type, includeAnimeMovies);
     const skippedCount = sources.length - sortedSources.length;
     if (skippedCount > 0) {
-      const animeSkipped = type === 'movie' && !ANIME_SOURCES_ON_MOVIES
-        ? sources.filter(s => ANIME_ONLY_SOURCE_IDS.has(s.id)).length
-        : 0;
+      let animeSkipped = 0;
+      if (type === 'movie') {
+        const mode = animeOnMoviesMode();
+        const included = mode === 'always' || (mode === 'verdict' && includeAnimeMovies === true);
+        animeSkipped = included ? 0 : sources.filter(s => ANIME_ONLY_SOURCE_IDS.has(s.id)).length;
+      }
       this.logger.info(`StreamResolver: skipped ${skippedCount} source(s) not applicable for ${type} request (${animeSkipped} anime-only, ${skippedCount - animeSkipped} type-mismatch)`);
     }
 
