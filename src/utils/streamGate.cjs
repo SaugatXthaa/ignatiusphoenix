@@ -85,7 +85,7 @@ const MAX_CONCURRENT = 6;       // probe chains in flight (fire-and-forget CPU g
 //   NOTE: video-downloads.googleusercontent.com is deliberately NOT gated —
 //   its signed links are ONE-TIME/short-lived; a probe would consume the token
 //   and break real playback (Task 54: fresh link 200 video/mkv direct).
-const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)animeapps\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)lh3\.googleusercontent\.com$/i;
+const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)animeapps\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)hakunaymatata\.com$|(^|\.)lh3\.googleusercontent\.com$/i;
 // Task 110: sources can declare extra gated hosts via `this.gatedHosts`
 // (sourceRegistry) — e.g. dahmermovies4k's a/p.111477.xyz CF-challenge class.
 // Suffix semantics: a source declaring '111477.xyz' gates every subdomain.

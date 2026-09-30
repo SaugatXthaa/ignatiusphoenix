@@ -364,6 +364,54 @@ function buildDropdownMetadata(meta, release, fileUrl) {
 const _resultCache = new Map(); // tmdbId -> { ts, streams }
 const RESULT_TTL_MS = 10 * 60 * 1000;
 
+// Task 146: search-stage memo. The wrapper (withRetryOnEmpty ×3 / 30s) re-runs
+// the WHOLE getStreams on an empty attempt — including the search page, the
+// post pages and release extraction — before it ever reaches the sid chains.
+// Under Render's round storm the search+post stage alone eats 15-25s, so
+// attempt 2 started with no chain window left → both attempts timed out →
+// the error is UNCACHED (Task 70) → every refresh re-payed full price → the
+// user's "uhdmovies not returning any single streams" (prod /debug/stream
+// measured status=timeout @35s while the identical call solo lands 2 cards
+// in 2.4s). Memoize the found posts + releases for 10min keyed by tmdbId so
+// retry attempts skip straight to the chain stage — the only stage that can
+// still deliver inside the remaining budget.
+const _searchMemo = new Map(); // tmdbId -> { ts, releases }
+const SEARCH_MEMO_TTL_MS = 10 * 60 * 1000;
+
+async function collectReleases(tmdbId, meta) {
+  const memo = _searchMemo.get(tmdbId);
+  if (memo && Date.now() - memo.ts < SEARCH_MEMO_TTL_MS && memo.releases.length > 0) {
+    log(`using memoized post(s)/release(s) (${memo.releases.length})`);
+    return memo.releases;
+  }
+  const postPages = (await findMoviePages(meta)).slice(0, MAX_POSTS);
+  if (!postPages.length) { log(`no result for ${meta.title}`); return []; }
+  log(`found ${postPages.length} matching post(s)`);
+  const postHtmls = await Promise.allSettled(postPages.map(async p => {
+    const s = createSession();
+    const res = await s.fetchDoc(p, { headers: { Referer: 'https://uhdmovies.my/' } });
+    let html = res.status === 200 ? res.body : '';
+    // Task 84g: under merged load the site serves degraded post pages
+    // (0 release anchors). One in-place refetch absorbs it WITHOUT burning
+    // a whole wrapper attempt (re-search + re-post under burst cost ~20s
+    // and left the chains no window before the 35s source cap).
+    if (!extractReleases(html).length) {
+      await new Promise(r => setTimeout(r, 700));
+      const res2 = await s.fetchDoc(p, { headers: { Referer: 'https://uhdmovies.my/' } });
+      if (res2.status === 200 && extractReleases(res2.body).length) html = res2.body;
+    }
+    return html;
+  }));
+  let releases = [];
+  for (const ph of postHtmls) {
+    if (ph.status === 'fulfilled' && ph.value) {
+      releases = releases.concat(extractReleases(ph.value));
+    }
+  }
+  if (releases.length) _searchMemo.set(tmdbId, { ts: Date.now(), releases });
+  return releases;
+}
+
 async function getStreams(tmdbId, type, _season, _episode, meta) {
   if (!tmdbId || type !== 'movie') return [];
   const cached = _resultCache.get(tmdbId);
@@ -376,30 +424,7 @@ async function getStreams(tmdbId, type, _season, _episode, meta) {
     // 429'd the shared community keys and zeroed the source every round.
     meta = (meta && meta.title) ? meta : await fetchMetadata(tmdbId);
     if (!meta.title) { log('TMDB returned no title'); return []; }
-    const postPages = (await findMoviePages(meta)).slice(0, MAX_POSTS);
-    if (!postPages.length) { log(`no result for ${meta.title}`); return []; }
-    log(`found ${postPages.length} matching post(s)`);
-    const postHtmls = await Promise.allSettled(postPages.map(async p => {
-      const s = createSession();
-      const res = await s.fetchDoc(p, { headers: { Referer: 'https://uhdmovies.my/' } });
-      let html = res.status === 200 ? res.body : '';
-      // Task 84g: under merged load the site serves degraded post pages
-      // (0 release anchors). One in-place refetch absorbs it WITHOUT burning
-      // a whole wrapper attempt (re-search + re-post under burst cost ~20s
-      // and left the chains no window before the 35s source cap).
-      if (!extractReleases(html).length) {
-        await new Promise(r => setTimeout(r, 700));
-        const res2 = await s.fetchDoc(p, { headers: { Referer: 'https://uhdmovies.my/' } });
-        if (res2.status === 200 && extractReleases(res2.body).length) html = res2.body;
-      }
-      return html;
-    }));
-    let releases = [];
-    for (const ph of postHtmls) {
-      if (ph.status === 'fulfilled' && ph.value) {
-        releases = releases.concat(extractReleases(ph.value));
-      }
-    }
+    const releases = await collectReleases(tmdbId, meta);
     if (!releases.length) { log('found 0 release(s)'); return []; }
     log(`found ${releases.length} release(s)`);
     // 4K first (extractReleases already sorts) — resolve in parallel with a soft sweep

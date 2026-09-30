@@ -459,11 +459,40 @@ function isMuxedVariants(parsed) {
 // shipped ONLY when the exact bytes players will need validate.
 
 // A child/variant playlist must be an m3u8 with at least one playable line.
+// Task 146: the upstream now serves a PLACEHOLDER stream through perfectly
+// valid master+child playlists — measured live on Infinity Castle AND Dune 2:
+// every card's tree resolved 200 #EXTM3U but every segment sat at
+//   https://atlantic.st/test-video/seg_NNN.ts
+// (480 × 8.33s segments, 60:02 total — the "disable Warp VPN" splash the user
+// screenshotted). Structural checks pass; only the segment URL betrays it.
+// Reject a child whose first segment (a) lives under a /test-video/ path or
+// (b) points at the atlantic.st site origin instead of a real CDN —
+// placeholders self-host on the site origin, real media never does.
 async function validatePlaylistChild(url, fetcher, ctx) {
   const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'child' });
   if (!r.ok) return false;
   if (!r.data.startsWith('#EXTM3U')) return false;
-  return r.data.split('\n').some(l => l.trim() && !l.startsWith('#'));
+  const segLine = r.data.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#'));
+  if (!segLine) return false;
+  if (/\/test-video\//i.test(segLine)) return false;
+  try {
+    const segHost = new URL(segLine, url).hostname.toLowerCase();
+    if (/(^|\.)atlantic\.st$/i.test(segHost)) return false;
+  } catch { /* relative parse failure — leave to the magic probe */ }
+  return true;
+}
+
+// Task 146 placeholder-segment detector — shared by the flat-playlist paths.
+// The aphrodite/flat trees serve a real-TS placeholder (magic probe PASSES):
+// only the URL betrays it (atlantic.st origin, /test-video/ path).
+function isPlaceholderSegmentUrl(u) {
+  if (!u) return true;
+  if (/\/test-video\//i.test(u)) return true;
+  try {
+    const h = new URL(u).hostname.toLowerCase();
+    if (/(^|\.)atlantic\.st$/i.test(h)) return true;
+  } catch { return true; }
+  return false;
 }
 
 // First bytes of a media segment — TS sync byte or fMP4 box magic. Bare fetch
@@ -692,7 +721,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
             .map(l => l.trim()).find(l => l && !l.startsWith('#'));
           let segUrl = null;
           try { if (firstSeg) segUrl = new URL(firstSeg, artemisMaster.url).href; } catch { segUrl = null; }
-          const segOk = segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false;
+          const segOk = !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
           console.log(`[Atlantic] artemis media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
           if (segOk) {
             push(artemisMaster.url, 'Auto', `${artemisMaster.server} — Auto`);
@@ -721,7 +750,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
           .map(l => l.trim()).find(l => l && !l.startsWith('#'));
         let segUrl = null;
         try { if (firstSeg) segUrl = new URL(firstSeg, aphroditeMaster.url).href; } catch { segUrl = null; }
-        const segOk = segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false;
+        const segOk = !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
         console.log(`[Atlantic] aphrodite media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
         if (segOk) {
           push(aphroditeMaster.url, 'Auto', 'Aphrodite — Auto');

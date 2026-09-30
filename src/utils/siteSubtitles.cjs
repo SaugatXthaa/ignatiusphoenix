@@ -401,6 +401,144 @@ function mergeSubs(granite, natsuki, subtitlecat) {
   return out.slice(0, MAX_SUBS);
 }
 
+// ─── Task 146: content guard — wrong-movie/wrong-episode/spam tracks ─────────
+// MEASURED (prod, Infinity Castle movie): granite's pool for one title mixes
+// real 154-min movie subs with a 45-MIN wrong-content file shipped as plain
+// "Arabic" (sorted FIRST, so users pick it first) and spam watermarks inside
+// cue text ("Visit hoofoot.ru to watch all sports livestream…"). Users saw
+// "random words / different movies' subtitles / not synced".
+//
+// Guard (all inside the 6h-cached unified fetch, so zero per-request cost):
+//   1. DURATION — fetch each track once (bounded read, 8s cap, ≤6 parallel),
+//      parse the LAST timestamp, compare against the title's runtime:
+//        movie: |dur − runtime| ≤ max(8min, 18% runtime)
+//        tv:    |dur − epRuntime| ≤ max(5min, 25% epRuntime), else 15–70min
+//   2. SPAM — ≥2 cue-text lines carrying URLs → reject (watermark class).
+//   3. VARIANT CAP — keep ≤2 tracks per base language ("Arabic 10" ≡
+//      "Arabic"), preferring the duration-closest; granite emitted 12
+//      same-language variants and the wrong ones sorted first.
+const TRACK_TIMEOUT_MS = 8000;
+const TRACK_MAX_BYTES = 262144; // 256KB — subtitle files are far smaller
+const TRACK_PARALLEL = 6;
+
+let _runtimeCache = new Map(); // `${type}:${tmdbId}:${s}:${e}` → minutes
+async function getRuntimeMinutes(fetcher, ctx, tmdbId, tv, season, episode) {
+  const key = `${tv ? 'tv' : 'movie'}:${tmdbId}:${season || 0}:${episode || 0}`;
+  const cached = _runtimeCache.get(key);
+  if (cached !== undefined) return cached;
+  try {
+    const apiKey = process.env.TMDB_API_KEY || '439c478a771f35c05022f9feabcca01c';
+    const path = tv && season
+      ? `https://api.themoviedb.org/3/tv/${tmdbId}/season/${season}/episode/${episode}?api_key=${apiKey}`
+      : `https://api.themoviedb.org/3/${tv ? 'tv' : 'movie'}/${tmdbId}?api_key=${apiKey}`;
+    const r = await transportGet(path, { headers: { 'User-Agent': UA }, timeoutMs: 6000, tag: 'runtime', fetcher, ctx });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const j = JSON.parse(r.data);
+    const mins = Number(j.runtime || j.episode_run_time || 0) || null;
+    if (_runtimeCache.size > 500) _runtimeCache.clear();
+    _runtimeCache.set(key, mins);
+    return mins;
+  } catch { return null; }
+}
+
+function parseLastTimestampSec(text) {
+  let last = 0;
+  for (const m of text.matchAll(/(\d{1,3}):(\d{2}):(\d{2})[.,]\d{1,3}/g)) {
+    const sec = Number(m[1]) * 3600 + Number(m[2]) * 60 + Number(m[3]);
+    if (sec > last) last = sec;
+  }
+  return last;
+}
+
+// Cue text = SRT/VTT lines minus indices, timecodes and VTT headers.
+function isSpamSubtitle(text) {
+  let urlLines = 0;
+  for (const line of text.split(/\r?\n/)) {
+    const l = line.trim();
+    if (!l || /^\d+$/.test(l) || l.startsWith('WEBVTT') || l.startsWith('NOTE') || l.includes('-->') || l.startsWith('STYLE') || l.startsWith('REGION')) continue;
+    if (/https?:\/\//i.test(l)) urlLines++;
+    if (urlLines >= 2) return true;
+  }
+  return false;
+}
+
+function durationVerdict(durSec, runtimeMin, tv) {
+  if (durSec <= 0) return false; // unparseable → can't trust → drop
+  const mins = durSec / 60;
+  if (runtimeMin) {
+    const tol = tv ? Math.max(5, runtimeMin * 0.25) : Math.max(8, runtimeMin * 0.18);
+    return Math.abs(mins - runtimeMin) <= tol;
+  }
+  // no runtime known — coarse window
+  return tv ? (mins >= 15 && mins <= 70) : (mins >= 60 && mins <= 200);
+}
+
+async function validateTrackFile(url, fetcher, ctx) {
+  try {
+    const r = await transportGet(url, { headers: { 'User-Agent': UA }, timeoutMs: TRACK_TIMEOUT_MS, tag: 'trackval', fetcher, ctx });
+    if (!r.ok || typeof r.data !== 'string' || r.data.length < 32) return { ok: false };
+    const text = r.data.length > TRACK_MAX_BYTES ? r.data.slice(0, TRACK_MAX_BYTES) : r.data;
+    return { ok: true, text, durSec: parseLastTimestampSec(text), spam: isSpamSubtitle(text) };
+  } catch { return { ok: false }; }
+}
+
+// Returns the validated, de-spammed, language-capped subset of `tracks`.
+async function guardSubtitleTracks(tracks, { fetcher, ctx, tmdbId, tv, season, episode }) {
+  if (!Array.isArray(tracks) || tracks.length === 0) return tracks;
+  const runtimeMin = await getRuntimeMinutes(fetcher, ctx, tmdbId, tv, season, episode);
+
+  // Fetch + judge every track (bounded parallel).
+  const judged = [];
+  let idx = 0;
+  const workers = Array.from({ length: Math.min(TRACK_PARALLEL, tracks.length) }, async () => {
+    while (idx < tracks.length) {
+      const i = idx++;
+      const t = tracks[i];
+      if (!t || typeof t.url !== 'string') continue;
+      const v = await validateTrackFile(t.url, fetcher, ctx);
+      judged[i] = { t, v };
+    }
+  });
+  const deadline = new Promise(r => setTimeout(r, 20000));
+  await Promise.race([Promise.all(workers), deadline]);
+
+  const baseLang = (l) => String(l || '').toLowerCase().replace(/\s*\(hi\)$/i, '').replace(/\s+\d+$/, '').trim();
+  const passed = [];
+  for (const entry of judged) {
+    if (!entry) continue;
+    const { t, v } = entry;
+    if (!v || !v.ok) continue;                    // dead file → drop
+    if (v.spam) { console.log(`[UnifiedSubs] spam track dropped: ${t.lang}`); continue; }
+    if (!durationVerdict(v.durSec, runtimeMin, tv)) {
+      console.log(`[UnifiedSubs] wrong-duration track dropped: ${t.lang} (${Math.round(v.durSec / 60)}min vs runtime ${runtimeMin || '?'}min, ${tv ? 'tv' : 'movie'})`);
+      continue;
+    }
+    passed.push({ t, durSec: v.durSec });
+  }
+
+  // Variant cap: ≤2 per base language, duration-closest first.
+  const byLang = new Map();
+  for (const p of passed) {
+    const k = baseLang(p.t.lang);
+    if (!byLang.has(k)) byLang.set(k, []);
+    byLang.get(k).push(p);
+  }
+  // expected duration for closeness ranking
+  const expectedSec = runtimeMin ? runtimeMin * 60 : (tv ? 24 * 60 : 110 * 60);
+  const out = [];
+  for (const [, list] of byLang) {
+    list.sort((a, b) => Math.abs(a.durSec - expectedSec) - Math.abs(b.durSec - expectedSec));
+    out.push(...list.slice(0, 2).map(p => p.t));
+  }
+  // preserve original language-priority ordering of the input
+  const order = new Map(tracks.map((t, i) => [t, i]));
+  out.sort((a, b) => (order.get(a) ?? 999) - (order.get(b) ?? 999));
+  if (out.length < tracks.length) {
+    console.log(`[UnifiedSubs] content guard: ${tracks.length} → ${out.length} tracks (runtime ${runtimeMin || 'unknown'}min)`);
+  }
+  return out;
+}
+
 // ─── Public API ──────────────────────────────────────────────────────────────
 
 /**
@@ -455,18 +593,21 @@ async function fetchUnifiedSubs({ tmdbId, imdbId, type, season, episode, hostUrl
         : Promise.resolve([]),
     ]);
     const merged = mergeSubs(granite, natsuki, subtitlecat);
+    // Task 146: content guard — drop wrong-content / spam / duplicate-variant
+    // tracks BEFORE caching, so the 6h cache only ever holds verified tracks.
+    const guarded = await guardSubtitleTracks(merged, { fetcher, ctx, tmdbId, tv, season: s, episode: e });
     // Task 62: cache only GUARDED fetches (imdbId present). An unguarded
     // fetch (tmdb:-keyed debug calls) cannot wrong-content-check natsuki,
     // and its cached tracks would bypass the guard for every later tt-
     // request of the same title for the full 6h TTL (observed locally:
     // /debug/subs poisoned the shared cache with another show's tracks).
-    if (imdbId) subsCache.set(key, { ts: Date.now(), value: merged });
+    if (imdbId) subsCache.set(key, { ts: Date.now(), value: guarded });
     // Hard cap to prevent unbounded growth on long-lived instances.
     if (subsCache.size > 300) {
       const entries = [...subsCache.entries()].sort((a, b) => a[1].ts - b[1].ts);
       for (let i = 0; i < 60; i++) subsCache.delete(entries[i][0]);
     }
-    return merged;
+    return guarded;
   })().finally(() => { subsInflight.delete(key); });
 
   subsInflight.set(key, p);

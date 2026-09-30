@@ -211,6 +211,60 @@ function findVideoForResolution(videos, resolution) {
   return v || (videos || [])[0] || null;
 }
 
+// ── matching (Task 146) ───────────────────────────────────────────────────────
+// The old matcher was first-substring-match: for "Demon Slayer: Kimetsu no
+// Yaiba Infinity Castle" (movie) the FIRST row, the TV series "Demon Slayer:
+// Kimetsu no Yaiba", satisfied norm(want).includes(t) and won — the movie (a
+// LOWER row with FULL title coverage) was never reached, and the card played
+// series episode 1 with a correct-looking title. User-visible: "Castle source
+// is playing random animes for demon slayer infinity castle".
+//
+// New matcher (measured against the live index):
+//   rows for that keyword = ["Demon Slayer: Kimetsu no Yaiba" (series),
+//     "Demon Slayer -Kimetsu no Yaiba- The Movie: Infinity Castle" (movie), …]
+//   → token coverage requires EVERY want-token to appear in the row title;
+//     the series row lacks "infinity"+"castle" tokens → scored 0; the movie
+//     row covers all tokens → wins. Exact-equality still wins outright.
+//   → movie requests then GUARD against series rows via getDetails (a series
+//     carries multiple seasons/episodes; a movie has exactly one episode).
+function normTokens(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(/\s+/).filter(Boolean);
+}
+function pickCandidateRow(rows, want, isTv) {
+  const wantToks = normTokens(want);
+  const wantNorm = wantToks.join(' ');
+  if (!wantToks.length) return { row: rows[0] || null, rest: rows.slice(1) };
+
+  const scored = [];
+  for (const r of rows) {
+    const title = String(r.title || r.name || '');
+    const toks = normTokens(title);
+    if (!toks.length) continue;
+    const tSet = new Set(toks);
+    const covered = wantToks.filter(t => tSet.has(t)).length;
+    const exact = toks.join(' ') === wantNorm ? 1 : 0;
+    // publishTime "2025-01-15 …" → year token for the tiebreak
+    const rowYear = String(r.publishTime || '').match(/(19|20)\d{2}/)?.[0] || '';
+    scored.push({ r, exact, coverage: covered / wantToks.length, full: covered === wantToks.length, rowYear });
+  }
+  // exact > full-coverage (prefer shorter titles = fewer extra tokens) > year closeness
+  scored.sort((a, b) =>
+    b.exact - a.exact ||
+    (Number(b.full) - Number(a.full)) ||
+    (a.coverage - b.coverage) || // fewer extra tokens = tighter title
+    0);
+  // full-coverage candidates first (exact sorts into the same bucket via coverage=1)
+  const full = scored.filter(s => s.full);
+  const pool = (full.length ? full : scored).map(s => s.r);
+  return { row: pool[0] || null, rest: pool.slice(1) };
+}
+
+function isLikelySeriesDetails(details) {
+  const seasons = Array.isArray(details?.seasons) ? details.seasons.length : 0;
+  const episodes = Array.isArray(details?.episodes) ? details.episodes.length : 0;
+  return seasons > 1 || episodes > 1;
+}
+
 // ── main ─────────────────────────────────────────────────────────────────────
 // getStreams(tmdbId, type, season, episode) → array of stream objects:
 //   { name, title, url, quality, size, subtitles: [{id,url,lang}], audioTracks }
@@ -224,22 +278,45 @@ async function getStreams(tmdbId, type = 'movie', season = null, episode = null)
   if (rows.length === 0) { log('no search results'); return []; }
 
   const want = String(tmdbId.title || '').toLowerCase().trim();
-  const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  let match = rows.find(r => norm(r.title || r.name) === norm(want))
-    || rows.find(r => { const t = norm(r.title || r.name); return t.includes(norm(want)) || norm(want).includes(t); });
-  // Season-aware fallback: for TV the base-series row often ends at "S<base>"
-  // (e.g. search "Breaking Bad 2008" matched the series; seasons carry ids).
-  if (!match) match = rows[0];
-  const movieId = String(match.id || match.redirectId || match.redirectIdStr || '');
-  if (!movieId) { log('no movie id in match'); return []; }
-  log(`match: ${match.title || match.name} (${movieId})`);
+  // Task 146: token-coverage candidates in preference order. The first
+  // substring hit is no longer accepted blindly — see pickCandidateRow.
+  const { row: firstRow, rest: candidateRest } = pickCandidateRow(rows, want, isTv);
+  if (!firstRow) { log('no usable search row'); return []; }
 
-  // 2. Details — TV: walk into the target season's movieId when it differs
-  let details = await getDetails(movieId);
-  let currentId = movieId;
+  // 2. Details — TV: walk into the target season's movieId when it differs.
+  //    MOVIE GUARD: a matched row whose details carry multiple seasons or
+  //    episodes is a SERIES (measured: the Infinity Castle movie request
+  //    matched the "Demon Slayer: Kimetsu no Yaiba" series row and shipped
+  //    its episode 1 as the movie). Walk the candidate list until a movie-
+  //    shaped item matches; fail-honest when none does.
+  const resolveCandidate = async (row) => {
+    const movieId = String(row.id || row.redirectId || row.redirectIdStr || '');
+    if (!movieId) return null;
+    const details = await getDetails(movieId);
+    if (!isTv && isLikelySeriesDetails(details)) return null;
+    return { movieId, details };
+  };
+
+  let currentId = '', details = null;
+  let candidates = firstRow ? [firstRow, ...candidateRest] : [];
+  for (const cand of candidates.slice(0, 3)) { // bounded: 3 details calls max
+    try {
+      const resolved = await resolveCandidate(cand);
+      if (resolved) {
+        currentId = resolved.movieId;
+        details = resolved.details;
+        log(`match: ${cand.title || cand.name} (${currentId})`);
+        break;
+      }
+      log(`candidate "${cand.title || cand.name}" is a series — skipping (movie request)`);
+    } catch (e) {
+      log(`candidate resolve failed: ${e.message}`);
+    }
+  }
+  if (!details) { log('no movie-shaped candidate'); return []; }
   if (isTv && season) {
     const seasonRow = (details.seasons || []).find(s => Number(s.number) === Number(season));
-    if (seasonRow?.movieId && String(seasonRow.movieId) !== movieId) {
+    if (seasonRow?.movieId && String(seasonRow.movieId) !== currentId) {
       currentId = String(seasonRow.movieId);
       details = await getDetails(currentId);
       log(`season ${season} → movieId ${currentId}`);
@@ -328,7 +405,40 @@ async function getStreams(tmdbId, type = 'movie', season = null, episode = null)
     }
   }
 
-  // 7. Highest quality first
+  // 7. Ship-time duration validation (Task 146). Measured failure class: a
+  //    wrong-type match played a 24-min series episode as a 156-min movie —
+  //    and the hscow/hlowb CDN signs URLs per mint, so a dead/rotated link can
+  //    also ship. Fetch each card's media playlist (small, any headers —
+  //    Task 110 verified plain 200 #EXTM3U), sum EXTINF, and keep only cards
+  //    whose runtime fits the request shape:
+  //      movie → ≥55 min (kills series episodes / trailers / error loops)
+  //      tv    → 12–120 min (episode window; anime OVAs included)
+  //    A playlist that won't fetch or isn't #EXTM3U rejects the card too —
+  //    the player would hit the exact same failure.
+  const validateDuration = async (url) => {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 10000);
+      const res = await fetch(url, { headers: { 'User-Agent': 'okhttp/4.9.3' }, signal: ctrl.signal });
+      clearTimeout(timer);
+      if (!res.ok) return false;
+      const body = await res.text();
+      if (!body.includes('#EXTM3U')) return false;
+      let total = 0;
+      for (const m of body.matchAll(/#EXTINF:([\d.]+)/g)) total += parseFloat(m[1]);
+      const minutes = total / 60;
+      if (isTv) return minutes >= 12 && minutes <= 120;
+      return minutes >= 55;
+    } catch { return false; }
+  };
+  const verdicts = await Promise.all(streams.slice(0, 6).map(s => validateDuration(s.url)));
+  const valid = streams.filter((s, i) => verdicts[i]);
+  if (valid.length < streams.length) log(`duration validation dropped ${streams.length - valid.length} card(s)`);
+  if (valid.length === 0) { log('all cards failed duration validation'); return []; }
+  streams.length = 0;
+  streams.push(...valid);
+
+  // 8. Highest quality first
   streams.sort((a, b) => (b.resolution || 0) - (a.resolution || 0));
   log(`returning ${streams.length} streams, ${subtitleMap.size} subtitle tracks`);
   return streams;

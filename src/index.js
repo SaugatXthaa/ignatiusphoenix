@@ -1571,7 +1571,17 @@ app.get('/reanime-proxy/*', async (req, res) => {
       };
 
       const toProxy = (absUrl) => {
-        if (absUrl.includes('flixcloud.cc') || absUrl.includes('atomic4cdn.top')) {
+        // Task 146: the video variant's SEGMENTS no longer live on flixcloud —
+        // measured live (Demon Slayer S1E1): variant playlist on fetch8.flixcloud.cc
+        // (rewritten ✓) but every segment on lock97.stronghole.site/…/seg-N-f1-v1-a0.png
+        // → the old host-list returned them RAW → the device fetched
+        // stronghole directly → 403 Cloudflare HTML → "Empty segment" playback
+        // errors on every ReAnime card (with-referer measured 200 PNG segment;
+        // via our own /reanime-proxy/seg.ts measured 200 decrypted MPEG-TS).
+        // Match the rotation family + ANY media-extension URL so future CDN
+        // rotations can't un-rewrite the tree.
+        const mediaExt = /\.(m3u8|ts|png|webp|mp4|aac|jpg|jpeg)(\?|#|$)/i.test(absUrl);
+        if (absUrl.includes('flixcloud.cc') || absUrl.includes('atomic4cdn.top') || absUrl.includes('stronghole.site') || mediaExt) {
           if (absUrl.endsWith('.webp') || absUrl.endsWith('.png')) {
             return `${proxyBase}/seg.ts?url=${encodeURIComponent(absUrl)}&e=.ts`;
           }

@@ -1,4 +1,4 @@
-// HDHub4u (new5.hdhub4u.cl) — Standalone Scraper (Task 39 rewrite)
+// HDHub4u (new1.hdhub4u.free) — Standalone Scraper (Task 39 rewrite)
 // =========================================================================
 // Returns direct playable links (GDrive/pixeldrain/HLS) up to 4K with REAL
 // metadata parsed from the site's own headings — no fabricated values.
@@ -20,6 +20,14 @@
 //   - Sitemaps fill sequentially: post-sitemap15.xml is the NEWEST (90 urls,
 //     2026 posts) while sitemap1-4 hold 2017-2018 posts — scan newest first.
 //
+// Task 146 (2026-09-30): ANOTHER migration — new6.hdhub4u.cl now 301s to
+// new1.hdhub4u.free (measured live; every post-sitemapN.xml under .cl 301s
+// with the same path). The pinned old origin made the <loc> regex derive
+// .cl URLs while the sitemap serves .free ones → zero matches → the user's
+// "hdhub4u not returning any single streams". Demon Slayer Infinity Castle
+// post verified live on the new origin:
+//   new1.hdhub4u.free/demon-slayer-kimetsu-no-yaiba-infinity-castle-2025-hindi-bluray-full-movie/
+//
 // USAGE:
 //   const hh = require('./hdhub4u_v2.cjs');
 //   const streams = await hh.getStreams('27205', 'movie');
@@ -33,7 +41,7 @@ const PROVIDER_NAME = 'HDHub4u';
 // Task 59 (2026-09-19): site migrated new5 → new6 (verified: new5 302→new6,
 // new6 sitemap + posts live). The sitemap <loc> regex below now DERIVES from
 // ORIGIN so a future new7 migration is a one-line change here.
-const ORIGIN = 'https://new6.hdhub4u.cl';
+const ORIGIN = 'https://new1.hdhub4u.free';
 const ORIGIN_URL_RE_SOURCE = '(https:\\/\\/' + ORIGIN.replace('https://', '').replace(/\./g, '\\.') + '\\/([a-z0-9-]+)\\/?)';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
