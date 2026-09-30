@@ -47,13 +47,16 @@ t('A5 addon.name = brand regardless of sourceLabel', fmtAddon({ sourceLabel: '4K
 t('A6 stream.source legacy extension = provider label', fmtAddon({ sourceLabel: '4KHDHub' }).description, '4KHDHub');
 t('A7 long sourceLabel capped 60', fmtAddon({ sourceLabel: 'X'.repeat(100) }).name.split('|')[1], 'X'.repeat(60));
 t('A8 source.name absent → empty (docs: fields degrade to "")', fmtAddon({}).name.split('|')[1], '');
-t('A9 config.addonName REMOVED → literal token → fail-open to native', formatStream({
+// Task 143 integration: origin's docs-exact formatter (Task 142/143 remote)
+// RE-ADDED {config.addonName} per the official docs ("name of the AIOStreams
+// instance"); the old removal→fail-open contract no longer applies.
+t('A9 config.addonName docs-exact → addon display name', formatStream({
   nameTemplate: '{config.addonName}',
   descriptionTemplate: '',
   meta: { sourceLabel: '4KHDHub' },
   stream: { name: 'NATIVE', title: 't' },
   addonName: 'PhoeniX', requestType: 'movie', url: 'https://example.com/f.mkv',
-}).name, 'NATIVE');
+}).name, 'PhoeniX');
 
 // ── B. {stream.title} clean-title shapes (space-separated page titles) ──
 const TITLE_CASES = [
@@ -121,7 +124,10 @@ t('D4 ::join', f('{stream.visualTags::join(" · ")}' ), 'DV · HDR10');
 t('D5 ::smallcaps letters only (docs: digits unchanged)', f('{stream.resolution::smallcaps}'), '2160ᴘ');
 t('D5b ::subscript::smallcaps combo', f('{stream.resolution::subscript::smallcaps}'), '₂₁₆₀ᴘ');
 t('D6 conditional exists', f('{stream.quality::exists["Q:{stream.quality}"||"none"]}'), 'Q:BluRay Remux');
-t('D7 optional group drops when absent (inner text verbatim)', f('{?📅 {stream.seeders} ?}|{?📅 {stream.year} ?}'), '|📅 2024 ');
+// Task 143 integration: docs' optional-group example drops the inner tail gap
+// ("{?📅 {stream.age} ?}" renders "📅 30d" — no trailing space) — origin's
+// tidyRenderedText implements exactly that; assert the shipped behavior.
+t('D7 optional group drops when absent (docs: inner tail gap dies)', f('{?📅 {stream.seeders} ?}|{?📅 {stream.year} ?}'), '|📅 2024');
 t('D8 boolean 2-branch (library=false)', f('{stream.library["In library"||"Not in library"]}'), 'Not in library');
 t('D9 {tools.newLine}', f('A{tools.newLine}B'), 'A\nB');
 t('D10 {tools.removeLine} kills the WHOLE line (docs)', f('Keep{tools.removeLine}\nDrop me{tools.removeLine}\nKept'), 'Kept');
