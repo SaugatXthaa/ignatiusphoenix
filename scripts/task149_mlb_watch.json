@@ -1,0 +1,226 @@
+{
+  "startedAt": "2026-09-30T22:57:51.430Z",
+  "cycles": [
+    {
+      "at": "2026-09-30T22:57:51.430Z",
+      "verdict": "STILL_DOWN",
+      "direct": [
+        {
+          "base": "https://w23gdv.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 612
+        },
+        {
+          "base": "https://vpha33.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 560
+        },
+        {
+          "base": "https://7wjhad.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 366
+        },
+        {
+          "base": "https://ssged4.movielinkbd.li",
+          "cf": true,
+          "status": null,
+          "ms": 207,
+          "rows": false
+        },
+        {
+          "base": "https://movielinkbd.one",
+          "cf": true,
+          "status": null,
+          "ms": 60,
+          "rows": false
+        }
+      ],
+      "addon": {
+        "count": 0,
+        "ms": 708,
+        "error": null,
+        "log": "[err] [MovieLinkBD] search error: status 503 Service Unavailable"
+      }
+    },
+    {
+      "at": "2026-09-30T22:58:02.558Z",
+      "verdict": "STILL_DOWN",
+      "direct": [
+        {
+          "base": "https://w23gdv.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 564
+        },
+        {
+          "base": "https://vpha33.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 509
+        },
+        {
+          "base": "https://7wjhad.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 462
+        },
+        {
+          "base": "https://ssged4.movielinkbd.li",
+          "cf": true,
+          "status": null,
+          "ms": 210,
+          "rows": false
+        },
+        {
+          "base": "https://movielinkbd.one",
+          "cf": true,
+          "status": null,
+          "ms": 57,
+          "rows": false
+        }
+      ],
+      "addon": {
+        "count": 0,
+        "ms": 1016,
+        "error": null,
+        "log": "[err] [MovieLinkBD] search error: status 503 Service Unavailable"
+      }
+    },
+    {
+      "at": "2026-09-30T23:03:05.435Z",
+      "verdict": "STILL_DOWN",
+      "direct": [
+        {
+          "base": "https://w23gdv.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 589
+        },
+        {
+          "base": "https://vpha33.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 553
+        },
+        {
+          "base": "https://7wjhad.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 569
+        },
+        {
+          "base": "https://ssged4.movielinkbd.li",
+          "cf": true,
+          "status": null,
+          "ms": 16,
+          "rows": false
+        },
+        {
+          "base": "https://movielinkbd.one",
+          "cf": true,
+          "status": null,
+          "ms": 11,
+          "rows": false
+        }
+      ],
+      "addon": {
+        "count": 0,
+        "ms": 887,
+        "error": null,
+        "log": "[err] [MovieLinkBD] search error: status 503 Service Unavailable"
+      }
+    },
+    {
+      "at": "2026-09-30T23:08:09.800Z",
+      "verdict": "STILL_DOWN",
+      "direct": [
+        {
+          "base": "https://w23gdv.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 561
+        },
+        {
+          "base": "https://vpha33.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 566
+        },
+        {
+          "base": "https://7wjhad.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 558
+        },
+        {
+          "base": "https://ssged4.movielinkbd.li",
+          "cf": true,
+          "status": null,
+          "ms": 13,
+          "rows": false
+        },
+        {
+          "base": "https://movielinkbd.one",
+          "cf": true,
+          "status": null,
+          "ms": 11,
+          "rows": false
+        }
+      ],
+      "addon": {
+        "count": 0,
+        "ms": 2359,
+        "error": null,
+        "log": "[err] [MovieLinkBD] search error: status 503 Service Unavailable"
+      }
+    },
+    {
+      "at": "2026-09-30T23:13:20.746Z",
+      "verdict": "STILL_DOWN",
+      "direct": [
+        {
+          "base": "https://w23gdv.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 358
+        },
+        {
+          "base": "https://vpha33.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 559
+        },
+        {
+          "base": "https://7wjhad.movielinkbd.pw",
+          "cf": false,
+          "status": 503,
+          "ms": 564
+        },
+        {
+          "base": "https://ssged4.movielinkbd.li",
+          "cf": true,
+          "status": null,
+          "ms": 12,
+          "rows": false
+        },
+        {
+          "base": "https://movielinkbd.one",
+          "cf": true,
+          "status": null,
+          "ms": 11,
+          "rows": false
+        }
+      ],
+      "addon": {
+        "count": 0,
+        "ms": 8301,
+        "error": null,
+        "log": "[err] [MovieLinkBD] search error: status 503 Service Unavailable"
+      }
+    }
+  ],
+  "firstRecoveryAt": null
+}

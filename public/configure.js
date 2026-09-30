@@ -44,6 +44,8 @@ const Settings2 = (p) => _ic(["M20 7H4", "M20 12H4", "M20 17H4"], p);
 const Zap = (p) => _ic(["M13 2 3 14h9l-1 8 10-12h-9l1-8z"], p);
 const Bookmark = (p) => _ic(["m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"], p);
 const Download = (p) => _ic(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M7 10l5 5 5-5", "M12 15V3"], p);
+const Upload = (p) => _ic(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M17 8l-5-5-5 5", "M12 3v12"], p);
+const RotateCcw = (p) => _ic(["M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5"], p);
 
 const ICON = "public/logo.png";
 const LS = {
@@ -110,9 +112,13 @@ const PRESETS_BY_ID = {
 };
 // Resolve a preset's source ids against the CURRENT registry at render time.
 function presetIdsFor(preset) {
-  if (typeof preset.match !== "function") return preset.ids || [];
-  const keep = new Set(REGISTRY.filter((p) => preset.match(p)).map((p) => p.id));
+  // Task 149: EVERY id — static (dev preset) and tag-matched alike — is
+  // filtered against the CURRENT registry, so a removed source can never
+  // ghost into a preset after being taken out of the addon.
   const known = new Set(REGISTRY.map((p) => p.id));
+  const keep = typeof preset.match === "function"
+    ? new Set(REGISTRY.filter((p) => preset.match(p)).map((p) => p.id))
+    : new Set((preset.ids || []).filter((id) => known.has(id)));
   for (const id of preset.extraIds || []) { if (known.has(id)) keep.add(id); }
   return REGISTRY.filter((p) => keep.has(p.id)).map((p) => p.id);
 }
@@ -939,6 +945,15 @@ function App() {
   // Task 136: the Editor's Import button opens the DEVICE file picker (same
   // proven pattern as the Saved tab's Import file) — no paste box.
   const [formatterImportMsg, setFormatterImportMsg] = useState("");
+  // Task 149: status-aware import feedback (success vs failure coloring).
+  const [formatterImportOk, setFormatterImportOk] = useState(true);
+  // Task 149: true while a debounced preview request is scheduled or in flight.
+  const [formatterPreviewLoading, setFormatterPreviewLoading] = useState(false);
+  // Task 149: the template pair the editor last had APPLIED (preset chip,
+  // saved load, import, default reset, or save). Divergence from it drives
+  // the "Modified" pill — only shown when there is an applied context, so
+  // free-typing without any applied template never nags.
+  const [editorBaseline, setEditorBaseline] = useState(null);
   const formatterImportRef = useRef(null);
   // Task 100: saved-template library — unlimited entries in localStorage,
   // with file export/import so setups can move between browsers/devices.
@@ -1177,14 +1192,17 @@ function App() {
       const result = await response.json().catch(() => ({}));
       if (seq !== formatterPreviewSeqRef.current) return; // a newer request owns the card
       setFormatterPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
+      setFormatterPreviewLoading(false);
     } catch {
       if (seq !== formatterPreviewSeqRef.current) return;
       setFormatterPreview("Error: preview failed");
+      setFormatterPreviewLoading(false);
     }
   }
   function scheduleFormatterPreview(overrides) {
     const name = overrides?.name ?? formatterName;
     const description = overrides?.description ?? formatterDescription;
+    setFormatterPreviewLoading(true);
     if (formatterPreviewTimerRef.current) clearTimeout(formatterPreviewTimerRef.current);
     formatterPreviewTimerRef.current = setTimeout(() => runFormatterPreview(name, description), 400);
   }
@@ -1211,6 +1229,7 @@ function App() {
     setFormatterDescription(DEFAULT_FORMATTER_TEMPLATES.description);
     setFormatterPreset("default");
     setActiveTemplateId(null);
+    setEditorBaseline({ name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description });
     setFormatterPreview(null);
     scheduleFormatterPreview({ name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description });
   }
@@ -1222,6 +1241,7 @@ function App() {
     setFormatterDescription(preset.description);
     setFormatterPreset(presetKey);
     setActiveTemplateId(null);
+    setEditorBaseline({ name: preset.name, description: preset.description });
     scheduleFormatterPreview({ name: preset.name, description: preset.description });
   }
 
@@ -1256,6 +1276,7 @@ function App() {
       }
     }
     if (!imported.length) {
+      setFormatterImportOk(false);
       setFormatterImportMsg(errors.join(" · ") || "Nothing usable in that file.");
       return;
     }
@@ -1282,11 +1303,13 @@ function App() {
     setFormatterDescription(applied.description);
     setFormatterPreset(null);
     setActiveTemplateId(applied.id);
+    setEditorBaseline({ name: applied.name, description: applied.description });
     scheduleFormatterPreview({ name: applied.name, description: applied.description });
     const failed = errors.length ? ` (${errors.length} file${errors.length === 1 ? "" : "s"} failed)` : "";
     const msg = added.length
       ? `Imported ${added.length} format${added.length === 1 ? "" : "s"} from ${imported.length} file${imported.length === 1 ? "" : "s"}${failed} — applied "${applied.label}".`
       : `Already in your saved formats — applied "${applied.label}".`;
+    setFormatterImportOk(true);
     setFormatterImportMsg(msg);
     setTemplateLibraryMsg(msg);
   }
@@ -1319,6 +1342,9 @@ function App() {
     // format, that format starts out as the applied/selected one.
     const hit = list.find((t) => t.name === formatterName && t.description === formatterDescription);
     if (hit) setActiveTemplateId(hit.id);
+    // Task 149: the restored config pair is the initial "applied" baseline —
+    // the Modified pill only lights up once the user actually diverges.
+    setEditorBaseline({ name: formatterName, description: formatterDescription });
   }, []);
   function persistTemplates(list) {
     setSavedTemplates(list);
@@ -1407,6 +1433,9 @@ function App() {
     };
     persistTemplates([...savedTemplates, entry]);
     setActiveTemplateId(entry.id);
+    // Task 149: the saved pair IS the editor's current pair — after saving,
+    // the editor matches the applied baseline again.
+    setEditorBaseline({ name: formatterName, description: formatterDescription });
     setSaveDialogOpen(false);
     setFormatterUiTab("saved");
     setTemplateLibraryMsg(`Saved "${label}" — applied and selected in your saved formats.`);
@@ -1418,6 +1447,7 @@ function App() {
     setFormatterDescription(entry.description || "");
     setFormatterPreset(null);
     setActiveTemplateId(id);
+    setEditorBaseline({ name: entry.name || "", description: entry.description || "" });
     scheduleFormatterPreview({ name: entry.name || "", description: entry.description || "" });
     setTemplateLibraryMsg(`Applied "${entry.label}" — this format is now active.`);
   }
@@ -1606,6 +1636,11 @@ function App() {
     }
   }, [onlyUsed, usedFields, previewFieldTab]);
 
+  // Task 149: the editor is "dirty" when its pair diverges from the last
+  // applied template (preset chip, saved load, import, default reset, save).
+  // Shown only when something IS applied — free-typing without an applied
+  // template never nags.
+  const editorDirty = editorBaseline != null && (formatterName !== editorBaseline.name || formatterDescription !== editorBaseline.description);
   const selectedProviderCount = providers().filter(({ key }) => selectedSources?.[key]).length;
   const selectedQualityCount = qualities.filter(({ key }) => selectedQualities[key]).length;
   const canGenerate = selectedProviderCount > 0 && selectedQualityCount > 0;
@@ -2416,14 +2451,20 @@ function App() {
                 // applied right away; the old paste-a-shared-formatter
                 // textarea is gone. ──
                 formatterUiTab === "editor" ? h("div", null,
+                  // Task 149: the four actions became real toolbar buttons —
+                  // neutral hover (the old red hover read as destructive),
+                  // icons on every action, Save promoted to the accent
+                  // primary, and an inline "Modified" pill when the editor
+                  // diverges from the applied template.
                   h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "12px" } },
-                    h("button", { className: "clear-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is read and applied right away" }, "Import"),
+                    h("button", { className: "tool-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is read and applied right away" }, h(Upload, { size: 13 }), "Import"),
                     h("input", { ref: formatterImportRef, type: "file", multiple: true, accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", tabIndex: -1, onChange: importFormatterFiles }),
-                    h("button", { className: "clear-button", type: "button", onClick: exportFormatterFile, title: "Download the current templates as formatter.json" }, "Export"),
-                    h("button", { className: "clear-button", type: "button", onClick: openSaveDialog, title: "Save these templates to your Saved formats — you'll pick a name" }, h(Bookmark, { size: 13 }), "Save"),
-                    h("button", { className: "clear-button", type: "button", onClick: handleUseDefaultFormatter, title: "Restore the built-in PhoeniX format" }, "Reset to Default"),
+                    h("button", { className: "tool-button", type: "button", onClick: exportFormatterFile, title: "Download the current templates as formatter.json" }, h(Download, { size: 13 }), "Export"),
+                    h("button", { className: "tool-button is-primary", type: "button", onClick: openSaveDialog, title: "Save these templates to your Saved formats — you'll pick a name" }, h(Bookmark, { size: 13 }), "Save"),
+                    h("button", { className: "tool-button", type: "button", onClick: handleUseDefaultFormatter, title: "Restore the built-in PhoeniX format" }, h(RotateCcw, { size: 13 }), "Reset to Default"),
+                    editorDirty ? h("span", { className: "dirty-pill", title: "The templates in the editor differ from the applied format — press Save to keep your changes, or re-apply a saved format / preset to discard them" }, "Modified — Save to keep") : null,
                   ),
-                  formatterImportMsg ? h("p", { style: { margin: "8px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, formatterImportMsg) : null,
+                  formatterImportMsg ? h("p", { style: { margin: "8px 0 0", color: formatterImportOk ? "var(--accent)" : "var(--danger)", fontSize: "0.78rem" } }, formatterImportMsg) : null,
                   h("div", { className: "preset-bar", role: "group", "aria-label": "Formatter template", style: { marginTop: "10px" } },
                     h("button", { type: "button", className: `preset-chip${formatterPreset === "default" ? " is-active" : ""}`, title: "The built-in PhoeniX format — the same card look as before the formatter UI", onClick: handleUseDefaultFormatter }, "Default"),
                     Object.entries(FORMATTER_PRESETS).map(([presetKey, preset]) => h("button", { key: presetKey, type: "button", className: `preset-chip${formatterPreset === presetKey ? " is-active" : ""}`, title: FORMATTER_PRESET_DETAILS[presetKey] || "", onClick: () => applyFormatterPreset(presetKey) }, preset.label)),
@@ -2438,6 +2479,7 @@ function App() {
                   ),
                   h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
                     "Type {debug.jsonf} to see all available variables. Template syntax: {stream.resolution}, {config.addonName}, {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format."),
+                  formatterPreviewLoading ? h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.76rem" }, role: "status", "aria-live": "polite" }, "Rendering preview…") : null,
                   formatterPreview != null && typeof formatterPreview === "object" && formatterPreview.ok && Array.isArray(formatterPreview.samples)
                     ? h("div", { className: "formatter-preview" },
                         formatterPreset === "default"

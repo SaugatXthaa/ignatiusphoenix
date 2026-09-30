@@ -172,10 +172,15 @@ check('v=130 served', js.length > 1000);
 // Renames
 check('Import renamed (no "Import file" in editor)', !js.includes('"Import file"'));
 check('Export renamed (no "Export JSON")', !js.includes('"Export JSON"'));
-check('"Import" button present', js.includes('}, "Import")'));
-check('"Export" button present', js.includes('}, "Export")'));
+check('"Import" button present', js.includes(', "Import")'));
+check('"Export" button present', js.includes(', "Export")'));
+// Task 149 polish contract: the four actions are tool-buttons, Save is the
+// accent primary, the Modified pill ships.
+check('editor actions use .tool-button', (js.match(/className: "tool-button/g) || []).length >= 4);
+check('Save is primary (is-primary)', js.includes('"tool-button is-primary"'));
+check('dirty-pill ships (Modified indicator)', js.includes('dirty-pill'));
 // Layout order: buttons row → presets row → Name Template → Description Template
-const iImport = js.indexOf('}, "Import")');
+const iImport = js.indexOf(', "Import")');
 const iPresetBar = js.indexOf('"Formatter template"');
 const iName = js.indexOf('"Name Template"');
 const iDesc = js.indexOf('"Description Template"');
@@ -184,6 +189,7 @@ check('order: Import < templates < Name < Description', iImport > 0 && iImport <
 const rowStart = js.indexOf('display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "12px"');
 const rowSlice = rowStart > 0 ? js.slice(rowStart, rowStart + 2500) : '';
 check('Import/Export/Save/Reset share one row', rowSlice.includes('"Import")') && rowSlice.includes('"Export")') && rowSlice.includes('"Save")') && rowSlice.includes('Reset to Default'), '');
+check('every editor action iconed + primary Save in-row', rowSlice.includes('h(Upload') && rowSlice.includes('h(Download') && rowSlice.includes('h(Bookmark') && rowSlice.includes('h(RotateCcw'), '');
 // Import = .json device picker
 const iEditorImport = js.indexOf('accept: "application/json,.json"');
 check('editor Import input filtered to .json', iEditorImport > 0 && iEditorImport < js.indexOf('"Formatter template"'), '');

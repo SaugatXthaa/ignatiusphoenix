@@ -319,6 +319,76 @@
         border-color: color-mix(in srgb, var(--accent) 35%, transparent);
       }
 
+      /* Task 149: formatter editor toolbar actions. Ghost buttons with a
+         NEUTRAL hover — the danger-red hover of .clear-button reads as
+         destructive, which Import/Export/Save/Reset are not. Save is the
+         row's primary action and carries the accent tint. */
+      .tool-button {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        min-height: 28px;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-2);
+        color: var(--text);
+        font-size: 0.78rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: border-color 120ms var(--ease), color 120ms var(--ease), background 120ms var(--ease), transform 120ms var(--ease);
+      }
+
+      .tool-button:hover:not(:disabled) {
+        border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+        background: var(--surface-3);
+        color: var(--text);
+      }
+
+      .tool-button:active:not(:disabled) {
+        transform: translateY(1px);
+      }
+
+      .tool-button:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+
+      .tool-button svg {
+        flex-shrink: 0;
+      }
+
+      .tool-button.is-primary {
+        border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+        background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
+        color: var(--accent);
+      }
+
+      .tool-button.is-primary:hover:not(:disabled) {
+        border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+        background: color-mix(in srgb, var(--accent) 22%, var(--surface-2));
+        color: var(--accent);
+      }
+
+      /* Task 149: inline "Modified — Save to keep" indicator, shown at the
+         end of the toolbar row while the editor diverges from the applied
+         template. Accent-tinted, subtle, non-blocking. */
+      .dirty-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        margin-left: auto;
+        min-height: 24px;
+        padding: 0 10px;
+        border-radius: 999px;
+        border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+        background: color-mix(in srgb, var(--accent) 10%, transparent);
+        color: var(--accent);
+        font-size: 0.72rem;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+
       /* presets,  muted pill row */
       .preset-bar {
         display: flex;
