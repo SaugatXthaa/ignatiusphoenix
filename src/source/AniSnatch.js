@@ -129,22 +129,22 @@ export class AniSnatch extends Source {
     }
     if (!Array.isArray(streams) || streams.length === 0) return [];
 
-    // Task 143 — fail-honest ship-time validation. Measured live on prod:
-    // AniSnatch's CDN hosts (v1.z0r0.top, r.megaup.store, *.sbs family) sit
-    // behind a Cloudflare gate that 403s EVERY fetch class from a datacenter
-    // egress (bare, Chrome-UA, got-scraping browser fingerprint) AND — per
-    // the user's device evidence — player fetches too (a full warm round
-    // validated 15/15 AniSnatch cards as 403 challenge pages). A wall of
-    // guaranteed-dead cards IS the reported "playback error" bug. The probe
-    // mirrors the DEVICE (plain undici fetch + curl UA — the player's
-    // fingerprint family): each card URL must answer <400 with a non-empty
-    // body right now or it does not ship; when the hosts heal, cards return
-    // automatically. Bounded: one parallel wave, 10s per fetch, 13s overall
-    // deadline so the resolver's 35s source budget is safe.
-    const validateCard = async (streamUrl) => {
+    // Task 143 — fail-honest ship-time validation, FIXED: MEASURED LIVE
+    // (2026-10 A/B from both egresses) the CDN gate is REFERER-based, not
+    // egress-based: the same freshly minted URL answers 403 CF-challenge
+    // without a Referer and 200 #EXTM3U with `Referer: anisnatch.top/home`
+    // from BOTH the sandbox and Render. The Referer-less probe here zeroed
+    // every card on prod ("dropped 17/17") while the scraper's own probe
+    // (Referer sent) passed. Probe with the card's own Referer + browser UA.
+    const validateCard = async (streamUrl, referer) => {
       try {
         const res = await fetch(streamUrl, {
-          headers: { 'User-Agent': 'curl/8.7.1', Accept: '*/*', Range: 'bytes=0-65535' },
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            Accept: '*/*',
+            Range: 'bytes=0-65535',
+            ...(referer ? { Referer: referer } : {}),
+          },
           redirect: 'follow',
           signal: AbortSignal.timeout(10000),
         });
@@ -152,12 +152,16 @@ export class AniSnatch extends Source {
         const reader = res.body.getReader();
         const { value } = await reader.read();
         try { reader.cancel().catch(() => {}); } catch {}
-        return !!value && value.length > 0;
+        if (!value || value.length === 0) return false;
+        // a CF challenge HTML page also answers 200 with a body — require a
+        // playable payload shape, not just any body
+        const head = Buffer.from(value).slice(0, 512).toString('latin1');
+        return !/^\s*<\s*(!DOCTYPE|html)/i.test(head);
       } catch { return false; }
     };
     const VALIDATE_WAVE_DEADLINE_MS = 13_000;
     const validated = await Promise.race([
-      Promise.all(streams.map(async (s) => ({ s, alive: s.url ? await validateCard(s.url) : false }))),
+      Promise.all(streams.map(async (s) => ({ s, alive: s.url ? await validateCard(s.url, s.headers?.Referer || s.headers?.referer) : false }))),
       new Promise(r => setTimeout(() => r(null), VALIDATE_WAVE_DEADLINE_MS)),
     ]);
     let aliveStreams;
@@ -179,6 +183,12 @@ export class AniSnatch extends Source {
       title: s.title,
       name: s.name,
       size: s.size,
+      // Task 143: PRESERVE the scraper's headers (UA + Referer). The CDN gate
+      // is Referer-based — dropping them shipped cards the player cannot
+      // fetch, and stripped the routing hints buildStreamResults uses to
+      // wrap HLS+Referer cards for the player (NuvioExtractor /proxy with
+      // referer param — the same path that played at Task 120).
+      ...(s.headers && Object.keys(s.headers).length > 0 && { headers: s.headers }),
       ...(Array.isArray(s.subtitles) && s.subtitles.length > 0 && { subtitles: s.subtitles }),
       directPreferred: true,
       _height: s._height,
