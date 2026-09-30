@@ -100,39 +100,76 @@ function inferCountryCodes(name) {
 }
 
 // Resolve fastdlserver URL to direct playable URL using system curl.
-// Chain: fastdlserver → gdflix page → /cflare/ → cloud-dl workers.dev
+// Task 147 (2026-09-30, measured): the OLD chain is dead — fastdlserver now
+// redirects to new4/new5.gdflix.io (the hardcoded new3 breaks the /cflare/
+// hop) AND the /cflare/ "Generate Cloud Link" path now requires a Cloudflare
+// TURNSTILE token (POST action=cloud&key=...&action_token=<cf_token>) which
+// curl cannot solve. The WORKING path: the gdflix FILE page itself embeds the
+// FULL instant.busycdn.xyz direct URL (the "Login To DL [10GBPS]" href) —
+// that URL 302s to fastdl-one.pages.dev/?url=<REAL_DIRECT_URL>, and the url=
+// param is the real video-downloads.googleusercontent.com link (measured:
+// 200 video/mkv, matroska magic, Range-supported). New chain:
+//   fastdlserver -> curl -L -> gdflix file page
+//     -> extract FULL instant.busycdn.xyz href
+//     -> curl (no -L) -> Location header -> parse url= param -> REAL direct
+// Legacy /cflare/ + cloud-dl regexes kept as fallbacks for hosts that still
+// serve them (host now derived from the landing page — new3/new4/new5 rotate).
 function resolveFastDlServer(url) {
   try {
     const html = execSync(
-      `curl -sS -L --max-time 10 -A "${UA}" -H "Referer: ${BASE}/" "${url}"`,
-      { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 12000 }
+      `curl -sS -L --max-time 7 -A "${UA}" -H "Referer: ${BASE}/" "${url}"`,
+      { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 9000 }
     );
 
-    // Extract /cflare/ link
-    const cflareMatch = html.match(/href="(\/cflare\/[^"]+)"/);
-    if (!cflareMatch) {
-      // Try direct cloud-dl URL
-      const directMatch = html.match(/https:\/\/cloud-dl[^"'\s<>]+/i);
-      if (directMatch) return directMatch[0];
-      return null;
+    // NEW (Task 147): full instant.busycdn.xyz URL on the file page itself —
+    // the href is ~335 chars; a truncated capture answers 500. [^"'\s<>]
+    // runs to the closing quote.
+    const busyDirect = html.match(/https:\/\/instant\.busycdn\.xyz\/[^"'\s<>]+/i);
+    if (busyDirect) {
+      try {
+        // No -L: the 302 Location header CARRIES the real URL as ?url=...
+        const out = execSync(
+          `curl -sS -o /dev/null -w '%{redirect_url}' --max-time 7 -A "${UA}" "${busyDirect[0]}"`,
+          { encoding: 'utf-8', timeout: 9000 }
+        ).trim();
+        if (/^https:\/\//i.test(out)) {
+          try { return decodeURIComponent(new URL(out).searchParams.get('url') || out); }
+          catch { return out; }
+        }
+      } catch { /* fall through to legacy chain */ }
+      // 302 resolution failed — ship the busycdn URL itself; the magic-byte
+      // filter downstream decides playability honestly.
+      return busyDirect[0];
     }
 
-    // Fetch cflare page
-    const cflareUrl = `https://new3.gdflix.io${cflareMatch[1]}`;
-    const html2 = execSync(
-      `curl -sS -L --max-time 10 -A "${UA}" -H "Referer: https://new3.gdflix.io/" "${cflareUrl}"`,
-      { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 12000 }
-    );
+    // Extract /cflare/ link (legacy path — gdflix host rotates: derive from
+    // the landing page instead of hardcoding new3)
+    const cflareMatch = html.match(/href="(\/cflare\/[^"]+)"/);
+    if (cflareMatch) {
+      const hostMatch = html.match(/https:\/\/(new\d+\.gdflix\.io)/);
+      const gdflixHost = hostMatch ? hostMatch[1] : 'new3.gdflix.io';
 
-    // Extract direct URL (cloud-dl workers.dev or busycdn)
-    const cloudDlMatch = html2.match(/https:\/\/cloud-dl[^"'\s<>]+/i);
-    if (cloudDlMatch) return cloudDlMatch[0];
+      const cflareUrl = `https://${gdflixHost}${cflareMatch[1]}`;
+      const html2 = execSync(
+        `curl -sS -L --max-time 7 -A "${UA}" -H "Referer: https://${gdflixHost}/" "${cflareUrl}"`,
+        { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 9000 }
+      );
 
-    const busyCdnMatch = html2.match(/https:\/\/instant\.busycdn\.xyz[^"'\s<>]+/i);
-    if (busyCdnMatch) return busyCdnMatch[0];
+      const cloudDlMatch = html2.match(/https:\/\/cloud-dl[^"'\s<>]+/i);
+      if (cloudDlMatch) return cloudDlMatch[0];
 
+      const busyCdnMatch = html2.match(/https:\/\/instant\.busycdn\.xyz[^"'\s<>]+/i);
+      if (busyCdnMatch) return busyCdnMatch[0];
+    }
+
+    // Direct cloud-dl URL on the first page
+    const directMatch = html.match(/https:\/\/cloud-dl[^"'\s<>]+/i);
+    if (directMatch) return directMatch[0];
+
+    console.log('[pantyflix] fastdlserver chain unresolved (no busycdn/cflare exit)');
     return null;
-  } catch {
+  } catch (e) {
+    console.log(`[pantyflix] fastdlserver curl failed: ${String(e?.message || e).slice(0, 80)}`);
     return null;
   }
 }
@@ -172,15 +209,23 @@ export class Pantyflix extends Source {
     try {
       const text = await this.fetcher.text(ctx, apiUrl, { timeout: 15000, headers: { Accept: 'application/json', Referer: `${BASE}/` } });
       data = JSON.parse(text);
-    } catch { return []; }
-    if (!data || !data.ok || !Array.isArray(data.downloads)) return [];
+    } catch (e) { console.log(`[pantyflix] streamrip API failed: ${String(e?.message || e).slice(0, 80)}`); return []; }
+    if (!data || !data.ok || !Array.isArray(data.downloads)) { console.log(`[pantyflix] API ok:false or no downloads array (type=${mediaType} id=${tmdbId.id})`); return []; }
 
     // Step 2: Resolve all download URLs in parallel (bounded concurrency)
     const results = [];
     const seenUrls = new Set();
 
+    // Task 147: overall resolve budget. Each fastdlserver download can cost
+    // up to ~16s of curl (page + 302 hop) + an 8s magic-byte probe — the
+    // unbounded loop blew the resolver's 35s cutoff (measured TIMEOUT at
+    // 35.1s). Past the budget, stop STARTING new resolutions; in-flight ones
+    // finish and whatever validated ships (honest partial).
+    const RESOLVE_BUDGET_MS = 24000;
+    const t0 = Date.now();
     const resolveOne = async (d) => {
       if (!d.url) return null;
+      if (Date.now() - t0 > RESOLVE_BUDGET_MS) return null;
       let directUrl = d.url;
 
       // If it's a fastdlserver URL, resolve via curl.

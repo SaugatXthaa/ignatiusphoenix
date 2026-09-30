@@ -40,6 +40,15 @@ export class VerHdLink extends Source {
     // same minute from the same egress). A thrown fetch used to bubble all the
     // way out of handleInternal (debug endpoint surfaced a bare "Error"). Now:
     // one retry absorbs the flap class, and failure degrades to [] instead.
+    // Task 147 (2026-09-30, measured): verhdlink.cam currently HANGS (DNS alive
+    // via CF 104.21/172.67, connections time out — site search confirms .cam is
+    // still the canonical domain, so origin-down, not domain-rotated). Two
+    // attempts × the fetcher's own timeout burned 8-16s per resolve for every
+    // title. Down-cache below short-circuits the hang class for 10 minutes
+    // while a SUCCESSFUL fetch clears it instantly (self-heals).
+    if (VerHdLink._downUntil && Date.now() < VerHdLink._downUntil) {
+      return [];
+    }
     let html = '';
     for (let attempt = 0; attempt < 2 && !html; attempt++) {
       try {
@@ -48,7 +57,12 @@ export class VerHdLink extends Source {
         console.log(`[verhdlink] page fetch ${attempt + 1}/2 failed: ${String(e?.message || e).slice(0, 80)}`);
       }
     }
-    if (!html) return [];
+    if (!html) {
+      VerHdLink._downUntil = Date.now() + 10 * 60 * 1000;
+      console.log('[verhdlink] site unreachable — down-cache 10min (self-heals on success)');
+      return [];
+    }
+    VerHdLink._downUntil = 0;
 
     const $ = cheerio.load(html);
 

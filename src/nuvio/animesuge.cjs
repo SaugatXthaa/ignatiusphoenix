@@ -160,13 +160,53 @@ async function getAnimeId(slug) {
 }
 
 // ─── Get Server List ─────────────────────────────────────────────────────────
+// Task 147 (2026-09-30, measured): the site's CURRENT contract (verified in
+// animesuge.at/animesuge/js/main.js?v=2.0.0 + live API probes) is TWO hops:
+//   1. episode/list?id={animeId} → HTML whose episode elements carry
+//      data-id = the EPISODE id (a movie has ONE episode element — e.g.
+//      "Your Name" anime id 79 → episode id 1996)
+//   2. server/list?id={episodeId} → server list HTML
+// The old one-hop contract (server/list?id={animeId}&episode={n}) now answers
+// 404 "Episode not found." for movies (measured for id=79&episode=1) — the
+// provider's movie path was completely dead. Kept as a fallback rung for the
+// series case where the site still accepted it.
+async function getEpisodeIdList(animeId) {
+  try {
+    const data = await fetchJson(`${AS_API}/episode/list?id=${animeId}`, { 'X-Requested-With': 'XMLHttpRequest' });
+    if (!data || !data.result) return [];
+    const ids = [...String(data.result).matchAll(/data-id="(\d+)"/g)].map(m => m[1]);
+    return [...new Set(ids)];
+  } catch { return []; }
+}
+
 async function getServerList(animeId, episode) {
+  // CURRENT contract: episode/list hop → server/list?id={episodeId}
+  const epIds = await getEpisodeIdList(animeId);
+  if (epIds.length) {
+    const epNum = Math.max(1, parseInt(episode, 10) || 1);
+    const epId = epIds[Math.min(epNum - 1, epIds.length - 1)];
+    const url = `${AS_API}/server/list?id=${epId}`;
+    console.log(`[AnimeSuge] Servers (episode/list hop, ep ${epNum}/${epIds.length} → id ${epId}): ${url}`);
+    const data = await fetchJson(url, { 'X-Requested-With': 'XMLHttpRequest' });
+    if (data && data.result) {
+      const servers = parseServerListHtml(data.result);
+      console.log(`[AnimeSuge] Found ${servers.length} servers (sub: ${servers.filter(s => s.type === 'sub').length}, dub: ${servers.filter(s => s.type === 'dub').length})`);
+      if (servers.length) return servers;
+    }
+  }
+
+  // LEGACY fallback: old one-hop contract (still served for some series rows)
   const url = `${AS_API}/server/list?id=${animeId}&episode=${episode}`;
-  console.log(`[AnimeSuge] Servers: ${url}`);
+  console.log(`[AnimeSuge] Servers (legacy contract): ${url}`);
   const data = await fetchJson(url, { 'X-Requested-With': 'XMLHttpRequest' });
   if (!data || !data.result) return [];
 
-  const html = data.result;
+  const servers = parseServerListHtml(data.result);
+  console.log(`[AnimeSuge] Found ${servers.length} servers (sub: ${servers.filter(s => s.type === 'sub').length}, dub: ${servers.filter(s => s.type === 'dub').length})`);
+  return servers;
+}
+
+function parseServerListHtml(html) {
   const servers = [];
   const matches = [...html.matchAll(/data-type="([^"]+)"[\s\S]*?data-link="([^"]+)"[\s\S]*?data-sv-id="([^"]+)"/g)];
   for (const m of matches) {
@@ -175,7 +215,6 @@ async function getServerList(animeId, episode) {
     const svId = m[3];
     servers.push({ type, link, svId });
   }
-  console.log(`[AnimeSuge] Found ${servers.length} servers (sub: ${servers.filter(s => s.type === 'sub').length}, dub: ${servers.filter(s => s.type === 'dub').length})`);
   return servers;
 }
 

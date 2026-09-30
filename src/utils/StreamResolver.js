@@ -1657,6 +1657,11 @@ export class StreamResolver {
         ...(urlResult.isExternal ? { externalUrl: finalUrl.href } : { url: finalUrl.href }),
         name: builtName,
         title: builtTitle,
+        // Task 147: exact per-source attribution for end-to-end audits — the
+        // display name/title lines are provider-formatted and often omit the
+        // source label entirely, which made every per-source census
+        // title-guessing. Stremio ignores unknown fields; diagnostic only.
+        _src: urlResult.meta?.sourceId || null,
         behaviorHints: {
           bingeGroup: `phoenix-${urlResult.meta?.sourceId}-${urlResult.meta?.extractorId}`,
           ...(urlResult.format !== Format.mp4 && urlResult.notWebReady !== false && { notWebReady: true }),

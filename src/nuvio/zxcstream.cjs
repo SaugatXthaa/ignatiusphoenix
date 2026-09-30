@@ -63,15 +63,15 @@ var TMDB_API_KEY = "1c29a5198ee1854bd5eb45dbe8d17d92";
 
 var SECRET = "23423653";
 var FIELD_MAP = {
-  id: "a7f39c821d604e5b9c7143f36e1547b",
-  fToken: "e83c4b719a52d8f3136052479c1635a",
-  ts: "61d9a5274c8e3b29af75d6384c291e6",
+  id: "a7f39c821d604e5b9c71f36e1547b",
+  fToken: "e83c4b719a52d3136052479c1635a",
+  ts: "61d9a5274c8e3b29afd6384c291e6",
   token: "c492f7a183d6502b1e7436c538a716d",
   season: "d8427b59ce30684a2f957c3613e85b",
-  episode: "91c6e4a728bd503d1f785c92346b713d",
+  episode: "91c6e4a728503d1f785c92346b713d",
   imdbId: "f35a8c19d674b3265e871c4933a725f",
-  path: "6b491e7253ad8f14d392e7561a9384c",
-  mediaType: "c285f91ab306d281e947a35632e816b",
+  path: "6b491e7253ad84d392e7561a9384c",
+  mediaType: "c285f91ab306d28147a35632e816b",
 };
 
 var PLAYER_BASES = ["https://player.zxcprime.xyz", "https://player.zxcstream.xyz"];
@@ -91,8 +91,16 @@ var PLAYER_BASES = ["https://player.zxcprime.xyz", "https://player.zxcstream.xyz
 // ("error code: 502", CF origin) from every vantage while the token route
 // 200s — the site's own playback flow is broken for everyone; when their
 // sentinel heals, this source recovers automatically with the route below.
+// Task 147 (2026-09-30): 7th rotation — the live build (chunk 0_8.zpuz15~7w.js,
+// module 55790) POSTs /backend_/tigasmukha. FIELD_MAP ROTATED AGAIN WITH IT
+// (id/fToken/ts/episode/path/mediaType hashes changed; token/season/imdbId
+// byte-identical; SECRET still "23423653"). Backend contract UNCHANGED vs
+// Task 93: the site's own 3-field body answers 400 "Invalid request" — the
+// 5-field body (path + mediaType) is still REQUIRED (measured: 3-field 400,
+// 5-field 200 {token,ts}). Sentinel route /backend_/embed/sentinel unchanged.
 var TOKEN_ROUTES = [
-  "/backend_/tanginamogagotarantado", // Task 93: current (6th rotation)
+  "/backend_/tigasmukha", // Task 147: current (7th rotation)
+  "/backend_/tanginamogagotarantado", // Task 93: 6th rotation
   "/backend/ololmo", "/backend/burat", "/backend/bugok", "/backend/abaygagoka",
 ];
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +

@@ -47,10 +47,12 @@
 'use strict';
 
 const PROVIDER_NAME = 'MoviesDrive';
-// Task 24: site rotates subdomains (new2 → new3 → new4). Live-verified 2026-09-14:
-// post permalinks already point at new4 and only new4's search index works.
-const MAIN_URL = 'https://new4.moviesdrive.christmas';
-const MAIN_URL_FALLBACK = 'https://new3.moviesdrive.christmas';
+// Task 24: site rotates subdomains (new2 → new3 → new4 → new5). Live-verified
+// 2026-09-30 (Task 147): new4 now 302s to new5 AND DROPS the wp-json query
+// string on the way (search always empty → "No confident match" zero); new5's
+// own search index works (Inception verified). Fallback kept one step behind.
+const MAIN_URL = 'https://new5.moviesdrive.christmas';
+const MAIN_URL_FALLBACK = 'https://new4.moviesdrive.christmas';
 const HUBCLOUD_BASE = 'https://hubcloud.cx';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +

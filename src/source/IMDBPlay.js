@@ -144,13 +144,40 @@ async function decryptStreamUrls(encryptedB64, wasmUrl) {
   }
 }
 
-// Fetch JWT token from the stream host's generate.php
+// Task 147 — per-host token cache + transport unification (both measured
+// live on the sandbox egress):
+// ① The JWT from generate.php is IP-BOUND (payload carries ip_cidr of the
+//   MINT request). fetchToken used got while the ship-time validation used
+//   plain fetch — on multi-IP egresses (NAT pools) the two transports take
+//   DIFFERENT source IPs → every validation answers 403 "ip <ip> not in
+//   range" even though the same URL+token validates 200 from ONE transport.
+//   Fix: mint via plain fetch (the SAME transport as validation).
+// ② generate.php rate-limits: 3 serial mints for the same host (every
+//   Inception stream URL lives on the same peregrinepalaver.space fleet
+//   member) → 429 on the 2nd/3rd. Fix: ONE token per host per resolve,
+//   reused across all URLs of that host (the JWT is host-scoped, not
+//   URL-scoped — measured).
+const _tokenCache = new Map(); // host → { token, ts }
+const TOKEN_TTL_MS = 4 * 60 * 1000; // JWT exp measured ~4h; conservative 4min
 async function fetchToken(streamHost) {
+  const hit = _tokenCache.get(streamHost);
+  if (hit && Date.now() - hit.ts < TOKEN_TTL_MS) return hit.token;
   try {
     const tokenUrl = `https://${streamHost}/generate.php`;
-    const res = await gotGet(tokenUrl, { Referer: 'https://cloudorchestranova.com/' }, 8000);
-    if (res.statusCode === 200 && res.body && !res.body.includes('<')) {
-      return res.body.trim();
+    const res = await fetch(tokenUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Referer: 'https://cloudorchestranova.com/' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const body = await res.text();
+      if (body && !body.includes('<')) {
+        const token = body.trim();
+        _tokenCache.set(streamHost, { token, ts: Date.now() });
+        return token;
+      }
+    } else {
+      await res.body?.cancel().catch(() => {});
+      console.log(`[imdbplay] token fetch HTTP ${res.status} for ${streamHost}`);
     }
   } catch (e) {
     console.log(`[imdbplay] Token fetch error: ${e.message}`);

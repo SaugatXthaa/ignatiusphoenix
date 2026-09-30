@@ -24,6 +24,7 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
+import srlSeed from '../utils/srlSeed.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'videasyto.cjs');
@@ -68,6 +69,16 @@ export class VideasyTo extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
+    // Task 147: videasyto rides the same api.speedracelight.com backend as
+    // cineby/videasy but never joined the shared srlSeed down-cache — while
+    // the edge answers 5xx this source burned a 32s race + 2 empty-retry
+    // sweeps per resolve (3× seed fetch measured on one Inception round).
+    // Same guard as VidEasy.handleInternal: cached-down → instant honest
+    // zero; first 5xx from the edge probe marks it down for 120s (self-heals).
+    if (srlSeed.isSrlDown()) {
+      console.log('[videasyto] speedracelight down (cached edge 5xx) — fast-fail');
+      return [];
+    }
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
@@ -81,14 +92,6 @@ export class VideasyTo extends Source {
     const mediaType = tmdbId.season ? 'tv' : 'movie';
     let streams;
     try {
-      // The scraper queries 10 speedracelight servers in parallel and
-      // decrypts responses. First sweep converges in 2-10s (8s per-request
-      // cap on useful-server latency; slow-tail servers are useless anyway).
-      // Race at 32s — anything computed past the resolver's 35s per-source
-      // cutoff would be discarded, so cap the work before it's wasted.
-      // Wave scheduling in StreamResolver routes Playwright-based resolution
-      // to the background wave (30-60s solo) — its results cache for warm
-      // requests instead of burning race slots on cold ones.
       streams = await Promise.race([
         mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null),
         new Promise(r => setTimeout(() => r(null), 32000)),
@@ -98,7 +101,15 @@ export class VideasyTo extends Source {
       return [];
     }
 
-    if (!Array.isArray(streams) || streams.length === 0) return [];
+    // Task 147 (cont.): a fully-empty sweep with a 5xx-class seed is the
+    // upstream-down signature — probe once, mark the shared cache if proven.
+    if (!Array.isArray(streams) || streams.length === 0) {
+      if (await srlSeed.probeSeedDown(tmdbId.id)) {
+        srlSeed.markSrlDown();
+        console.log('[videasyto] speedracelight edge 5xx — marked down 120s');
+      }
+      return [];
+    }
 
     // Enrich streams with parsed height for buildStreamResults
     const enrichedStreams = streams.map(s => {

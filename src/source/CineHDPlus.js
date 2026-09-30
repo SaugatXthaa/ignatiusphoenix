@@ -217,10 +217,15 @@ export class CineHDPlus extends Source {
   // Task 86: verhdlink.cam serial player — the site's default when vimeus is
   // down (verified in the live page JS 2026-09-24). Same mirror markup as the
   // VerHdLink source's /movie/ pages (._player-mirrors latino/castellano).
+  // Task 147: shares the VerHdLink down-cache — a hanging verhdlink.cam must
+  // not burn this source's fetch timeout either.
   async fetchVerhdlinkSerial(ctx, tmdbId, title) {
     let imdbId = '';
     try { imdbId = (await getImdbId(this.fetcher, ctx, tmdbId)).id || ''; } catch { return []; }
     if (!imdbId) return [];
+
+    const { VerHdLink } = await import('./VerHdLink.js');
+    if (VerHdLink._downUntil && Date.now() < VerHdLink._downUntil) return [];
 
     const pageUrl = new URL(`/serial/${imdbId}`, 'https://verhdlink.cam');
     let html;
@@ -228,8 +233,10 @@ export class CineHDPlus extends Source {
       html = await this.fetcher.text(ctx, pageUrl);
     } catch (e) {
       console.log(`[cinehdplus] verhdlink serial fetch failed: ${String(e?.message || e).slice(0, 80)}`);
+      VerHdLink._downUntil = Date.now() + 10 * 60 * 1000;
       return [];
     }
+    VerHdLink._downUntil = 0;
 
     const $ = cheerio.load(html);
     const out = [];
