@@ -68,16 +68,7 @@ export class Castle extends Source {
     const mod = getScraperModule();
     if (!mod || typeof mod.getStreams !== 'function') return [];
 
-    // Task 143: keyword sharpens Castle's loose search. For MOVIES the year
-    // disambiguates (the site's index holds many franchise entries — searching
-    // the bare title of "Demon Slayer: Kimetsu no Yaiba Infinity Castle" also
-    // returns the TV-series rows; the year keeps the movie ranked first). For
-    // TV the bare name is correct (season rows don't carry the year).
-    const descriptor = {
-      title: name,
-      year,
-      keyword: isTv ? String(name) : `${name} ${year || ''}`.trim(),
-    };
+    const descriptor = { title: name, year };
 
     let streams;
     try {
