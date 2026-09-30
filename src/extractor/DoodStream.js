@@ -86,6 +86,27 @@ export class DoodStream extends Extractor {
         const randomString = Math.random().toString(36).substring(2, 12);
         const directUrl = new URL(`${passResponse}${randomString}.mp4?token=${token}`);
 
+        // Task 143 — ship-time validation: the dood CDN host that serves the
+        // pass_md5 response is NOT always the host that answers the direct
+        // MP4, AND the dood CDN family TLS-fingerprints its clients (measured
+        // live: got-scraping's browser TLS passes while the device's
+        // curl/ffmpeg family got connection failures — "ERR fetch failed" on
+        // two consecutive production rounds). The probe therefore uses PLAIN
+        // undici fetch (non-browser TLS) — if IT cannot connect, the player
+        // cannot either. Bounded 8s; a dead CDN falls through to the next
+        // mirror instead of shipping a dead card.
+        try {
+          const probe = await fetch(directUrl.href, {
+            headers: { Referer: `https://${host}/`, Range: 'bytes=0-2047' },
+            signal: AbortSignal.timeout(8000),
+            redirect: 'follow',
+          });
+          if (!probe.ok && probe.status !== 206) continue;
+          await probe.body?.cancel().catch(() => {});
+        } catch {
+          continue; // direct CDN unreachable — try the next mirror
+        }
+
         lastGoodHost.host = host;
         return [{
           url: directUrl,

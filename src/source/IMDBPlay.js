@@ -271,6 +271,30 @@ export class IMDBPlay extends Source {
         const urlWithToken = streamUrl + (streamUrl.includes('?') ? '&' : '?') + 'token=' + token;
         const streamUrlObj = new URL(urlWithToken);
 
+        // Task 143 — fail-honest ship-time validation. Production evidence:
+        // the imdbplay per-title worker fleet is heterogeneous — peregrine-
+        // palaver.space / bric-a-brac-bulwark.site answer 200 #EXTM3U while
+        // rhapsodyinrust.site answered 403 (9-byte "Forbidden") at play time
+        // on the same round. Token presence is NOT liveness. The probe mirrors
+        // the DEVICE (plain fetch + curl UA); the master must answer <400
+        // right now or the card does not ship.
+        try {
+          const probe = await fetch(streamUrlObj.href, {
+            headers: { 'User-Agent': 'curl/8.7.1', Accept: '*/*', Referer: embedOrigin + '/' },
+            redirect: 'follow',
+            signal: AbortSignal.timeout(10000),
+          });
+          if (probe.status >= 400) {
+            console.log(`[imdbplay] ship-time validation failed ${probe.status} for ${streamHost} — dropping`);
+            await probe.body?.cancel().catch(() => {});
+            continue;
+          }
+          await probe.body?.cancel().catch(() => {});
+        } catch (e) {
+          console.log(`[imdbplay] ship-time validation error for ${streamHost}: ${e.message} — dropping`);
+          continue;
+        }
+
         // Route through /proxy for HLS rewriting (m3u8 needs Referer)
         const proxyUrl = new URL('/proxy', ctx.hostUrl);
         proxyUrl.searchParams.set('url', streamUrlObj.href);

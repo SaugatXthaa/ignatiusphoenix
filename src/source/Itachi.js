@@ -247,7 +247,12 @@ export class Itachi extends Source {
     this.countryCodes = [CountryCode.multi, CountryCode.ja, CountryCode.en];
     this.baseUrl = ITACHI_BASE;
     this.fetcher = fetcher;
-    this.ttl = 10 * 60 * 1000; // 10min
+    // Task 143: 10min → 3min. Measured live: a vidhawk /hls.m3u8?t= token
+    // minted by the debug route answered 200 instantly, but the SAME shape
+    // minted minutes earlier answered 401 Unauthorized — tokens die within
+    // minutes, and every card older than that is a guaranteed playback
+    // error. 3min matches the AniKage/Megaplay token TTL.
+    this.ttl = 3 * 60 * 1000; // 3min
   }
 
   async handleInternal(ctx, _type, id) {

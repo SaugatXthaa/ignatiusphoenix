@@ -1,0 +1,163 @@
+{
+  "at": "2026-09-18T20:02:41.057Z",
+  "title": "GoT S1E1",
+  "streams": 32,
+  "sources": 8,
+  "results": [
+    {
+      "source": "4khdhub",
+      "title": "Game of Thrones (2011) S01E01 2160p UHD BluRay REMUX DoVi HD",
+      "kind": "direct",
+      "status": 403,
+      "sniff": "json",
+      "ms": 1217,
+      "ct": "text/html;charset=utf-8",
+      "url": "https://index.sonylive.workers.dev/c75e87aa34790fe12c58d0b5a905210d0bad78a43f5c2d20842673541df169177f102235f05167e8678fe4b8a55f1ec7::2b47acb00c30b69a3",
+      "verdict": "MPV_ERROR",
+      "note": "403 on player path"
+    },
+    {
+      "source": "4khdhub",
+      "title": "Game of Thrones (2011) S01E01 1080p BluRay [Hindi-Tamil-Telu",
+      "kind": "direct",
+      "status": 403,
+      "sniff": "json",
+      "ms": 424,
+      "ct": "application/json",
+      "url": "https://pixeldrain.dev/api/file/WbjAdExz?download",
+      "verdict": "MPV_ERROR",
+      "note": "403 on player path"
+    },
+    {
+      "source": "fourkhdhubone",
+      "title": "Game of Thrones (2011) S01E01 2160p UHD BluRay REMUX DoVi HD",
+      "kind": "direct",
+      "status": 403,
+      "sniff": "json",
+      "ms": 1051,
+      "ct": "text/html;charset=utf-8",
+      "url": "https://index.sonylive.workers.dev/c75e87aa34790fe12c58d0b5a905210d0bad78a43f5c2d20842673541df169177f102235f05167e8678fe4b8a55f1ec7::2b47acb00c30b69a3",
+      "verdict": "MPV_ERROR",
+      "note": "403 on player path"
+    },
+    {
+      "source": "fourkhdhubone",
+      "title": "Game of Thrones (2011) S01E01 1080p BluRay [Hindi-Tamil-Telu",
+      "kind": "direct",
+      "status": 403,
+      "sniff": "json",
+      "ms": 190,
+      "ct": "application/json",
+      "url": "https://pixeldrain.dev/api/file/WbjAdExz?download",
+      "verdict": "MPV_ERROR",
+      "note": "403 on player path"
+    },
+    {
+      "source": "vidsrcsbs",
+      "title": "Game of Thrones — S01E01 — 2160p\n2160p · HLS\n🔗 Yoru from Vi",
+      "kind": "ownproxy",
+      "status": 200,
+      "sniff": "m3u8",
+      "ms": 5955,
+      "ct": "application/vnd.apple.mpegurl; charset=utf-8",
+      "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.peakstorm.top%2Fvd%2FU2pISEFyMXRrWHVFNGRoc0ZDV3kyUTpDa2txS0NlVTE2MEMwUVo4M1Q4TU1VMFh",
+      "variant": {
+        "status": 206,
+        "sniff": "bytes",
+        "ms": 3839
+      },
+      "verdict": "DEAD"
+    },
+    {
+      "source": "vidking",
+      "title": "Game of Thrones — S01E01 — 2160p\n2160p · HLS\n🔗 Yoru from Vi",
+      "kind": "ownproxy",
+      "status": 200,
+      "sniff": "m3u8",
+      "ms": 13190,
+      "ct": "application/vnd.apple.mpegurl; charset=utf-8",
+      "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.peakstorm.top%2Fvd%2FU2pISEFyMXRrWHVFNGRoc0ZDV3kyUTpDa2txS0NlVTE2MEMwUVo4M1Q4TU1VMFh",
+      "variant": {
+        "status": 206,
+        "sniff": "bytes",
+        "ms": 3498
+      },
+      "verdict": "DEAD"
+    },
+    {
+      "source": "cineby",
+      "title": "Game of Thrones S01E01 — 2160p · Yoru\n2160p · HLS\n🔗 Nuvio f",
+      "kind": "ownproxy",
+      "status": 200,
+      "sniff": "m3u8",
+      "ms": 5478,
+      "ct": "application/vnd.apple.mpegurl; charset=utf-8",
+      "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.peakstorm.top%2Fvd%2FU2pISEFyMXRrWHVFNGRoc0ZDV3kyUTpDa2txS0NlVTE2MEMwUVo4M1Q4TU1VMFh",
+      "variant": {
+        "status": 200,
+        "sniff": "bytes",
+        "ms": 4422
+      },
+      "verdict": "HLS_OK"
+    },
+    {
+      "source": "cineby",
+      "title": "Game of Thrones S01E01 — English · Vyse (English)\n1080p · HL",
+      "kind": "direct",
+      "status": 200,
+      "sniff": "m3u8",
+      "ms": 1174,
+      "ct": "text/html; charset=utf-8",
+      "url": "https://i-arch-400.salsa436jam.com/stream2/i-arch-400/32c6596ded8569a3bfabc89a832b8f3f/MJTMsp1RshGTygnMNRUR2N2MSlnWXZEdMNDZzQWe5MDZzMmdZJTO1R2RWVHZDlj",
+      "verdict": "MPV_ERROR"
+    },
+    {
+      "source": "atlantic",
+      "title": "Game of Thrones S01E01 — Orbit — Auto (up to 2160p), 3 audio",
+      "kind": "direct",
+      "status": 200,
+      "sniff": "m3u8",
+      "ms": 671,
+      "ct": "application/vnd.apple.mpegurl",
+      "url": "https://peraspera.nbsycfzrpa4.workers.dev/m3u8-proxy?payload=5I9V7ZL0icVILgfM.PTLWi7iENl7idVDpZsvKV9xVRn7DDTA8eXFpQ44xqZiiwf1XMhLc5sNlTzZOZG3PPzA5RaWW",
+      "variant": {
+        "status": 200,
+        "sniff": "m3u8",
+        "ms": 445
+      },
+      "segment": {
+        "status": 200,
+        "sniff": "bytes",
+        "bytes": 69060
+      },
+      "verdict": "HLS_OK"
+    },
+    {
+      "source": "watchseries",
+      "title": "Game of Thrones — S01E01 — 2160p\n2160p · HLS\n🔗 Yoru from Wa",
+      "kind": "ownproxy",
+      "status": 200,
+      "sniff": "m3u8",
+      "ms": 5107,
+      "ct": "application/vnd.apple.mpegurl; charset=utf-8",
+      "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.peakstorm.top%2Fvd%2FU2pISEFyMXRrWHVFNGRoc0ZDV3kyUTpDa2txS0NlVTE2MEMwUVo4M1Q4TU1VMFh",
+      "variant": {
+        "status": 206,
+        "sniff": "bytes",
+        "ms": 4696
+      },
+      "verdict": "DEAD"
+    },
+    {
+      "source": "hindmovie",
+      "title": "Game of Thrones S01E01 — [HindMovie 1080p WebDL x264 English",
+      "kind": "direct",
+      "status": 200,
+      "sniff": "mkv",
+      "ms": 1378,
+      "ct": "video/x-matroska",
+      "url": "https://gdshine.gpfourteen338joshmoviescom.workers.dev/d/pBl13_AilIdvlRT8z3akyn__e_uc9aU_0QS-Z9Op_bItlTn8Du-FyQMlyrAU3ZL19GosH1eWFyba6MMKe8TpQggxpjPFy",
+      "verdict": "DIRECT_OK"
+    }
+  ]
+}

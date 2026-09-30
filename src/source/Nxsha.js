@@ -90,7 +90,47 @@ export class Nxsha extends Source {
     }
     if (!Array.isArray(streams) || streams.length === 0) return [];
 
-    const enrichedStreams = streams.map(s => ({
+    // Task 143 — fail-honest ship-time validation. Production evidence (warm
+    // prod round, device-like fetch of every card): NxSHA's server fleet is a
+    // mixed bag RIGHT NOW — VidPi/4k-Hublink/Ophm answer fine, while Prvibd /
+    // Multi-blue / Nitro 403 with full Cloudflare challenge pages and AwsPly /
+    // some Ophm 404 — AND at least one host (i-arch-*.luxki440das.com) serves
+    // browser TLS fingerprints but 404s the curl/ffmpeg family the player
+    // actually uses. The probe therefore mirrors the DEVICE: plain undici
+    // fetch + curl UA. Each card URL must answer <400 with a non-empty body
+    // right now or it does not ship. Bounded: one parallel wave, 10s per
+    // fetch, 13s overall deadline (same contract as the other Task 143 waves).
+    const validateUrl = async (u) => {
+      try {
+        const res = await fetch(u, {
+          headers: { 'User-Agent': 'curl/8.7.1', Accept: '*/*', Range: 'bytes=0-65535' },
+          redirect: 'follow',
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.status >= 400) return false;
+        // bounded read — never buffer a full body
+        const reader = res.body.getReader();
+        const { value } = await reader.read();
+        try { reader.cancel().catch(() => {}); } catch {}
+        return !!value && value.length > 0;
+      } catch { return false; }
+    };
+    const validated = await Promise.race([
+      Promise.all(streams.map(async (s) => ({ s, alive: s.url ? await validateUrl(s.url) : false }))),
+      new Promise(r => setTimeout(() => r(null), 13000)),
+    ]);
+    let aliveStreams;
+    if (validated === null) {
+      console.log('[nxsha] validation wave deadline hit — dropping all cards this round');
+      aliveStreams = [];
+    } else {
+      aliveStreams = validated.filter(v => v.alive).map(v => v.s);
+      const dropped = streams.length - aliveStreams.length;
+      if (dropped > 0) console.log(`[nxsha] ship-time validation dropped ${dropped}/${streams.length} dead card(s)`);
+    }
+    if (aliveStreams.length === 0) return [];
+
+    const enrichedStreams = aliveStreams.map(s => ({
       url: s.url,
       quality: s.quality,
       title: s.title,

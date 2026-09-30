@@ -129,7 +129,51 @@ export class AniSnatch extends Source {
     }
     if (!Array.isArray(streams) || streams.length === 0) return [];
 
-    const enrichedStreams = streams.map(s => ({
+    // Task 143 — fail-honest ship-time validation. Measured live on prod:
+    // AniSnatch's CDN hosts (v1.z0r0.top, r.megaup.store, *.sbs family) sit
+    // behind a Cloudflare gate that 403s EVERY fetch class from a datacenter
+    // egress (bare, Chrome-UA, got-scraping browser fingerprint) AND — per
+    // the user's device evidence — player fetches too (a full warm round
+    // validated 15/15 AniSnatch cards as 403 challenge pages). A wall of
+    // guaranteed-dead cards IS the reported "playback error" bug. The probe
+    // mirrors the DEVICE (plain undici fetch + curl UA — the player's
+    // fingerprint family): each card URL must answer <400 with a non-empty
+    // body right now or it does not ship; when the hosts heal, cards return
+    // automatically. Bounded: one parallel wave, 10s per fetch, 13s overall
+    // deadline so the resolver's 35s source budget is safe.
+    const validateCard = async (streamUrl) => {
+      try {
+        const res = await fetch(streamUrl, {
+          headers: { 'User-Agent': 'curl/8.7.1', Accept: '*/*', Range: 'bytes=0-65535' },
+          redirect: 'follow',
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.status >= 400) return false;
+        const reader = res.body.getReader();
+        const { value } = await reader.read();
+        try { reader.cancel().catch(() => {}); } catch {}
+        return !!value && value.length > 0;
+      } catch { return false; }
+    };
+    const VALIDATE_WAVE_DEADLINE_MS = 13_000;
+    const validated = await Promise.race([
+      Promise.all(streams.map(async (s) => ({ s, alive: s.url ? await validateCard(s.url) : false }))),
+      new Promise(r => setTimeout(() => r(null), VALIDATE_WAVE_DEADLINE_MS)),
+    ]);
+    let aliveStreams;
+    if (validated === null) {
+      // Validation wave overran its deadline — ship NOTHING rather than an
+      // unvalidated wall (fail-honest; the next request revalidates).
+      console.log('[anisnatch] validation wave deadline hit — dropping all cards this round');
+      aliveStreams = [];
+    } else {
+      aliveStreams = validated.filter(v => v.alive).map(v => v.s);
+      const dropped = streams.length - aliveStreams.length;
+      if (dropped > 0) console.log(`[anisnatch] ship-time validation dropped ${dropped}/${streams.length} dead card(s)`);
+    }
+    if (aliveStreams.length === 0) return [];
+
+    const enrichedStreams = aliveStreams.map(s => ({
       url: s.url,
       quality: s.quality,
       title: s.title,

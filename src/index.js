@@ -734,10 +734,17 @@ app.get('/proxy', async (req, res) => {
     // on SEGMENT requests while the same URL succeeds seconds later. One
     // idempotent retry (700ms backoff) converts those blips into a brief
     // pause instead of an mpv stall ("stuck on loading").
+    // Task 143: got's `timeout.request` is a WHOLE-REQUEST timer that INCLUDES
+    // the body transfer (measured: a stream died at exactly 30.0s with 121KB
+    // of 200KB transferred) — every proxied segment/MP4 whose body took >30s
+    // was killed MID-TRANSFER, surfacing to the player as "Empty segment" /
+    // playback errors on EVERY proxied source. Replace it with per-PHASE
+    // timers: `response` bounds the header phase, `socket` aborts only STALLED
+    // transfers (no bytes for 60s). Long healthy downloads are never killed.
     const streamOnce = () => {
       const s = gotScraping.stream(targetUrl.href, {
         headers: proxyHeaders,
-        timeout: { request: 30000 },
+        timeout: { response: 20000, socket: 60000 },
         throwHttpErrors: false,
         followRedirect: true,
         isStream: true,
@@ -842,7 +849,8 @@ app.get('/proxy', async (req, res) => {
       logger.log(`[${ADDON_NAME}] proxy subtitle: both fetches failed — raw passthrough for ${targetUrl.hostname}`);
       const rawStream = gotScraping.stream(targetUrl.href, {
         headers: proxyHeaders,
-        timeout: { request: 30000 },
+        // Task 143: per-phase timers — see the /proxy streamOnce comment.
+        timeout: { response: 20000, socket: 60000 },
         throwHttpErrors: false,
         followRedirect: true,
         isStream: true,
@@ -1101,7 +1109,10 @@ app.get('/range-proxy', async (req, res) => {
     for (let attempt = 1; attempt <= UPSTREAM_ATTEMPTS; attempt++) {
       const stream = gotScraping.stream(targetUrl.href, {
         headers: upstreamReqHeaders,
-        timeout: { request: 60000 },
+        // Task 143: per-phase timers — `request` is a whole-request timer that
+        // includes the body (kills long transfers mid-stream at 60s);
+        // `response`+`socket` bound the header phase and stalls instead.
+        timeout: { response: 20000, socket: 60000 },
         throwHttpErrors: false,
         followRedirect: true,
         isStream: true,
@@ -1334,7 +1345,8 @@ app.get('/range-proxy', async (req, res) => {
           try {
             const retryStream = gotScraping.stream(targetUrl.href, {
               headers: upstreamReqHeaders,
-              timeout: { request: 60000 },
+              // Task 143: per-phase timers — see the /range-proxy upstream comment.
+              timeout: { response: 20000, socket: 60000 },
               throwHttpErrors: false,
               followRedirect: true,
               isStream: true,

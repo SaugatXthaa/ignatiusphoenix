@@ -158,7 +158,8 @@ export class NikaStream extends Source {
 
     if (!Array.isArray(streams) || streams.length === 0) return [];
 
-    const results = [];
+    // ── First pass: collect playable, deduped candidates ──
+    const candidates = [];
     const seenUrls = new Set(); // dedup by URL (some providers return same URL for sub+dub)
 
     for (const s of streams) {
@@ -171,6 +172,52 @@ export class NikaStream extends Source {
       let parsed;
       try { parsed = new URL(s.url); } catch { continue; }
 
+      candidates.push({ s, parsed });
+    }
+
+    // Task 143 — fail-honest ship-time validation. Production evidence (warm
+    // round on prod, device-like fetch of every card): NikaStream's kryntal.top
+    // HLS CDN intermittently 403s the addon's own /proxy upstream fetch and
+    // animegg.org MP4s time out from Render's egress — those cards shipped as
+    // guaranteed playback errors. The probe mirrors the DEVICE (plain undici
+    // fetch + curl UA, with the same Referer the play-time proxy will send):
+    // every candidate must answer <400 with a non-empty body RIGHT NOW or it
+    // does not ship. One parallel wave, bounded like the other Task 143 waves.
+    const validateCandidate = async (cand) => {
+      const referer = cand.s.behaviorHints?.proxyHeaders?.request?.Referer || '';
+      try {
+        const headers = { 'User-Agent': 'curl/8.7.1', Accept: '*/*', Range: 'bytes=0-65535' };
+        if (referer) headers.Referer = referer;
+        const res = await fetch(cand.s.url, {
+          headers,
+          redirect: 'follow',
+          signal: AbortSignal.timeout(10000),
+        });
+        if (res.status >= 400) return false;
+        const reader = res.body.getReader();
+        const { value } = await reader.read();
+        try { reader.cancel().catch(() => {}); } catch {}
+        return !!value && value.length > 0;
+      } catch { return false; }
+    };
+    const validatedCandidates = await Promise.race([
+      Promise.all(candidates.map(async (c) => ({ ...c, alive: await validateCandidate(c) }))),
+      new Promise(r => setTimeout(() => r(null), 13000)),
+    ]);
+    let aliveCandidates;
+    if (validatedCandidates === null) {
+      console.log('[nikastream] validation wave deadline hit — dropping all cards this round');
+      aliveCandidates = [];
+    } else {
+      aliveCandidates = validatedCandidates.filter(c => c.alive);
+      const dropped = candidates.length - aliveCandidates.length;
+      if (dropped > 0) console.log(`[nikastream] ship-time validation dropped ${dropped}/${candidates.length} dead card(s)`);
+    }
+    if (aliveCandidates.length === 0) return [];
+
+    const results = [];
+
+    for (const { s, parsed } of aliveCandidates) {
       const provider = extractProvider(s);
       const audio = extractAudio(s);
       const server = extractServer(s);

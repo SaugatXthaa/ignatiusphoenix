@@ -95,15 +95,27 @@ async function apiGet(path) {
 // titles while koto/wave/dib stay 200 on the SAME slug+episode — and the same
 // kiwi token class works fine on series). A dead token must never become a
 // card; the player cannot retry providers itself.
+//
+// Task 143 — TWO-LEVEL validation. Production evidence for walking one level
+// deeper: (a) the bakayaro gateway intermittently serves BROKEN masters for
+// some sessions — e.g. a 513-byte playlist whose only entry is an I-FRAME
+// line (zero playable variant children), which passes the master-level check
+// and then fails in the player as an empty/unplayable stream; (b) some
+// gateway states serve masters whose variant entries (index-fN-v1-a1.m3u8
+// style, host-relative with no token) 400 "invalid payload" on fetch — the
+// user's player surfaced these as `hls: Empty segment` playback errors. The
+// master must now carry at least one real child line AND that first variant
+// must itself answer 200 #EXTM3U before the card can ship.
 async function validateStream(streamUrl) {
   const { gotScraping } = await import('got-scraping');
+  const playHeaders = {
+    'User-Agent': UA,
+    'Accept': '*/*',
+    'Referer': BASE_URL + '/',
+  };
   try {
     const res = await gotScraping.get(streamUrl, {
-      headers: {
-        'User-Agent': UA,
-        'Accept': '*/*',
-        'Referer': BASE_URL + '/',
-      },
+      headers: playHeaders,
       timeout: { request: 10000 },
       throwHttpErrors: false,
       headerGeneratorOptions: {
@@ -113,7 +125,26 @@ async function validateStream(streamUrl) {
       },
     });
     if (res.statusCode !== 200) return false;
-    return res.body.toString().trimStart().startsWith('#EXTM3U');
+    const masterText = res.body.toString();
+    if (!masterText.trimStart().startsWith('#EXTM3U')) return false;
+    // Level 2: first real child line (a variant playlist reference)
+    const childLine = masterText.split('\n').map(l => l.trim())
+      .find(l => l && !l.startsWith('#'));
+    if (!childLine) return false; // no playable children — broken master
+    let variantUrl;
+    try { variantUrl = new URL(childLine, streamUrl).href; } catch { return false; }
+    const vRes = await gotScraping.get(variantUrl, {
+      headers: playHeaders,
+      timeout: { request: 10000 },
+      throwHttpErrors: false,
+      headerGeneratorOptions: {
+        browsers: ['chrome'],
+        devices: ['desktop'],
+        operatingSystems: ['windows'],
+      },
+    });
+    if (vRes.statusCode !== 200) return false;
+    return vRes.body.toString().trimStart().startsWith('#EXTM3U');
   } catch {
     return false;
   }

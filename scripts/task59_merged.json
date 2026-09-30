@@ -1,0 +1,2516 @@
+{
+  "movie": [
+    {
+      "round": 1,
+      "total": 153,
+      "live": [
+        "cinejoyaio",
+        "cinefreak",
+        "acermovies",
+        "4khdhub",
+        "fourkhdhubone",
+        "cinebyrocks",
+        "videasy",
+        "meinecloud",
+        "peckle",
+        "vidlink2",
+        "moviebox",
+        "atlantic",
+        "cinewave",
+        "necro",
+        "cineby",
+        "vidzee",
+        "primeshows",
+        "hindmovie",
+        "raflix",
+        "vixsrc",
+        "playimdb",
+        "vidsrcsbs",
+        "vidfast",
+        "vegamovies",
+        "vidking",
+        "watchseries"
+      ],
+      "zero": [
+        "movieshuntv2",
+        "uhdmovies",
+        "moviesdrivev2",
+        "bollyflix",
+        "hdhub4uv2",
+        "nowhdtime",
+        "cinehdplus",
+        "zxcstream",
+        "anineko",
+        "netlio"
+      ],
+      "timedOut": [],
+      "rows": [
+        {
+          "id": "movieshuntv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "uhdmovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "moviesdrivev2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "bollyflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinejoyaio",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "cinefreak",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "hdhub4uv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "acermovies",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "4khdhub",
+          "count": 6,
+          "error": ""
+        },
+        {
+          "id": "fourkhdhubone",
+          "count": 6,
+          "error": ""
+        },
+        {
+          "id": "cinebyrocks",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "videasy",
+          "count": 6,
+          "error": ""
+        },
+        {
+          "id": "meinecloud",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "peckle",
+          "count": 9,
+          "error": ""
+        },
+        {
+          "id": "vidlink2",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "moviebox",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "atlantic",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "cinewave",
+          "count": 44,
+          "error": ""
+        },
+        {
+          "id": "necro",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "cineby",
+          "count": 11,
+          "error": ""
+        },
+        {
+          "id": "vidzee",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "primeshows",
+          "count": 14,
+          "error": ""
+        },
+        {
+          "id": "nowhdtime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hindmovie",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "raflix",
+          "count": 7,
+          "error": ""
+        },
+        {
+          "id": "vixsrc",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "playimdb",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "cinehdplus",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vidsrcsbs",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "vidfast",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vegamovies",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vidking",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "watchseries",
+          "count": 11,
+          "error": ""
+        },
+        {
+          "id": "zxcstream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anineko",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "netlio",
+          "count": 0,
+          "error": ""
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "total": 178,
+      "live": [
+        "videasyto",
+        "imdbplay",
+        "movielinkbd",
+        "streamxtv",
+        "verhdlink",
+        "vidzee",
+        "cinewave",
+        "pantyflix",
+        "watchseries",
+        "meinecloud",
+        "videasy",
+        "necro",
+        "cinefreak",
+        "cinejoyaio",
+        "atlantic",
+        "primeshows",
+        "raflix",
+        "acermovies",
+        "moviebox",
+        "vidlink2",
+        "vidfast",
+        "vidking",
+        "vidsrcsbs",
+        "vegamovies",
+        "4khdhub",
+        "fourkhdhubone",
+        "playimdb",
+        "cineby",
+        "peckle",
+        "hindmovie",
+        "vixsrc",
+        "cinebyrocks"
+      ],
+      "zero": [
+        "bollyflix",
+        "stellarrip",
+        "hdhub4uv2",
+        "nowhdtime",
+        "zxcstream",
+        "netlio",
+        "animekai",
+        "animegg",
+        "rivestream",
+        "cinehdplus",
+        "anidoor",
+        "stellar",
+        "reanime",
+        "nikastream",
+        "persianstremio",
+        "kmmovies",
+        "anichan",
+        "hianime",
+        "uhdmovies",
+        "animesuge",
+        "framextv",
+        "hindmoviez",
+        "allwish",
+        "anineko",
+        "animotvslash",
+        "movieshuntv2",
+        "vegamovies2",
+        "anibd",
+        "2dhive",
+        "moviesdrivev2",
+        "anikoto",
+        "animeflix",
+        "anikage",
+        "animezey",
+        "anikototv",
+        "animeworldindia",
+        "animesdigital",
+        "itachi"
+      ],
+      "timedOut": [],
+      "rows": [
+        {
+          "id": "bollyflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "stellarrip",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "videasyto",
+          "count": 6,
+          "error": ""
+        },
+        {
+          "id": "hdhub4uv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "imdbplay",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "movielinkbd",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "nowhdtime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "zxcstream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "streamxtv",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "verhdlink",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "vidzee",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "cinewave",
+          "count": 44,
+          "error": ""
+        },
+        {
+          "id": "netlio",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animekai",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animegg",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "rivestream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "pantyflix",
+          "count": 8,
+          "error": ""
+        },
+        {
+          "id": "cinehdplus",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anidoor",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "stellar",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "reanime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "nikastream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "persianstremio",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "kmmovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anichan",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hianime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "uhdmovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animesuge",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "framextv",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hindmoviez",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "allwish",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anineko",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animotvslash",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "movieshuntv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vegamovies2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anibd",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "2dhive",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "watchseries",
+          "count": 11,
+          "error": ""
+        },
+        {
+          "id": "meinecloud",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "videasy",
+          "count": 6,
+          "error": ""
+        },
+        {
+          "id": "necro",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "cinefreak",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "cinejoyaio",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "atlantic",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "primeshows",
+          "count": 14,
+          "error": ""
+        },
+        {
+          "id": "raflix",
+          "count": 7,
+          "error": ""
+        },
+        {
+          "id": "acermovies",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "moviesdrivev2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "moviebox",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vidlink2",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "vidfast",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vidking",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vidsrcsbs",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "vegamovies",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "4khdhub",
+          "count": 6,
+          "error": ""
+        },
+        {
+          "id": "fourkhdhubone",
+          "count": 6,
+          "error": ""
+        },
+        {
+          "id": "playimdb",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "cineby",
+          "count": 11,
+          "error": ""
+        },
+        {
+          "id": "peckle",
+          "count": 9,
+          "error": ""
+        },
+        {
+          "id": "hindmovie",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vixsrc",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "anikoto",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animeflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anikage",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinebyrocks",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "animezey",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anikototv",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animeworldindia",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animesdigital",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "itachi",
+          "count": 0,
+          "error": ""
+        }
+      ]
+    }
+  ],
+  "series": [
+    {
+      "round": 1,
+      "total": 114,
+      "live": [
+        "cinefreak",
+        "4khdhub",
+        "fourkhdhubone",
+        "cinejoyaio",
+        "playimdb",
+        "vidlink2",
+        "cineby",
+        "videasy",
+        "cinewave",
+        "necro",
+        "atlantic",
+        "primeshows",
+        "vidsrcsbs",
+        "vidking",
+        "hindmovie",
+        "raflix",
+        "watchseries",
+        "netlio",
+        "vegamovies",
+        "vidfast"
+      ],
+      "zero": [
+        "hdhub4uv2",
+        "movieshuntv2",
+        "bollyflix",
+        "moviesdrivev2",
+        "moviebox",
+        "meinecloud",
+        "anidoor",
+        "anikoto",
+        "animotvslash",
+        "animegg",
+        "nowhdtime",
+        "animesuge",
+        "anibd",
+        "hianime",
+        "imdbplay",
+        "zxcstream",
+        "animeflix",
+        "animeworldindia",
+        "2dhive",
+        "anineko",
+        "acermovies",
+        "anikage",
+        "uhdmovies",
+        "animesdigital",
+        "anikototv",
+        "itachi"
+      ],
+      "timedOut": [],
+      "rows": [
+        {
+          "id": "hdhub4uv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "movieshuntv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinefreak",
+          "count": 6,
+          "error": ""
+        },
+        {
+          "id": "bollyflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "moviesdrivev2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "4khdhub",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "fourkhdhubone",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "cinejoyaio",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "playimdb",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "vidlink2",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "cineby",
+          "count": 8,
+          "error": ""
+        },
+        {
+          "id": "videasy",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "cinewave",
+          "count": 29,
+          "error": ""
+        },
+        {
+          "id": "necro",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "moviebox",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "atlantic",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "primeshows",
+          "count": 14,
+          "error": ""
+        },
+        {
+          "id": "vidsrcsbs",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "vidking",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "hindmovie",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "meinecloud",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anidoor",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anikoto",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animotvslash",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animegg",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "nowhdtime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animesuge",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "raflix",
+          "count": 7,
+          "error": ""
+        },
+        {
+          "id": "watchseries",
+          "count": 11,
+          "error": ""
+        },
+        {
+          "id": "anibd",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "netlio",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "hianime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "imdbplay",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "zxcstream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animeflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animeworldindia",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "2dhive",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anineko",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "acermovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anikage",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vegamovies",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "uhdmovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animesdigital",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vidfast",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "anikototv",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "itachi",
+          "count": 0,
+          "error": ""
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "total": 144,
+      "live": [
+        "necro",
+        "cinewave",
+        "primeshows",
+        "watchseries",
+        "moviesdrivev2",
+        "streamxtv",
+        "netlio",
+        "framextv",
+        "vidfast",
+        "vegamovies",
+        "vidlink2",
+        "vidking",
+        "vidsrcsbs",
+        "4khdhub",
+        "fourkhdhubone",
+        "playimdb",
+        "cineby",
+        "cinefreak",
+        "cinejoyaio",
+        "atlantic",
+        "hindmovie",
+        "raflix",
+        "videasy",
+        "cinebyrocks",
+        "pantyflix",
+        "peckle",
+        "cinehdplus",
+        "vixsrc"
+      ],
+      "zero": [
+        "hdhub4uv2",
+        "bollyflix",
+        "anikoto",
+        "anidoor",
+        "anibd",
+        "nowhdtime",
+        "animeflix",
+        "anikage",
+        "moviebox",
+        "zxcstream",
+        "hianime",
+        "kmmovies",
+        "2dhive",
+        "meinecloud",
+        "anineko",
+        "uhdmovies",
+        "acermovies",
+        "movieshuntv2",
+        "itachi",
+        "anikototv",
+        "hindmoviez",
+        "animezey",
+        "rivestream",
+        "stellar",
+        "vegamovies2",
+        "allwish",
+        "persianstremio"
+      ],
+      "timedOut": [],
+      "rows": [
+        {
+          "id": "necro",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "cinewave",
+          "count": 29,
+          "error": ""
+        },
+        {
+          "id": "hdhub4uv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "bollyflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anikoto",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "primeshows",
+          "count": 14,
+          "error": ""
+        },
+        {
+          "id": "watchseries",
+          "count": 11,
+          "error": ""
+        },
+        {
+          "id": "moviesdrivev2",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "anidoor",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anibd",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "nowhdtime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animeflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anikage",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "moviebox",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "streamxtv",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "zxcstream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hianime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "kmmovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "2dhive",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "meinecloud",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anineko",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "uhdmovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "acermovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "movieshuntv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "itachi",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anikototv",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "netlio",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "framextv",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "vidfast",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vegamovies",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vidlink2",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "vidking",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vidsrcsbs",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "4khdhub",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "fourkhdhubone",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "playimdb",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "cineby",
+          "count": 8,
+          "error": ""
+        },
+        {
+          "id": "cinefreak",
+          "count": 6,
+          "error": ""
+        },
+        {
+          "id": "cinejoyaio",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "atlantic",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "hindmovie",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "raflix",
+          "count": 7,
+          "error": ""
+        },
+        {
+          "id": "videasy",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "cinebyrocks",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "pantyflix",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "peckle",
+          "count": 8,
+          "error": ""
+        },
+        {
+          "id": "hindmoviez",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animezey",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "rivestream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "stellar",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vegamovies2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinehdplus",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vixsrc",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "allwish",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "persianstremio",
+          "count": 0,
+          "error": ""
+        }
+      ]
+    }
+  ],
+  "kdrama": [
+    {
+      "round": 1,
+      "total": 55,
+      "live": [
+        "cineby",
+        "primeshows",
+        "cinejoyaio",
+        "necro",
+        "raflix",
+        "vidsrcsbs",
+        "vidking",
+        "watchseries",
+        "vegamovies",
+        "vidfast"
+      ],
+      "zero": [
+        "fourkhdhubone",
+        "4khdhub",
+        "movieshuntv2",
+        "moviesdrivev2",
+        "cinefreak",
+        "playimdb",
+        "bollyflix",
+        "hdhub4uv2",
+        "meinecloud",
+        "atlantic",
+        "hindmovie",
+        "vidlink2",
+        "anineko",
+        "moviebox",
+        "acermovies",
+        "uhdmovies"
+      ],
+      "timedOut": [],
+      "rows": [
+        {
+          "id": "fourkhdhubone",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "4khdhub",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "movieshuntv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "moviesdrivev2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cineby",
+          "count": 9,
+          "error": ""
+        },
+        {
+          "id": "cinefreak",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "playimdb",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "primeshows",
+          "count": 14,
+          "error": ""
+        },
+        {
+          "id": "bollyflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hdhub4uv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinejoyaio",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "necro",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "meinecloud",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "raflix",
+          "count": 7,
+          "error": ""
+        },
+        {
+          "id": "vidsrcsbs",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "vidking",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "atlantic",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "watchseries",
+          "count": 11,
+          "error": ""
+        },
+        {
+          "id": "hindmovie",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vidlink2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anineko",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "moviebox",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "acermovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "uhdmovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vegamovies",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vidfast",
+          "count": 1,
+          "error": ""
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "total": 67,
+      "live": [
+        "streamxtv",
+        "primeshows",
+        "watchseries",
+        "necro",
+        "cinebyrocks",
+        "cinehdplus",
+        "pantyflix",
+        "vidzee",
+        "cinejoyaio",
+        "raflix",
+        "vidfast",
+        "vegamovies",
+        "vidking",
+        "vidsrcsbs",
+        "cineby",
+        "vixsrc"
+      ],
+      "zero": [
+        "4khdhub",
+        "fourkhdhubone",
+        "videasy",
+        "hdhub4uv2",
+        "movieshuntv2",
+        "playimdb",
+        "atlantic",
+        "animezey",
+        "zxcstream",
+        "animesdigital",
+        "animotvslash",
+        "animekai",
+        "anikoto",
+        "anibd",
+        "animesuge",
+        "vidlink2",
+        "hindmovie",
+        "anikage",
+        "moviebox",
+        "animeworldindia",
+        "nowhdtime",
+        "allwish",
+        "animegg",
+        "imdbplay",
+        "anidoor",
+        "acermovies",
+        "uhdmovies",
+        "hindmoviez",
+        "itachi",
+        "meinecloud",
+        "moviesdrivev2",
+        "verhdlink",
+        "peckle",
+        "bollyflix",
+        "cinefreak",
+        "hianime",
+        "netlio",
+        "2dhive",
+        "nikastream",
+        "animeflix",
+        "anineko",
+        "anikototv"
+      ],
+      "timedOut": [],
+      "rows": [
+        {
+          "id": "4khdhub",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "fourkhdhubone",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "streamxtv",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "primeshows",
+          "count": 14,
+          "error": ""
+        },
+        {
+          "id": "watchseries",
+          "count": 11,
+          "error": ""
+        },
+        {
+          "id": "videasy",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hdhub4uv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "movieshuntv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "playimdb",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "atlantic",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "necro",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "cinebyrocks",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "animezey",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "zxcstream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animesdigital",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animotvslash",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animekai",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anikoto",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anibd",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animesuge",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vidlink2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hindmovie",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinehdplus",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "anikage",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "moviebox",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animeworldindia",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "nowhdtime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "allwish",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animegg",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "pantyflix",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "imdbplay",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vidzee",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "anidoor",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "acermovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "uhdmovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hindmoviez",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "itachi",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinejoyaio",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "meinecloud",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "raflix",
+          "count": 7,
+          "error": ""
+        },
+        {
+          "id": "vidfast",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vegamovies",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vidking",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vidsrcsbs",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "cineby",
+          "count": 9,
+          "error": ""
+        },
+        {
+          "id": "moviesdrivev2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "verhdlink",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "peckle",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "bollyflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinefreak",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hianime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vixsrc",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "netlio",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "2dhive",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "nikastream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animeflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anineko",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anikototv",
+          "count": 0,
+          "error": ""
+        }
+      ]
+    }
+  ],
+  "anime": [
+    {
+      "round": 1,
+      "total": 138,
+      "live": [
+        "raflix",
+        "anikage",
+        "4khdhub",
+        "fourkhdhubone",
+        "cineby",
+        "moviebox",
+        "playimdb",
+        "videasy",
+        "cinejoyaio",
+        "animeflix",
+        "cinewave",
+        "vidsrcsbs",
+        "vidking",
+        "necro",
+        "hianime",
+        "primeshows",
+        "anidoor",
+        "atlantic",
+        "anibd",
+        "watchseries",
+        "vegamovies",
+        "vidfast"
+      ],
+      "zero": [
+        "movieshuntv2",
+        "moviesdrivev2",
+        "bollyflix",
+        "vidlink2",
+        "hdhub4uv2",
+        "nowhdtime",
+        "anineko",
+        "animekai",
+        "anikoto",
+        "cinefreak",
+        "zxcstream",
+        "pantyflix",
+        "peckle",
+        "hindmovie",
+        "meinecloud",
+        "animeworldindia",
+        "2dhive",
+        "acermovies",
+        "uhdmovies",
+        "netlio"
+      ],
+      "timedOut": [],
+      "rows": [
+        {
+          "id": "movieshuntv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "moviesdrivev2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "raflix",
+          "count": 32,
+          "error": ""
+        },
+        {
+          "id": "bollyflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anikage",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "4khdhub",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "fourkhdhubone",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "cineby",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "moviebox",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "vidlink2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hdhub4uv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "playimdb",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "videasy",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "cinejoyaio",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "animeflix",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "nowhdtime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinewave",
+          "count": 31,
+          "error": ""
+        },
+        {
+          "id": "vidsrcsbs",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "vidking",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "necro",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "anineko",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animekai",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hianime",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "primeshows",
+          "count": 14,
+          "error": ""
+        },
+        {
+          "id": "anidoor",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "atlantic",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "anikoto",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinefreak",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "zxcstream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "pantyflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "peckle",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anibd",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "hindmovie",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "meinecloud",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animeworldindia",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "2dhive",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "watchseries",
+          "count": 11,
+          "error": ""
+        },
+        {
+          "id": "vegamovies",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "acermovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "uhdmovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vidfast",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "netlio",
+          "count": 0,
+          "error": ""
+        }
+      ]
+    },
+    {
+      "round": 2,
+      "total": 200,
+      "live": [
+        "necro",
+        "cinewave",
+        "animegg",
+        "nowhdtime",
+        "allwish",
+        "peckle",
+        "movielinkbd",
+        "primeshows",
+        "watchseries",
+        "streamxtv",
+        "stellar",
+        "videasyto",
+        "imdbplay",
+        "vidzee",
+        "cinejoyaio",
+        "atlantic",
+        "raflix",
+        "videasy",
+        "animeflix",
+        "4khdhub",
+        "fourkhdhubone",
+        "playimdb",
+        "cineby",
+        "vidfast",
+        "vegamovies",
+        "moviebox",
+        "vidking",
+        "vidsrcsbs",
+        "anikage",
+        "anibd",
+        "anidoor",
+        "hianime",
+        "itachi",
+        "anikototv",
+        "anichan",
+        "framextv",
+        "cinebyrocks",
+        "vixsrc"
+      ],
+      "zero": [
+        "anikoto",
+        "bollyflix",
+        "animekai",
+        "vidlink2",
+        "anineko",
+        "hdhub4uv2",
+        "stellarrip",
+        "meinecloud",
+        "cinefreak",
+        "netlio",
+        "hindmovie",
+        "animotvslash",
+        "reanime",
+        "zxcstream",
+        "2dhive",
+        "rivestream",
+        "pantyflix",
+        "vegamovies2",
+        "animeworldindia",
+        "uhdmovies",
+        "acermovies",
+        "verhdlink",
+        "hindmoviez",
+        "moviesdrivev2",
+        "movieshuntv2",
+        "animezey",
+        "animesdigital",
+        "animesuge",
+        "nikastream",
+        "cinehdplus",
+        "kmmovies",
+        "persianstremio"
+      ],
+      "timedOut": [],
+      "rows": [
+        {
+          "id": "anikoto",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "bollyflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "necro",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "cinewave",
+          "count": 31,
+          "error": ""
+        },
+        {
+          "id": "animegg",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "nowhdtime",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "allwish",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "peckle",
+          "count": 8,
+          "error": ""
+        },
+        {
+          "id": "animekai",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vidlink2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anineko",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hdhub4uv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "movielinkbd",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "primeshows",
+          "count": 14,
+          "error": ""
+        },
+        {
+          "id": "watchseries",
+          "count": 11,
+          "error": ""
+        },
+        {
+          "id": "streamxtv",
+          "count": 8,
+          "error": ""
+        },
+        {
+          "id": "stellar",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "stellarrip",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "meinecloud",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinefreak",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "netlio",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "hindmovie",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "animotvslash",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "reanime",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "videasyto",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "zxcstream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "2dhive",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "rivestream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "pantyflix",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "imdbplay",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vegamovies2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vidzee",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "animeworldindia",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "uhdmovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "acermovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "verhdlink",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinejoyaio",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "atlantic",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "raflix",
+          "count": 32,
+          "error": ""
+        },
+        {
+          "id": "videasy",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "animeflix",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "hindmoviez",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "4khdhub",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "fourkhdhubone",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "playimdb",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "cineby",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "moviesdrivev2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "movieshuntv2",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vidfast",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vegamovies",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "moviebox",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "vidking",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "vidsrcsbs",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "anikage",
+          "count": 5,
+          "error": ""
+        },
+        {
+          "id": "anibd",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "anidoor",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "hianime",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "itachi",
+          "count": 14,
+          "error": ""
+        },
+        {
+          "id": "animezey",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anikototv",
+          "count": 2,
+          "error": ""
+        },
+        {
+          "id": "animesdigital",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "anichan",
+          "count": 6,
+          "error": ""
+        },
+        {
+          "id": "animesuge",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "framextv",
+          "count": 4,
+          "error": ""
+        },
+        {
+          "id": "nikastream",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "cinebyrocks",
+          "count": 3,
+          "error": ""
+        },
+        {
+          "id": "cinehdplus",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "vixsrc",
+          "count": 1,
+          "error": ""
+        },
+        {
+          "id": "kmmovies",
+          "count": 0,
+          "error": ""
+        },
+        {
+          "id": "persianstremio",
+          "count": 0,
+          "error": ""
+        }
+      ]
+    }
+  ]
+}
