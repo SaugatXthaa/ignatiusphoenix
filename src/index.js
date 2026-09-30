@@ -326,21 +326,22 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     // the old `streams.length < sources.length` heuristic wrongly no-stored
     // converged responses.
     const starved = streamResolver._lastResolveWasPartial === true;
-    // Task 75/76 — token-age window on the HTTP cache. Converged responses
-    // were cached for 5 minutes, but the SHORTEST-lived families re-resolve
-    // far faster than that (movielinkbd 3min CDN rotation — Task 58 measured
-    // "FILE DELETED" 403s on cards older than the rotation window; anikage
-    // megg tokens; the 5min token families). A client re-serving a 5-min-old
-    // converged JSON could embed a URL up to ttl+5min old — already past its
-    // upstream death for the 3min families → playback error with zero chance
-    // of recovery (the list the player holds simply contains a dead token).
-    // USER REQUEST (Task 76): cap raised from 60s into the 2-3min range —
-    // 150s (2.5min, midpoint). Worst-case URL age at play = ttl+2.5min
-    // (≈5.5min for the 3min families, still around the measured movielinkbd
-    // rotation edge); re-opens within the window are served instantly by the
-    // client without a server round. Partial responses stay no-store
-    // (Task 69) — every refresh reaches the resolver.
-    res.setHeader('Cache-Control', starved ? 'no-store' : 'public, max-age=150');
+    // Task 76: cap raised from 60s into the 2-3min range — 150s (2.5min,
+    // midpoint). Worst-case URL age at play = ttl+2.5min (≈5.5min for the 3min
+    // families, still around the measured movielinkbd rotation edge); re-opens
+    // within the window are served instantly by the client without a server
+    // round. Partial responses stay no-store (Task 69) — every refresh reaches
+    // the resolver.
+    // Task 143: the cap now SHRINKS to the fastest-expiring source that
+    // actually delivered cards (atlantic 60s payloads → 30s, anikage 3min
+    // tokens → 90s): a fixed 150s window served payload-expired cards for
+    // "browse 60s then play" users — the reported "Atlantic shows an error".
+    const minTtlSec = Number.isFinite(streamResolver._lastMinTtlMs)
+      ? streamResolver._lastMinTtlMs / 1000 : Infinity;
+    const maxAgeSec = Number.isFinite(minTtlSec)
+      ? Math.max(10, Math.min(150, Math.floor(minTtlSec / 2)))
+      : 150;
+    res.setHeader('Cache-Control', starved ? 'no-store' : `public, max-age=${maxAgeSec}`);
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.json({ streams });
   } catch (err) {
@@ -1004,6 +1005,43 @@ app.get('/proxy', async (req, res) => {
 // requires downloading 5GB from upstream first. This is slow but WORKS —
 // better than no seeking at all. Most playback starts from byte 0 (fast).
 // ============================================================================
+// ============== SUBTITLE SANITIZER (/subfix, Task 143) ==============
+// Task 143: subtitle tracks whose upstream files carry AD-SPAM cue blocks
+// (measured live: granite/cache.vdrk.site injects "Visit hoofoot.ru to watch
+// all sports livestream…" into EVERY language of EVERY title — the direct
+// cause of the user's "subtitles show random words" report) and empty cue
+// blocks are fetched once, stripped, cached 6h and served clean. Text-only:
+// tiny payloads, aggressively cacheable. siteSubtitles.cjs rewrites granite /
+// natsuki / subtitlecat track URLs through this route.
+app.get('/subfix', async (req, res) => {
+  const rawUrl = req.query.url;
+  if (!rawUrl) return res.status(400).send('Missing url parameter');
+  let targetUrl;
+  try { targetUrl = new URL(rawUrl); } catch { return res.status(400).send('Invalid url parameter'); }
+  // Same-host guard: only allow http(s) upstreams (no file:, no self-feed loops
+  // through /proxy itself — a /subfix?url=<…/subfix…> loop would recurse).
+  if (!/^https?:$/.test(targetUrl.protocol)) return res.status(400).send('Unsupported protocol');
+  if (/\/subfix(\?|$)/.test(targetUrl.pathname)) return res.status(400).send('Refusing recursive subfix');
+
+  const { fetchClean } = createRequire(import.meta.url)('./utils/subSanitize.cjs');
+  try {
+    const out = await fetchClean(targetUrl.href, {
+      referer: req.query.referer || undefined,
+      origin: req.query.origin || undefined,
+      fetcher,
+      ctx: { hostUrl: new URL(`https://${req.headers.host}`), id: req.headers['x-request-id'] || '', ip: req.ip },
+    });
+    res.setHeader('Content-Type', out.ct);
+    // Clean subtitle bodies are stable for hours — long public cache like the
+    // stream JSON, but shorter than the 6h in-process TTL (deploy rotations).
+    res.setHeader('Cache-Control', 'public, max-age=1800');
+    res.status(out.status).send(out.body);
+  } catch (e) {
+    logger.error(`[${ADDON_NAME}] subfix error: ${e?.message || e}`);
+    res.status(502).send('subfix failed');
+  }
+});
+
 app.get('/range-proxy', async (req, res) => {
   // Task 54: same playback-priority marking as /proxy above.
   playbackGate.begin();

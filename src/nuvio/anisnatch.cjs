@@ -578,6 +578,49 @@ async function probeStream(url, referer, isHls) {
       }
     }
   } catch (e) { ok = false; }
+  // Task 143: got-scraping FALLBACK before declaring a card dead. MEASURED ON
+  // PROD (Render free tier, Oct 2026): every ship-time probe of a freshly
+  // minted stream URL 403'd in <1s (17/17 "dead") while the SAME URL family
+  // fetched 200 #EXTM3U through /proxy (got-scraping) — the CDN edge
+  // (z0r0.top / megaup.store / *.sbs families, Cloudflare-fronted) flags the
+  // container's curl TLS fingerprint but passes got-scraping's Chrome
+  // fingerprint. The sandbox's newer curl passes, which is why local A/Bs
+  // never reproduced it. Treating a curl-only 403 as "dead" zeroed the whole
+  // source on prod. Retry once with got-scraping (12s cap) and only report
+  // dead when BOTH transports fail.
+  if (!ok) {
+    try {
+      const gs = await gotFn();
+      if (gs) {
+        const res = await gs({
+          url,
+          headers: {
+            'User-Agent': UA,
+            ...(referer ? { Referer: referer } : {}),
+            // mirror the curl probe's 256KB range for direct files — never
+            // buffer a multi-GB download just to validate a card
+            ...(!isHls ? { Range: 'bytes=0-262143' } : {}),
+          },
+          timeout: { request: 12000 },
+          retry: { limit: 0 },
+          throwHttpErrors: false,
+          headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] },
+        });
+        const head = Buffer.from(res.rawBody || '').slice(0, 4096).toString('latin1');
+        if (res.statusCode >= 200 && res.statusCode < 300) {
+          if (isHls) ok = /#EXTM3U/.test(head);
+          else ok = (res.rawBody || Buffer.alloc(0)).length > 1024;
+          if (ok) {
+            const hm = head.match(/RESOLUTION=(\d+)x(\d+)/);
+            if (hm) {
+              const h = parseInt(hm[2], 10);
+              quality = h >= 2160 ? '2160p' : h >= 1080 ? '1080p' : h >= 720 ? '720p' : h >= 480 ? '480p' : '';
+            }
+          }
+        }
+      }
+    } catch { /* both transports failed — the card is genuinely unreachable */ }
+  }
   const verdict = { ok, quality, at: Date.now() };
   _probeCache.set(key, verdict);
   return verdict;

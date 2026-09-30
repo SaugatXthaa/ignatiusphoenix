@@ -72,6 +72,16 @@ const MAX_GRANITE_SUBS = 32;
 const CACHE_TTL = 6 * 60 * 60 * 1000;   // 6h — subtitle sets are stable
 const NEG_CACHE_TTL = 5 * 60 * 1000;    // 5min — don't hammer a flaky upstream
 
+// Task 143: route universal-subtitle track files through the addon's own
+// /subfix sanitizer — the upstream files carry AD-SPAM cue blocks (measured:
+// granite/cache.vdrk.site injects "Visit hoofoot.ru …" into every language of
+// every title; the direct cause of the user's "subtitles show random words"
+// report) and empty cue blocks. /subfix strips them once, caches 6h and serves
+// clean text/vtt|srt. hostUrl comes from the resolver's ctx (same channel the
+// natsuki /proxy wrap already uses). Absent hostUrl → original URL (never
+// break a track).
+const { toSubfixUrl } = require('./subSanitize.cjs');
+
 const subsCache = new Map();   // key → { ts, value }
 const subsInflight = new Map(); // key → Promise
 
@@ -129,7 +139,7 @@ async function transportGet(url, { headers, timeoutMs, tag, fetcher, ctx }) {
   return { ok: false, status: 0, data: '' };
 }
 
-async function fetchGraniteSubs(tmdbId, type, season, episode, fetcher, ctx) {
+async function fetchGraniteSubs(tmdbId, type, season, episode, fetcher, ctx, hostUrl) {
   const path = type === 'tv'
     ? `${GRANITE_API}/tv/${tmdbId}/${season || 1}/${episode || 1}`
     : `${GRANITE_API}/movie/${tmdbId}`;
@@ -149,7 +159,8 @@ async function fetchGraniteSubs(tmdbId, type, season, episode, fetcher, ctx) {
       const display = langName + (variant ? ` ${variant[1]}` : '');
       out.push({
         id: `gr-${langCodeOf(langName) || display.slice(0, 4)}-${out.length}`,
-        url: item.file,
+        // Task 143: sanitized via /subfix — strips the upstream ad-spam cues
+        url: toSubfixUrl(item.file, hostUrl),
         lang: display + (hi ? ' (HI)' : ''),
       });
       if (out.length >= MAX_GRANITE_SUBS) break;
@@ -208,7 +219,9 @@ async function fetchNatsukiSubs(tmdbId, imdbId, type, season, episode, hostUrl, 
         // (verified live: /s/467444.srt → 200 on hls.lol, refused on
         // maybeoneday). Rewrite the host so the proxy-wrapped tracks resolve.
         const fileUrl = String(s.url).replace(/^https?:\/\/natsuki\.maybeoneday\.ch/i, 'https://natsuki.hls.lol');
-        const proxy = new URL('/proxy', hostUrl);
+        // Task 143: /subfix instead of /proxy — natsuki files are Origin-gated
+        // (needs referer+origin forwarded, supported) AND get spam-stripped
+        const proxy = new URL('/subfix', hostUrl);
         proxy.searchParams.set('url', fileUrl);
         proxy.searchParams.set('referer', `${ATLANTIC_ORIGIN}/`);
         proxy.searchParams.set('origin', ATLANTIC_ORIGIN);
@@ -287,7 +300,7 @@ const normTitle = (s) => String(s || '')
   .trim();
 const pad2 = (n) => String(n || 1).padStart(2, '0');
 
-async function fetchSubtitleCatSubs({ title, year, tv, season, episode, fetcher, ctx }) {
+async function fetchSubtitleCatSubs({ title, year, tv, season, episode, fetcher, ctx, hostUrl }) {
   try {
     if (!title) return [];
     // SubtitleCat normalizes titles to dot-separated names — colons/apostrophes
@@ -325,7 +338,15 @@ async function fetchSubtitleCatSubs({ title, year, tv, season, episode, fetcher,
 
       // Title-similarity gate — wrong-content protection (a natsuki-poisoning
       // class here would put another show's timing on every card).
+      // Task 143: EXCLUDE machine-translation pages (pageName prefix
+      // "translate…") from the candidate pool when real pages exist — their
+      // auto-translated text is the second "random words" complaint driver.
+      // Pure-MT pages still serve when they are ALL the site has.
       let pool = rows.filter(x => normTitle(x.pageName).includes(normName));
+      if (pool.length > 2) {
+        const human = pool.filter(x => !/^translate/i.test(x.pageName));
+        if (human.length > 0) pool = human;
+      }
       if (pool.length === 0) continue; // never fall through to unmatched rows
       if (tv) {
         // Only episode-matched pages when the search exposed any (correct
@@ -375,7 +396,8 @@ async function fetchSubtitleCatSubs({ title, year, tv, season, episode, fetcher,
 
       const tracks = [...perLang.values()].slice(0, MAX_SUBTITLECAT_SUBS).map((item, i) => ({
         id: `sc-${item.code}-${i}`,
-        url: item.url,
+        // Task 143: sanitized via /subfix
+        url: toSubfixUrl(item.url, hostUrl),
         lang: item.display,
       }));
       // Sample-validate one file — a dead/CF-gated subtitlecat window must
@@ -586,10 +608,10 @@ async function fetchUnifiedSubs({ tmdbId, imdbId, type, season, episode, hostUrl
     } catch { /* no TMDB mapping — subtitlecat skipped, granite+natsuki still run */ }
 
     const [granite, natsuki, subtitlecat] = await Promise.all([
-      fetchGraniteSubs(tmdbId, tv ? 'tv' : 'movie', s, e, fetcher, ctx),
+      fetchGraniteSubs(tmdbId, tv ? 'tv' : 'movie', s, e, fetcher, ctx, hostUrl),
       fetchNatsukiSubs(tmdbId, imdbId, tv ? 'tv' : 'movie', s, e, hostUrl, fetcher, ctx),
       subcatTitle
-        ? fetchSubtitleCatSubs({ title: subcatTitle, year: subcatYear, tv, season: s, episode: e, fetcher, ctx })
+        ? fetchSubtitleCatSubs({ title: subcatTitle, year: subcatYear, tv, season: s, episode: e, fetcher, ctx, hostUrl })
         : Promise.resolve([]),
     ]);
     const merged = mergeSubs(granite, natsuki, subtitlecat);

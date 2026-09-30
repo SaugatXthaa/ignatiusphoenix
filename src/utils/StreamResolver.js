@@ -768,6 +768,15 @@ export class StreamResolver {
   async _resolveInternal(ctx, sources, type, id) {
     const resolveT0 = Date.now();
 
+    // Task 143: per-source TTL map for the HTTP cache-control decision —
+    // sources whose stream URLs expire FAST (atlantic 60s payload rotation,
+    // anikage 3min tokens, movielinkbd 3-5min CDN rotation) must not be served
+    // from a 150s-cached JSON response: the player then holds dead URLs with
+    // zero recovery chance (the reported "Atlantic shows an error" class).
+    const sourceTtlMap = new Map(sources.map(s => [s.id, Number(s.ttl) || Infinity]));
+    this._lastSourceTtlMap = sourceTtlMap;
+    this._lastMinTtlMs = Infinity;
+
     // Task 49: fire the unified subtitle fetch (granite + natsuki) IN PARALLEL
     // with the source resolves — zero added latency. By the time sources
     // settle (or the budget expires) the set is usually already resolved and
@@ -1136,6 +1145,23 @@ export class StreamResolver {
     this._lastSourceTimings = sourceTimings;
     this._lastResolveWasPartial = !allSettled;
     this._clientBudgetMs = CLIENT_BUDGET_MS;
+    // Task 143: min TTL across the sources that actually DELIVERED cards
+    // (a fast source with zero cards must not shorten the window for the rest;
+    // nothing delivered → Infinity → the legacy 150s header applies). A card
+    // can never outlive its SOURCE's own ttl either: the Task 141 rescue
+    // stamps self-host /proxy wrappers with a generic 30min ttl, which would
+    // otherwise mask atlantic's 60s payload rotation.
+    try {
+      const delivered = urlResults.filter(r => !r.error && r.url);
+      if (delivered.length > 0) {
+        const ttlOf = (r) => {
+          const srcTtl = sourceTtlMap.get(r.meta?.sourceId) ?? Infinity;
+          const cardTtl = Number(r.ttl) || Infinity;
+          return Math.min(srcTtl, cardTtl);
+        };
+        this._lastMinTtlMs = Math.min(...delivered.map(ttlOf));
+      }
+    } catch { /* telemetry only */ }
     if (!allSettled) {
       this.logger.info(`StreamResolver: ${earlyShipFired ? 'early ship' : `client budget ${CLIENT_BUDGET_MS}ms hit`} (${settledCount}/${sortedSources.length} sources settled, ${urlResults.length} urlResults) — returning partial results; remaining sources complete in background and will be cached for the next request`);
     }
