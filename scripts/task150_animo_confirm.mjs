@@ -72,14 +72,14 @@ if (masterCard?.url) {
 // concurrency-race zero class). Runs AFTER the master curl so the token is
 // spent inside its lifetime window. ──
 let best = [];
-for (let i = 0; i < 3; i++) {
+for (let i = 0; i < 4; i++) {
   const round = await (await fetch(`${PROD}/stream/series/tt22248376:1:1.json`, { signal: AbortSignal.timeout(150000) })).json();
   const streams = round.streams || [];
   const a = streams.filter((s) => /animo/i.test(`${s?.name || ''} ${s?.title || ''}`));
   console.log(`  round ${i + 1}: ${streams.length} streams, animo=${a.length}`);
   if (a.length > best.length) best = a;
   if (best.length >= 8) break;
-  await new Promise((r) => setTimeout(r, 2000));
+  await new Promise((r) => setTimeout(r, 5000));
 }
 const animoCards = best;
 check('full round animo cards', animoCards.length > 0, `${animoCards.length} cards`);
@@ -96,13 +96,13 @@ const aDub = animoCards.filter((c) => /dub/i.test(c.name || '') || /dub/i.test(c
 check('player-facing sub cards', aSub.length > 0, `sub=${aSub.length}`);
 check('player-facing dub cards', aDub.length > 0, `dub=${aDub.length}`);
 
-// ── 3. anime-movie path — Your Name (Task 140's canonical movie-path
-// verify title). NOTE: a bare-"tt" probe failure caches a 10-min negative
+// ── 3. anime-movie path — Your Name (tt5311514, Task 140's canonical movie-path
+// verify title; earlier tt3313772 diagnostic probes poisoned that key). NOTE: a bare-"tt" probe failure caches a 10-min negative
 // entry in tmdb.js; earlier diagnostic probes of this id may poison it, so
 // this probe runs LAST (the round retries above spend >60s, letting the
 // TTL lapse). A Silent Voice is informational only — kryzox's catalog may
 // legitimately lack a title (honest zero, scorer thresholds).
-const rmB = await (await fetch(`${PROD}/debug/source/animo?type=movie&id=tt3313772&full=1`, { signal: AbortSignal.timeout(120000) })).json();
+const rmB = await (await fetch(`${PROD}/debug/source/animo?type=movie&id=tt5311514&full=1`, { signal: AbortSignal.timeout(120000) })).json();
 check('Your Name (anime movie) resolves via direct probe', (rmB.count || 0) > 0, `count=${rmB.count} @${rmB.durationMs}ms${rmB.error ? ` err=${String(rmB.error).slice(0, 60)}` : ''}`);
 
 // ── 5. shipped-card verdict (minted at step 4, before the rounds) ──
