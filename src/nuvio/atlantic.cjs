@@ -133,6 +133,35 @@ const HEADERS = {
   'Sec-Fetch-Site': 'cross-site',
 };
 
+// Task 153: validated-body stash — the scraper fetched the master/child bodies
+// at ship-time validation from prod's IP via the Fetcher's PLAIN node TLS
+// (measured 2026-10-01: plain node https → 200 six out of six resolves, while
+// got-scraping from the SAME IP → 429/tarpit four out of four on the same
+// URLs — the payload gateway 429-gates the got-scraping fingerprint). The
+// player's first master fetch rides /proxy seconds later; handing it the
+// ALREADY-VALIDATED body removes the upstream from the make-or-break path
+// entirely (works even when the gateway is in a 429/tarpit mood, and after
+// the ~30-60s payload rotation decoys the URL). Keyed by the exact card URL,
+// TTL 55s (inside the source's 60s card TTL), FIFO cap 16.
+const VALIDATED_BODY_TTL_MS = 55 * 1000;
+const VALIDATED_BODY_CAP = 16;
+const validatedBodies = new Map(); // url -> { body, at }
+function stashValidatedBody(url, body) {
+  if (!url || !body) return;
+  if (validatedBodies.size >= VALIDATED_BODY_CAP) {
+    const oldest = validatedBodies.keys().next().value;
+    if (oldest) validatedBodies.delete(oldest);
+  }
+  validatedBodies.set(url, { body, at: Date.now() });
+}
+function takeValidatedBody(url) {
+  if (!url) return null;
+  const hit = validatedBodies.get(url);
+  if (!hit) return null;
+  if (Date.now() - hit.at > VALIDATED_BODY_TTL_MS) { validatedBodies.delete(url); return null; }
+  return hit.body; // KEEP (do not delete) — players re-fetch masters
+}
+
 // Task 55: per-fetch cap. Warm measurements: resolve ~0.5-1.1s, master ~0.3-0.6s,
 // child validation ~0.4-0.9s. Caps keep the serial chain (resolve → master →
 // validate) inside the shared 10.5s deadline even when both attempts fire:
@@ -472,6 +501,7 @@ async function validatePlaylistChild(url, fetcher, ctx) {
   const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'child' });
   if (!r.ok) return false;
   if (!r.data.startsWith('#EXTM3U')) return false;
+  stashValidatedBody(url, r.data); // Task 153: hand the validated body to /proxy
   const segLine = r.data.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#'));
   if (!segLine) return false;
   if (/\/test-video\//i.test(segLine)) return false;
@@ -592,6 +622,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       for (const a of candidates) {
         const r = await ftext(a.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'helios-master' });
         if (r.ok && r.data.startsWith('#EXTM3U')) {
+          stashValidatedBody(a.url, r.data); // Task 153: validation→play master handoff
           // flatBody: raw master kept for the Task 71 flat-media-playlist branch
           return { ...a, parsed: parseMaster(r.data), masterOk: true, flatBody: r.data };
         }
@@ -613,6 +644,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       if (!a) return null;
       const r = await ftext(a.url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'aphrodite-master' });
       if (!r.ok || !r.data.startsWith('#EXTM3U')) return null;
+      stashValidatedBody(a.url, r.data); // Task 153: validation→play master handoff
       return { ...a, body: r.data, parsed: parseMaster(r.data) };
     })();
 
@@ -651,10 +683,20 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       // host and eat headerless trailer-302s at play time).
       if (!/\.workers\.dev$/i.test(host) &&
           !/(^|\.)totallyacdn\.org$/i.test(host)) return u;
+      // Task 153: mark every wrapped card as play-time re-resolvable. Stremio
+      // caches /stream responses for minutes while payload URLs rotate every
+      // ~30-60s (Task 79) — a card clicked after that window decoys/429s at
+      // play time no matter what ship-time validation did. ares=1 + aretry
+      // (tmdb:type:season:episode) lets /proxy mint a FRESH payload via the
+      // scraper when the upstream answer is dead/non-media, and 302 the player
+      // to it. ar=1 (appended by the proxy on the redirect) bounds the chain
+      // to one retry. rewriteM3u8Urls only propagates origin/hls, so children
+      // never carry these params (no child-level re-resolves).
       return `${SELF_ORIGIN}/proxy?url=${encodeURIComponent(u)}` +
         `&origin=${encodeURIComponent('https://atlantic.st')}` +
         `&referer=${encodeURIComponent('https://atlantic.st/')}` +
-        `&hls=1`;
+        `&hls=1` +
+        `&ares=1&aretry=${encodeURIComponent(`${id}:${type}:${season || 0}:${episode || 0}`)}`;
     };
 
     const streams = [];
@@ -771,4 +813,4 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
   }
 }
 
-module.exports = { getStreams, gateReset };
+module.exports = { getStreams, gateReset, takeValidatedBody };

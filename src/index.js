@@ -55,7 +55,7 @@ const __dirname = dirname(__filename);
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.3.3';
+const VERSION = '1.3.4';
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
 // but it was never SET anywhere, so startedAt silently fell back to a
@@ -533,9 +533,13 @@ app.get('/proxy', async (req, res) => {
     // instead of the playlist. The source now validates cards with the full
     // browser header set (src/nuvio/atlantic.cjs HEADERS); the proxy must send
     // the SAME set at play time or validated cards still fail in the player.
+    // Task 153: match ANY workers.dev subdomain (parity with the scraper's
+    // Task 86 wrapArtemis rule — the workers subdomain rotates upstream, and a
+    // rotated host silently lost the header set → soft-decoy → mpv "Failed to
+    // recognize file format").
     const atlHost = targetUrl.hostname.toLowerCase();
     const isAtlanticPayload = /(^|\.)totallyacdn\.org$/i.test(atlHost) ||
-                              atlHost === 'peraspera.nbsycfzrpa4.workers.dev';
+                              /\.workers\.dev$/i.test(atlHost);
     if (isAtlanticPayload) {
       proxyHeaders['Accept-Language'] = 'en-US,en;q=0.9';
       proxyHeaders['Sec-Fetch-Dest'] = 'empty';
@@ -613,7 +617,10 @@ app.get('/proxy', async (req, res) => {
       // masters are always playlists, so the HEAD can never help there —
       // skip it entirely or every /proxy?hls=1 card hangs.
       const isAnimoCdn = targetUrl.hostname === 'cdn.4animo.xyz';
-      if (forceHls && !isAnimoCdn) {
+      // Task 153: skip the HEAD for Atlantic payload URLs too — we know they
+      // are HLS playlists, the HEAD burns up to 8s of the play window against
+      // a 429-happy gateway, and the GET below carries the real answer.
+      if (forceHls && !isAnimoCdn && !isAtlanticPayload) {
         try {
           const headRes = await gotScraping.head(targetUrl.href, {
             headers: proxyHeaders,
@@ -635,6 +642,34 @@ app.get('/proxy', async (req, res) => {
         // servers (e.g. vidlove) that close HTTP/2 connections aggressively.
         // Add 1 retry to handle transient GOAWAY errors.
         let m3u8Res, lastErr;
+        // Task 153: Atlantic payload masters — TWO upstream bypasses before
+        // the got-scraping path, both fed by ship-time work the scraper already
+        // did (measured 2026-10-01: the payload gateway 429-gates/tarpits
+        // got-scraping's TLS fingerprint from Render's IP 4/4 while the
+        // Fetcher's plain node https passed 6/6 on the same URLs):
+        //   1. validated-body stash — the scraper stashed the exact master/child
+        //      body it validated seconds ago; serve it with zero upstream I/O
+        //      (also covers the ~30-60s payload-rotation decoy window).
+        //   2. plain node TLS via the Fetcher — same client ship-time
+        //      validation used, which the gateway does not gate.
+        // got-scraping stays as the fallback for both.
+        if (isAtlanticPayload) {
+          let atlMod = null;
+          try { atlMod = createRequire(import.meta.url)('./nuvio/atlantic.cjs'); } catch { }
+          const cachedBody = atlMod?.takeValidatedBody?.(targetUrl.href) || null;
+          if (cachedBody) {
+            m3u8Res = { statusCode: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' }, body: cachedBody };
+            logger.log(`[${ADDON_NAME}] proxy atlantic validated-body handoff for ${targetUrl.hostname}`);
+          } else {
+            try {
+              const plain = await fetcher.fetchWithTimeout(null, targetUrl, { timeout: 15000, headers: proxyHeaders });
+              m3u8Res = { statusCode: plain.status, headers: plain.headers || {}, body: String(plain.data || '') };
+            } catch (e) {
+              lastErr = e; // fall through to got-scraping below
+            }
+          }
+        }
+        if (!m3u8Res) {
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
             m3u8Res = await gotScraping.get(targetUrl.href, {
@@ -666,6 +701,7 @@ app.get('/proxy', async (req, res) => {
           }
         }
         if (!m3u8Res) throw lastErr;
+        } // Task 153: end of `if (!m3u8Res)` — the got-scraping fallback block
 
         // Task 54 fix3 — FINGERPRINT FALLBACK: some CDN hosts in the vidking
         // family reject got-scraping's browser TLS/header fingerprint with 404
@@ -697,11 +733,50 @@ app.get('/proxy', async (req, res) => {
         }
         if (m3u8Res.statusCode >= 400) {
           logger.error(`[${ADDON_NAME}] proxy upstream ${m3u8Res.statusCode} for ${targetUrl.hostname}`);
+          // Task 153: play-time re-resolve for Atlantic payload masters — Stremio
+          // caches /stream lists for minutes while upstream rotates payloads
+          // every ~30-60s, so a cached card's URL is often already dead here.
+          // Mint a fresh payload via the scraper and hand the player the fresh
+          // card (bounded to one attempt by the ar=1 param the redirect adds).
+          if (isAtlanticPayload || req.query.ares === '1') {
+            const fresh = await atlanticReresolve(req);
+            if (fresh) return res.redirect(302, fresh);
+          }
           return res.status(m3u8Res.statusCode).send(`Upstream error: ${m3u8Res.statusCode}`);
         }
 
         const body = m3u8Res.body;
         const isHls = body.trimStart().startsWith('#EXTM3U');
+
+        // Task 153 — DECOY/PLACEHOLDER GUARD for proxied HLS trees. Two play-time
+        // failure classes shipped non-media bytes to players (mpv: "Failed to
+        // recognize file format" / "unrecognized file format" — user-reported on
+        // Atlantic 4K):
+        //   (a) the payload worker answers 200 text/html (SPA shell) or 302s to
+        //       a trailer page when the payload rotated/expired — the old
+        //       forceHls relay passed that HTML to the player with 200;
+        //   (b) the tree itself flips to the Task 146 "disable Warp VPN" splash
+        //       (children under atlantic.st/test-video/) AFTER ship-time
+        //       validation validated the real tree.
+        // Never relay non-media bodies into an hls=1 tree: re-resolve once, else
+        // fail honestly (502) so the player shows a real error instead of a
+        // codec one. Non-HLS NON-HTML bodies keep the legacy relay below.
+        if (!isHls && (req.query.hls === '1' || isAtlanticPayload)) {
+          const respCt = String(m3u8Res.headers?.['content-type'] || m3u8Res.headers?.get?.('content-type') || '').toLowerCase();
+          const looksHtml = respCt.includes('text/html') || /^\s*<(!doctype|html|\?xml)/i.test(String(body).slice(0, 64));
+          if (looksHtml) {
+            logger.error(`[${ADDON_NAME}] proxy decoy guard: upstream served non-media (ct=${respCt || 'none'}) for ${targetUrl.hostname}`);
+            const fresh = await atlanticReresolve(req);
+            if (fresh) return res.redirect(302, fresh);
+            return res.status(502).send('Upstream served non-media content (decoy)');
+          }
+        }
+        if (isHls && isAtlanticPayload && /atlantic\.st\/test-video\//i.test(body)) {
+          logger.error(`[${ADDON_NAME}] proxy placeholder guard: splash tree for ${targetUrl.hostname}`);
+          const fresh = await atlanticReresolve(req);
+          if (fresh) return res.redirect(302, fresh);
+          return res.status(502).send('Upstream served placeholder tree');
+        }
 
         if (isHls) {
           // It's an HLS playlist — rewrite relative URLs to absolute /proxy URLs
@@ -806,6 +881,29 @@ app.get('/proxy', async (req, res) => {
     } catch (e) {
       try { stream.destroy(); } catch {}
       throw e;
+    }
+
+    // Task 153: Atlantic payload segment/playlist fallback — the payload
+    // gateway 429-gates got-scraping's TLS fingerprint (see the buffered
+    // branch's plain-client path). When the streaming path still lands >=400
+    // for those hosts, retry once with plain undici fetch and pipe through
+    // UNBUFFERED (segments can be large — never buffer them on 512MB).
+    if (isAtlanticPayload && response.statusCode >= 400) {
+      try { stream.destroy(); } catch {}
+      try {
+        const alt = await fetch(targetUrl.href, { headers: proxyHeaders, redirect: 'follow', signal: AbortSignal.timeout(20000) });
+        if (alt.ok && alt.body) {
+          const { Readable } = await import('stream');
+          res.status(alt.status);
+          for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+            const v = alt.headers.get(h);
+            if (v) res.setHeader(h, v);
+          }
+          logger.log(`[${ADDON_NAME}] proxy atlantic plain-fetch stream fallback OK for ${targetUrl.hostname}`);
+          Readable.fromWeb(alt.body).pipe(res);
+          return;
+        }
+      } catch { /* fall through to the standard error response below */ }
     }
 
     if (response.statusCode >= 400) {
@@ -1689,6 +1787,53 @@ app.get('/reanime-proxy/*', async (req, res) => {
 // This ensures the player fetches variant playlists and segments through
 // the proxy with the correct Referer — without it, relative URLs resolve
 // against the proxy URL itself and return 404.
+// ============== Task 153: ATLANTIC PLAY-TIME RE-RESOLVE ==============
+// Stremio caches /stream responses for minutes; Atlantic payload URLs rotate
+// upstream every ~30-60s (Task 79). A card clicked after that window is dead
+// no matter what ship-time validation did. When /proxy catches a dead/non-media
+// Atlantic payload fetch it re-runs the scraper HERE (fresh payload, validated,
+// stash-populated) and 302s the player to the fresh card. Players follow the
+// redirect on the master/playlist fetch. ares=1 marks eligible cards, aretry
+// carries "tmdb:type:season:episode", ar=1 (added below) bounds the chain.
+let _atlanticCjs = null;
+function getAtlanticCjs() {
+  if (_atlanticCjs) return _atlanticCjs;
+  try { _atlanticCjs = createRequire(import.meta.url)('./nuvio/atlantic.cjs'); } catch { _atlanticCjs = null; }
+  return _atlanticCjs;
+}
+
+async function atlanticReresolve(req) {
+  try {
+    if (req.query.ar || req.query.ares !== '1') return null; // one retry only
+    const parts = String(req.query.aretry || '').split(':');
+    const tmdbId = parseInt(parts[0], 10);
+    if (!tmdbId) return null;
+    const type = parts[1] === 'tv' ? 'tv' : 'movie';
+    const season = parseInt(parts[2], 10) || null;
+    const episode = parseInt(parts[3], 10) || null;
+    const mod = getAtlanticCjs();
+    if (!mod || typeof mod.getStreams !== 'function') return null;
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+    const hostUrl = `${forwardedProto || req.protocol}://${req.get('host')}`;
+    const preloaded = { title: '', year: '', imdbId: '', hostUrl, fetcher, ctx: {} };
+    const streams = await Promise.race([
+      Promise.resolve().then(() => mod.getStreams(tmdbId, type, season, episode, preloaded)),
+      new Promise(r => setTimeout(() => r(null), 12000)),
+    ]);
+    if (!Array.isArray(streams) || streams.length === 0) {
+      logger.log(`[${ADDON_NAME}] proxy atlantic re-resolve: 0 fresh cards`);
+      return null;
+    }
+    const url = streams[0]?.url;
+    if (!url || !/^https?:\/\//.test(url)) return null;
+    logger.log(`[${ADDON_NAME}] proxy atlantic re-resolve: ${streams.length} fresh cards → 302 player to best`);
+    return url + (url.includes('?') ? '&' : '?') + 'ar=1';
+  } catch (e) {
+    logger.error(`[${ADDON_NAME}] proxy atlantic re-resolve failed: ${e?.message || e}`);
+    return null;
+  }
+}
+
 function rewriteM3u8Urls(m3u8Text, baseUrl, referer, req, extraParams) {
   const lines = m3u8Text.split('\n');
   // Task 41: emit https:// children on TLS-terminating hosts (Render).
