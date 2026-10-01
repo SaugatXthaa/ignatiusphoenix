@@ -289,6 +289,44 @@ function subtitleLangCode(label) {
   return text.toLowerCase().slice(0, 8) || 'en';
 }
 
+// Task 150 — deadline-bounded mint. The resolver races every source at 35s
+// and DISCARDS everything when it fires: partial results never ship and
+// never reach the per-source cache. Upstream latency creep (animo cold mint
+// 5.8s at Task 144 → 29.6s isolated at Task 150) made the full 4-batch mint
+// overrun that cap on every round — probe: 0 animo cards in /stream while
+// /debug/source/animo shipped 8 on the same prod egress. The batch loop now
+// races a self-deadline anchored at handle start: when it fires, the source
+// RESOLVES with the chains that completed (complete cards only — each
+// chain's resolve is atomic) and abandons the stragglers. Fast upstreams
+// still mint everything (deadline > full-mint time); slow rounds ship
+// partial cards that the 5min per-source cache then serves on refresh.
+const MINT_DEADLINE_MS = Math.max(2_000, parseInt(process.env.ANIMO_MINT_DEADLINE_MS, 10) || 15_000);
+// If pre-mint steps (TMDB/search/episodes) already ate the self-deadline, the
+// first batch still gets a bounded grace window — the resolver's hard 35s cap
+// usually has headroom left, and a 1ms race-out would guarantee 0 cards for
+// pure overhead. Later batches break immediately once the deadline is gone.
+const FIRST_BATCH_GRACE_MS = 5_000;
+
+export async function mintBatches(chains, runChain, handleT0, deadlineMs = MINT_DEADLINE_MS) {
+  const done = [];
+  for (let i = 0; i < chains.length; i += 2) {
+    const remaining = deadlineMs - (Date.now() - handleT0);
+    if (i > 0 && remaining <= 0) break; // deadline fired — ship what we have
+    const batch = chains.slice(i, i + 2);
+    const wait = i === 0 ? Math.max(remaining, FIRST_BATCH_GRACE_MS) : remaining;
+    const settled = await Promise.race([
+      Promise.all(batch.map(runChain)),
+      new Promise((resolve) => {
+        const t = setTimeout(() => resolve(null), Math.max(wait, 1));
+        if (t && typeof t === 'object' && t.unref) t.unref();
+      }),
+    ]);
+    if (settled === null) break; // batch overran the deadline — abandon it
+    done.push(...settled);
+  }
+  return done;
+}
+
 // Resolve one embed target end-to-end. Returns a card-ready object or null.
 // Every step measured: page (got-scraping passes CF) → getSources token →
 // master /p?t= fetch → #EXTM3U validation (fail-honest).
@@ -371,6 +409,7 @@ export class Animo extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
+    const handleT0 = Date.now(); // Task 150: mint deadline anchor
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year, originalName] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
 
@@ -406,16 +445,14 @@ export class Animo extends Source {
     const chains = audioTypes.flatMap((audioType) =>
       buildEmbedTargets(selectedEpisode, audioType).map((target) => ({ audioType, target }))
     );
-    const resolved = [];
-    for (let i = 0; i < chains.length; i += 2) {
-      const batch = chains.slice(i, i + 2);
-      const settled = await Promise.all(
-        batch.map(({ audioType, target }) =>
-          resolveEmbed(ctx.hostUrl, target, audioType).catch(() => null)
-        )
-      );
-      resolved.push(...settled);
-    }
+    // Task 150: mintBatches keeps the pace-2 scheduling but races the
+    // self-deadline — handleInternal now always resolves inside the
+    // resolver's 35s race (see mintBatches comment for the 0-card failure).
+    const resolved = await mintBatches(
+      chains,
+      ({ audioType, target }) => resolveEmbed(ctx.hostUrl, target, audioType).catch(() => null),
+      handleT0
+    );
 
     const results = [];
     const seen = new Set();

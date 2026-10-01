@@ -224,6 +224,8 @@ for (const [sid, min] of [['animo', 4], ['anikage', 2]]) {
 
 console.log('\n== 5. Formatter Editor layout (Task 140 UI) ==');
 const js = await (await fetch(`${BASE}/public/configure.js?v=130`)).text();
+// Task 150: toolbar nowrap contract lives in the stylesheet too
+const css = await (await fetch(`${BASE}/public/configure.css?v=130`)).text();
 check('v=130 served', js.length > 1000);
 // Renames
 check('Import renamed (no "Import file" in editor)', !js.includes('"Import file"'));
@@ -241,10 +243,16 @@ const iPresetBar = js.indexOf('"Formatter template"');
 const iName = js.indexOf('"Name Template"');
 const iDesc = js.indexOf('"Description Template"');
 check('order: Import < templates < Name < Description', iImport > 0 && iImport < iPresetBar && iPresetBar < iName && iName < iDesc, `${iImport},${iPresetBar},${iName},${iDesc}`);
-// One horizontal line = same flex row for Import/Export/Save/Reset
-const rowStart = js.indexOf('display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "12px"');
+// Task 150: one horizontal line is STRUCTURAL now — the four actions live
+// in a .editor-toolbar-actions flex row (nowrap); the Modified pill moved to
+// its own .editor-toolbar-status line and can never wrap the buttons.
+const rowStart = js.indexOf('"editor-toolbar-actions"');
 const rowSlice = rowStart > 0 ? js.slice(rowStart, rowStart + 2500) : '';
-check('Import/Export/Save/Reset share one row', rowSlice.includes('"Import")') && rowSlice.includes('"Export")') && rowSlice.includes('"Save")') && rowSlice.includes('Reset to Default'), '');
+check('Import/Export/Save/Reset share one row (nowrap toolbar)', rowStart > 0 && rowSlice.includes('"Import")') && rowSlice.includes('"Export")') && rowSlice.includes('"Save")') && rowSlice.includes('"Reset")'), '');
+check('toolbar CSS forbids wrap (nowrap contract)', css.includes('.editor-toolbar-actions') && css.includes('flex-wrap: nowrap') && css.includes('.editor-toolbar-status'), '');
+const statusIdx = js.indexOf('"editor-toolbar-status"');
+const actionsSlice = statusIdx > rowStart ? js.slice(rowStart, statusIdx) : '';
+check('dirty-pill owns its own line below the actions', statusIdx > rowStart && actionsSlice.includes('"Reset")') && !actionsSlice.includes('dirty-pill'), '');
 check('every editor action iconed + primary Save in-row', rowSlice.includes('h(Upload') && rowSlice.includes('h(Download') && rowSlice.includes('h(Bookmark') && rowSlice.includes('h(RotateCcw'), '');
 // Import = .json device picker
 const iEditorImport = js.indexOf('accept: "application/json,.json"');

@@ -84,8 +84,17 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Serve static files (logo) + the configure UI assets (css/js)
-app.use('/public', express.static(join(__dirname, '..', 'public')));
+// Serve static files (logo) + the configure UI assets (css/js).
+// Task 150 perf: assets referenced WITH a ?v=<version> query (configure.js?v=,
+// configure.css?v=, logo.png?v=VERSION) are bust-on-change by construction —
+// they are safe to cache long. Unversioned files keep the default max-age=0
+// revalidation so nothing can ever be pinned stale. Saves the per-load ETag
+// round-trips for the ~140KB editor bundle on repeat configure-page visits.
+app.use('/public', express.static(join(__dirname, '..', 'public'), {
+  setHeaders(res) {
+    if (res.req?.query?.v) res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+  },
+}));
 
 // ──────────── Task 98: shared manifest/config helpers ────────────
 // The addon config keys advertised in the manifest (Stremio's native

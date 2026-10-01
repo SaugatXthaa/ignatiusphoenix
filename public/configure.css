@@ -319,6 +319,43 @@
         border-color: color-mix(in srgb, var(--accent) 35%, transparent);
       }
 
+      /* Task 150: formatter editor toolbar — the four actions (Import /
+         Export / Save / Reset) share ONE horizontal line: nowrap + tightened
+         padding, per user report (flexWrap let them drop to two lines when
+         the Modified pill or a narrow viewport crowded the row). The dirty
+         pill owns its own line under the actions so it can never wrap them. */
+      .editor-toolbar {
+        margin-top: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .editor-toolbar-actions {
+        display: flex;
+        flex-wrap: nowrap;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .editor-toolbar-actions .tool-button {
+        flex: 0 1 auto;
+        min-width: 0;
+        white-space: nowrap;
+        padding: 0 10px;
+      }
+
+      .editor-toolbar-status {
+        display: flex;
+        justify-content: flex-end;
+      }
+
+      @media (max-width: 420px) {
+        .editor-toolbar-actions { gap: 4px; }
+        .editor-toolbar-actions .tool-button { padding: 0 8px; font-size: 0.72rem; }
+      }
+
       /* Task 149: formatter editor toolbar actions. Ghost buttons with a
          NEUTRAL hover — the danger-red hover of .clear-button reads as
          destructive, which Import/Export/Save/Reset are not. Save is the

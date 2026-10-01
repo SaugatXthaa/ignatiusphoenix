@@ -2456,13 +2456,20 @@ function App() {
                   // icons on every action, Save promoted to the accent
                   // primary, and an inline "Modified" pill when the editor
                   // diverges from the applied template.
-                  h("div", { style: { display: "flex", gap: "8px", alignItems: "center", flexWrap: "wrap", marginTop: "12px" } },
+                  // Task 150: user report — the actions could wrap onto two
+                  // lines (flexWrap + the pill crowding the row). The four
+                  // buttons now live in a dedicated .editor-toolbar-actions
+                  // line that NEVER wraps (nowrap + tightened padding), and
+                  // the Modified pill owns its own line below it.
+                  h("div", { className: "editor-toolbar" },
+                    h("div", { className: "editor-toolbar-actions" },
                     h("button", { className: "tool-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is read and applied right away" }, h(Upload, { size: 13 }), "Import"),
                     h("input", { ref: formatterImportRef, type: "file", multiple: true, accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", tabIndex: -1, onChange: importFormatterFiles }),
                     h("button", { className: "tool-button", type: "button", onClick: exportFormatterFile, title: "Download the current templates as formatter.json" }, h(Download, { size: 13 }), "Export"),
                     h("button", { className: "tool-button is-primary", type: "button", onClick: openSaveDialog, title: "Save these templates to your Saved formats — you'll pick a name" }, h(Bookmark, { size: 13 }), "Save"),
-                    h("button", { className: "tool-button", type: "button", onClick: handleUseDefaultFormatter, title: "Restore the built-in PhoeniX format" }, h(RotateCcw, { size: 13 }), "Reset to Default"),
-                    editorDirty ? h("span", { className: "dirty-pill", title: "The templates in the editor differ from the applied format — press Save to keep your changes, or re-apply a saved format / preset to discard them" }, "Modified — Save to keep") : null,
+                    h("button", { className: "tool-button", type: "button", onClick: handleUseDefaultFormatter, title: "Reset to the built-in PhoeniX format — replaces the templates in the editor" }, h(RotateCcw, { size: 13 }), "Reset"),
+                    ),
+                    editorDirty ? h("div", { className: "editor-toolbar-status" }, h("span", { className: "dirty-pill", title: "The templates in the editor differ from the applied format — press Save to keep your changes, or re-apply a saved format / preset to discard them" }, "Modified — Save to keep")) : null,
                   ),
                   formatterImportMsg ? h("p", { style: { margin: "8px 0 0", color: formatterImportOk ? "var(--accent)" : "var(--danger)", fontSize: "0.78rem" } }, formatterImportMsg) : null,
                   h("div", { className: "preset-bar", role: "group", "aria-label": "Formatter template", style: { marginTop: "10px" } },
