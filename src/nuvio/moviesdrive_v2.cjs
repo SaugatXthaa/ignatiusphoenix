@@ -153,24 +153,55 @@ async function fetchRedirectChain(url, maxHops) {
   const referer = HUBCLOUD_BASE + '/';
   for (let i = 0; i < maxHops; i++) {
     let res;
+    // Task 87: hop transport ladder — Fetcher (plain node https) FIRST.
+    // Measured 2026-10-01: from Render's IP the 4K chain stalled 70s+ on the
+    // pixel.hubcloud hop while got-scraping's browser TLS fingerprint gets
+    // tarpitted (the Task 153 totallyacdn class; plain node TLS passes 6/6 on
+    // the same URLs). maxRedirects:0 keeps MANUAL hop control (302 Location is
+    // what the dl.php?link= extraction depends on). got-scraping (CF-class
+    // hops) and plain global fetch remain as fallbacks.
     try {
-      res = await gotScraping(currentUrl, {
-        headers: {
-          'User-Agent': UA,
-          'Accept': 'text/html,*/*',
-          'Referer': referer,
-        },
-        // Task 53b: 6s → 10s per hop — ALIGNED TO THE TRUE ORIGINAL REPO
-        // (SaugatXthaa/PhoeniX uses 10s for this same hop). 6s zeroed
-        // slow-but-alive hops under Render contention; the fully-stalled
-        // chain stays bounded by the __deadline__ budget.
-        timeout: { request: 10000 },
-        throwHttpErrors: false,
-        followRedirect: false,
-        http2: true,
-      });
-    } catch (e) {
-      return null;
+      if (_fetcher) {
+        const fr = await _fetcher.fetchWithTimeout(NEUTRAL_CTX, new URL(currentUrl), {
+          timeout: 10000,
+          headers: { 'User-Agent': UA, 'Accept': 'text/html,*/*', 'Referer': referer },
+          maxRedirects: 0,
+        });
+        res = { statusCode: fr.status, headers: fr.headers || {}, body: String(fr.data || '') };
+        if (res.statusCode >= 400) res = null; // real HTTP answer, but let the CF-capable fallback try the hop
+      }
+    } catch { res = null; } // fall through to got-scraping
+    if (!res) {
+      try {
+        res = await gotScraping(currentUrl, {
+          headers: {
+            'User-Agent': UA,
+            'Accept': 'text/html,*/*',
+            'Referer': referer,
+          },
+          // Task 53b: 6s → 10s per hop — ALIGNED TO THE TRUE ORIGINAL REPO
+          // (SaugatXthaa/PhoeniX uses 10s for this same hop). 6s zeroed
+          // slow-but-alive hops under Render contention; the fully-stalled
+          // chain stays bounded by the __deadline__ budget.
+          timeout: { request: 10000 },
+          throwHttpErrors: false,
+          followRedirect: false,
+          http2: true,
+        });
+      } catch (e) {
+        // Task 87: got-scraping timed out / connection failed on this hop —
+        // one plain-fetch retry of the same hop; null only if both fail.
+        try {
+          const alt = await fetch(currentUrl, {
+            headers: { 'User-Agent': UA, 'Accept': 'text/html,*/*', 'Referer': referer },
+            redirect: 'manual',
+            signal: AbortSignal.timeout(10000),
+          });
+          res = { statusCode: alt.status, headers: { location: alt.headers.get('location') }, body: await alt.text() };
+        } catch {
+          return null;
+        }
+      }
     }
     // If redirect, follow
     if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
@@ -730,24 +761,35 @@ async function pdAliveCached(pdId) {
 // which both shipped dead cards (worker currently answers HTTP 500) and
 // starved the HEAD-checked PixelDrain fallback of a chance.
 async function probeGpdl(gpdlUrl) {
-  try {
-    const gotScraping = await getGotScraping();
-    if (!gotScraping) return null;
-    const res = await gotScraping(gpdlUrl, {
-      method: 'HEAD',
-      headers: { 'User-Agent': UA },
-      timeout: { request: 6000 },
-      throwHttpErrors: false,
-      followRedirect: true,
-    });
-    if (res.statusCode >= 200 && res.statusCode < 400 && res.url) {
-      const finalHost = new URL(res.url).hostname || '';
-      // Alive only if the redirect landed on a real file host — not another
-      // hubcloud CDN front (which would just be another HTML redirect page)
-      if (!/^(pixel|gpdl|gpdl2)\.hubcloud\./.test(finalHost)) return res.url;
+  // Task 87: the gpdl workers.dev front FLAPS between 200 and 500 windows
+  // (measured live: same URL 500 → 200 within minutes; prod sweeps kept
+  // landing in 500 windows and the 4K chain honest-zeroed). Retry the probe
+  // with a GET+Range fallback — a 500 on HEAD/GET here is a WINDOW, not a
+  // definitive answer, so give it 3 shots before declaring dead.
+  const gotScraping = await getGotScraping();
+  if (!gotScraping) return null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt > 0) await new Promise(r => setTimeout(r, 800));
+    for (const method of ['HEAD', 'GET']) {
+      try {
+        const res = await gotScraping(gpdlUrl, {
+          method,
+          headers: { 'User-Agent': UA, ...(method === 'GET' ? { Range: 'bytes=0-1023' } : {}) },
+          timeout: { request: 6000 },
+          throwHttpErrors: false,
+          followRedirect: true,
+        });
+        if (res.statusCode >= 200 && res.statusCode < 400 && res.url) {
+          const finalHost = new URL(res.url).hostname || '';
+          // Alive only if the redirect landed on a real file host — not another
+          // hubcloud CDN front (which would just be another HTML redirect page)
+          if (!/^(pixel|gpdl|gpdl2)\.hubcloud\./.test(finalHost)) return res.url;
+        }
+        // 5xx on this method → try GET once (workers sometimes 500 HEAD only)
+      } catch (e) { /* flap/timeout → next attempt */ }
     }
-    return null;
-  } catch (e) { return null; }
+  }
+  return null;
 }
 
 // Task 34: decode a gamerxyt dl.php redirect bridge into its real
@@ -1300,13 +1342,23 @@ async function getStreams(tmdbId, type, season, episode) {
   // same title resolved 4 streams in 3.3s from sandbox). Race the pool
   // against a deadline and deliver whichever chains resolved in time:
   // 1-2 cards beat zero. Env-tunable for ops tuning without a redeploy.
-  // 14s (was 21s): the resolver now answers the client at a 15s budget
-  // (STREAM_CLIENT_BUDGET_MS), so a 21s internal deadline could never ship
-  // cards inside a first cold response — they'd only reach users via the
-  // warm second request. 14s lets partial quality-pool chains (1-2 cards)
-  // land within the budget when discovery is quick; the wrapper's top-up
-  // loop keeps harvesting in the background for the cache.
-  const RESOLVE_DEADLINE_MS = parseInt(process.env.MDV2_RESOLVE_DEADLINE_MS, 10) || 14000;
+  //
+  // Task 87 (2026-10-01) — "has up to 4K movies but the 4K never returns":
+  // production evidence (Toy Story 5 /debug/source, warm, twice):
+  // "Resolve deadline (13999ms) — delivering 3/4 resolved chain(s)" with
+  // Quality: 1080p/720p/480p — the 2160p chain NEVER made any window. Cause:
+  // mapPool ran links in POST-PAGE ORDER (480p, 720p, 1080p, 2160p) with
+  // concurrency 3, so the 4K chain only started once a slower chain freed a
+  // slot (~14s into the pool on prod) and then always missed the deadline.
+  // FIX 1: resolve the pool in QUALITY RANK ORDER (2160p first) — under any
+  // deadline cut, the truncation lands on the LOWEST quality, never 4K.
+  // FIX 2: deadline 14s → 18s (prod chains measure ~13-14s each; 14s left
+  // ~0 margin for the 4K chain even when started first, and the resolver's
+  // real windows are the 35s source cap / 40s client budget — the old "15s
+  // client budget" rationale no longer applies). Wrapper race 32s unchanged.
+  const QUALITY_RANK = { '2160p': 0, '1080p': 1, '720p': 2, '480p': 3, '360p': 4 };
+  qualityLinks.sort((x, y) => (QUALITY_RANK[x.quality] ?? 99) - (QUALITY_RANK[y.quality] ?? 99));
+  const RESOLVE_DEADLINE_MS = parseInt(process.env.MDV2_RESOLVE_DEADLINE_MS, 10) || 18000;
   const resolveBudgetMs = Math.max(3000, RESOLVE_DEADLINE_MS - (Date.now() - startedAt));
   // Task 34: pool continuation — if a previous sweep for this title is
   // still resolving (its deadline race returned early and the wrapper is
@@ -1322,11 +1374,33 @@ async function getStreams(tmdbId, type, season, episode) {
     console.log('[MoviesDrive] ♻ Pool continuation — resuming in-flight quality pool');
   } else {
     poolOut = new Array(qualityLinks.length);
-    poolPromise = mapPool(qualityLinks, 3, resolveQualityLink, poolOut);
+    // Task 87: HARD PER-CHAIN CAP (26s). The 4K chain on prod stalled 70s+
+    // inside the pixel.hubcloud hop (zombie item) — the pool then never
+    // settles, every continuation sweep delivered 3/4 forever, and the
+    // user's 4K never shipped. The cap bounds each chain; the plain-fetch
+    // hop fallback above is the primary cure, this is the seatbelt.
+    const CHAIN_CAP_MS = 26000;
+    poolPromise = mapPool(qualityLinks, 3, async (link) => {
+      let settled = false;
+      return Promise.race([
+        resolveQualityLink(link).then(v => { settled = true; return v; }),
+        new Promise(r => setTimeout(() => r(settled ? undefined : null), CHAIN_CAP_MS)),
+      ]);
+    }, poolOut);
     // Defensive: the pool never rejects (per-item try/catch), but an unhandled
     // rejection after the deadline race has already returned would crash Node.
     poolPromise.catch(() => {});
     mdv2CacheSet(_poolCache, cacheKey, { poolPromise, poolOut });
+    // Task 87: when the pool completes in the BACKGROUND with missing qualities
+    // (hard-cap / upstream refusal), drop the cache entry immediately so the
+    // next sweep builds a FRESH pool instead of resuming the gapped one for
+    // the whole 10min TTL (which permanently locked the user's 4K out).
+    poolPromise.then(() => {
+      if (poolOut.filter(Boolean).length < qualityLinks.length) {
+        const cur = _poolCache.get(cacheKey);
+        if (cur && cur.poolPromise === poolPromise) _poolCache.delete(cacheKey);
+      }
+    }).catch(() => {});
   }
   const raceWinner = await Promise.race([
     poolPromise,
@@ -1334,6 +1408,13 @@ async function getStreams(tmdbId, type, season, episode) {
   ]);
   if (raceWinner === '__deadline__') {
     console.log(`[MoviesDrive] ⏱ Resolve deadline (${resolveBudgetMs}ms) — delivering ${poolOut.filter(Boolean).length}/${qualityLinks.length} resolved chain(s)`);
+  } else if (poolOut.filter(Boolean).length < qualityLinks.length) {
+    // Task 87: the pool SETTLED with missing qualities (a chain hit the hard
+    // cap / upstream refused). Drop the cached pool so the next sweep starts a
+    // FRESH pool — resuming a settled pool would re-deliver the same gap for
+    // the whole 10min pool TTL and permanently lock the 4K out of the title.
+    _poolCache.delete(cacheKey);
+    console.log(`[MoviesDrive] pool settled ${poolOut.filter(Boolean).length}/${qualityLinks.length} — dropping pool cache for a fresh retry`);
   }
   const resolvedStreams = (raceWinner === '__deadline__' ? poolOut.slice() : raceWinner).filter(Boolean);
 

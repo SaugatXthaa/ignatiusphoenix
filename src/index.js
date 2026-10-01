@@ -537,8 +537,14 @@ app.get('/proxy', async (req, res) => {
     // Task 86 wrapArtemis rule — the workers subdomain rotates upstream, and a
     // rotated host silently lost the header set → soft-decoy → mpv "Failed to
     // recognize file format").
+    // Task 87: parity with the scraper's wrapArtemis transcode.cfd rule — the
+    // CURRENT Helios masters ride route.transcode.cfd (UA-only 403); without
+    // the match the proxy drops the browser header set, the decoy guard and
+    // the ares re-resolve eligibility for exactly the cards that need them.
     const atlHost = targetUrl.hostname.toLowerCase();
     const isAtlanticPayload = /(^|\.)totallyacdn\.org$/i.test(atlHost) ||
+                              /(^|\.)transcode\.cfd$/i.test(atlHost) ||
+                              /(^|\.)hls\.lol$/i.test(atlHost) ||
                               /\.workers\.dev$/i.test(atlHost);
     if (isAtlanticPayload) {
       proxyHeaders['Accept-Language'] = 'en-US,en;q=0.9';
@@ -763,9 +769,19 @@ app.get('/proxy', async (req, res) => {
         // codec one. Non-HLS NON-HTML bodies keep the legacy relay below.
         if (!isHls && (req.query.hls === '1' || isAtlanticPayload)) {
           const respCt = String(m3u8Res.headers?.['content-type'] || m3u8Res.headers?.get?.('content-type') || '').toLowerCase();
-          const looksHtml = respCt.includes('text/html') || /^\s*<(!doctype|html|\?xml)/i.test(String(body).slice(0, 64));
-          if (looksHtml) {
-            logger.error(`[${ADDON_NAME}] proxy decoy guard: upstream served non-media (ct=${respCt || 'none'}) for ${targetUrl.hostname}`);
+          const bodyHead = String(body).slice(0, 64);
+          const looksHtml = respCt.includes('text/html') || /^\s*<(!doctype|html|\?xml)/i.test(bodyHead);
+          // Task 87: the Helios "master.m3u8?q=<b64>" mode answers STALE/expired
+          // q-blobs with 200 application/json {"sources":{...}} (verified live on
+          // prod: ship-time validation got #EXTM3U, play-time refetch got JSON)
+          // — a JSON body relayed into an hls=1 tree is exactly the mpv
+          // "Failed to recognize file format" class, so it must re-resolve too.
+          // Scoped to Atlantic payload cards only (generic hls=1 trees from
+          // other sources may legitimately relay small non-HLS bodies).
+          const looksJson = isAtlanticPayload &&
+            (respCt.includes('json') || /^\s*\{/.test(bodyHead));
+          if (looksHtml || looksJson) {
+            logger.error(`[${ADDON_NAME}] proxy decoy guard: upstream served non-media (ct=${respCt || 'none'}${looksJson ? ' json' : ''}) for ${targetUrl.hostname}`);
             const fresh = await atlanticReresolve(req);
             if (fresh) return res.redirect(302, fresh);
             return res.status(502).send('Upstream served non-media content (decoy)');
@@ -1864,11 +1880,18 @@ function rewriteM3u8Urls(m3u8Text, baseUrl, referer, req, extraParams) {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith('#')) {
       // Rewrite URI= inside #EXT-X-STREAM-INF, #EXT-X-I-FRAME-STREAM-INF,
-      // #EXT-X-MAP, and #EXT-X-MEDIA tags (all use URI="..." for variant/
-      // segment/audio/subtitle references)
+      // #EXT-X-MAP, #EXT-X-MEDIA (all use URI="..." for variant/segment/audio/
+      // subtitle references) — and Task 87: #EXT-X-KEY / #EXT-X-SESSION-KEY.
+      // The Atlantic Helios-era media playlists carry AES-128 keys on the SAME
+      // gated host as the segments (route.transcode.cfd — 403 to headerless
+      // requests); a key URI left unwrapped is fetched DIRECTLY by the player
+      // without Origin/Referer → 403 → playback dies mid-open while the
+      // master/segments all went through the proxy fine.
       if (trimmed.startsWith('#EXT-X-STREAM-INF') ||
           trimmed.startsWith('#EXT-X-I-FRAME-STREAM-INF') ||
           trimmed.startsWith('#EXT-X-MAP') ||
+          trimmed.startsWith('#EXT-X-KEY') ||
+          trimmed.startsWith('#EXT-X-SESSION-KEY') ||
           trimmed.startsWith('#EXT-X-MEDIA')) {
         return line.replace(/URI="([^"]+)"/g, (match, uri) => {
           const absoluteUrl = new URL(uri, baseUrl).href;

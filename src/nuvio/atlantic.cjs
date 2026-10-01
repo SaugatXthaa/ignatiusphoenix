@@ -13,6 +13,18 @@
 //                 (the M/X table derivation is back: seed[a] = m[1+a*2] ^ x[a]);
 //                 bootstrap verified 200 with a 30min session.
 //
+// Task 87 (2026-10-01) — FULL PROTOCOL REFRESH against assets/index-DlfVumuM.js
+// + chunk-b47a-DrC84Olm.js (the previous generation had gone dark on prod:
+// "helios: null" + "gate bootstrap HTTP 403" → 0 cards; stale/legacy cards the
+// player still had showed "failed to recognize file format" SPA-shell decoys):
+//   • Helios payloads: "ns_" → "hl_", new inline AES key (both kept below)
+//   • Helios masters: route.transcode.cfd/m3u8-proxy.m3u8 (UA-only 403 — the
+//     wrapArtemis matcher now covers the transcode.cfd family)
+//   • Gate a: "aphrodite-seal-v2" — new seed derivation, v2 signature inputs,
+//     X-Az-* headers, and a Cloudflare Turnstile token field in the bootstrap
+//     (enforced server-side as of 2026-10-01: t:"" → 403 code=ts; the code
+//     fast-fails to the unsigned fallback and will auto-recover if relaxed)
+//
 // Reverse engineering trail (verified live 2026-09-17):
 //   https://atlantic.st/            → React SPA (Vite build), TMDB-driven catalog.
 //                                     Player code lives in assets/index-BWLBkgfa.js;
@@ -114,7 +126,18 @@ const CDN = 'https://cdn.hls.lol';
 //   the bundle) decrypting to a peraspera payload-worker master URL.
 //   NO signing on /helios (plain browser fetch, 8s timeout client-side).
 const HELIOS_BASE = 'https://stream.hls.lol';
-// Verbatim from assets/index-C7dyXE7O.js (v_ = nesterov AES key):
+// Task 87 (2026-10-01) — the payload scheme rotated with the new client bundle
+// (assets/index-DlfVumuM.js):
+//   • prefix "ns_" → "hl_"  (same AES-256-GCM shape: iv 12B || ct || tag 16B)
+//   • new key bC extracted verbatim from the bundle
+//   • the client now consumes ONLY sources.Moscow (Novo/Omsk kept as fallbacks)
+//   • masters are route.transcode.cfd/m3u8-proxy.m3u8?data=… (was peraspera
+//     workers.dev) — UA-only requests 403, browser headers 200 #EXTM3U, so the
+//     /proxy wrap (origin+referer injected, whole tree rewritten) is REQUIRED.
+//   • verified live: helios 200 for movie+series, hl_ payloads decrypt to real
+//     transcode.cfd masters, master+child+AES-128 key URIs all on the same host.
+const HELIOS_KEY_V2_HEX = '117c358bcfcaf8fe2cfca57c9d2238a300e1c4de2efb83a5012ba84d8a31f1dd';
+// Legacy Task 86 key kept for old-payload windows (ns_ prefix).
 const NESTEROV_KEY_HEX = 'e4b8a1d6f2c9037b5a8e4d1c6f9b2085a7c3e9f6d1b4a8c2e5f7a0d3b6c9e2f5';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -228,24 +251,52 @@ async function ftext(url, { headers = {}, timeoutMs = MASTER_TIMEOUT_MS, fetcher
 // ─── HLS.LOL gates (two gates, identical protocol, Task 79) ───
 //   a = aphrodite.a.v1  — cdn.hls.lol/content/index    → /content/* GETs (X-A-*)
 //   b = stellar.b.v1    — stellar.hls.lol/gate/handshake → /resolve GETs (X-S-*)
+//
+// Task 87 (2026-10-01) — gate a rotated to "aphrodite-seal-v2" (chunk
+// chunk-b47a-DrC84Olm.js, webcrack-deobfuscated):
+//   • seed: 32 bytes derived from two embedded tables
+//     b[160] ^ v[48]  with (23+R*61)%160 / (R*5+3)%48 rotation + rotate-left
+//     (R*3%7+1) + xor (R*29+91)&255 — then masterKey = SHA256("aphrodite.a.v2"||seed)
+//   • bootstrap sig: HMAC(masterKey, "v2:a:ts:nonce")   (was "a|ts|nonce")
+//   • bootstrap body: {c,ts,n,s,t} — t = Cloudflare Turnstile token. The real
+//     client solves the turnstile (sitekey 0x4AAAAAAFKHk-d0tX52Xj8j, action
+//     "gate"); server-side we send "" — measured: 403 {"code":"ts"} while the
+//     turnstile is ENFORCED, so the gate fast-fails into the unsigned fallback
+//     (decoy-guarded). If the operator relaxes the check, the same code path
+//     auto-recovers with zero changes.
+//   • session unwrap: d = AES-GCM(HMAC(masterKey,"aphrodite-seal-v2|ts|nonce"), iv||ct||tag)
+//     (was: masterKey directly)
+//   • request sig: HMAC(skey, "v2:sid:path:ts:nonce") with headers
+//     X-Az-Id / X-Az-Ts / X-Az-Nonce / X-Az-Tag   (was "sid|path|ts|nonce", X-A-*)
 const GATES = {
-  // Task 86: seed re-extracted from the CURRENT live gate bundle
-  // (aphrodite-gate-DFWVaQMO.js, deobfuscated via webcrack — the M/X table
-  // derivation is back: seed[a] = m[1 + a*2] ^ x[a]). Old DNDGgaS1-era seed
-  // 403s the bootstrap ("{"error":"forbidden"}", app-level JSON — verified
-  // 2026-09-24); the new seed bootstraps 200 with a 30min session.
   a: {
     cLabel: 'a',
-    version: 'aphrodite.a.v1',
-    seedHex: '452c1208202e241c084e870ad3dffbe033c45f0e398befa3681862c84da6af19',
+    version: 'aphrodite.a.v2',
+    proto: 2,                       // Task 87 — aphrodite-seal-v2
+    seedHex: null,                  // derived below (v2 tables)
     bootstrapUrl: 'https://cdn.hls.lol/content/index',
-    prefix: 'X-A',
+    prefix: 'X-Az',
   },
   // gate b (stellar.b.v1) REMOVED — stellar/resolve retired upstream (Task 86).
 };
+
+// Task 87 v2 seed derivation — verbatim from chunk-b47a-DrC84Olm.js (tt()).
+const GATE_V2_TABLE_B = new Uint8Array([173, 118, 206, 112, 85, 136, 30, 12, 211, 209, 208, 170, 136, 74, 246, 32, 253, 209, 19, 98, 210, 33, 77, 105, 201, 148, 113, 167, 28, 102, 221, 12, 6, 228, 118, 91, 222, 84, 204, 17, 125, 162, 13, 189, 41, 169, 142, 234, 122, 172, 17, 188, 106, 244, 75, 239, 91, 26, 149, 13, 170, 38, 213, 62, 168, 184, 199, 101, 165, 22, 229, 128, 45, 28, 144, 221, 48, 54, 106, 157, 173, 50, 206, 221, 188, 179, 107, 182, 137, 226, 142, 11, 210, 184, 36, 64, 229, 14, 181, 218, 46, 175, 102, 117, 130, 158, 199, 21, 225, 171, 148, 126, 237, 160, 70, 44, 103, 241, 87, 173, 204, 173, 101, 242, 110, 51, 57, 231, 121, 122, 45, 26, 147, 235, 218, 19, 97, 178, 6, 130, 197, 174, 21, 33, 236, 26, 6, 49, 250, 79, 227, 162, 158, 81, 87, 157, 215]);
+const GATE_V2_TABLE_V = new Uint8Array([25, 216, 76, 64, 141, 251, 238, 129, 168, 107, 116, 246, 212, 76, 0, 58, 69, 13, 38, 226, 242, 225, 138, 141, 128, 59, 5, 91, 139, 17, 26, 43, 33, 149, 222, 61, 108, 120, 177, 103, 174, 50, 137, 49, 94, 183, 128, 132]);
+function deriveGateV2Seed() {
+  const out = Buffer.alloc(32);
+  const B = GATE_V2_TABLE_B, V = GATE_V2_TABLE_V;
+  for (let R = 0; R < 32; R++) {
+    const N = B[(23 + R * 61) % B.length] ^ V[(R * 5 + 3) % V.length];
+    const w = R * 3 % 7 + 1;
+    out[R] = (((N << w | N >> (8 - w)) & 255) ^ ((R * 29 + 91) & 255)) & 255;
+  }
+  return out;
+}
 for (const g of Object.values(GATES)) {
+  const seed = g.seedHex ? Buffer.from(g.seedHex, 'hex') : deriveGateV2Seed();
   g.masterKey = crypto.createHash('sha256')
-    .update(Buffer.concat([Buffer.from(g.version, 'utf8'), Buffer.from(g.seedHex, 'hex')]))
+    .update(Buffer.concat([Buffer.from(g.version, 'utf8'), seed]))
     .digest();
 }
 
@@ -261,21 +312,39 @@ function gateReset(label) {
 async function gateBootstrap(g) {
   const ts = Math.floor(Date.now() / 1000);
   const nonce = crypto.randomBytes(8).toString('hex');
-  const sig = crypto.createHmac('sha256', g.masterKey).update(`${g.cLabel}|${ts}|${nonce}`).digest('hex');
+  // Task 87: v2 signature input "v2:a:ts:nonce"; Turnstile token field t=""
+  // (server-side we cannot solve the challenge — see the Task 87 header note).
+  const sig = (g.proto === 2)
+    ? crypto.createHmac('sha256', g.masterKey).update(`v2:${g.cLabel}:${ts}:${nonce}`).digest('hex')
+    : crypto.createHmac('sha256', g.masterKey).update(`${g.cLabel}|${ts}|${nonce}`).digest('hex');
+  const body = (g.proto === 2)
+    ? { c: g.cLabel, ts, n: nonce, s: sig, t: '' }
+    : { c: g.cLabel, ts, n: nonce, s: sig };
   const res = await fetch(g.bootstrapUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...HEADERS },
-    body: JSON.stringify({ c: g.cLabel, ts, n: nonce, s: sig }),
+    body: JSON.stringify(body),
     signal: AbortSignal.timeout(8000),
   });
-  if (!res.ok) throw new Error(`gate bootstrap HTTP ${res.status}`);
+  if (!res.ok) {
+    // Task 87: read the app-level error code — "ts" = Turnstile enforced.
+    // Throw the code so gateGet can log WHY and fast-fail (no session churn).
+    let code = '';
+    try { code = (await res.json())?.code || ''; } catch { /* non-JSON body */ }
+    throw new Error(`gate bootstrap HTTP ${res.status}${code ? ` code=${code}` : ''}`);
+  }
   const j = await res.json();
   if (!j || !j.d) throw new Error('gate bootstrap missing payload');
   const blob = Buffer.from(j.d, 'hex');
   if (blob.length < 28) throw new Error('gate payload too short');
   const iv = blob.subarray(0, 12);
   const tag = blob.subarray(blob.length - 16);
-  const d = crypto.createDecipheriv('aes-256-gcm', g.masterKey, iv);
+  // Task 87: v2 unwraps the session with HMAC(masterKey,"aphrodite-seal-v2|ts|nonce"),
+  // not the raw masterKey.
+  const unwrapKey = (g.proto === 2)
+    ? crypto.createHmac('sha256', g.masterKey).update(`aphrodite-seal-v2|${ts}|${nonce}`).digest()
+    : g.masterKey;
+  const d = crypto.createDecipheriv('aes-256-gcm', unwrapKey, iv);
   d.setAuthTag(tag);
   const plain = Buffer.concat([d.update(blob.subarray(12, blob.length - 16)), d.final()]);
   const obj = JSON.parse(plain.toString('utf8'));
@@ -299,12 +368,16 @@ async function gateGetSession(g) {
 function gateSignHeaders(g, sess, path) {
   const ts = Math.floor(Date.now() / 1000);
   const nonce = crypto.randomBytes(8).toString('hex');
-  const sig = crypto.createHmac('sha256', sess.skey).update(`${sess.sid}|${path}|${ts}|${nonce}`).digest('hex');
+  // Task 87: v2 signs "v2:sid:path:ts:nonce" and uses the X-Az-* header set.
+  const sig = (g.proto === 2)
+    ? crypto.createHmac('sha256', sess.skey).update(`v2:${sess.sid}:${path}:${ts}:${nonce}`).digest('hex')
+    : crypto.createHmac('sha256', sess.skey).update(`${sess.sid}|${path}|${ts}|${nonce}`).digest('hex');
+  const tagField = (g.proto === 2) ? 'Tag' : 'Sig';
   return {
-    [`${g.prefix}-Sid`]: sess.sid,
+    [`${g.prefix}-Id`]: sess.sid,
     [`${g.prefix}-Ts`]: String(ts),
     [`${g.prefix}-Nonce`]: nonce,
-    [`${g.prefix}-Sig`]: sig,
+    [`${g.prefix}-${tagField}`]: sig,
   };
 }
 
@@ -358,18 +431,21 @@ function unsignedGateGet(url, fetcher, ctx) {
 
 // ─── Stream servers ───
 
-// Task 86: nesterov payload decrypt — "ns_<hex>" URLs from /helios are
-// AES-256-GCM(iv 12B || ct || tag 16B) with the inline bundle key, decrypting
-// to the real payload-worker master URL. Plain (non-ns_) URLs pass through.
-function nesterovDecrypt(url) {
-  if (!url.startsWith('ns_')) return url;
-  const blob = Buffer.from(url.slice(3), 'hex');
-  if (blob.length < 29) throw new Error('nesterov payload too short');
-  const key = Buffer.from(NESTEROV_KEY_HEX, 'hex');
-  const d = crypto.createDecipheriv('aes-256-gcm', key, blob.subarray(0, 12));
+// Task 86→87: helios payload decrypt — "ns_<hex>"/"hl_<hex>" URLs from /helios
+// are AES-256-GCM(iv 12B || ct || tag 16B) with the inline bundle key, decrypting
+// to the real payload master URL. Plain http(s) URLs pass through.
+function heliosPayloadDecrypt(url) {
+  const prefix = url.startsWith('hl_') ? 'hl_'
+    : url.startsWith('ns_') ? 'ns_' : null;
+  if (!prefix) return url;
+  const keyHex = prefix === 'hl_' ? HELIOS_KEY_V2_HEX : NESTEROV_KEY_HEX;
+  const blob = Buffer.from(url.slice(prefix.length), 'hex');
+  if (blob.length < 29) throw new Error('helios payload too short');
+  const d = crypto.createDecipheriv('aes-256-gcm', Buffer.from(keyHex, 'hex'), blob.subarray(0, 12));
   d.setAuthTag(blob.subarray(blob.length - 16));
   return Buffer.concat([d.update(blob.subarray(12, blob.length - 16)), d.final()]).toString('utf8');
 }
+const nesterovDecrypt = heliosPayloadDecrypt; // legacy name
 
 // Helios (Task 86 — Artemis replacement): plain GET stream.hls.lol/helios,
 // no gate signing. Returns the CANDIDATE master URLs (Moscow → Novo → Omsk)
@@ -395,7 +471,7 @@ async function resolveHelios(tmdbId, type, season, episode, fetcher, ctx) {
     const raw = sources?.[name]?.url;
     if (typeof raw !== 'string' || !raw) continue;
     let u;
-    try { u = nesterovDecrypt(raw); } catch (e) { console.log(`[Atlantic] helios ${name} decrypt failed: ${e?.message || e}`); continue; }
+    try { u = heliosPayloadDecrypt(raw); } catch (e) { console.log(`[Atlantic] helios ${name} decrypt failed: ${e?.message || e}`); continue; }
     if (!/^https?:\/\//.test(u)) continue;
     try { if (new URL(u).hostname === 'atlantic.st') continue; } catch { continue; }
     out.push({ url: u, server: `Helios · ${name}` });
@@ -681,8 +757,19 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
       // ride peraspera but the workers subdomain rotates upstream (the old
       // exact `peraspera.nbsycfzrpa4` match would silently un-wrap a rotated
       // host and eat headerless trailer-302s at play time).
+      // Task 87: the CURRENT Helios masters ride route.transcode.cfd —
+      // UA-only requests 403 (verified live) so an unwrapped card dies at play
+      // time exactly like the old trailer-302 class. Match the transcode.cfd
+      // family (subdomain may rotate) alongside workers.dev/totallyacdn.
+      // Task 87b: the Helios API ALSO rotates to a second master mode hosted
+      // on stream.hls.lol ITSELF (/helios/master.m3u8?q=<b64>, verified live)
+      // — its stale/expired q-blobs answer 200 application/json, so an
+      // unwrapped card feeds the player JSON = mpv "Failed to recognize file
+      // format". Wrap the whole hls.lol family (stream./cdn. share the gate).
       if (!/\.workers\.dev$/i.test(host) &&
-          !/(^|\.)totallyacdn\.org$/i.test(host)) return u;
+          !/(^|\.)transcode\.cfd$/i.test(host) &&
+          !/(^|\.)totallyacdn\.org$/i.test(host) &&
+          !/(^|\.)hls\.lol$/i.test(host)) return u;
       // Task 153: mark every wrapped card as play-time re-resolvable. Stremio
       // caches /stream responses for minutes while payload URLs rotate every
       // ~30-60s (Task 79) — a card clicked after that window decoys/429s at
