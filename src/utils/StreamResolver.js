@@ -1624,6 +1624,21 @@ export class StreamResolver {
         finalUrl = proxyUrl;
       }
 
+      // Task 153: VidLink's bcdn/hbcdn.hakunaymatata.com stopped accepting
+      // HEADERLESS requests — measured live 2026-10-01: a freshly-minted
+      // VidLink card answered 428 "Forbidden" from prod AND sandbox vantages,
+      // while Referer-bearing requests moved past the gate (the old "plays
+      // fine without proxy" assumption above is stale). Route through /proxy
+      // with the vidlink.pro Referer — same CDN family as MovieBox, which has
+      // ridden the proxy for exactly this reason since the 429 era.
+      if (!isAlreadyProxied && !hasProxyHeaders && /(^|\.)(bcdn|hbcdn)\.hakunaymatata\.com$/i.test(finalUrl.hostname)) {
+        const proxyUrl = new URL('/proxy', ctx.hostUrl);
+        proxyUrl.searchParams.set('url', finalUrl.href);
+        proxyUrl.searchParams.set('referer', 'https://vidlink.pro/');
+        finalUrl = proxyUrl;
+        this.logger.info('StreamResolver: vidlink hakunaymatata MP4 routed via /proxy (428 headerless-gate class)');
+      }
+
       // Task 98: custom name/description formatting + stream grouping.
       // group_by renames the card's bold first line so the player clusters
       // cards visually: 'provider' → the source label (all cards from one

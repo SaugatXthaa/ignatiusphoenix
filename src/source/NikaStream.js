@@ -93,6 +93,12 @@ function isPlayableStream(s) {
   if (!s.url.startsWith('http')) return false;
   if (s.type === 'iframe') return false;
   if (s.behaviorHints?.notWebVideo) return false;
+  // Task 153: embed PLAYER PAGE urls slipped past the type check (measured
+  // live: www.animegg.org/embed/34604 shipped as a "direct" card, passed the
+  // 200-non-empty validation as an HTML page, then served mpv "Failed to
+  // recognize file format"). An embed page is never a playable media URL —
+  // reject /embed/ paths that carry no media extension.
+  if (/\/embed(\/|$)/i.test(s.url) && !/\.(m3u8|mp4|mkv|ts)(\?|$)/i.test(s.url)) return false;
   return true;
 }
 
@@ -197,7 +203,16 @@ export class NikaStream extends Source {
         const reader = res.body.getReader();
         const { value } = await reader.read();
         try { reader.cancel().catch(() => {}); } catch {}
-        return !!value && value.length > 0;
+        if (!value || value.length === 0) return false;
+        // Task 153: a 200 HTML body (embed page / CF challenge) is NOT a
+        // playable stream — sniff the first bytes and content-type like the
+        // play path will see them. The old 200-non-empty check passed embed
+        // pages (measured live on the animegg class).
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (ct.includes('text/html')) return false;
+        const head = Buffer.from(value.slice(0, 256)).toString('latin1');
+        if (/^\s*<(!doctype|html|\?xml)/i.test(head)) return false;
+        return true;
       } catch { return false; }
     };
     const validatedCandidates = await Promise.race([
