@@ -55,7 +55,7 @@ const __dirname = dirname(__filename);
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.3.1';
+const VERSION = '1.3.2';
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
 // but it was never SET anywhere, so startedAt silently fell back to a
@@ -598,7 +598,13 @@ app.get('/proxy', async (req, res) => {
       // For forceHls (ambiguous URL): do a HEAD request first to check
       // Content-Type. If it's a video file (MP4/MKV), skip buffering to
       // avoid OOM on Render's 512MB tier.
-      if (forceHls) {
+      // Task 150: cdn.4animo.xyz NEVER answers HEAD on /p?t= (tarpit —
+      // measured 3× on prod: every forceHls probe stalls >25s while a plain
+      // GET of the SAME freshly-minted token returns 206/200 in 0.7s). Animo
+      // masters are always playlists, so the HEAD can never help there —
+      // skip it entirely or every /proxy?hls=1 card hangs.
+      const isAnimoCdn = targetUrl.hostname === 'cdn.4animo.xyz';
+      if (forceHls && !isAnimoCdn) {
         try {
           const headRes = await gotScraping.head(targetUrl.href, {
             headers: proxyHeaders,
@@ -627,13 +633,17 @@ app.get('/proxy', async (req, res) => {
               timeout: { request: 30000 },
               throwHttpErrors: false,
               followRedirect: true,
-              http2: false,
               // Task 60: got's built-in retry (default 2× on 429/network errors)
               // stacks 30s timeouts into 45s+ hangs on CF-gated payload workers
               // (Atlantic peraspera class) — the handler's own fallbacks
               // (GOAWAY retry below + fingerprint fetch + 5xx retry on streams)
               // cover transients with bounded latency instead.
               retry: { limit: 0 },
+              // Task 150: cdn.4animo.xyz answers the source-side got-scraping
+              // GET (default HTTP/2) in <1s from prod's own egress at every
+              // validation; the vidlove GOAWAY http2:false workaround is not
+              // needed there — keep the proven shape for this host.
+              ...(isAnimoCdn ? {} : { http2: false }),
             });
             break;
           } catch (e) {
@@ -688,9 +698,18 @@ app.get('/proxy', async (req, res) => {
           // It's an HLS playlist — rewrite relative URLs to absolute /proxy URLs
           // (origin= rides along so variant/segment fetches keep authenticating;
           // hls=1 marks children so variant playlists get the rewrite path too
-          // even when their URL shape matches no m3u8 pattern)
+          // even when their URL shape matches no m3u8 pattern).
+          // Task 150: hls=1 now propagates whenever the INCOMING request carried
+          // it — the old code only propagated it alongside origin=, so an
+          // hls=1 tree without origin (Animo: cdn.4animo.xyz /p?t= whose
+          // variant URLs match no m3u8 pattern) shipped RAW child URLs that
+          // the player then fetched from its own IP → the IP-bound token
+          // gate 400'd every variant/segment.
+          const hlsExtra = {};
+          if (rawOrigin) hlsExtra.origin = rawOrigin;
+          if (req.query.hls === '1') hlsExtra.hls = '1';
           const rewritten = rewriteM3u8Urls(body, targetUrl, rawReferer, req,
-            rawOrigin ? { origin: rawOrigin, hls: '1' } : undefined);
+            Object.keys(hlsExtra).length ? hlsExtra : undefined);
           res.status(200);
           res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
           res.setHeader('Content-Length', Buffer.byteLength(rewritten));

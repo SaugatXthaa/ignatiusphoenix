@@ -434,21 +434,30 @@ export class Animo extends Source {
   buildCard(ctx, title, resolved) {
     const { target, audioType, masterUrl, height, subtitles } = resolved;
 
-    // RAW master URL + requestHeaders — DirectStream passes cdn.4animo.xyz
-    // through untouched and StreamResolver ships the card DIRECT with
-    // behaviorHints.proxyHeaders (player's IP + Referer; the /proxy hls=1
-    // path tarpits from Render's egress — measured, see header).
+    // Task 150 CONTRACT CHANGE (measured): the cdn.4animo.xyz worker now
+    // IP-BINDS /p?t= tokens to the minting egress. A master minted on prod
+    // answers 200 to prod (validation proves it every round) but 400
+    // "Missing url" to any other IP (sandbox curl + the player's device IP)
+    // — so the old device-direct + proxyHeaders contract can no longer play.
+    // The card therefore ships through OUR /proxy with hls=1: the proxy
+    // fetches master + every rewritten variant from the minting egress, and
+    // the Task 150 /proxy patch skips the forceHls HEAD that tarpitted on
+    // this host (measured: plain GET 206 @0.7s vs forceHls stall >25s).
     let parsed;
     try { parsed = new URL(masterUrl); } catch { return null; }
+
+    const proxyUrl = new URL('/proxy', ctx.hostUrl);
+    proxyUrl.searchParams.set('url', parsed.href);
+    proxyUrl.searchParams.set('referer', target.url);
+    proxyUrl.searchParams.set('hls', '1');
 
     const isDub = audioType === 'dub';
     const audioLabel = isDub ? 'English (DUB)' : 'Japanese (SUB)';
     const serverLabel = SERVER_LABELS[target.server] || target.server.toUpperCase();
 
     return {
-      url: parsed,
+      url: proxyUrl,
       format: Format.hls,
-      requestHeaders: { Referer: target.url },
       meta: {
         countryCodes: isDub
           ? [CountryCode.multi, CountryCode.en]
@@ -459,6 +468,9 @@ export class Animo extends Source {
         serverName: `${serverLabel} ${isDub ? 'DUB' : 'SUB'}`,
         audioLabel: isDub ? 'English' : 'Japanese',
         ...(height && { height }),
+        // Keep the raw master reachable for diagnostics (debug route full=1
+        // still slices r.url — the proxy url — but meta keeps the origin).
+        masterUrl: parsed.href,
         ...(subtitles.length > 0 && { subtitles }),
       },
     };
