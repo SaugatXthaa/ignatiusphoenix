@@ -92,7 +92,14 @@ export class AniBD extends Source {
     // Step 1b: If AniList lookup failed, fall back to text search
     if (!anilistId) {
       const animeInfo = await this.findAnime(name, year);
-      if (!animeInfo) return [];
+      if (!animeInfo) {
+        // Task 151: fail-honest log — the animeapps API cluster went fully
+        // 404 on 2026-10-01 (search3/api2/apilink all nginx-404 while the
+        // hosts answer 200) and every bail here was SILENT, making prod
+        // debug probes undiagnosable.
+        console.log('[anibd] no servers via AniList candidates AND text-search fallback empty (upstream animeapps API drifting — 404s measured 2026-10-01)');
+        return [];
+      }
       anilistId = animeInfo.anilist;
       if (!anilistId) return [];
       serverName = animeInfo.postname || serverName;
@@ -101,7 +108,10 @@ export class AniBD extends Source {
     // Step 2: Get episodes (epid = anilist ID)
     if (!servers) {
       servers = await apiGet(`${EPISODES_API}?epid=${anilistId}`);
-      if (!Array.isArray(servers) || servers.length === 0) return [];
+      if (!Array.isArray(servers) || servers.length === 0) {
+        console.log(`[anibd] epeng episodes API empty for anilist=${anilistId} (upstream drift)`);
+        return [];
+      }
     }
 
     // Step 3: Find the requested episode

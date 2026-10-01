@@ -191,6 +191,14 @@ export class Pantyflix extends Source {
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const mediaType = tmdbId.season ? 'tv' : 'movie';
     const titleBase = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
+    // Task 151: deadline anchor at HANDLE START (Animo-class overrun fix).
+    // Previously t0 started after the streamrip API call, so worst-case
+    // 15s API + 24s resolve budget stacked to ~41s — past the resolver's
+    // 35s race (measured: /debug/source/pantyflix TIMEOUT at 35.07s with
+    // the UHDMovies lookup still running). Anchoring t0 at handle start
+    // makes the resolve loop stop STARTING new work once 24s of TOTAL
+    // handle time is gone; in-flight resolutions still finish and ship.
+    const t0 = Date.now();
 
     // Step 1: Call /api/streamrip/download
     const apiUrl = new URL(`${BASE}/api/streamrip/download`);
@@ -216,13 +224,13 @@ export class Pantyflix extends Source {
     const results = [];
     const seenUrls = new Set();
 
-    // Task 147: overall resolve budget. Each fastdlserver download can cost
+    // Task 147: overall resolve budget — anchored at handle start (Task 151).
+    // Each fastdlserver download can cost
     // up to ~16s of curl (page + 302 hop) + an 8s magic-byte probe — the
     // unbounded loop blew the resolver's 35s cutoff (measured TIMEOUT at
     // 35.1s). Past the budget, stop STARTING new resolutions; in-flight ones
     // finish and whatever validated ships (honest partial).
     const RESOLVE_BUDGET_MS = 24000;
-    const t0 = Date.now();
     const resolveOne = async (d) => {
       if (!d.url) return null;
       if (Date.now() - t0 > RESOLVE_BUDGET_MS) return null;
