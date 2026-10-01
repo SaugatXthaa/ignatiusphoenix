@@ -300,7 +300,10 @@ function subtitleLangCode(label) {
 // chain's resolve is atomic) and abandons the stragglers. Fast upstreams
 // still mint everything (deadline > full-mint time); slow rounds ship
 // partial cards that the 5min per-source cache then serves on refresh.
-const MINT_DEADLINE_MS = Math.max(2_000, parseInt(process.env.ANIMO_MINT_DEADLINE_MS, 10) || 15_000);
+// Task 150b: default tuned 15s → 20s (user ask: raise first-response card
+// count) — more of the 4 batches land inside the window on slow rounds while
+// still resolving well inside the resolver's 35s race cap.
+const MINT_DEADLINE_MS = Math.max(2_000, parseInt(process.env.ANIMO_MINT_DEADLINE_MS, 10) || 20_000);
 // If pre-mint steps (TMDB/search/episodes) already ate the self-deadline, the
 // first batch still gets a bounded grace window — the resolver's hard 35s cap
 // usually has headroom left, and a 1ms race-out would guarantee 0 cards for

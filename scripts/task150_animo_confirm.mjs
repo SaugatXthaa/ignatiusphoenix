@@ -31,12 +31,14 @@ const subCount = titles.filter((t) => /sub/i.test(t)).length;
 // full=1 caps the slice at 3 results (all sub by upstream ordering) — the
 // FULL sub/dub split is asserted at the player-facing layer; the raw layer
 // asserts the count math: 4 servers × sub+dub = 8.
-// Task 150 (merged contract): mintBatches self-deadline (15s) ships the
+// Task 150 (merged contract): mintBatches self-deadline ships the
 // completed chain prefix — cold/first rounds land 2+ cards (A-1/S-1 sub
 // typically), refreshes converge to the full 8 via the per-source cache.
 // The exact-8 assert belonged to the pre-deadline 29.6s full mint.
+// Task 150b: default tuned 15s → 20s — window assert widened to 26s
+// (20s deadline + 5s first-batch grace floor + ε).
 check('raw count = deadline-bounded prefix (>=2 of 8)', dbgFull.count >= 2 && dbgFull.count <= 8, `count=${dbgFull.count}`);
-check('raw mint resolved inside deadline window', dbgFull.durationMs == null || dbgFull.durationMs < 20000, `${dbgFull.durationMs ?? 'n/a'}ms`);
+check('raw mint resolved inside deadline window', dbgFull.durationMs == null || dbgFull.durationMs < 26000, `${dbgFull.durationMs ?? 'n/a'}ms`);
 check('sub cards in raw titles', subCount > 0, `sub=${subCount}/${raws.length} (slice cap 3)`);
 const serverHits = ['A-1', 'S-1', 'HD-1', 'HD-2'].filter((s) => titles.some((t) => t.includes(`[Animo ${s}]`)));
 check('animo server labels', serverHits.length > 0, serverHits.join('/') || titles.map((t) => t.slice(0, 40)).join(' | '));

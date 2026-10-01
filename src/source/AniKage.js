@@ -160,7 +160,9 @@ async function validateStream(streamUrl) {
 // fires the source RESOLVES with the completed combos (complete cards only
 // — per-combo fetch+validation is atomic) and abandons the stragglers.
 // Fast upstreams are unaffected (deadline > full-mint time).
-const MINT_DEADLINE_MS = Math.max(2_000, parseInt(process.env.ANIKAGE_MINT_DEADLINE_MS, 10) || 15_000);
+// Task 150b: default tuned 15s → 20s (AniKage twin of the Animo bump —
+// first-response card count up, still well inside the 35s resolver cap).
+const MINT_DEADLINE_MS = Math.max(2_000, parseInt(process.env.ANIKAGE_MINT_DEADLINE_MS, 10) || 20_000);
 // If pre-mint steps (TMDB/search/episodes) already ate the self-deadline, the
 // first batch still gets a bounded grace window — the resolver's hard 35s cap
 // usually has headroom left, and a 1ms race-out would guarantee 0 cards for
