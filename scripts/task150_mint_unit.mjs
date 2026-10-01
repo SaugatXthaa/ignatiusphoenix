@@ -11,6 +11,9 @@
 //   c2  slow mint returns the COMPLETED PREFIX (never hangs to full runtime)
 //   c3  first batch always runs even when the deadline is already expired
 //   c4  a hung FIRST batch is raced out — returns [] instead of stalling
+//       (Task 151b: bounded by the 25s batch-1 completion window, not the
+//       old 5s grace — the window exists so contention-slowed batch-1
+//       chains SHIP in-round instead of empty-locking the cache ladder)
 //   c5  null/falsy chain results flow through (downstream filters them)
 //   c6  both sources export identical helper semantics + their classes
 import * as AnimoMod from '/home/z/my-project/phoenix-analysis/src/source/Animo.js';
@@ -57,12 +60,13 @@ async function suite(label, mintBatches) {
     ok('c3b grace floor completes batch 1', out.length === 2 && out.join(',') === 'v1,v2' && dt < 4500, `len=${out.length} @${dt}ms`);
   }
 
-  // c4: hung first chain → bounded by the grace floor (5s), returns [] fast
+  // c4: hung first chain → bounded by the batch-1 completion window (25s,
+  // Task 151b), returns [] — never stalls unboundedly
   {
     const t0 = Date.now();
     const out = await mintBatches([1, 2], async () => { await sleep(30_000); return 'x'; }, t0, 250);
     const dt = Date.now() - t0;
-    ok('c4 hung first batch grace-bounded', out.length === 0 && dt >= 4500 && dt < 6500, `len=${out.length} @${dt}ms`);
+    ok('c4 hung first batch window-bounded', out.length === 0 && dt >= 24_000 && dt < 27_000, `len=${out.length} @${dt}ms`);
   }
 
   // c5: falsy chain results flow through untouched

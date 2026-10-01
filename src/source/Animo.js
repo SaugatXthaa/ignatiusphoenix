@@ -304,11 +304,16 @@ function subtitleLangCode(label) {
 // count) — more of the 4 batches land inside the window on slow rounds while
 // still resolving well inside the resolver's 35s race cap.
 const MINT_DEADLINE_MS = Math.max(2_000, parseInt(process.env.ANIMO_MINT_DEADLINE_MS, 10) || 20_000);
-// If pre-mint steps (TMDB/search/episodes) already ate the self-deadline, the
-// first batch still gets a bounded grace window — the resolver's hard 35s cap
-// usually has headroom left, and a 1ms race-out would guarantee 0 cards for
-// pure overhead. Later batches break immediately once the deadline is gone.
-const FIRST_BATCH_GRACE_MS = 5_000;
+// Task 151b (aggregate-zero fix, prod-measured): batch 1 is the make-or-break
+// wave. The old 5s grace raced batch 1 out under 0.1-CPU contention
+// (pre-mint 8-10s + chains 12s+) → mint resolved [] → Source.js empty-cache
+// ladder (15s→60s→5min) locked animo out of EVERY aggregate refresh for
+// minutes while /debug/source (cache-bypassed) showed 8 cards. Batch 1 is
+// now awaited up to 25s — still inside the resolver's 35s race — so its
+// completion SHIPS in-round AND populates the per-source cache; batches 2+
+// stay deadline-bounded as before. A hung upstream resolves [] at 25s (the
+// resolver discards it; nothing caches except the short empty ladder).
+const FIRST_BATCH_GRACE_MS = 25_000;
 
 export async function mintBatches(chains, runChain, handleT0, deadlineMs = MINT_DEADLINE_MS) {
   const done = [];

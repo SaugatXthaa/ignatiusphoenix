@@ -163,11 +163,11 @@ async function validateStream(streamUrl) {
 // Task 150b: default tuned 15s → 20s (AniKage twin of the Animo bump —
 // first-response card count up, still well inside the 35s resolver cap).
 const MINT_DEADLINE_MS = Math.max(2_000, parseInt(process.env.ANIKAGE_MINT_DEADLINE_MS, 10) || 20_000);
-// If pre-mint steps (TMDB/search/episodes) already ate the self-deadline, the
-// first batch still gets a bounded grace window — the resolver's hard 35s cap
-// usually has headroom left, and a 1ms race-out would guarantee 0 cards for
-// pure overhead. Later batches break immediately once the deadline is gone.
-const FIRST_BATCH_GRACE_MS = 5_000;
+// Task 151b (AniKage twin of the Animo aggregate-zero fix): batch 1 awaited
+// up to 25s (inside the 35s race) instead of the 5s grace — under 0.1-CPU
+// contention the grace race-out resolved [] → empty-cache ladder lockout.
+// Batches 2+ stay deadline-bounded as before.
+const FIRST_BATCH_GRACE_MS = 25_000;
 
 export async function mintBatches(chains, runChain, handleT0, deadlineMs = MINT_DEADLINE_MS) {
   const done = [];

@@ -37,8 +37,9 @@ const subCount = titles.filter((t) => /sub/i.test(t)).length;
 // The exact-8 assert belonged to the pre-deadline 29.6s full mint.
 // Task 150b: default tuned 15s → 20s — window assert widened to 26s
 // (20s deadline + 5s first-batch grace floor + ε).
+// Task 151b: batch-1 completion window now 25s — assert widened to 30s.
 check('raw count = deadline-bounded prefix (>=2 of 8)', dbgFull.count >= 2 && dbgFull.count <= 8, `count=${dbgFull.count}`);
-check('raw mint resolved inside deadline window', dbgFull.durationMs == null || dbgFull.durationMs < 26000, `${dbgFull.durationMs ?? 'n/a'}ms`);
+check('raw mint resolved inside deadline window', dbgFull.durationMs == null || dbgFull.durationMs < 30000, `${dbgFull.durationMs ?? 'n/a'}ms`);
 check('sub cards in raw titles', subCount > 0, `sub=${subCount}/${raws.length} (slice cap 3)`);
 const serverHits = ['A-1', 'S-1', 'HD-1', 'HD-2'].filter((s) => titles.some((t) => t.includes(`[Animo ${s}]`)));
 check('animo server labels', serverHits.length > 0, serverHits.join('/') || titles.map((t) => t.slice(0, 40)).join(' | '));
