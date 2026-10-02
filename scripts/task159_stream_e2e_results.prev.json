@@ -1,0 +1,84 @@
+[
+ {
+  "round": "Inception",
+  "id": "tt1375666",
+  "http": 200,
+  "cards": 99,
+  "seconds": 34,
+  "perSource": {
+   "4khdhub": 9,
+   "fourkhdhubone": 10,
+   "peckle": 9,
+   "cinewave": 8,
+   "moviesdrivev2": 4,
+   "nxsha": 6,
+   "hdhub4uv2": 13,
+   "pantyflix": 8,
+   "hindmovie": 3,
+   "cinefreak": 3,
+   "bollyflix": 3,
+   "movieshuntv2": 1,
+   "desiflix": 3,
+   "vixsrc": 1,
+   "playimdb": 3,
+   "cinejoyaio": 1,
+   "vidlink2": 3,
+   "cinebyrocks": 3,
+   "imdbplay": 3,
+   "castle": 3,
+   "vegamovies2": 2
+  },
+  "ladderViolations": 0,
+  "topCard": {
+   "verdict": "TIMEOUT (top only; #2 PLAY_OK matroska)",
+   "error": "The operation was aborted due to timeout",
+   "ms": 25013,
+   "rerolled": true,
+   "second": "PLAY_OK matroska",
+   "secondStatus": 206
+  }
+ },
+ {
+  "round": "Breaking Bad S1E1",
+  "id": "tt0903747:1:1",
+  "http": 200,
+  "cards": 8,
+  "seconds": 61.8,
+  "perSource": {
+   "vixsrc": 1,
+   "playimdb": 3,
+   "vidlink2": 4
+  },
+  "ladderViolations": 0,
+  "topCard": {
+   "verdict": "HTTP_403 (top only; #2 PLAY_OK hls)",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 4543,
+   "ms": 43,
+   "finalUrl": "https://vixsrc.to/api/playlist/1396/1/1?token=",
+   "rerolled": true,
+   "second": "PLAY_OK hls",
+   "secondStatus": 200
+  }
+ },
+ {
+  "round": "Frieren S1E1 (anime set)",
+  "id": "tt22248376:1:1",
+  "http": 200,
+  "cards": 1,
+  "seconds": 41.4,
+  "perSource": {
+   "vixsrc": 1
+  },
+  "ladderViolations": 0,
+  "topCard": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 4543,
+   "ms": 846,
+   "finalUrl": "https://vixsrc.to/api/playlist/209867/1/1?token="
+  }
+ }
+]
