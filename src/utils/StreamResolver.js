@@ -39,6 +39,60 @@ const sourceRegistry = require_('./sourceRegistry.cjs');
 const formatter = require_('./formatter.cjs');
 const ADDON_LABEL = process.env.ADDON_NAME || 'PhoeniX';
 
+// ── Task 154: THE QUALITY-FIRST POOL CONTRACT (always-on, user requirement) ──
+// "Always prioritize 2160p in the pool for all the sources that support
+// 2160p; sources without 4K lead with their best tier (1080p → 480p) — the
+// highest quality first, for every source, every request."
+// These three pure comparators ARE that contract: resolve() and the
+// addon-config layer (provider order / Sort=Size) compose them, so every
+// shipped pool is quality-descending globally AND within each source.
+// Exported for the task154_unit contract guard — never inline new copies.
+export const qualityHeightOf = (r) => Number(r?.meta?.height) || 0;
+export const qualityBytesOf = (r) => Number(r?.meta?.bytes) || 0;
+export const qualityPriorityOf = (r) => Number(r?.meta?.priority) || 0;
+
+// Default pool comparator: errors sort to the FRONT (the build loop skips
+// them), external-URL cards (zxcstream player-page class) stay at the very
+// end, then height desc → file size desc → source priority desc. Numeric
+// coercion defends against sources that set meta.height/bytes as strings
+// (NaN would silently break the tier ordering).
+export const qualityCompare = (a, b) => {
+  if (a?.error || b?.error) return a?.error ? -1 : 1;
+  if (a?.isExternal || b?.isExternal) return a?.isExternal ? 1 : -1;
+  const h = qualityHeightOf(b) - qualityHeightOf(a);
+  if (h !== 0) return h;
+  const bs = qualityBytesOf(b) - qualityBytesOf(a);
+  if (bs !== 0) return bs;
+  return qualityPriorityOf(b) - qualityPriorityOf(a);
+};
+
+// provider_order re-rank: the height tier ALWAYS leads — the user's provider
+// order only decides who leads WITHIN a tier (quality never yields to
+// provider rank). Unranked providers keep registry order after ranked ones.
+export const providerOrderCompare = (orderRank) => (a, b) => {
+  if (a?.error || b?.error) return a?.error ? -1 : 1;
+  const h = qualityHeightOf(b) - qualityHeightOf(a);
+  if (h !== 0) return h;
+  const ra = orderRank.has(a?.meta?.sourceId) ? orderRank.get(a?.meta?.sourceId) : Number.MAX_SAFE_INTEGER;
+  const rb = orderRank.has(b?.meta?.sourceId) ? orderRank.get(b?.meta?.sourceId) : Number.MAX_SAFE_INTEGER;
+  if (ra !== rb) return ra - rb;
+  return qualityPriorityOf(b) - qualityPriorityOf(a);
+};
+
+// Sort=Size re-rank: the height tier ALWAYS leads, then known-size cards by
+// bytes DESC; unknown-size cards (cannot be compared — fail-open contract)
+// keep priority order after them.
+export const sizeCompare = (a, b) => {
+  if (a?.error || b?.error) return a?.error ? -1 : 1;
+  if (a?.isExternal || b?.isExternal) return a?.isExternal ? 1 : -1;
+  const h = qualityHeightOf(b) - qualityHeightOf(a);
+  if (h !== 0) return h;
+  const ba = qualityBytesOf(a) || 0, bb = qualityBytesOf(b) || 0;
+  if (ba > 0 && bb > 0 && ba !== bb) return bb - ba;
+  if ((ba > 0) !== (bb > 0)) return ba > 0 ? -1 : 1;
+  return qualityPriorityOf(b) - qualityPriorityOf(a);
+};
+
 // Extract a release name from a stream's meta + URL for OpenSubtitles
 // release-name matching. Returns "" if no recognizable release name found.
 //
@@ -1350,26 +1404,18 @@ export class StreamResolver {
     }
     } // end if (allSettled && settled-early) — late-settled/partial responses skip the 9s subtitle lookup
 
-    // Sort (user requirement, Task 46): streams that support up-to-4K ALWAYS
-    // come first, then progressively lower qualities — for movies AND series
-    // (this comparator is type-agnostic). height desc (2160 → 1080 → 720 →
-    // 480 → unknown) → file size desc (HQ variants first within a tier) →
-    // source priority. Numeric coercion defends against any source that sets
-    // meta.height/meta.bytes as a string (NaN would silently break the tier
-    // ordering). Errors still sort to the front of the array (they are
-    // skipped by the build loop) and external-URL cards (zxcstream player
-    // page, sanctioned exception) stay at the very end.
-    const heightOf = (r) => Number(r.meta?.height) || 0;
-    const bytesOf = (r) => Number(r.meta?.bytes) || 0;
-    urlResults.sort((a, b) => {
-      if (a.error || b.error) return a.error ? -1 : 1;
-      if (a.isExternal || b.isExternal) return a.isExternal ? 1 : -1;
-      const h = heightOf(b) - heightOf(a);
-      if (h !== 0) return h;
-      const bs = bytesOf(b) - bytesOf(a);
-      if (bs !== 0) return bs;
-      return (Number(b.meta?.priority) || 0) - (Number(a.meta?.priority) || 0);
-    });
+    // Sort (user requirement, Task 46 + Task 154 always-on contract):
+    // streams that support up-to-4K ALWAYS come first, then progressively
+    // lower qualities — for movies AND series (qualityCompare is
+    // type-agnostic). height desc (2160 → 1080 → 720 → 480 → unknown) → file
+    // size desc (HQ variants first within a tier) → source priority. Errors
+    // still sort to the front of the array (they are skipped by the build
+    // loop) and external-URL cards (zxcstream player page, sanctioned
+    // exception) stay at the very end. The comparator lives at module scope
+    // (qualityCompare) so the task154_unit guard tests the REAL code.
+    const heightOf = qualityHeightOf;
+    const bytesOf = qualityBytesOf;
+    urlResults.sort(qualityCompare);
 
     // ── Task 98: ADDON CONFIG layer ─────────────────────────────────────
     // ctx.addonConfig is the normalized user config (src/utils/addonConfig.cjs)
@@ -1430,15 +1476,7 @@ export class StreamResolver {
       // sort above already tiers by height; re-stabilize per tier so the
       // user's chosen provider order decides who leads within a tier).
       if (orderRank) {
-        urlResults.sort((a, b) => {
-          if (a.error || b.error) return a.error ? -1 : 1;
-          const h = heightOf(b) - heightOf(a);
-          if (h !== 0) return h;
-          const ra = orderRank.has(a.meta?.sourceId) ? orderRank.get(a.meta?.sourceId) : Number.MAX_SAFE_INTEGER;
-          const rb = orderRank.has(b.meta?.sourceId) ? orderRank.get(b.meta?.sourceId) : Number.MAX_SAFE_INTEGER;
-          if (ra !== rb) return ra - rb;
-          return (Number(b.meta?.priority) || 0) - (Number(a.meta?.priority) || 0);
-        });
+        urlResults.sort(providerOrderCompare(orderRank));
       }
 
       // sort_by=size: "biggest files first inside each group" (the configure
@@ -1447,16 +1485,7 @@ export class StreamResolver {
       // with a known size lead; unknown-size cards (cannot be compared —
       // fail-open contract) keep priority order after them.
       if (ac.sortBy === 'size') {
-        urlResults.sort((a, b) => {
-          if (a.error || b.error) return a.error ? -1 : 1;
-          if (a.isExternal || b.isExternal) return a.isExternal ? 1 : -1;
-          const h = heightOf(b) - heightOf(a);
-          if (h !== 0) return h;
-          const ba = bytesOf(a) || 0, bb = bytesOf(b) || 0;
-          if (ba > 0 && bb > 0 && ba !== bb) return bb - ba;
-          if ((ba > 0) !== (bb > 0)) return ba > 0 ? -1 : 1;
-          return (Number(b.meta?.priority) || 0) - (Number(a.meta?.priority) || 0);
-        });
+        urlResults.sort(sizeCompare);
       }
     }
 

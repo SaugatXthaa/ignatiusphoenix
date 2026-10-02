@@ -343,7 +343,16 @@ async function getStreams(tmdbId, type, season, episode) {
   //    fastdl embed = 2 upstream fetches), bounded by the wrapper race
   const results = [];
   const seenQuality = new Set();
-  const queue = [...byQuality.entries()];
+  // Task 154: resolve the pool in QUALITY RANK ORDER (2160p first). byQuality
+  // preserves the page's parse order — lowest-res first on vegamovies pages —
+  // so under the CONCURRENCY=3 pool the 2160p chain started in the LAST slot
+  // and was the first casualty of any deadline cut (the exact Task 87
+  // MoviesDrive truncation class: "site has up to 4K, addon never returns
+  // it"). With highest-first, any truncation lands on the LOWEST quality.
+  const VQ_RANK = { '2160p': 0, '1080p': 1, '720p': 2, '480p': 3, '360p': 4 };
+  const queue = [...byQuality.entries()].sort(
+    (a, b) => (VQ_RANK[a[0]] ?? 99) - (VQ_RANK[b[0]] ?? 99)
+  );
   const resolveOne = async ([quality, links]) => {
     // pick the first nexdrive link for this quality that actually yields a
     // fastdl mirror (some files are vcloud-only — CF-challenged, skip those)

@@ -595,9 +595,19 @@ async function getStreams(tmdbId, type, season, episode) {
       const postCodec = parseCodec(h1);
 
       // greenmotors links first (download editions w/ full labels), then HLS
+      // Task 154: SECONDARY key = quality rank (2160p first) parsed from the
+      // edition label / page h1. Within a type the page order is
+      // lowest-res-first, so under the mapPool(5) window the 2160p edition
+      // started in a later batch and was the first casualty of any deadline
+      // cut under Render contention (Task 87 MoviesDrive truncation class).
+      // Type ordering stays PRIMARY; stable sort keeps page order on ties.
+      const HH_Q_RANK = { '2160p': 0, '1080p': 1, '720p': 2, '480p': 3, '360p': 4 };
+      const qRankOf = (l) => HH_Q_RANK[parseQuality(l.label) || parseQuality(l.h1) || ''] ?? 99;
       const ordered = [...links].sort((a, b) => {
         const rank = (t) => (t === 'greenmotors' ? 0 : t === 'hdstream4u' ? 1 : 2);
-        return rank(a.type) - rank(b.type);
+        const d = rank(a.type) - rank(b.type);
+        if (d !== 0) return d;
+        return qRankOf(a) - qRankOf(b);
       }).slice(0, 12);
 
       const resolved = await mapPool(ordered, 5, async (link) => {

@@ -514,6 +514,14 @@ function buildStream(opts) {
 // needs 2-4 sequential fetches), so serially walking 20+ links regularly
 // exceeded the caller's time budget and the addon shipped ZERO streams.
 // ---------------------------------------------------------------------------
+// Task 154: quality rank map — pages list qualities lowest-res-first
+// (480p→2160p), so any deadline-bounded pool truncates the 4K chains first
+// unless the work starts at the TOP of the ladder (Task 87 MoviesDrive
+// class). Shared by the movie path (primary key) and the TV path
+// (secondary key after season rank).
+const MH_QUALITY_RANK = { '2160p': 0, '1080p': 1, '720p': 2, '480p': 3, '360p': 4 };
+const mhQualityRankOf = (l) => MH_QUALITY_RANK[l?.quality] ?? 99;
+
 async function mapPool(items, limit, fn) {
   const out = new Array(items.length);
   let i = 0;
@@ -585,7 +593,9 @@ async function getStreams(tmdbId, type, season, episode) {
       if (l.seasonHint == null) return 1;
       return parseInt(l.seasonHint, 10) === want ? 0 : 2;
     };
-    links.sort((a, b) => rankOf(a) - rankOf(b));
+    // Task 154: quality rank SECONDARY — within a season rank the 2160p
+    // chains start first (the filter below preserves this order).
+    links.sort((a, b) => (rankOf(a) - rankOf(b)) || (mhQualityRankOf(a) - mhQualityRankOf(b)));
     if (links.some(l => rankOf(l) === 0)) {
       // keep only requested-season + unknown-hint links (hint page knows best)
       const keep = links.filter(l => rankOf(l) <= 1);
@@ -593,6 +603,11 @@ async function getStreams(tmdbId, type, season, episode) {
       links.length = 0;
       links.push(...keep);
     }
+  } else {
+    // Task 154: quality rank PRIMARY on movies — 2160p chains start in the
+    // first mapPool batch, so any deadline/truncation cut lands on the
+    // LOWEST quality instead of killing 4K every round.
+    links.sort((a, b) => mhQualityRankOf(a) - mhQualityRankOf(b));
   }
   const linksToProcess = links.slice(0, 14);
   const resolveOneLink = async (link) => {
