@@ -99,13 +99,14 @@ var PLAYER_BASES = ["https://player.zxcprime.xyz", "https://player.zxcstream.xyz
 // 5-field body (path + mediaType) is still REQUIRED (measured: 3-field 400,
 // 5-field 200 {token,ts}). Sentinel route /backend_/embed/sentinel unchanged.
 var TOKEN_ROUTES = [
-  "/backend/gago", // Task 148: current (9th rotation) — RE'd live 2026-09-30 from
-                   // the deployed Next.js bundle (chunk 0meynelmi8pdl.js calls
-                   // post("/backend/gago"); module 55790 in 106j4ek7d3v5x.js
-                   // re-confirmed SECRET "23423653" + FIELD_MAP byte-identical).
-                   // Measured: 5-field body (path+mediaType included) → 200
-                   // {token,ts}; the site bundle's own 3-field call → 400
-                   // "Invalid request", so our existing body shape stays.
+  "/backend/ohellnahhhh", // Task 160: current (10th rotation) — RE'd live 2026-10-02 from
+                   // the deployed Next.js bundle (chunk 0ajn4q6vaw629.js calls
+                   // post("/backend/ohellnahhhh"); module 55790 in 106j4ek7d3v5x.js
+                   // re-confirmed SECRET "23423653" + ALL 9 used FIELD_MAP values
+                   // byte-identical — only the route name rotated). Measured live:
+                   // 5-field body POST → 200 {token,ts} in 276ms (zxcprime direct).
+                   // The 9th route /backend/gago answers 405 since ~2026-10-02.
+  "/backend/gago", // Task 148: 9th rotation (405 now — ladder history)
   "/backend_/tigasmukha", // Task 147: 7th rotation (dead — ladder history)
   "/backend_/tanginamogagotarantado", // Task 93: 6th rotation
   "/backend/ololmo", "/backend/burat", "/backend/bugok", "/backend/abaygagoka",

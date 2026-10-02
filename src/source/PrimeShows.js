@@ -1,6 +1,20 @@
 // src/source/PrimeShows.js
 // primeshows.gd — TMDB-based streaming site with multiple embed servers
 //
+// Task 160 — "QUICK CHECK" CHALLENGE SOLVER (second production zero-streams fix):
+//   The watch page gained a new 18KB JS gate (title "Quick check") in front of
+//   the real page. It is a plain-HTTP-replicable proof-of-work flow, fully
+//   reverse-engineered and verified from the sandbox (scripts/task160_primeshows_re.mjs):
+//     1. GET {path}?__hvtok=1&s=1&r=0&z=<rand>  → JSON {seed, bits, c}
+//     2. PoW: smallest n with first-32-bits-BE of SHA-256("seed:n") < 2^(32-bits)
+//        (measured bits=16 → ~65K hashes ≈ 170ms in node)
+//     3. GET {path}?__hvtok=1&seed=<seed>&n=<n>&r=0&z=<rand> → 32-hex token;
+//        the same value arrives as a Set-Cookie (observed name hv3, may rotate)
+//     4. GET {path} with hv=1; hv2=1; <token-cookie> → real page (SRV_MAP)
+//   The solved cookie set is cached module-level (server max-age 86400) and
+//   re-solved single-flight whenever the gate reappears. A submit 403 retries
+//   once with a fresh seed (mirrors the page's own retry branch).
+//
 // Task 56 — SITE MIGRATION REVERSAL (production zero-streams fix):
 //   The watch page moved from per-server URLs (`?server=key` → one playerFrame
 //   iframe per fetch) to a JS-cookie-gated SPA-style page:
@@ -27,9 +41,99 @@
 //   them through the VidKing speedracelight API (TMDB-based — needs no JS);
 //   for SERIES the registry returns [] for them (no card, no dead HTML).
 
+import crypto from 'node:crypto';
 import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
+
+// ---- Quick-check solver state (module-level: shared across probes) ----
+// Freshness is challenge-detection-driven: cached cookies are always tried
+// first (they last 24h server-side); if the gate reappears we re-solve once,
+// single-flight, and re-cache.
+const HV_JAR = { cookies: 'hv=1; hv2=1', solvedAt: 0 };
+let hvSolveInFlight = null;
+
+const isQuickCheck = (html) =>
+  typeof html === 'string' && /Quick check/.test(html) && /__hvtok/.test(html);
+
+async function solveQuickCheck(fetcher, ctx, url, browserHeaders, timeout) {
+  if (hvSolveInFlight) return hvSolveInFlight;
+  hvSolveInFlight = (async () => {
+    const path = url.pathname + url.search;
+    const base = `${url.protocol}//${url.host}`;
+    const sep = path.includes('?') ? '&' : '?';
+    const jar = { hv: '1', hv2: '1' };
+    const cookieStr = () => Object.entries(jar).map(([k, v]) => `${k}=${v}`).join('; ');
+
+    const get = async (u) => {
+      const res = await fetcher.fetch(ctx, new URL(u), {
+        headers: { ...browserHeaders, Cookie: cookieStr() },
+        timeout,
+      });
+      const sc = res.headers && res.headers['set-cookie'];
+      const list = Array.isArray(sc) ? sc : (sc ? [sc] : []);
+      for (const c of list) {
+        const pair = String(c).split(';')[0];
+        const i = pair.indexOf('=');
+        if (i > 0) jar[pair.slice(0, i).trim()] = pair.slice(i + 1).trim();
+      }
+      return res;
+    };
+
+    const attempt = async () => {
+      // 1. seed JSON
+      const seedRes = await get(`${base}${path}${sep}__hvtok=1&s=1&r=0&z=${Math.random().toString(36).slice(2)}`);
+      let seed = '', bits = 0;
+      try {
+        const j = JSON.parse(String(seedRes.data || ''));
+        seed = String(j.seed || '');
+        bits = +j.bits || 0;
+      } catch {}
+
+      // 2. proof-of-work (SHA-256 first-32-bits < 2^(32-bits)); bail after ~4s
+      let n = 0;
+      if (seed && bits > 0 && bits <= 24) {
+        const target = Math.pow(2, 32 - bits);
+        const prefix = Buffer.from(`${seed}:`, 'utf8');
+        const deadline = Date.now() + 4000;
+        for (let i = 1; i <= 6_000_000; i++) {
+          if (crypto.createHash('sha256').update(prefix).update(String(i)).digest().readUInt32BE(0) < target) { n = i; break; }
+          if ((i & 0xfffff) === 0 && Date.now() > deadline) break;
+        }
+      }
+      console.log(`[PrimeShows] quick-check: seed=${seed ? seed.slice(0, 8) + '…' : 'none'} bits=${bits} pow=${n || 'none'}`);
+
+      // 3. submit → token (body == cookie value; name may rotate across hvs)
+      const q = n ? `seed=${encodeURIComponent(seed)}&n=${n}` : 'nc=1';
+      const subRes = await get(`${base}${path}${sep}__hvtok=1&${q}&r=0&z=${Math.random().toString(36).slice(2)}`);
+      const token = String(subRes.data || '').trim();
+      if (/^[0-9a-f]{32}/.test(token) && !Object.keys(jar).some((k) => k !== 'hv' && k !== 'hv2')) {
+        jar.hv3 = token.slice(0, 32); // observed cookie name; fallback if Set-Cookie was missed
+      }
+
+      // 4. real page
+      const real = await get(`${base}${path}`);
+      const html = String(real.data || '');
+      if (isQuickCheck(html)) throw new Error('challenge page returned after submit');
+      return html;
+    };
+
+    const t0 = Date.now();
+    let html;
+    try {
+      html = await attempt();
+    } catch (e) {
+      // one fresh-seed retry on a rejected submit (403 class), like the page itself
+      console.log(`[PrimeShows] quick-check attempt-1 failed (${String(e?.message || e).slice(0, 60)}) — retrying once`);
+      html = await attempt();
+    }
+    HV_JAR.cookies = cookieStr();
+    HV_JAR.solvedAt = Date.now();
+    console.log(`[PrimeShows] quick-check SOLVED in ${Date.now() - t0}ms, cookies cached 6h`);
+    return html;
+  })().finally(() => { hvSolveInFlight = null; });
+  return hvSolveInFlight;
+}
 
 // Server-key → card label (covers every key observed in the live SRV_MAP).
 const SERVER_LABELS = {
@@ -83,7 +187,7 @@ export class PrimeShows extends Source {
   async fetchWatchPage(ctx, watchUrl) {
     const url = new URL(watchUrl, this.baseUrl);
     let html = await this.fetcher.text(ctx, url, {
-      headers: { ...BROWSER_HEADERS, Cookie: 'hv=1' },
+      headers: { ...BROWSER_HEADERS, Cookie: HV_JAR.cookies },
       timeout: 8000,
     });
     if (isInterstitial(html)) {
@@ -93,6 +197,14 @@ export class PrimeShows extends Source {
         headers: { ...BROWSER_HEADERS, Cookie: interstitialCookie(html) },
         timeout: 8000,
       });
+    }
+    if (isQuickCheck(html)) {
+      // Task 160: cached solver cookies expired/rotated — run the PoW flow.
+      try {
+        html = await solveQuickCheck(this.fetcher, ctx, url, BROWSER_HEADERS, 8000);
+      } catch (e) {
+        console.log(`[PrimeShows] quick-check UNSOLVED: ${String(e?.message || e).slice(0, 80)} — honest zero this round`);
+      }
     }
     return html;
   }

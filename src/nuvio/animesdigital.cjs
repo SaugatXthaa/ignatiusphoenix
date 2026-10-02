@@ -717,7 +717,21 @@ function getStreams(tmdbId, type, season, episode) {
 
         var sx = extractStream(epRes.text);
         if (!sx) {
-          console.log("[" + PROVIDER_TAG + "] no stream extracted from " + epUrl);
+          // Task 160 (2026-10-02): the site added a click-gated ad unlock —
+          // player1/player2 divs now contain only an `ad-protected-cover` <a>
+          // whose href is an ENCRYPTED ad-chain token (investcentro.com →
+          // mixumenu.com → …). The real jwplayer iframe is rendered server-side
+          // ONLY for sessions registered as ad-clickers via rotating obfuscated
+          // scripts (cloudfront liqdd / salseprudely). Verified NOT unlockable
+          // by: session cookies, Referer (campaign/root/other), Googlebot or
+          // mobile UAs; the real player is nowhere in the DOM. When this gate
+          // reverts (ad experiments usually do), extractStream() self-heals —
+          // its iframe/videohls.php parsers are unchanged and intact.
+          if (/ad-protected-cover/.test(epRes.text)) {
+            console.log("[" + PROVIDER_TAG + "] video page is ad-click-gated (Task 160 class) — honest zero: " + epUrl);
+          } else {
+            console.log("[" + PROVIDER_TAG + "] no stream extracted from " + epUrl);
+          }
           continue;
         }
 
