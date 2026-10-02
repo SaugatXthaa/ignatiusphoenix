@@ -1717,7 +1717,12 @@ function App() {
   // Task 129: track the last auto-sync POST outcome so the Overview card can
   // show the pengu.uk-style status row: ✓ All changes saved / ✗ Not synced.
   // Every config-store POST (debounced or immediate) updates it.
-  const [syncState, setSyncState] = useState("pending"); // pending | synced | failed
+  // Task 157: the initial state is "synced" (nothing unsaved on a fresh load).
+  // The old "pending" initial never resolved unless the user changed something
+  // (the only trigger for a store POST), so the Overview card sat at
+  // "Syncing…" forever. "pending" is now a real transient: set when a POST
+  // actually fires, shown as "Saving…", and always resolved by its outcome.
+  const [syncState, setSyncState] = useState("synced"); // synced | pending | failed
   function trackSync(res) { setSyncState(res && res.ok ? "synced" : "failed"); }
   function trackSyncError() { setSyncState("failed"); }
   function queueServerSync() {
@@ -1729,6 +1734,7 @@ function App() {
         const json = JSON.stringify(config);
         if (json === lastSyncedConfigRef.current) return;
         lastSyncedConfigRef.current = json;
+        setSyncState("pending");
         fetch(`/api/config/${config.sync_id}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -1744,6 +1750,7 @@ function App() {
       const config = buildConfig();
       const json = JSON.stringify(config);
       lastSyncedConfigRef.current = json;
+      setSyncState("pending");
       fetch(`/api/config/${config.sync_id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -2296,10 +2303,10 @@ function App() {
             h("div", { className: "kpi-card" },
               h("span", { className: "kpi-label" }, "Auto sync"),
               h("span", { className: "kpi-value", style: { fontSize: "1rem", display: "flex", alignItems: "center", gap: "7px" } },
-                h("span", { style: { color: syncState === "failed" ? "var(--danger)" : "var(--success)", fontWeight: 700 } },
+                h("span", { style: { color: syncState === "failed" ? "var(--danger)" : syncState === "pending" ? "var(--muted)" : "var(--success)", fontWeight: 700 } },
                   syncState === "synced" ? "✓" : syncState === "failed" ? "✗" : "…"),
                 h("span", { style: { color: "var(--muted)", fontSize: "0.92rem" } },
-                  syncState === "synced" ? "All changes saved" : syncState === "failed" ? "Not synced" : "Syncing…"),
+                  syncState === "synced" ? "All changes saved" : syncState === "failed" ? "Not synced" : "Saving…"),
               ),
               h("span", { className: "kpi-hint" }, "Config store"),
             ),
