@@ -347,11 +347,18 @@ function mix4(t) {
   t[0] = (t[0] + t[1]) >>> 0; t[3] = rotl(t[3] ^ t[0], 8);
   t[2] = (t[2] + t[3]) >>> 0; t[1] = rotl(t[1] ^ t[2], 7);
 }
-function byseHash(bytes) {
-  var st = new Uint32Array([1779033703, 3144134277, 1013904242, 2773480762]);
-  for (var i = 0; i < bytes.length; i++) { st[0] = (st[0] + bytes[i]) >>> 0; st[0] = rotl(st[0], 7); mix4(st); }
+// Task 160: buffer-reusable core — IDENTICAL math to byseHash below, but the
+// caller supplies the st/tbl/out buffers so a PoW sweep (65K+ hashes) does
+// zero allocations per iteration (the per-call Uint32Array(512) ×2 garbage
+// was the dominant cost on Render's 0.1-CPU instance and made hard draws
+// blow the PoW deadline — "PoW timeout" class).
+var _hb_st = new Uint32Array(4);
+var _hb_tbl = new Uint32Array(512);
+var _hb_out = new Uint32Array(8);
+function byseHashInto(bytes, len, st, tbl, out) {
+  st[0] = 1779033703; st[1] = 3144134277; st[2] = 1013904242; st[3] = 2773480762;
+  for (var i = 0; i < len; i++) { st[0] = (st[0] + bytes[i]) >>> 0; st[0] = rotl(st[0], 7); mix4(st); }
   for (var k = 0; k < 8; k++) mix4(st);
-  var tbl = new Uint32Array(512);
   for (var a = 0; a < 512; a++) { mix4(st); tbl[a] = (st[0] ^ st[2]) >>> 0; }
   for (var p = 0; p < 2; p++) {
     for (var s = 0; s < 512; s++) {
@@ -364,7 +371,6 @@ function byseHash(bytes) {
       mix4(st);
     }
   }
-  var out = new Uint32Array(8);
   for (var w = 0; w < 8; w++) {
     mix4(st);
     var acc = st[0];
@@ -379,6 +385,11 @@ function byseHash(bytes) {
   }
   return out;
 }
+var _pow_buf = new Uint8Array(256);
+function byseHash(bytes) {
+  byseHashInto(bytes, bytes.length, _hb_st, _hb_tbl, _hb_out);
+  return new Uint32Array(_hb_out);
+}
 function leadingZeroBits(words) {
   var bits = 0;
   for (var r = 0; r < words.length; r++) {
@@ -392,13 +403,25 @@ function solveBysePoW(nonce, difficulty, maxMs) {
   if (difficulty <= 0) return "0";
   var t0 = Date.now();
   var s = 0;
-  var scratch = new Uint8Array(256);
+  // prefix "<nonce>:" written once; only the counter digits change per try
+  var prefix = nonce + ":";
+  var plen = prefix.length;
+  for (var i = 0; i < plen; i++) _pow_buf[i] = prefix.charCodeAt(i) & 255;
+  var st = new Uint32Array(4); // solver-private state buffers (reused across tries)
   for (;;) {
-    var str = nonce + ":" + s;
-    if (str.length > scratch.length) scratch = new Uint8Array(str.length);
-    for (var i = 0; i < str.length; i++) scratch[i] = str.charCodeAt(i) & 255;
-    var view = scratch.subarray(0, str.length);
-    if (leadingZeroBits(byseHash(view)) >= difficulty) return String(s);
+    // append decimal digits of s
+    var len = plen;
+    if (s === 0) { _pow_buf[len++] = 48; }
+    else {
+      var v = s, dstart = len;
+      while (v > 0) { _pow_buf[len++] = 48 + (v % 10); v = (v / 10) | 0; }
+      // digits were written least-significant first — reverse in place
+      for (var l = dstart, rr = len - 1; l < rr; l++, rr--) { var tmp = _pow_buf[l]; _pow_buf[l] = _pow_buf[rr]; _pow_buf[rr] = tmp; }
+    }
+    byseHashInto(_pow_buf, len, st, _hb_tbl, _hb_out);
+    // leadingZeroBits(out) >= difficulty — for difficulty<=32 this only
+    // depends on out[0]: (out[0] >>> (32-difficulty)) === 0
+    if ((_hb_out[0] >>> (32 - difficulty)) === 0) return String(s);
     s++;
     if ((s & 1023) === 0 && Date.now() - t0 > (maxMs || 20000)) return null;
   }
@@ -418,8 +441,12 @@ async function resolveByseSources(embedUrl, attest) {
   var ch = JSON.parse(cRes.body);
   if (!ch.pow_nonce || !ch.pow_token) { console.log("[ZXCStream] captcha payload missing"); return null; }
 
-  // 6. solve + verify
-  var solution = solveBysePoW(ch.pow_nonce, ch.pow_difficulty || 16, 15000);
+  // 6. solve + verify — Task 160: cap raised 15s → 24s. The custom-hash PoW
+  // (difficulty 16 → expected ~65K hashes) runs ~10x slower on Render's 0.1-CPU
+  // than on dev boxes, so hard draws were blowing the 15s cap ("PoW timeout"
+  // class in the 159-confirm sweep). 24s + the optimized zero-alloc solver
+  // fits the new 33s provider budget (pre-PoW stages ≈7s measured on prod).
+  var solution = solveBysePoW(ch.pow_nonce, ch.pow_difficulty || 16, 24000);
   if (!solution) { console.log("[ZXCStream] PoW timeout"); return null; }
   var vRes = await fetchRaw("https://mfw09.org/api/videos/" + code + "/embed/captcha/verify", {
     method: "POST", headers: CHROME_HEADERS,

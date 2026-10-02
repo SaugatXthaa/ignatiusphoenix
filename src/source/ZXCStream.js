@@ -49,7 +49,10 @@ export class ZXCStream extends Source {
       mediaType,
       season: tmdbId.season || null,
       episode: tmdbId.episode || null,
-      timeoutMs: 25000,
+      // Task 160: 25s → 33s — the Byse PoW stage (difficulty 16, custom hash)
+      // is CPU-bound and Render's 0.1-CPU makes hard draws exceed the old 25s
+      // budget. 33s still fits under StreamResolver's SOURCE_TIMEOUT_MS (35s).
+      timeoutMs: 33000,
     });
 
     return buildStreamResults({
