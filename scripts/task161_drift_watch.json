@@ -171,6 +171,125 @@
      "logs": []
     }
    }
+  },
+  {
+   "at": "2026-10-02T19:27:04.353Z",
+   "overall": "0/4_RECOVERED",
+   "results": {
+    "anichan": {
+     "role": "drift",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 8138,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "framextv": {
+     "role": "drift",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 20440,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[StreamXTV]   barbarian: Timeout awaiting 'request' for 9000ms",
+      "[StreamXTV]   goblin: Timeout awaiting 'request' for 9000ms"
+     ]
+    },
+    "verhdlink": {
+     "role": "drift",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 802,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "movielinkbd": {
+     "role": "drift",
+     "verdict": "STILL_DOWN",
+     "count": 0,
+     "ms": 4701,
+     "timedOut": false,
+     "error": null,
+     "logs": [],
+     "direct": [
+      {
+       "base": "https://w23gdv.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://we3rmb.movielinkbd.pw/search?q=Inception",
+       "ms": 580
+      },
+      {
+       "base": "https://vpha33.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://we3rmb.movielinkbd.pw/search?q=Inception",
+       "ms": 562
+      },
+      {
+       "base": "https://7wjhad.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://we3rmb.movielinkbd.pw/search?q=Inception",
+       "ms": 576
+      },
+      {
+       "base": "https://ssged4.movielinkbd.li",
+       "status": null,
+       "rows": false,
+       "ms": 196
+      },
+      {
+       "base": "https://movielinkbd.one",
+       "status": null,
+       "rows": false,
+       "ms": 61
+      }
+     ]
+    },
+    "animesdigital": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 5114,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/104543/",
+      "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/110794/"
+     ]
+    },
+    "zxcstream": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 33004,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[ZXCStream] embed: https://mfw09.org/e/gvg3ptu77cry?sub.info=https://qqqcdn.cloud/subtitles/fs/token/1g5uvpf.",
+      "[acermovies] 429 rate-limited at /api/search — cooldown 10min (direct calls stop; relay resolves continue)"
+     ]
+    },
+    "primeshows": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 14,
+     "ms": 1456,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "anisnatch": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 1095,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    }
+   }
   }
  ],
  "firstRecovery": {
