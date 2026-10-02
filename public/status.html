@@ -585,6 +585,20 @@
         // true so each provider's row updates the moment its probe lands.
         const [sweeping, setSweeping] = useState(false);
         const sweepPollRef = useRef(null);
+        // Task 158: the live re-check no longer requires a ↻ click. While the
+        // Status page is open and its tab visible, an auto re-check fires once
+        // shortly after load and then every 5 minutes; hidden tabs skip their
+        // ticks, and the server's forced-sweep guard makes double-triggers
+        // harmless. sweepingRef mirrors the `sweeping` state so interval and
+        // visibility callbacks (which capture the first render) never read a
+        // stale value.
+        const sweepingRef = useRef(false);
+        const lastRecheckAtRef = useRef(0);
+        const AUTO_RECHECK_MS = 5 * 60_000;
+        function setSweep(v) {
+          sweepingRef.current = v;
+          setSweeping(v);
+        }
 
         useEffect(() => {
           document.documentElement.dataset.theme = theme;
@@ -613,8 +627,9 @@
         // every 4s so statuses flip live per source. Falls back to a plain
         // refresh if the endpoint is unavailable (older backend).
         async function liveRecheck() {
-          if (sweeping) return;
-          setSweeping(true);
+          if (sweepingRef.current) return;
+          lastRecheckAtRef.current = Date.now();
+          setSweep(true);
           try {
             const r = await fetch("/api/status/refresh", { method: "POST" });
             const body = await r.json().catch(() => ({}));
@@ -628,7 +643,7 @@
                   if (!data.sweeping) {
                     window.clearInterval(sweepPollRef.current);
                     sweepPollRef.current = null;
-                    setSweeping(false);
+                    setSweep(false);
                   }
                 } catch { /* transient network blip — keep polling */ }
               }, 4_000);
@@ -636,14 +651,38 @@
             }
           } catch { /* fall through to plain refresh */ }
           await load();
-          setSweeping(false);
+          setSweep(false);
         }
 
         useEffect(() => {
           load();
           const interval = window.setInterval(load, 30_000);
+          // Task 158 auto live re-check: one shortly after the page opens,
+          // then every 5 min while the tab stays visible. Hidden tabs skip
+          // their tick; returning to a long-hidden tab re-checks when the
+          // last re-check is older than the interval. The server-side
+          // forced-sweep guard dedupes overlapping triggers.
+          const autoRecheck = () => {
+            if (document.visibilityState !== "visible") return;
+            if (sweepingRef.current) return;
+            liveRecheck();
+          };
+          const kick = window.setTimeout(autoRecheck, 2_500);
+          const autoInterval = window.setInterval(autoRecheck, AUTO_RECHECK_MS);
+          const onVisibility = () => {
+            if (
+              document.visibilityState === "visible" &&
+              Date.now() - lastRecheckAtRef.current >= AUTO_RECHECK_MS
+            ) {
+              autoRecheck();
+            }
+          };
+          document.addEventListener("visibilitychange", onVisibility);
           return () => {
             window.clearInterval(interval);
+            window.clearInterval(autoInterval);
+            window.clearTimeout(kick);
+            document.removeEventListener("visibilitychange", onVisibility);
             if (sweepPollRef.current) window.clearInterval(sweepPollRef.current);
           };
         }, []);
@@ -766,7 +805,7 @@
           h(
             "div",
             { className: "footer" },
-            h("span", null, "PhoeniX source monitor · refreshes every 30s"),
+            h("span", null, "PhoeniX source monitor · data every 30s · live re-check every 5 min"),
           ),
         );
       }
