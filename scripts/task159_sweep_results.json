@@ -1,0 +1,2399 @@
+{
+ "base": "https://ignatiusphoenix-5zrn.onrender.com",
+ "at": "2026-10-02T08:27:57.597Z",
+ "all": [
+  {
+   "source": "4khdhub",
+   "label": "4KHDHub",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 6,
+   "ms": 1535,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://hubcloud.ist/drive/cdce53ddaelbqjj",
+   "altUrls": [
+    "https://hubcloud.ist/drive/1mykwhyywvgvs31",
+    "https://hubcloud.ist/drive/dyfekakqivsmziy"
+   ]
+  },
+  {
+   "source": "4khdhub",
+   "label": "4KHDHub",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 4,
+   "ms": 2513,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://hubcloud.ist/drive/am1gx5mtaimddj1",
+   "altUrls": [
+    "https://hubcloud.ist/drive/ahphryx7erdr1x0",
+    "https://hubcloud.ist/drive/lc1k3d1sixkmuak"
+   ]
+  },
+  {
+   "source": "cinewave",
+   "label": "CineWave",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 44,
+   "ms": 195,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://hubdrive.pics/file/47594547667",
+   "altUrls": [
+    "https://hubdrive.pics/file/34834263400",
+    "https://hubdrive.pics/file/7173311028"
+   ]
+  },
+  {
+   "source": "cinewave",
+   "label": "CineWave",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 27,
+   "ms": 86,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://pixeldrain.dev/api/file/gmrEbHTJ?download",
+   "altUrls": [
+    "https://pixeldrain.dev/api/file/teJmkDFJ?download",
+    "https://pixel.hubcloud.ist/?id=59efaaef985229b6b5e9123706a0b0cd955fe566ef626bded142a1e7d6b17f94811ff1fdc8b35fd73c7c6f27ad8e7fd9add20581b502acb924e18fd"
+   ]
+  },
+  {
+   "source": "watchseries",
+   "label": "WatchSeries",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 11,
+   "ms": 1,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vidsrc.mov/embed/movie/27205",
+   "altUrls": [
+    "https://vidsrc.fyi/embed/movie/27205",
+    "https://vidrock.net/movie/27205"
+   ]
+  },
+  {
+   "source": "watchseries",
+   "label": "WatchSeries",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 11,
+   "ms": 1,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vidsrc.mov/embed/tv/1396/1/1",
+   "altUrls": [
+    "https://vidsrc.fyi/embed/tv/1396/1/1",
+    "https://vidrock.net/tv/1396/1/1"
+   ]
+  },
+  {
+   "source": "necro",
+   "label": "Necro",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 5,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vidsrc.me/embed/movie?tmdb=27205",
+   "altUrls": [
+    "https://www.2embed.cc/embed/27205",
+    "https://vidsrc.to/embed/movie/27205"
+   ]
+  },
+  {
+   "source": "necro",
+   "label": "Necro",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 5,
+   "ms": 1,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vidsrc.me/embed/tv?tmdb=1396&season=1&episode=1",
+   "altUrls": [
+    "https://www.2embed.cc/embedtv/1396&s=1&e=1",
+    "https://vidsrc.to/embed/tv/1396/1/1"
+   ]
+  },
+  {
+   "source": "vidsrcsbs",
+   "label": "VidSrcSbs",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 3,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://web.nxsha.app/embed/movie/27205",
+   "altUrls": [
+    "https://cinesrc.st/embed/movie/27205",
+    "https://player.videasy.net/movie/27205"
+   ]
+  },
+  {
+   "source": "vidsrcsbs",
+   "label": "VidSrcSbs",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 3,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://web.nxsha.app/embed/tv/1396/1/1?server=AwsPly-[Multi-Lang]",
+   "altUrls": [
+    "https://cinesrc.st/embed/tv/1396?s=1&e=1&color=FF1493&autoplay=true&autonext=true",
+    "https://player.videasy.net/tv/1396/1/1"
+   ]
+  },
+  {
+   "source": "moviebox",
+   "label": "MovieBox",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 1,
+   "ms": 7920,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://bcdnxw.hakunaymatata.com/tran-audio/20250609/1342d59d48fb22675d2b3dd4ed2ce8a5.mp4?sign=ba7bb288892253403a6c397706bd6729&t=1790928856",
+   "altUrls": []
+  },
+  {
+   "source": "moviebox",
+   "label": "MovieBox",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 4,
+   "ms": 2161,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://bcdnxw.hakunaymatata.com/bt/ad047603b18afe1d194d5b9adb0c21a7.mp4?sign=100fbd7ec2def62a7da7470b9201a9e2&t=1790929144",
+   "altUrls": [
+    "https://bcdnxw.hakunaymatata.com/bt/5f906e7114a60381e5753a890b5360a5.mp4?sign=1588b53831fa859fce2cab86f93cdda6&t=1790928565",
+    "https://bcdnxw.hakunaymatata.com/resource/500b601be87cc510e4eacb91e369d4a2.mp4?sign=5fb031e9390d3b46db547700723e8970&t=1790929144"
+   ]
+  },
+  {
+   "source": "vidlink2",
+   "label": "VidLink",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 3,
+   "ms": 1040,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://bcdn.hakunaymatata.com/tran-audio/20250609/1342d59d48fb22675d2b3dd4ed2ce8a5.mp4?sign=243021e9a5fcf0d3b34041287b18bee9&t=1790889775",
+   "altUrls": [
+    "https://bcdn.hakunaymatata.com/resource/a58dd00af907b9b8cc3b5c04b1a422c9.mp4?sign=f5a8a476a5dd36bc22527d989df15033&t=1790892236",
+    "https://bcdn.hakunaymatata.com/bt/63ee0f898b116dda97c96443b1fc839d.mp4?sign=3d86cb0e184a63d167152160039883b1&t=1790889938"
+   ]
+  },
+  {
+   "source": "vidlink2",
+   "label": "VidLink",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 4,
+   "ms": 398,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://bcdn.hakunaymatata.com/resource/h265/821136a95a22298e0cba9b3fad4a453e.mp4?sign=6af79cdbe452b184f2e113b44b49d6ab&t=1790888424",
+   "altUrls": [
+    "https://bcdn.hakunaymatata.com/resource/h265/922af3a734c80256cda7351b48c06265.mp4?sign=5dd54f53cc08306278935e12e3152932&t=1790891938",
+    "https://bcdn.hakunaymatata.com/resource/h265/bf2bc2a402a6ce9825052dc9a135e11b.mp4?sign=e5409ea759243b370817edf9708c118d&t=1790890099"
+   ]
+  },
+  {
+   "source": "vidfast",
+   "label": "VidFast",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 1,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vidfast.vc/movie/27205",
+   "altUrls": []
+  },
+  {
+   "source": "vidfast",
+   "label": "VidFast",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 1,
+   "ms": 1,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vidfast.vc/tv/1396/1/1",
+   "altUrls": []
+  },
+  {
+   "source": "vegamovies",
+   "label": "VegaMovies",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 1,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vegamovies.enterprises/movie/27205",
+   "altUrls": []
+  },
+  {
+   "source": "vegamovies",
+   "label": "VegaMovies",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 1,
+   "ms": 1,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vegamovies.enterprises/tv/1396/1/1",
+   "altUrls": []
+  },
+  {
+   "source": "cinefreak",
+   "label": "CineFreak",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 3,
+   "ms": 13990,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://video-downloads.googleusercontent.com/ADGPM2k6fEIUaXKf85C-7bc5DO2xZf1a-0sNibCH17XXDl7DsvfZ2Wi_M8YJhT20Vbk-TUNj8oQGpZxkKTRTpxnrbEdTwOxBPjUE0Qlz",
+   "altUrls": [
+    "https://video-downloads.googleusercontent.com/ADGPM2lch23VDO4og6HY2jXlo38aBD_to4xpfqsIau73XfpUwmKnZ9HKfUojXmppf7xxylIzt8w2WoJUqz62DHsg4IuqUOtZbTDr8a2f",
+    "https://video-downloads.googleusercontent.com/ADGPM2lrfSWIIsxXX_HvXBWC55Mzmbnayv87qetKhCE2HsfqIoQXFwOI0Xh8_uNycZckqV8O6Uy7jbl0T27EmPf44Ev0UGlXWKU5D6Yf"
+   ]
+  },
+  {
+   "source": "cinefreak",
+   "label": "CineFreak",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 3,
+   "ms": 12724,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://video-downloads.googleusercontent.com/ADGPM2kT-cSbbc74LSAePfrjJYqa5QzzGoOVg1zVkOlACxYXjWWd5O5Wai7p4IG2nzHfSXxnbScLCMgMdPzuti5PNPy07g9ilFZpHF80",
+   "altUrls": [
+    "https://video-downloads.googleusercontent.com/ADGPM2kwTWWrM6U-4NynKNUot1MWBnd-PtjA94j_bHx01Jp5jJg2tXh6q7641HlermdPgXxGbyLIE0vcV15WN0_SrE0M8oDzTcBOzPmR",
+    "https://video-downloads.googleusercontent.com/ADGPM2muL0a3fqzV9BSES3rmNkYXRL21S2uGXTO1zD5hIof-owIJp1M-nqzpIOdjUGk2d7g2aT-VLccX8ZDilOpOK7Q0BjADxoV7k19l"
+   ]
+  },
+  {
+   "source": "primeshows",
+   "label": "PrimeShows",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 3381,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "primeshows",
+   "label": "PrimeShows",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 3429,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "verhdlink",
+   "label": "VerHdLink",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 1344,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "animeflix",
+   "label": "AnimeFlix",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 1,
+   "ms": 17267,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://megaplay.buzz/stream/s-2/163517/dub",
+   "altUrls": []
+  },
+  {
+   "source": "animeflix",
+   "label": "AnimeFlix",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 1197,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "acermovies",
+   "label": "AcerMovies",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 2284,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "anikoto",
+   "label": "Anikoto",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 6,
+   "ms": 1877,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://megaplay.buzz/stream/s-2/107257/sub?s=tcdn",
+   "altUrls": [
+    "https://megaplay.buzz/stream/s-2/107257/sub",
+    "https://megaplay.buzz/videojs/stream/s-2/107257/sub"
+   ]
+  },
+  {
+   "source": "anikoto",
+   "label": "Anikoto",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 122,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "anikage",
+   "label": "AniKage",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 6,
+   "ms": 6331,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://og.bakayaro.live/m3u8/DB5BNEcPGmMcCUYvI2Q2IAwnFQ5aCBQcGyg2fDg-By8uX1UyYgN0MgxUI1kFdHAGXV5RfFIBVHRMXAIuKHM6cUAjWAACA0wDCSVxNmFjVicuSVVmZAMlNA8F",
+   "altUrls": [
+    "https://og.bakayaro.live/m3u8/DB5BNEcPGmMcCUYvI2Q2IAwnFQ5aCBQcGyg2fDg-By8uX1UyYgN0MgxUI1kFdHAGXV5RfFIBVHRMXAIuKHM6cUAjWAADBhwACnNyamo0VyR5RwU1NQIgaA5X",
+    "https://og.bakayaro.live/m3u8/DB5BNEcPGmMcCUYvI2Q2IAwnFQ5aCBQcGyg2fDg-By8uX1UyYgN0MgxUI1kFdHAGXV5RfFIBVHRMXAIuKHM6cUAjWAACA0wDCSVxNmFjVicuSVVmZAMlNA8F"
+   ]
+  },
+  {
+   "source": "anikage",
+   "label": "AniKage",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 579,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "animo",
+   "label": "Animo",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 8,
+   "ms": 6512,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Fcdn.4animo.xyz%2Fp%3Ft%3DqALziEQF7Uhkwh3U5zW8NA.FQRnMIhxV8v0CWGP2HAOc9iSaomeq-dMnqRF",
+   "altUrls": [
+    "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Fcdn.4animo.xyz%2Fp%3Ft%3DnDEze__SN2EQHpJDG6IXFg.vJ-I9XR_tq0rcejP52_ChQ3waqZ7sdG6gLIu",
+    "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Fcdn.4animo.xyz%2Fp%3Ft%3DX2gnDk_JHFF1kMSBDHfFBA.SW3U34s1DyfIYvcSpSLuqMMMypyJjNvGRGgv"
+   ]
+  },
+  {
+   "source": "animo",
+   "label": "Animo",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 230,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "2dhive",
+   "label": "2Dhive",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 2,
+   "ms": 229,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://megaplay.buzz/stream/mal/52991/1/sub",
+   "altUrls": [
+    "https://megaplay.buzz/stream/mal/52991/1/dub"
+   ]
+  },
+  {
+   "source": "2dhive",
+   "label": "2Dhive",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 372,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "anibd",
+   "label": "AniBD",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 0,
+   "ms": 1532,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "anibd",
+   "label": "AniBD",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 1364,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "anidoor",
+   "label": "AniDoor",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 4,
+   "ms": 601,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://megaplay.buzz/stream/ani/154587/1/sub",
+   "altUrls": [
+    "https://megaplay.buzz/stream/ani/154587/1/dub",
+    "https://megaplay.buzz/stream/mal/52991/1/sub"
+   ]
+  },
+  {
+   "source": "anidoor",
+   "label": "AniDoor",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 733,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "animegg",
+   "label": "AnimeGG",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 8,
+   "ms": 18367,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://www.animegg.org/play/447569/video.mp4?for=101790929327349",
+   "altUrls": [
+    "https://www.animegg.org/play/447566/video.mp4?for=101790929327351",
+    "https://www.animegg.org/play/447563/video.mp4?for=101790929327351"
+   ]
+  },
+  {
+   "source": "animegg",
+   "label": "AnimeGG",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 3352,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "streamxtv",
+   "label": "StreamXTV",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 4,
+   "ms": 21003,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vidsrc-embed.ru/embed/movie/27205?autoplay=0",
+   "altUrls": [
+    "https://www.vidking.net/embed/movie/27205?autoPlay=false",
+    "https://player.vidzee.wtf/embed/movie/27205"
+   ]
+  },
+  {
+   "source": "streamxtv",
+   "label": "StreamXTV",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 4,
+   "ms": 26495,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vidsrc-embed.ru/embed/tv/1396-1-1?autoplay=0&autonext=0",
+   "altUrls": [
+    "https://www.vidking.net/embed/tv/1396/1/1?autoPlay=false&nextEpisode=false",
+    "https://player.vidzee.wtf/embed/tv/1396?season=1&episode=1"
+   ]
+  },
+  {
+   "source": "pantyflix",
+   "label": "Pantyflix",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 7,
+   "ms": 28051,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://video-downloads.googleusercontent.com/ADGPM2lRmuTLMjA7jX89in8Z_7zuisIJtaoWHJG_iqd9MoMXH22gukTyluVdwYVhzNuuTgPl-p5kX7TSWelpWS8ti8AK-7DhaBvxuJA8",
+   "altUrls": [
+    "https://video-downloads.googleusercontent.com/ADGPM2lPTJh1yxCPnkt3_J65uidhwEHLA51QJLwfm8Mruf8_bgH7qnOnAxk1HIUQPIZcDq4QGYlIFNvwY9rGueV1T4lB2uJInCC5xmDW",
+    "https://video-downloads.googleusercontent.com/ADGPM2ld0-kCBNIAfC9DY6Zpi1O7-aRE3k8-cgWafHGmok4KJ5IJPrd0YhQNRATg3vtYloN_eRXj55i2Gn_HSjwHou9b2JFDLoAMkD44"
+   ]
+  },
+  {
+   "source": "pantyflix",
+   "label": "Pantyflix",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 6,
+   "ms": 23708,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://agra.nebula.to/8b2f95acba5d2620b904555a84a73724d7172eee.mp4?md5=Dmu_jBr_Xqwa0-KcGxOvzA&expires=1790943506&fn=8b2f95acba5d2620b904555a84a73724d",
+   "altUrls": [
+    "https://video-downloads.googleusercontent.com/ADGPM2kDeen93mLa_LTz-t2e78NAIU8nRrOjN7UScNIXJIALucU_ujc7xbcKXHmzRLQbAUj91dD2GGTsybN5dt_N5nysbEiyvOJiSF_v",
+    "https://video-downloads.googleusercontent.com/ADGPM2n1clcNLtYH7Bp6M0PVJ8JX3jv4fuH4zVW4o68g_HHVcE26bvInIqTIU3JYXPZQ9J3XuLRbHreA9rWwiKI_4ICahWLz2slVNQFX"
+   ]
+  },
+  {
+   "source": "hianime",
+   "label": "HiAnime",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 2,
+   "ms": 8298,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://hls.dramahot.top/v/scxqicy/55ejtphmn9/e38a115ezb/dnfinmtr3wdbax/master.m3u8",
+   "altUrls": [
+    "https://hls.dramahot.top/v/scxqicy/55ejtphmn9/e38a115ezb/owo1cmqlz6vs35/master.m3u8"
+   ]
+  },
+  {
+   "source": "hianime",
+   "label": "HiAnime",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 700,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "cineby",
+   "label": "Cineby",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "cineby",
+   "label": "Cineby",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "peckle",
+   "label": "2Peckle",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 9,
+   "ms": 25817,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://usa7-as11.shegu.net/vip/p1/org_movie/4/4/9/4059/movie.4059.2010.original.555244.20190831020231.mp4?KEY1=Z-WlHLA9GmoXqbEPvZuIWg&KEY2=1790943765",
+   "altUrls": [
+    "https://hls.shegu.net/20602.m3u8?sign=31156c35f06c272f5e257ddbb455035768a9975dF02&t=1790943765&client=febbox&KEY7=febbox_video_quality_list_v4&KEY8=17",
+    "https://hls.shegu.net/20602.m3u8?sign=f6327b1c33439310c51f93bb3a386facf9d93f27F02&t=1790943765&client=febbox&KEY7=febbox_video_quality_list_v4&KEY8=17"
+   ]
+  },
+  {
+   "source": "peckle",
+   "label": "2Peckle",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 9,
+   "ms": 11696,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://usa7-as13.shegu.net/vip/p4/2025/1/12/2/6782b335224a39.02275898.mkv?KEY1=Omloooof_cB772E1GuvDMw&KEY2=1790943777&KEY3=1710330&KEY4=world&KEY5=Br",
+   "altUrls": [
+    "https://hls.shegu.net/13470581.m3u8?sign=10b3656a9685e02d3a455b2e19e3b21812c888d8F01&t=1790943777&client=febbox&KEY7=febbox_video_quality_list_v4&KEY8",
+    "https://hls.shegu.net/13470581.m3u8?sign=1bb42cb881fca567370c1c5c87d0723828edccaeF01&t=1790943777&client=febbox&KEY7=febbox_video_quality_list_v4&KEY8"
+   ]
+  },
+  {
+   "source": "playimdb",
+   "label": "PlayIMDb",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 3,
+   "ms": 408,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://onlinevisibilitysystem.site/qHjc679HE/pl/H4sIAAAAAAAAAwXBXXeCIBgA4L_Eh5bu0hPUaL4LEVHuFNxm4o5rNstfv.ehiEYfLUm6qE37pO.SJEXItw6lbu93XfJi1bKqMT5KZ",
+   "altUrls": [
+    "https://onlinevisibilitysystem.site/qHjc679HE/pl/H4sIAAAAAAAAAw3N25KCIAAA0F_ioju5j42yZUEjCCRvEZoJWGOXNb9.9_zAAUmL7RfKEghdukq75OQQ6rou69CXXdnuuy3md3sso",
+    "https://onlinevisibilitysystem.site/qHjc679HE/pl/H4sIAAAAAAAAAw3OW3KCMBQA0C0RtAj9KxLQVqLkdTF_hEARCWQcOlBW354VnDDYhU3jo0PbGK897INW.z7SYauDINzr6F2gjxeTJ"
+   ]
+  },
+  {
+   "source": "playimdb",
+   "label": "PlayIMDb",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 3,
+   "ms": 365,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://quietmidnightgardeningideas.site/J5aAmhrzk/pl/H4sIAAAAAAAAAw3O226CMBgA4FcqBZzdnYxDJaOJpf0LvaOHBCmoW0QiT799T_AlxPnII4wjP0SJQTZNHTmm1h_jg__A.FMK",
+   "altUrls": [
+    "https://quietmidnightgardeningideas.site/J5aAmhrzk/pl/H4sIAAAAAAAAAw3PwXKCMBRA0V8ixMDQJQXEatLmAS82OyB2IgF0plQhX1_nbs_mhnG4ownrTRsxFtFLZ8iuj1tGo5iRzvy8",
+    "https://quietmidnightgardeningideas.site/J5aAmhrzk/pl/H4sIAAAAAAAAAw3PW46CMBQA0C1BeSjzSbSCjhhKe6_w1_ZiCAWd6CgNq585OzhxpoONvaXWZFvbk2XbPra92aRplOnQ9l8N"
+   ]
+  },
+  {
+   "source": "animekai",
+   "label": "AnimeKai",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 2,
+   "ms": 7989,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://hls.dramahot.top/v/scxqicy/55ejtphmn9/e38a115ezb/dnfinmtr3wdbax/master.m3u8",
+   "altUrls": [
+    "https://hls.dramahot.top/v/scxqicy/55ejtphmn9/e38a115ezb/owo1cmqlz6vs35/master.m3u8"
+   ]
+  },
+  {
+   "source": "animekai",
+   "label": "AnimeKai",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 2382,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "movieblast",
+   "label": "MovieBlast",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 4,
+   "ms": 120,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://move26.mbaccess.site/Inception%20%282010%29-Multi-1080P?verify=1790929379-ex4FCees%2Bdbqyx8eOhu1nmAYn71%2F9aOYqJQi6p6R65o%3D",
+   "altUrls": [
+    "https://move26.mbaccess.site/Inception%20%282010%29-Multi-720P?verify=1790929379-EwTSb9PrRy8l6I4zidABLYPMPCTFBLCU%2FFVUOdixZDI%3D",
+    "https://move26.mbaccess.site/Inception%20%282010%29-Multi-720P-HEVC?verify=1790929379-9mH%2F0Z3fNthifIShL4BJZ9dYpz3JfBJlRd7Y4bz8fsw%3D"
+   ]
+  },
+  {
+   "source": "movieblast",
+   "label": "MovieBlast",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 165,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "zxcstream",
+   "label": "ZXCStream",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 3243,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "zxcstream",
+   "label": "ZXCStream",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 427,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "videasy",
+   "label": "VidEasy",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "videasy",
+   "label": "VidEasy",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "anikototv",
+   "label": "AnikotoTV",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 1,
+   "ms": 807,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://fetch.nexabloom.top/anime/44119006254708ef096f25a96700dfb1/98345dd250f1043a41f4ee111c071011/master.m3u8",
+   "altUrls": []
+  },
+  {
+   "source": "uhdmovies",
+   "label": "UHDMovies",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 4,
+   "ms": 6320,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://video-downloads.googleusercontent.com/ADGPM2k4SdMf6U-F5deLTkOQCrlcopHzVnoXq0DNELo1Ve5a5lUMvkCJDSjABNh2bsRNBAlMtyAWIyD4TFqwLemkY1fq6B_w7hWpmru7",
+   "altUrls": [
+    "https://video-downloads.googleusercontent.com/ADGPM2mMOSUkZaHJM5L0MVQYFYYU0xADEEvTr_0EvD3U7Go5AWm_Tq5YCQJEcM0G-Seqx0Z2U8nyLDjmRDWOqo2OjY60wxLgUz3cngI8",
+    "https://video-downloads.googleusercontent.com/ADGPM2k09-odsgaZGuflSpsLSclmv-qUB8FbMoCAuR0dxhSA0Cs87PFNPZ-oVe7HJNRsx_TrrZEh9bdGgjQTMA_RgYBHFC2VEgjGi1tT"
+   ]
+  },
+  {
+   "source": "itachi",
+   "label": "Itachi",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 14,
+   "ms": 1306,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://proxy.vidhawk.buzz/hls.m3u8?t=boJtpwW0YuojxQzAyP1LDxp1ynX5XPDAt36WcSUH_CQ9G4pqVuRHiODXOTBIMD5pC4PqRVaAyhUnoiDfRlVlxSp9OuFc4ENL_-x9N47HBvIb9Dxp",
+   "altUrls": [
+    "https://proxy.vidhawk.buzz/hls.m3u8?t=jH8ORxRjbXzOm9WOfdHmPuumqSK89B1LWi6eq3jJIh54hJhSSJMcMQnLzJcb5NjOxEE1orJrpEfqVvlGHLyAgKgtXgny7GtJwjH8r6MiCOtHdX7t",
+    "https://proxy.vidhawk.buzz/hls.m3u8?t=o0pHm7AZjrFlCoYhXMumU8oqs1lqDwWcVYwJCUHiX6XMwaLw8vDbTB_x5DJOWJk6kc4_WBc52FhVpKyJaWa5wEOfdxdHUaN_2SVBWuzSuVfG5xho"
+   ]
+  },
+  {
+   "source": "itachi",
+   "label": "Itachi",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 9,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "animesdigital",
+   "label": "AnimesDigital",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 2,
+   "ms": 6273,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://cdn-sv01.maximaimg.online/stream/s/sousou-no-frieren-dublado/01.mp4/index.m3u8",
+   "altUrls": [
+    "https://cdn-sv01.maximaimg.online/stream/s/sousou-no-frieren/01.mp4/index.m3u8"
+   ]
+  },
+  {
+   "source": "hindmovie",
+   "label": "HindMovie",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 3,
+   "ms": 7044,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://gdshine.gpfourteen336joshmoviescom.workers.dev/d/sgovQZL2y3D_DPUeqTBhrZtXD4ipA2bfbYS3ah-P8OAIGQ30ILC9hwpFgYyHKnrV4AmGkq3SSDoTK3nv3IRsEGDoTjglk",
+   "altUrls": [
+    "https://gdshine.bollygdone9joshdramain.workers.dev/d/6U4ylPFIhrUxA_dJ0gIo8_0JOQy1M-lGYRw_KYaBmGVBe5XZoYg83MQr2FSIZ8omanS3SwmjGZHjeNW7v2GlgN_zGb_PhgAQn",
+    "https://gdshine.bollygdone9joshdramain.workers.dev/d/fytQwPqroj-prXzxwKAuThU2azEO4XfBPcEwCT8Mmg82_snonHXBAU3tb7B3u6ZBX9uat_4KRQOG9QU_mVx389VRLgqYejbiB"
+   ]
+  },
+  {
+   "source": "hindmovie",
+   "label": "HindMovie",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 3,
+   "ms": 6085,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://gdshine.gpfifteen344joshmoviescom.workers.dev/d/iLhCi_FvvPWr3WU8cm9x_1sPNArh2mg6JmkKG-rr_g0a3nkZHA02_bRfP8jVatg6O48XuMa7i4Lv7b-zO7spV7va29ZUSP",
+   "altUrls": [
+    "https://gdshine.bollygpone4joshmoviescom.workers.dev/d/ghfFt8Zg7sxPX7y1phTzG9FOIrFAmFnUEs2r9hTvWm7m1v4vkXDtNmZXEsajpwXSiWkteKsVzbUe9OtteTpDY7GAK9K-utl",
+    "https://gdshine.gpfifteen345joshmoviescom.workers.dev/d/UXy8hcnlikAwasikkDs7PBa615o8bAmQwpJ7UrnSZbGue_4CCbmb6AgPzA_yadc9kpEYRGlt8AeKoHXXVjXxs8ifDyrDad"
+   ]
+  },
+  {
+   "source": "imdbplay",
+   "label": "IMDBPlay",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 3,
+   "ms": 2486,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Fperegrinepalaver.space%2Fpl%2FH4sIAAAAAAAAAw3OyW6DMBRA0V.yMUOolA0tdiHglGdshh2OkRBTSI",
+   "altUrls": [
+    "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Fperegrinepalaver.space%2Fpl%2FH4sIAAAAAAAAAw3DUW6DIAAA0CuBqI1L.jGn2NpKqwIW_lDoiFjnNr",
+    "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Fperegrinepalaver.space%2Fpl%2FH4sIAAAAAAAAAwXB2XKDIBQA0F9SXCZ0Ji8mQsrEGzdAeSNgxygubZ"
+   ]
+  },
+  {
+   "source": "imdbplay",
+   "label": "IMDBPlay",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 3,
+   "ms": 19533,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Fantilogarithm-atlas.site%2Fpl%2FH4sIAAAAAAAAAw3H0U6DMBQA0F9qBwxisgdZVxgZVS7tHfQNbBWh",
+   "altUrls": [
+    "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Fantilogarithm-atlas.site%2Fpl%2FH4sIAAAAAAAAAw3My3KDIABA0V9CQBM7kw1jsToV4wOM7MBHrKix",
+    "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Fantilogarithm-atlas.site%2Fpl%2FH4sIAAAAAAAAAwXBYXOCIBgA4L8kqDV31xdO0bqTkl6g.Iaix8SM"
+   ]
+  },
+  {
+   "source": "hindmoviez",
+   "label": "HindMoviez",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 4,
+   "ms": 11790,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://abc.favegraddeufru-1750.workers.dev/?file=MTwGNyAoOCAxPDMjATkDRjMzJVgKIgE3FCEzASQEMh47Iw0KCy4kEDgBJAAoWRkZMwEHAQhUBDAPVzsEOwMJXTA6LjoKISdQJj4a",
+   "altUrls": [
+    "https://share.mauvevoumaja-7549.workers.dev/?file=MTwGNyAoOCAxPDMjATkDRjMzJVgKIgE3FCEzASQEMh47Iw0KCy4kEDgBJAAoWRkZMwEHAQhUBDAPVzsEOwMJXTA6LjoKISdQJj4a",
+    "https://dhg.sessauholoippo-5775.workers.dev/?file=MTwGNyAoOCAxPDMjATkDRjMzJVgKIgE3FCEzASQEMh47Iw0KCy4kEDgBJAAoWRkZMwEHAQhUBDAPVzsEOwMJXTA6LjoKISdQJj4a"
+   ]
+  },
+  {
+   "source": "hindmoviez",
+   "label": "HindMoviez",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 30001,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "desiflix",
+   "label": "DesiFlix",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 3,
+   "ms": 286,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://fyvio104-a332a3536326.herokuapp.com/dl/lLuGQMdHL8b8VtlqoRigPmr5wDpUzMWujvLodahv82n08Kx63Ityeoh3SEVSDBypRGUW5aFjfBbYRe/Inception_2010_1080p_10b",
+   "altUrls": [
+    "https://fyvio104-a332a3536326.herokuapp.com/dl/lLuGQMdHL8b8VtlqoRigPmr5wDpUzMWujvLodahv82n08Kx63DBUlDgE8hfcQgqAkOWnHg3FZzebJU/Inception_2010_BluRay_Du",
+    "https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyIHD9XjeIIh2CZtmZCjUP8PL3eDA0nSnuSmuZwkosun2sW5UR9/Inception_2010_BluRay"
+   ]
+  },
+  {
+   "source": "desiflix",
+   "label": "DesiFlix",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 3,
+   "ms": 146,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5vaz9FYmsgxbMbYMQkOwifwWBMgaRwLgaIAWMhhnfHhUtfNjt/Breaking%20Bad%20S01E0",
+   "altUrls": [
+    "https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5vaz9FYmsgxbMbYMQkYT85g5yEkAM1cBzrdIuxllee9BwGoVx/Breaking%20Bad%20S01E0",
+    "https://fyvio104-a332a3536326.herokuapp.com/dl/lLuGQMdHL8b8VtlqoRigPmr5wDpUzMWujvLodahv82n0bCEmEd50u8oa0DUqxcHUC67C1CkHD4xqJb/Breaking%20Bad%20S01%20E"
+   ]
+  },
+  {
+   "source": "reanime",
+   "label": "ReAnime",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 4,
+   "ms": 6607,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://ignatiusphoenix-5zrn.onrender.com/reanime-proxy/playlist.m3u8?url=https%3A%2F%2Ffetch8.flixcloud.cc%2F_v7%2F60aa496b-cea9-45a8-a4f4-8395990c0d",
+   "altUrls": [
+    "https://ignatiusphoenix-5zrn.onrender.com/reanime-proxy/playlist.m3u8?url=https%3A%2F%2Ffetch8.flixcloud.cc%2F_v7%2F60aa496b-cea9-45a8-a4f4-8395990c0d",
+    "https://ignatiusphoenix-5zrn.onrender.com/reanime-proxy/playlist.m3u8?url=https%3A%2F%2Ffetch8.flixcloud.cc%2F_v7%2F60aa496b-cea9-45a8-a4f4-8395990c0d"
+   ]
+  },
+  {
+   "source": "reanime",
+   "label": "ReAnime",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 805,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "persianstremio",
+   "label": "PersianStremio",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 1511,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "persianstremio",
+   "label": "PersianStremio",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 1381,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "animesuge",
+   "label": "AnimeSuge",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 2,
+   "ms": 1814,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://fetch.nexabloom.top/anime/bb6d2babd7797d94d8f4a8600bc9b44e/b7d51fb7e838ee9b60dcdb34b953bc07/master.m3u8",
+   "altUrls": [
+    "https://fetch.nexabloom.top/anime/bb6d2babd7797d94d8f4a8600bc9b44e/b6ae2e4493d9f272eaef8ca4291d5d73/master.m3u8"
+   ]
+  },
+  {
+   "source": "animesuge",
+   "label": "AnimeSuge",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 470,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "anichan",
+   "label": "AniChan",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 0,
+   "ms": 6722,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "anichan",
+   "label": "AniChan",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 501,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "animotvslash",
+   "label": "AniMoTVSlash",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 2,
+   "ms": 8746,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://fetch.nexabloom.top/anime/bb6d2babd7797d94d8f4a8600bc9b44e/b7d51fb7e838ee9b60dcdb34b953bc07/master.m3u8",
+   "altUrls": [
+    "https://fetch.nexabloom.top/anime/bb6d2babd7797d94d8f4a8600bc9b44e/b6ae2e4493d9f272eaef8ca4291d5d73/master.m3u8"
+   ]
+  },
+  {
+   "source": "animotvslash",
+   "label": "AniMoTVSlash",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 724,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "fourkhdhubone",
+   "label": "4KHDHub.one",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 6,
+   "ms": 1397,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://hubcloud.ist/drive/cdce53ddaelbqjj",
+   "altUrls": [
+    "https://hubcloud.ist/drive/1mykwhyywvgvs31",
+    "https://hubcloud.ist/drive/dyfekakqivsmziy"
+   ]
+  },
+  {
+   "source": "fourkhdhubone",
+   "label": "4KHDHub.one",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 4,
+   "ms": 2501,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://hubcloud.ist/drive/am1gx5mtaimddj1",
+   "altUrls": [
+    "https://hubcloud.ist/drive/ahphryx7erdr1x0",
+    "https://hubcloud.ist/drive/lc1k3d1sixkmuak"
+   ]
+  },
+  {
+   "source": "bollyflix",
+   "label": "BollyFlix",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 5,
+   "ms": 7409,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://video-downloads.googleusercontent.com/ADGPM2kmL2-q7JmGs3ZwrvZE4FOv2dDpDE7I2v2GeBDtdXMzQZpvj_LuYWrNO4kRcu4PTz14_U77Ig_PLcDWiXOupae0st1gPYfmjRNR",
+   "altUrls": [
+    "https://video-downloads.googleusercontent.com/ADGPM2ljtImOy62YX6-aDg5yNnYAEUz2IYYF4-YuGIGF18dbJGjKh7pqojMhkjUU-XHrg_0JVKrtFoxzXi2UgndxX73P4i80Wai-5nBq",
+    "https://video-downloads.googleusercontent.com/ADGPM2laOxUoJOqAHGHT-1kTWTu-wY1annvV2e1xTn1VDNmL7f-XVFRiPTPOqAFg6cO3gGGOl6dDIbbjF6SzQLhg91EVl6t2cblhD4O6"
+   ]
+  },
+  {
+   "source": "bollyflix",
+   "label": "BollyFlix",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 5,
+   "ms": 5883,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://video-downloads.googleusercontent.com/ADGPM2kbcta5Pu4tGn4L_3W3irqfOiYsg35SP6fWZZak6fyN8Gg4Luq96Ai3AF45ccF-MdhJTWe8FjSUzDG4_MQBDvglNYDkM2RTkSRI",
+   "altUrls": [
+    "https://video-downloads.googleusercontent.com/ADGPM2lxIhCWj1-M4Y8wK0Ce-Z__UnAdeMCz6viyIf2ReHvQoSM4mKMMiV3c8QtsQH5ZTm-5lTnhg1GU6g_TzTaYRdMqpQadOuN6L7qA",
+    "https://video-downloads.googleusercontent.com/ADGPM2mWZiPHKd1WFTwpYeQu0VIiVDReWX356WV0Cw6eB8_S1im5Xqd0A10lG3n--PlcV-R15NtrhfiHiVe1L2KKO8jjfeATYNW_JDSG"
+   ]
+  },
+  {
+   "source": "rivestream",
+   "label": "RiveStream",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 9,
+   "ms": 17683,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://img1.hlnom.com/hls_mps/210544560/720/index_363.m3u8?auth_key=6yMHEvWo1vmSy%2F%2Fo9VXHozehRN6cKMddgbOZ8xXPQkk%3D&expire=1790940212404",
+   "altUrls": [
+    "https://img1.hlnom.com/hls_mps/a67403cd9ac643c54c90244dba9ccede/720/index_363.m3u8?auth_key=lySlDul0GpoNJbmvBU6T9N9un9VUGg3UhRVLjGmQHOU%3D&expire=1790",
+    "https://img1.hlnom.com/hls/2ab614e3fd237e215ca7a9eb4f645f78/720/index_363.m3u8?auth_key=cYlSqTsxd8MOo4cCRI4x5vFHuURX%2BjKVj43nGK7CFNI%3D&expire=179094"
+   ]
+  },
+  {
+   "source": "rivestream",
+   "label": "RiveStream",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 8,
+   "ms": 14888,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://img1.hlnom.com/hls_mps/57ba6bd962339881cd96be7ca2b42efec15f8b8e/720/index_363.m3u8?auth_key=UwZFL6VhbW7Em1K%2FDgSLw%2BWHsP%2B8tSLyK9lZXUeRjYM%",
+   "altUrls": [
+    "https://img1.hlnom.com/hls_mps/57ba6bd962339881cd96be7ca2b42efec15f8b8e/720/index_363.m3u8?auth_key=MFYy2X8gV%2FoGyQwOitBMcX6nS%2BihQecRf91oW6Wsq8o%3D",
+    "https://cdn1.ngcorp.dad/e/Fh9IbkdQQlxTRlY/index-v1-a1.m3u8"
+   ]
+  },
+  {
+   "source": "cinejoyaio",
+   "label": "CineJoy",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 3,
+   "ms": 809,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://nebula.bright67.online/hls/1daa855b-5c23-436b-92a3-d9d273dd13d6/master.m3u8",
+   "altUrls": [
+    "https://lit.cheaptruckrepairs.cc/playlist/PXDm-yFnQdxWAmmXj6JIew.m3u8",
+    "https://cheaptruckrepairs.cc/content?v=Dt_aPpTocSSInwyPS3D-L-BZ6MeYNKzAHNjer2INcePGJrVaGfV-kgVAMEORcz55-TB9i6ueEXT1jGHWGT_KeawJXOhGYCpHnYPnrfKq5fF0aC3"
+   ]
+  },
+  {
+   "source": "cinejoyaio",
+   "label": "CineJoy",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 3,
+   "ms": 5012,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://nebula.bright67.online/hls/f0ed3994-cba6-4d56-872f-bb968d1ef78f/master.m3u8",
+   "altUrls": [
+    "https://lit.cheaptruckrepairs.cc/playlist/hL-_c7szdSawZaF-y5RYhA.m3u8",
+    "https://cheaptruckrepairs.cc/content?v=aKEtL2v4ELhSC4ysBac-VOamZyJYn16Mahuw8qZJYA4z1-P7DaBBmHthjsx-_Xp25imTM2fOgwHn4-2BGR4osArbEVKEHYAltYnsWveWb1Y8ELx"
+   ]
+  },
+  {
+   "source": "cinebyrocks",
+   "label": "CinebyRocks",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 3,
+   "ms": 1823,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://scraper.vidbolt.xyz/proxy/m3u8/aHR0cHM6Ly9vbmxpbmV2aXNpYmlsaXR5c3lzdGVtLnNpdGUvcUhqYzY3OUhFL3BsL0g0c0lBQUFBQUFBQUF3WEIzWGFDSUFBQTRGY0NOTXJkeld",
+   "altUrls": [
+    "https://scraper.vidbolt.xyz/proxy/m3u8/aHR0cHM6Ly9vbmxpbmV2aXNpYmlsaXR5c3lzdGVtLnNpdGUvcUhqYzY3OUhFL3BsL0g0c0lBQUFBQUFBQUF3M08zVzZESUJnQTBGY1MwRGJ1Ymw",
+    "https://scraper.vidbolt.xyz/proxy/m3u8/aHR0cHM6Ly9vbmxpbmV2aXNpYmlsaXR5c3lzdGVtLnNpdGUvcUhqYzY3OUhFL3BsL0g0c0lBQUFBQUFBQUF3WEIyMjZESUFBQTBGOUNrRmIzTmx"
+   ]
+  },
+  {
+   "source": "cinebyrocks",
+   "label": "CinebyRocks",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 3,
+   "ms": 3014,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://scraper.vidbolt.xyz/proxy/m3u8/aHR0cHM6Ly9xdWlldG1pZG5pZ2h0Z2FyZGVuaW5naWRlYXMuc2l0ZS9KNWFBbWhyemsvcGwvSDRzSUFBQUFBQUFBQXczTDBYcUNJQmdBMEZkQ2x",
+   "altUrls": [
+    "https://scraper.vidbolt.xyz/proxy/m3u8/aHR0cHM6Ly9xdWlldG1pZG5pZ2h0Z2FyZGVuaW5naWRlYXMuc2l0ZS9KNWFBbWhyemsvcGwvSDRzSUFBQUFBQUFBQXczTDBYYUNJQUFBMEY4Q1J",
+    "https://scraper.vidbolt.xyz/proxy/m3u8/aHR0cHM6Ly9xdWlldG1pZG5pZ2h0Z2FyZGVuaW5naWRlYXMuc2l0ZS9KNWFBbWhyemsvcGwvSDRzSUFBQUFBQUFBQXczTlFYS0RJQlFBMEN1Snh"
+   ]
+  },
+  {
+   "source": "framextv",
+   "label": "FrameX",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 21304,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "framextv",
+   "label": "FrameX",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 20812,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "nikastream",
+   "label": "NikaStream",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 0,
+   "ms": 35002,
+   "timedOut": true,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "nikastream",
+   "label": "NikaStream",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 5193,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "hdhub4uv2",
+   "label": "HDHub4u",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 6,
+   "ms": 2291,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://m5qqjwpatpzb.acek-cdn.com/hls2/01/03193/q01l0qwza8gd_,l,n,.urlset/master.m3u8?t=W6rav1A6PZPzoQbWFZjLwOo82jZS_ydZmr0Du-NK9k8&s=1790929482&e=129",
+   "altUrls": [
+    "https://hblinks.lol/archives/80704",
+    "https://hblinks.lol/archives/80703"
+   ]
+  },
+  {
+   "source": "hdhub4uv2",
+   "label": "HDHub4u",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 21,
+   "ms": 2001,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://hblinks.lol/archives/67250",
+   "altUrls": [
+    "https://hblinks.lol/archives/67245",
+    "https://hblinks.lol/archives/66354"
+   ]
+  },
+  {
+   "source": "moviesdrivev2",
+   "label": "MoviesDrive",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 4,
+   "ms": 27502,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://video-downloads.googleusercontent.com/ADGPM2lr_7vc9GTq-20KV4ihK5l6Aga_NPqSvSipr-E3MdSqmB_3vBNPerl1YeS6KcRlntgUmGpzz20g2ONMhB_4tF8SPanxSltDy3lt",
+   "altUrls": [
+    "https://video-downloads.googleusercontent.com/ADGPM2kXGzrm8KmYIoFLWKe1gCLZZWT1ylfhuja-A2xIhFiuQm7vem23RboBur7vMPURQ4yW7MrGdfceS7coGeAXhE_xC04AFgHMYvxz",
+    "https://video-downloads.googleusercontent.com/ADGPM2l7n5-liMbIIvtwifXj4s-xkY4it2vZmWOoErAHpUB0b8siTlAIicBogsGcSBqNICO-BtAGN-uNYSpZTK7pBbdB_rGKTz-qv1Hd"
+   ]
+  },
+  {
+   "source": "moviesdrivev2",
+   "label": "MoviesDrive",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 3,
+   "ms": 2604,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://video-downloads.googleusercontent.com/ADGPM2nOR6y3V-NhC7nfCIV0k2PkdSVMjkBsh67yPvJYAMuzKYWDzlWv9SLta_v7R43Gn4lWash8cLmbLiqMZFCLCkUZlf9BNa9tL-4C",
+   "altUrls": [
+    "https://video-downloads.googleusercontent.com/ADGPM2mFDrBjMQC5P0i7bgkfr4LqARGXYLUGzC_jTEajsLBMz4W4v9ZB6Ug-5gN2_sffhzkeyGZPlBJbDF-lFQhH3KDEZyfd5VvDjW3x",
+    "https://video-downloads.googleusercontent.com/ADGPM2mrRMByBCMwiTFoBJ6eX5_Ev3g1CJGD9j0nOB73lHw43WM001tZWTafg1jnaAsHXuMb4yY40Up2nVhbOpZqsFNBj1TE-mNZzPb7"
+   ]
+  },
+  {
+   "source": "stellar",
+   "label": "Stellar",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 34690,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "stellar",
+   "label": "Stellar",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 34708,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "movieshuntv2",
+   "label": "MoviesHunt",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 5,
+   "ms": 6028,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://pixeldrain.dev/api/file/AfTp464t?download",
+   "altUrls": [
+    "https://pixeldrain.dev/api/file/vnvpqDkS?download",
+    "https://pixeldrain.dev/api/file/yZPAF4To?download"
+   ]
+  },
+  {
+   "source": "movieshuntv2",
+   "label": "MoviesHunt",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 35097,
+   "timedOut": true,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "vidzee",
+   "label": "VidZee",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 2,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://player.vidzee.wtf/v2/embed/movie/27205?sr=3",
+   "altUrls": [
+    "https://player.vidzee.wtf/v2/embed/movie/27205?sr=5"
+   ]
+  },
+  {
+   "source": "vidzee",
+   "label": "VidZee",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 2,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://player.vidzee.wtf/v2/embed/tv/1396/1/1?sr=3",
+   "altUrls": [
+    "https://player.vidzee.wtf/v2/embed/tv/1396/1/1?sr=5"
+   ]
+  },
+  {
+   "source": "vixsrc",
+   "label": "VixSrc",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 1,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vixsrc.to/api/playlist/27205?token=",
+   "altUrls": []
+  },
+  {
+   "source": "vixsrc",
+   "label": "VixSrc",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 1,
+   "ms": 1,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://vixsrc.to/api/playlist/1396/1/1?token=",
+   "altUrls": []
+  },
+  {
+   "source": "vegamovies2",
+   "label": "VegaMovies Direct",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 2,
+   "ms": 3996,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://video-downloads.googleusercontent.com/ADGPM2ltOqNTzlSX5PrADOW4o5BkTV3NDooSQNXbHg2tRM6fhzvgTcz173SqR1OPZ2LTy3GF_dws5pNCp4B6u_HYWxAKiFJp8T2HbCdd",
+   "altUrls": [
+    "https://video-downloads.googleusercontent.com/ADGPM2lq4TG9fVIKy7wAGRWQd8MQmN0Yg8UHvxvab-nhZjt0otAZO6T6oVcfNFsjR_7HilZfPJXqR2RLeO2HDgy-PMuUagct4ipLmh0z"
+   ]
+  },
+  {
+   "source": "vegamovies2",
+   "label": "VegaMovies Direct",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 3,
+   "ms": 7002,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://video-downloads.googleusercontent.com/ADGPM2khuUOEv0XRAj8dZJpAbu7W5wZKx7i8k39yqS5ZNmaoq2lLHdgB6iCF41a_-SD9yAjFgEY7pElhdzQB4bnzI2Cl37fYiSLKQMK7",
+   "altUrls": [
+    "https://video-downloads.googleusercontent.com/ADGPM2kTQmF2-9jcOm9PcUe26tIKdpr3_FnInebuhjlhKCHBp_xa73QcOS41PvW2EB18fxgkangHUPBFKgGIFi80vlyR97uGxLaAvowv",
+    "https://video-downloads.googleusercontent.com/ADGPM2ke7Mdfwnnp5CfnwjzAKrOE7UbkhDUEPIDl-UPDg3taTmXafVl2YLsaFedjiVAf1JpQqCJURz3MkhXyOr6euRdtqDq_5CDdaH8a"
+   ]
+  },
+  {
+   "source": "cinehdplus",
+   "label": "CineHDPlus",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 1,
+   "ms": 7035,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://unlimplay.com/f/embed/tv/tt0903747/1/1",
+   "altUrls": []
+  },
+  {
+   "source": "allwish",
+   "label": "AllWish",
+   "tag": "anime",
+   "type": "series",
+   "id": "tt22248376:1:1",
+   "count": 2,
+   "ms": 13182,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://megaplay.buzz/stream/s-1/SUIzaHFJcDJZMWlqaVgxdnRKeFJuQT09?skI=false&autoPlay=false",
+   "altUrls": [
+    "https://megaplay.buzz/stream/s-1/TGNjOVo4dG91SEh4dHV6QzgyU3dqdz09?skI=false&autoPlay=false"
+   ]
+  },
+  {
+   "source": "allwish",
+   "label": "AllWish",
+   "tag": "movie(anime-capable)",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 335,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "atlantic",
+   "label": "Atlantic",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 2,
+   "ms": 8059,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Ftotallyacdn.org%2Fcdn-m3u8%3Fpayload%3DsUGhANcEG4prZuqa.F_FF7D5ebBAamGmC1e6TC0mfnTHK",
+   "altUrls": [
+    "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Fstream.hls.lol%2Fhelios%2Fmaster.m3u8%3Fq%3DeyJ2IjpbeyJxIjoiMTA4MHAiLCJ1IjoiaHR0cHM6"
+   ]
+  },
+  {
+   "source": "atlantic",
+   "label": "Atlantic",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 2,
+   "ms": 3700,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Ftotallyacdn.org%2Fcdn-m3u8%3Fpayload%3DueFldmpL3YGOdITI.PXddXnNalFsw6EBDPA_XP_4nQjw0",
+   "altUrls": [
+    "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Fstream.hls.lol%2Fhelios%2Fmaster.m3u8%3Fq%3DeyJ2IjpbeyJxIjoiMTA4MHAiLCJ1IjoiaHR0cHM6"
+   ]
+  },
+  {
+   "source": "movielinkbd",
+   "label": "MovieLinkBD",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 3633,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "movielinkbd",
+   "label": "MovieLinkBD",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 1487,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "videasyto",
+   "label": "Videasy.to",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 14766,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "videasyto",
+   "label": "Videasy.to",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 0,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "castle",
+   "label": "Castle",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 3,
+   "ms": 1815,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://img1.klnwm.com/hls_mps/210544560/720/index_364.m3u8?auth_key=5LIj8GBn1xJZmMA1D%2BJP9bNGB5mX6QomPlVElAx8t5M%3D&expire=1790940341236",
+   "altUrls": [
+    "https://img1.klnwm.com/hls/2ab614e3fd237e215ca7a9eb4f645f78/720/index_364.m3u8?auth_key=OScpUwXcLNcZp1%2B1gP6kxji2pbDcPfTc6bQO1dAJCos%3D&expire=179094",
+    "https://img1.hlnom.com/hls_mps/a67403cd9ac643c54c90244dba9ccede/720/index_363.m3u8?auth_key=rA1L2eK4il7KKmpFF54Z5UZwUbm414R23b%2BfZJ1WHCc%3D&expire=17"
+   ]
+  },
+  {
+   "source": "castle",
+   "label": "Castle",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 1,
+   "ms": 2324,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://img1.hlnom.com/hls_mps/57ba6bd962339881cd96be7ca2b42efec15f8b8e/720/index_363.m3u8?auth_key=z78QhOpAAhIpQdcmTMDDROI%2BKhuVuTU52Z7YEzwL2Xk%3D&e",
+   "altUrls": []
+  },
+  {
+   "source": "devideosrc",
+   "label": "DeVideoSRC",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 4,
+   "ms": 728,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://doodstream.com/e/cq78dfufb1bq",
+   "altUrls": [
+    "https://dr0pstream.com/e/wrw6cy7skm4f",
+    "https://mxdrop.to/e/8lj3xk07a6614rj"
+   ]
+  },
+  {
+   "source": "devideosrc",
+   "label": "DeVideoSRC",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 1,
+   "ms": 386,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": "https://dr0pstream.com/e/y8xshz47y2mg",
+   "altUrls": []
+  },
+  {
+   "source": "anisnatch",
+   "label": "AniSnatch",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 1824,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "anisnatch",
+   "label": "AniSnatch",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 808,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "nxsha",
+   "label": "NxSHA",
+   "tag": "movie",
+   "type": "movie",
+   "id": "tt1375666",
+   "count": 0,
+   "ms": 37800,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  },
+  {
+   "source": "nxsha",
+   "label": "NxSHA",
+   "tag": "series",
+   "type": "series",
+   "id": "tt0903747:1:1",
+   "count": 0,
+   "ms": 32210,
+   "timedOut": false,
+   "error": null,
+   "firstUrl": null,
+   "altUrls": []
+  }
+ ],
+ "playback": {
+  "4khdhub": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 19287,
+   "ms": 741
+  },
+  "cinewave": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 12789,
+   "ms": 57
+  },
+  "watchseries": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 1368,
+   "ms": 269
+  },
+  "necro": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 54112,
+   "ms": 796
+  },
+  "vidsrcsbs": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 5647,
+   "ms": 66
+  },
+  "moviebox": {
+   "verdict": "HTTP_429",
+   "status": 429,
+   "ct": "text/html",
+   "bytes": 587,
+   "ms": 172
+  },
+  "vidlink2": {
+   "verdict": "HTTP_428",
+   "status": 428,
+   "ct": "text/html",
+   "bytes": 14,
+   "ms": 246
+  },
+  "vidfast": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=utf-8",
+   "bytes": 169153,
+   "ms": 443
+  },
+  "vegamovies": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 5638,
+   "ms": 176
+  },
+  "cinefreak": {
+   "verdict": "HTTP_400",
+   "status": 400,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 0,
+   "ms": 276
+  },
+  "primeshows": {
+   "skipped": "no-cards"
+  },
+  "verhdlink": {
+   "skipped": "no-cards"
+  },
+  "animeflix": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 3545,
+   "ms": 248
+  },
+  "acermovies": {
+   "skipped": "no-cards"
+  },
+  "anikoto": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 3545,
+   "ms": 248
+  },
+  "anikage": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/plain; charset=utf-8",
+   "bytes": 17,
+   "ms": 701
+  },
+  "animo": {
+   "verdict": "HTTP_400",
+   "status": 400,
+   "ct": "text/html; charset=utf-8",
+   "bytes": 19,
+   "ms": 1044
+  },
+  "2dhive": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 3545,
+   "ms": 248
+  },
+  "anibd": {
+   "skipped": "no-cards"
+  },
+  "anidoor": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 3545,
+   "ms": 240
+  },
+  "animegg": {
+   "verdict": "HTTP_500",
+   "status": 500,
+   "ct": "application/json; charset=utf-8",
+   "bytes": 42,
+   "ms": 1304
+  },
+  "streamxtv": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 54127,
+   "ms": 1007
+  },
+  "pantyflix": {
+   "verdict": "HTTP_400",
+   "status": 400,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 0,
+   "ms": 435
+  },
+  "hianime": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html",
+   "bytes": 548,
+   "ms": 820
+  },
+  "cineby": {
+   "skipped": "no-cards"
+  },
+  "peckle": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html",
+   "bytes": 548,
+   "ms": 771
+  },
+  "playimdb": {
+   "verdict": "HTTP_404",
+   "status": 404,
+   "ct": "text/html",
+   "bytes": 555,
+   "ms": 455
+  },
+  "animekai": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html",
+   "bytes": 548,
+   "ms": 256
+  },
+  "movieblast": {
+   "verdict": "FETCH_ERR",
+   "error": "fetch failed",
+   "ms": 68
+  },
+  "zxcstream": {
+   "skipped": "no-cards"
+  },
+  "videasy": {
+   "skipped": "no-cards"
+  },
+  "anikototv": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 4548,
+   "ms": 75
+  },
+  "uhdmovies": {
+   "verdict": "HTTP_400",
+   "status": 400,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 0,
+   "ms": 429
+  },
+  "itachi": {
+   "verdict": "HTTP_401",
+   "status": 401,
+   "ct": "text/plain;charset=UTF-8",
+   "bytes": 12,
+   "ms": 44
+  },
+  "animesdigital": {
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl",
+   "bytes": 17455,
+   "ms": 805,
+   "rolledTo": 0
+  },
+  "hindmovie": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=utf-8",
+   "bytes": 2346,
+   "ms": 87
+  },
+  "imdbplay": {
+   "verdict": "HTTP_404",
+   "status": 404,
+   "ct": "text/html; charset=utf-8",
+   "bytes": 19,
+   "ms": 2159
+  },
+  "hindmoviez": {
+   "verdict": "HTTP_401",
+   "status": 401,
+   "ct": "text/plain;charset=UTF-8",
+   "bytes": 16,
+   "ms": 60
+  },
+  "desiflix": {
+   "verdict": "PLAY_OK matroska",
+   "status": 206,
+   "ct": "video/x-matroska",
+   "bytes": 3001,
+   "ms": 1087,
+   "rolledTo": 0
+  },
+  "reanime": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "application/octet-stream",
+   "bytes": 5609,
+   "ms": 621
+  },
+  "persianstremio": {
+   "skipped": "no-cards"
+  },
+  "animesuge": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 4547,
+   "ms": 73
+  },
+  "anichan": {
+   "skipped": "no-cards"
+  },
+  "animotvslash": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 4547,
+   "ms": 8
+  },
+  "fourkhdhubone": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 19287,
+   "ms": 48
+  },
+  "bollyflix": {
+   "verdict": "HTTP_400",
+   "status": 400,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 0,
+   "ms": 413
+  },
+  "rivestream": {
+   "verdict": "PLAY_OK hls",
+   "status": 206,
+   "ct": "application/vnd.apple.mpegurl",
+   "bytes": 3001,
+   "ms": 100,
+   "rolledTo": 0
+  },
+  "cinejoyaio": {
+   "verdict": "PLAY_OK hls",
+   "status": 206,
+   "ct": "image/jpeg",
+   "bytes": 200,
+   "ms": 42,
+   "rolledTo": 0
+  },
+  "cinebyrocks": {
+   "verdict": "HTTP_404",
+   "status": 404,
+   "ct": "text/html; charset=utf-8",
+   "bytes": 31,
+   "ms": 14494
+  },
+  "framextv": {
+   "skipped": "no-cards"
+  },
+  "nikastream": {
+   "skipped": "no-cards"
+  },
+  "hdhub4uv2": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=utf-8",
+   "bytes": 146,
+   "ms": 940
+  },
+  "moviesdrivev2": {
+   "verdict": "HTTP_400",
+   "status": 400,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 0,
+   "ms": 290
+  },
+  "stellar": {
+   "skipped": "no-cards"
+  },
+  "movieshuntv2": {
+   "verdict": "PLAY_OK matroska",
+   "status": 206,
+   "ct": "video/matroska",
+   "bytes": 3001,
+   "ms": 1051,
+   "rolledTo": 0
+  },
+  "vidzee": {
+   "verdict": "HTTP_404",
+   "status": 404,
+   "ct": "text/html; charset=utf-8",
+   "bytes": 2270,
+   "ms": 418
+  },
+  "vixsrc": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 4544,
+   "ms": 38
+  },
+  "vegamovies2": {
+   "verdict": "HTTP_400",
+   "status": 400,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 0,
+   "ms": 52
+  },
+  "cinehdplus": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=utf-8",
+   "bytes": 7507,
+   "ms": 289
+  },
+  "allwish": {
+   "verdict": "HTML_BLOCK",
+   "status": 200,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 3545,
+   "ms": 239
+  },
+  "atlantic": {
+   "verdict": "HTTP_429",
+   "status": 429,
+   "ct": "text/html; charset=utf-8",
+   "bytes": 19,
+   "ms": 1539
+  },
+  "movielinkbd": {
+   "skipped": "no-cards"
+  },
+  "videasyto": {
+   "skipped": "no-cards"
+  },
+  "castle": {
+   "verdict": "PLAY_OK hls",
+   "status": 206,
+   "ct": "application/vnd.apple.mpegurl",
+   "bytes": 3001,
+   "ms": 111,
+   "rolledTo": 0
+  },
+  "devideosrc": {
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 5743,
+   "ms": 406
+  },
+  "anisnatch": {
+   "skipped": "no-cards"
+  },
+  "nxsha": {
+   "skipped": "no-cards"
+  }
+ },
+ "summary": {
+  "delivering": [
+   "4khdhub",
+   "cinewave",
+   "watchseries",
+   "necro",
+   "vidsrcsbs",
+   "moviebox",
+   "vidlink2",
+   "vidfast",
+   "vegamovies",
+   "cinefreak",
+   "animeflix",
+   "anikoto",
+   "anikage",
+   "animo",
+   "2dhive",
+   "anidoor",
+   "animegg",
+   "streamxtv",
+   "pantyflix",
+   "hianime",
+   "peckle",
+   "playimdb",
+   "animekai",
+   "movieblast",
+   "anikototv",
+   "uhdmovies",
+   "itachi",
+   "animesdigital",
+   "hindmovie",
+   "imdbplay",
+   "hindmoviez",
+   "desiflix",
+   "reanime",
+   "animesuge",
+   "animotvslash",
+   "fourkhdhubone",
+   "bollyflix",
+   "rivestream",
+   "cinejoyaio",
+   "cinebyrocks",
+   "hdhub4uv2",
+   "moviesdrivev2",
+   "movieshuntv2",
+   "vidzee",
+   "vixsrc",
+   "vegamovies2",
+   "cinehdplus",
+   "allwish",
+   "atlantic",
+   "castle",
+   "devideosrc"
+  ],
+  "zero": [
+   "primeshows",
+   "verhdlink",
+   "acermovies",
+   "anibd",
+   "cineby",
+   "zxcstream",
+   "videasy",
+   "persianstremio",
+   "anichan",
+   "framextv",
+   "stellar",
+   "movielinkbd",
+   "videasyto",
+   "anisnatch",
+   "nxsha"
+  ],
+  "erroring": [
+   "nikastream"
+  ],
+  "playOk": 6,
+  "playBad": [
+   "4khdhub",
+   "cinewave",
+   "watchseries",
+   "necro",
+   "vidsrcsbs",
+   "moviebox",
+   "vidlink2",
+   "vidfast",
+   "vegamovies",
+   "cinefreak",
+   "animeflix",
+   "anikoto",
+   "anikage",
+   "animo",
+   "2dhive",
+   "anidoor",
+   "animegg",
+   "streamxtv",
+   "pantyflix",
+   "hianime",
+   "peckle",
+   "playimdb",
+   "animekai",
+   "movieblast",
+   "anikototv",
+   "uhdmovies",
+   "itachi",
+   "hindmovie",
+   "imdbplay",
+   "hindmoviez",
+   "reanime",
+   "animesuge",
+   "animotvslash",
+   "fourkhdhubone",
+   "bollyflix",
+   "cinebyrocks",
+   "hdhub4uv2",
+   "moviesdrivev2",
+   "vidzee",
+   "vixsrc",
+   "vegamovies2",
+   "cinehdplus",
+   "allwish",
+   "atlantic",
+   "devideosrc"
+  ]
+ }
+}

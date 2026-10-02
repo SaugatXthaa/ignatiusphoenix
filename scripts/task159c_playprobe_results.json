@@ -1,0 +1,535 @@
+{
+ "at": "2026-10-02T08:51:07.687Z",
+ "playable": 28,
+ "total": 39,
+ "results": {
+  "4khdhub": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Breaking Bad S1E1",
+    "Frieren S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK matroska",
+   "status": 206,
+   "ct": "video/x-matroska",
+   "bytes": 3001,
+   "ms": 1289,
+   "triedIndex": 0
+  },
+  "anikage": {
+   "titles": [
+    "Frieren S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 513,
+   "ms": 1118,
+   "triedIndex": 0
+  },
+  "anikototv": {
+   "titles": [
+    "Frieren S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 3,
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 4548,
+   "ms": 70
+  },
+  "animeflix": {
+   "titles": [
+    "Frieren S1E1"
+   ],
+   "candidates": 2,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 1036,
+   "ms": 1693,
+   "triedIndex": 0
+  },
+  "animegg": {
+   "titles": [
+    "Frieren S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK mp4",
+   "status": 206,
+   "ct": "video/mp4",
+   "bytes": 3001,
+   "ms": 1482,
+   "triedIndex": 0
+  },
+  "animekai": {
+   "titles": [
+    "Frieren S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 793,
+   "ms": 2510,
+   "triedIndex": 0
+  },
+  "animesdigital": {
+   "titles": [
+    "Frieren S1E1"
+   ],
+   "candidates": 2,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 41005,
+   "ms": 2814,
+   "triedIndex": 0
+  },
+  "animesuge": {
+   "titles": [
+    "AoT S1E1"
+   ],
+   "candidates": 2,
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 4548,
+   "ms": 86
+  },
+  "animo": {
+   "titles": [
+    "Frieren S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 1467,
+   "ms": 263,
+   "triedIndex": 0
+  },
+  "animotvslash": {
+   "titles": [
+    "Frieren S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 4548,
+   "ms": 12
+  },
+  "anisnatch": {
+   "titles": [
+    "Frieren S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 1898,
+   "ms": 328,
+   "triedIndex": 0
+  },
+  "atlantic": {
+   "titles": [
+    "Dune 2",
+    "AoT S1E1",
+    "Inception",
+    "Breaking Bad S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 1585,
+   "ms": 661,
+   "triedIndex": 0
+  },
+  "bollyflix": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Breaking Bad S1E1",
+    "Frieren S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "TIMEOUT",
+   "error": "The operation was aborted due to timeout",
+   "ms": 30002
+  },
+  "castle": {
+   "titles": [
+    "Inception",
+    "Breaking Bad S1E1",
+    "Dune 2",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 206,
+   "ct": "application/vnd.apple.mpegurl",
+   "bytes": 3001,
+   "ms": 100,
+   "triedIndex": 0
+  },
+  "cinebyrocks": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Breaking Bad S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 4362,
+   "ms": 807,
+   "triedIndex": 3
+  },
+  "cinefreak": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Breaking Bad S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK matroska",
+   "status": 200,
+   "ct": "video/mkv",
+   "bytes": 497687326,
+   "ms": 20408,
+   "triedIndex": 2
+  },
+  "cinejoyaio": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Frieren S1E1",
+    "AoT S1E1",
+    "Breaking Bad S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 1977,
+   "ms": 545,
+   "triedIndex": 0
+  },
+  "cinewave": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Breaking Bad S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK matroska",
+   "status": 206,
+   "ct": "video/matroska",
+   "bytes": 3001,
+   "ms": 750,
+   "triedIndex": 0
+  },
+  "desiflix": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Breaking Bad S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK matroska",
+   "status": 206,
+   "ct": "video/x-matroska",
+   "bytes": 3001,
+   "ms": 911,
+   "triedIndex": 0
+  },
+  "fourkhdhubone": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Breaking Bad S1E1",
+    "Frieren S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK matroska",
+   "status": 206,
+   "ct": "video/x-matroska",
+   "bytes": 3001,
+   "ms": 5659,
+   "triedIndex": 1
+  },
+  "hdhub4uv2": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 3155,
+   "ms": 3446,
+   "triedIndex": 0
+  },
+  "hianime": {
+   "titles": [
+    "Frieren S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 793,
+   "ms": 794,
+   "triedIndex": 0
+  },
+  "hindmovie": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Breaking Bad S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK matroska",
+   "status": 206,
+   "ct": "video/x-matroska",
+   "bytes": 3001,
+   "ms": 878,
+   "triedIndex": 0
+  },
+  "hindmoviez": {
+   "titles": [
+    "Inception",
+    "Frieren S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "HTTP_401",
+   "status": 401,
+   "ct": "text/plain;charset=UTF-8",
+   "bytes": 16,
+   "ms": 114
+  },
+  "imdbplay": {
+   "titles": [
+    "Inception",
+    "Frieren S1E1",
+    "Dune 2",
+    "Breaking Bad S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 2742,
+   "ms": 440,
+   "triedIndex": 0
+  },
+  "moviebox": {
+   "titles": [
+    "Inception",
+    "Breaking Bad S1E1",
+    "Frieren S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "HTTP_426",
+   "status": 426,
+   "ct": "text/html; charset=utf-8",
+   "bytes": 19,
+   "ms": 756
+  },
+  "moviesdrivev2": {
+   "titles": [
+    "Inception",
+    "Breaking Bad S1E1",
+    "Frieren S1E1",
+    "Dune 2"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK matroska",
+   "status": 200,
+   "ct": "video/mkv",
+   "bytes": 570170870,
+   "ms": 26872,
+   "triedIndex": 3
+  },
+  "movieshuntv2": {
+   "titles": [
+    "Inception",
+    "Breaking Bad S1E1",
+    "Frieren S1E1",
+    "Dune 2",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK matroska",
+   "status": 206,
+   "ct": "video/matroska",
+   "bytes": 3001,
+   "ms": 744,
+   "triedIndex": 0
+  },
+  "nikastream": {
+   "titles": [
+    "AoT S1E1"
+   ],
+   "candidates": 2,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 667,
+   "ms": 805,
+   "triedIndex": 0
+  },
+  "nxsha": {
+   "titles": [
+    "Inception",
+    "Dune 2"
+   ],
+   "candidates": 4,
+   "verdict": "TIMEOUT",
+   "error": "The operation was aborted due to timeout",
+   "ms": 30002
+  },
+  "pantyflix": {
+   "titles": [
+    "Inception",
+    "Breaking Bad S1E1",
+    "Dune 2"
+   ],
+   "candidates": 4,
+   "verdict": "TIMEOUT",
+   "error": "The operation was aborted due to timeout",
+   "ms": 30001
+  },
+  "peckle": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Breaking Bad S1E1",
+    "Frieren S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 206,
+   "ct": "application/vnd.apple.mpegurl",
+   "bytes": 1011,
+   "ms": 419,
+   "triedIndex": 0
+  },
+  "playimdb": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Frieren S1E1",
+    "AoT S1E1",
+    "Breaking Bad S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 2424,
+   "ms": 1046,
+   "triedIndex": 0
+  },
+  "reanime": {
+   "titles": [
+    "Frieren S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl",
+   "bytes": 997,
+   "ms": 1018,
+   "triedIndex": 0
+  },
+  "stellar": {
+   "titles": [
+    "Inception",
+    "Frieren S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK hls",
+   "status": 200,
+   "ct": "application/vnd.apple.mpegurl; charset=u",
+   "bytes": 385829,
+   "ms": 1678,
+   "triedIndex": 0
+  },
+  "uhdmovies": {
+   "titles": [
+    "Inception"
+   ],
+   "candidates": 4,
+   "verdict": "TIMEOUT",
+   "error": "The operation was aborted due to timeout",
+   "ms": 30011
+  },
+  "vegamovies2": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Breaking Bad S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "PLAY_OK matroska",
+   "status": 200,
+   "ct": "video/mkv",
+   "bytes": 497185263,
+   "ms": 19769,
+   "triedIndex": 1
+  },
+  "vidlink2": {
+   "titles": [
+    "Inception",
+    "Frieren S1E1",
+    "AoT S1E1",
+    "Dune 2",
+    "Breaking Bad S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "HTTP_429",
+   "status": 429,
+   "ct": "text/html; charset=utf-8",
+   "bytes": 19,
+   "ms": 1113
+  },
+  "vixsrc": {
+   "titles": [
+    "Inception",
+    "Dune 2",
+    "Breaking Bad S1E1",
+    "Frieren S1E1",
+    "AoT S1E1"
+   ],
+   "candidates": 4,
+   "verdict": "HTTP_403",
+   "status": 403,
+   "ct": "text/html; charset=UTF-8",
+   "bytes": 4544,
+   "ms": 59
+  }
+ }
+}
