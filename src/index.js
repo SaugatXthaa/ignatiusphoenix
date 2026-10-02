@@ -2981,6 +2981,200 @@ app.get('/debug/rawfetch', async (req, res) => {
   }
 });
 
+// Task 156 (TEMPORARY diagnostic): StellarRip playback-verification probe from
+// THIS server's egress. Background: stellar.rip works in the user's browser
+// (residential IP) but /api/playback-init answers 503 "Playback verification
+// unavailable" to the sandbox datacenter vantage (Task 155, re-confirmed by
+// task155k_quickprobe). Native undici fetch is CF-challenged on prod (see
+// /debug/rawfetch), so this probe shells out to curl (short UA — the only
+// transport that passes CF on stellar.rip; curl IS in the prod image, see
+// Dockerfile). Self-contained: no global.fetch surgery, no provider import —
+// decision evidence only. Auth chain mirrors src/nuvio/stellarrip.cjs exactly:
+//   embed GET (cookies) → request-token POST → playback-init POST (+PoW solve)
+//   → dead-sources → 2× encrypt → stream-encrypted GET → master playlist probe.
+app.get('/debug/stellarrip-probe', async (req, res) => {
+  if (globalThis.__stellarRipProbeInFlight) {
+    return res.status(429).json({ error: 'probe already in flight' });
+  }
+  globalThis.__stellarRipProbeInFlight = true;
+  const t0 = Date.now();
+  const out = { startedAt: new Date().toISOString(), steps: {} };
+  const UA_SHORT = 'Mozilla/5.0';
+  const STELLAR_RIP = 'https://stellar.rip';
+  const MEDIA_ID = String(req.query.mediaId || '27205');
+  const MEDIA_TYPE = String(req.query.type || 'movie');
+  const TV_SLUG = String(req.query.slug || '');
+  const watchPath = MEDIA_TYPE === 'tv'
+    ? `/watch/embed/tv/${MEDIA_ID}-${TV_SLUG.replace(':', '-')}`
+    : `/watch/embed/movie/${MEDIA_ID}`;
+  const embedPath = `/en${watchPath}`;
+
+  // curl transport — returns {status, headers:[[k,v]], body:Buffer}
+  function curlOnce(url, { method = 'GET', headers = {}, body = null, timeout = 15000 } = {}) {
+    const args = ['-sS', '--compressed', '-D', '-', '-o', '-', '-X', method,
+      '--max-time', String(Math.ceil(timeout / 1000)), '-A', UA_SHORT, url];
+    for (const [k, v] of Object.entries(headers)) {
+      if (k.toLowerCase() === 'user-agent') continue;
+      args.push('-H', `${k}: ${v}`);
+    }
+    if (body) args.push('--data-binary', body);
+    const buf = createRequire(import.meta.url)('child_process').execFileSync('curl', args, {
+      encoding: 'buffer', maxBuffer: 16 * 1024 * 1024, timeout: timeout + 5000,
+    });
+    const sep = buf.indexOf('\r\n\r\n');
+    const headText = buf.subarray(0, sep < 0 ? 0 : sep).toString('utf8');
+    const bodyBuf = buf.subarray(sep < 0 ? 0 : sep + 4);
+    const lines = headText.split('\r\n');
+    const status = parseInt(lines[0]?.split(' ')[1], 10) || 0;
+    const headersArr = [];
+    for (const line of lines.slice(1)) {
+      const i = line.indexOf(':');
+      if (i > 0) headersArr.push([line.slice(0, i).trim().toLowerCase(), line.slice(i + 1).trim()]);
+    }
+    return { status, headers: headersArr, body: bodyBuf };
+  }
+  const getSet = (r, name) => r.headers.filter(([k]) => k === name).map(([, v]) => v);
+  const jarFrom = (r) => getSet(r, 'set-cookie').map(c => c.split(';')[0]).filter(Boolean).join('; ');
+
+  try {
+    // Step 1: embed page — headers/cookies only (curl -o discards nothing here;
+    // body is small enough and we just ignore it).
+    const emb = curlOnce(STELLAR_RIP + embedPath, { timeout: 15000 });
+    const cookieJar = jarFrom(emb);
+    out.steps.embed = { status: emb.status, ms: Date.now() - t0, cookie: Boolean(cookieJar), isChallenge: emb.body.subarray(0, 600).toString('latin1').toLowerCase().includes('just a moment') };
+
+    // Step 2: request-token
+    const tk = curlOnce(STELLAR_RIP + '/api/request-token', {
+      method: 'POST', timeout: 15000,
+      headers: { 'Content-Type': 'application/json', 'Origin': STELLAR_RIP, 'Referer': STELLAR_RIP + embedPath, ...(cookieJar && { Cookie: cookieJar }) },
+      body: JSON.stringify({ path: watchPath, embedPlayback: true }),
+    });
+    const mergedJar = [cookieJar, ...getSet(tk, 'set-cookie').map(c => c.split(';')[0])].filter(Boolean).join('; ');
+    let requestToken = null;
+    try { requestToken = JSON.parse(tk.body.toString('utf8'))?.token || null; } catch { }
+    out.steps.requestToken = { status: tk.status, ms: Date.now() - t0, tokenPresent: Boolean(requestToken), bodyHead: tk.body.subarray(0, 160).toString('utf8') };
+
+    if (!requestToken) {
+      out.verdict = 'REQUEST_TOKEN_FAILED';
+      out.totalMs = Date.now() - t0;
+      return res.json(out);
+    }
+
+    // Step 3: playback-init (+PoW)
+    const initBody = JSON.stringify({ mediaId: MEDIA_TYPE === 'tv' ? MEDIA_ID : Number(MEDIA_ID), mediaType: MEDIA_TYPE, tv_slug: TV_SLUG, requestToken });
+    const init = curlOnce(STELLAR_RIP + '/api/playback-init', {
+      method: 'POST', timeout: 15000,
+      headers: { 'Content-Type': 'application/json', 'Origin': STELLAR_RIP, 'Referer': STELLAR_RIP + embedPath, ...(mergedJar && { Cookie: mergedJar }) },
+      body: initBody,
+    });
+    let initData = null;
+    try { initData = JSON.parse(init.body.toString('utf8')); } catch { }
+    out.steps.playbackInit = { status: init.status, ms: Date.now() - t0, requiresPow: Boolean(initData?.requiresPow), bodyHead: init.body.subarray(0, 200).toString('utf8') };
+
+    if (init.status !== 200 || !initData) {
+      out.verdict = 'PLAYBACK_INIT_REFUSED';
+      out.totalMs = Date.now() - t0;
+      return res.json(out);
+    }
+
+    let streamToken = initData?.token || null;
+    if (!streamToken && initData?.requiresPow && initData?.pow) {
+      const { challengeId, challenge, difficulty } = initData.pow;
+      const p0 = Date.now();
+      const nonce = solvePowLocal(challenge, difficulty);
+      const solve = curlOnce(STELLAR_RIP + '/api/playback-init', {
+        method: 'POST', timeout: 15000,
+        headers: { 'Content-Type': 'application/json', 'Origin': STELLAR_RIP, 'Referer': STELLAR_RIP + embedPath, ...(mergedJar && { Cookie: mergedJar }) },
+        body: JSON.stringify({ mediaId: MEDIA_TYPE === 'tv' ? MEDIA_ID : Number(MEDIA_ID), mediaType: MEDIA_TYPE, tv_slug: TV_SLUG, requestToken, pow: { challengeId, nonce: String(nonce) } }),
+      });
+      let solveData = null;
+      try { solveData = JSON.parse(solve.body.toString('utf8')); } catch { }
+      streamToken = solveData?.token || null;
+      out.steps.powSolve = { difficulty, solveMs: Date.now() - p0, httpStatus: solve.status, tokenPresent: Boolean(streamToken), bodyHead: solve.body.subarray(0, 200).toString('utf8') };
+    }
+
+    if (!streamToken) {
+      out.verdict = 'NO_STREAM_TOKEN';
+      out.totalMs = Date.now() - t0;
+      return res.json(out);
+    }
+
+    // Step 4: dead-sources
+    const ds = curlOnce(`${STELLAR_RIP}/api/dead-sources?mediaId=${encodeURIComponent(MEDIA_ID)}&mediaType=${MEDIA_TYPE}&tv_slug=${encodeURIComponent(TV_SLUG)}`, {
+      timeout: 10000, headers: { Referer: STELLAR_RIP + embedPath, ...(mergedJar && { Cookie: mergedJar }) },
+    });
+    let dead = [];
+    try { dead = JSON.parse(ds.body.toString('utf8'))?.deadSources || []; } catch { }
+    out.steps.deadSources = { status: ds.status, list: dead };
+
+    // Step 5: encrypt ×2 servers (s0 Sirius, s2 Rigel) + stream-encrypted GET
+    out.steps.servers = {};
+    const tryServers = ['s0', 's2'];
+    for (const srv of tryServers) {
+      if (dead.includes(srv)) { out.steps.servers[srv] = 'dead-source'; continue; }
+      const enc = curlOnce(STELLAR_RIP + '/api/encrypt', {
+        method: 'POST', timeout: 12000,
+        headers: { 'Content-Type': 'application/json', 'Origin': STELLAR_RIP, 'Referer': STELLAR_RIP + embedPath, ...(mergedJar && { Cookie: mergedJar }) },
+        body: JSON.stringify({ data: { mediaId: MEDIA_TYPE === 'tv' ? MEDIA_ID : Number(MEDIA_ID), mediaType: MEDIA_TYPE, tv_slug: TV_SLUG, source: srv }, endpoint: 'stream-encrypted', requestToken }),
+      });
+      let encData = null;
+      try { encData = JSON.parse(enc.body.toString('utf8')); } catch { }
+      if (enc.status === 429) { out.steps.servers[srv] = { encrypt: 429, retryAfter: getSet(enc, 'retry-after')[0] || null }; continue; }
+      if (!enc.ok || !encData?.url) { out.steps.servers[srv] = { encrypt: enc.status, bodyHead: enc.body.subarray(0, 120).toString('utf8') }; continue; }
+      const opaque = encData.url + (encData.url.includes('?') ? '&' : '?') + 'requestToken=' + encodeURIComponent(requestToken) + '&token=' + encodeURIComponent(streamToken);
+      const st = curlOnce(STELLAR_RIP + opaque, { timeout: 12000, headers: { Referer: STELLAR_RIP + embedPath } });
+      let stData = null;
+      try { stData = JSON.parse(st.body.toString('utf8')); } catch { }
+      const streamUrl = stData?.data?.stream_url || null;
+      if (!streamUrl || streamUrl.includes('playback-unavailable')) {
+        out.steps.servers[srv] = { encrypt: enc.status, streamGet: st.status, streamUrl: streamUrl ? 'playback-unavailable' : null };
+        continue;
+      }
+      // Step 6: master playlist probe (native fetch; stream_url is a CDN host)
+      let master = null;
+      try {
+        const mr = await fetch(streamUrl, {
+          headers: { 'User-Agent': UA_SHORT, Referer: STELLAR_RIP + embedPath, Origin: STELLAR_RIP },
+          signal: AbortSignal.timeout(10000),
+        });
+        const headText = mr.body ? await mr.text().then(t => t.slice(0, 400)).catch(() => '') : '';
+        master = { status: mr.status, ct: mr.headers.get('content-type') || undefined, extm3u: headText.startsWith('#EXTM3U'), head: headText.slice(0, 120) };
+        try { await mr.body?.cancel(); } catch { }
+      } catch (e) { master = { error: e?.message || String(e) }; }
+      out.steps.servers[srv] = { encrypt: enc.status, streamGet: st.status, streamUrlHost: (() => { try { return new URL(streamUrl).host; } catch { return '?'; } })(), master };
+    }
+
+    const anyMaster = Object.values(out.steps.servers).some(s => s && typeof s === 'object' && s.master && s.master.extm3u);
+    out.verdict = anyMaster ? 'WORKS_FROM_PROD' : 'AUTH_OK_NO_STREAMS';
+    out.totalMs = Date.now() - t0;
+    return res.json(out);
+  } catch (e) {
+    out.error = e?.message || String(e);
+    out.verdict = 'PROBE_ERROR';
+    out.totalMs = Date.now() - t0;
+    return res.json(out);
+  } finally {
+    globalThis.__stellarRipProbeInFlight = false;
+  }
+});
+
+// PoW solver for the probe above (SHA-256 N-leading-zero-bits; mirrors
+// src/nuvio/stellarrip.cjs solveBitPoW).
+function solvePowLocal(challenge, difficultyBits) {
+  const crypto = createRequire(import.meta.url)('crypto');
+  const byteCount = Math.floor(difficultyBits / 8);
+  const extraBits = difficultyBits % 8;
+  const extraMask = extraBits ? (0xFF << (8 - extraBits)) & 0xFF : 0;
+  for (let nonce = 0; nonce < 100000000; nonce++) {
+    const hash = crypto.createHash('sha256').update(challenge + nonce).digest();
+    let ok = true;
+    for (let i = 0; i < byteCount; i++) { if (hash[i] !== 0) { ok = false; break; } }
+    if (ok && extraMask && (hash[byteCount] & extraMask) !== 0) ok = false;
+    if (ok) return nonce;
+  }
+  throw new Error('PoW timed out');
+}
+
 
 // ============== LANDING PAGE ==============
 app.get('/', (req, res) => {
