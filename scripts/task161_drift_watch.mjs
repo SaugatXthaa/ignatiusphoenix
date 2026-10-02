@@ -47,12 +47,21 @@ const PROBE_TIMEOUT = 95_000;
 const MOVIE_ID = 'tt1375666'; // Inception
 const ANIME_ID = 'tt22248376:1:1'; // Frieren S1E1
 
-// role: 'drift' = part of the four-source recovery gate; 'info' = telemetry only
+// Task 161b PROPER CHECK (2026-10-02, user screenshot evidence) reclassified:
+//  - framextv: NOT down — direct API 18/20 HTTP 200 (4K sources), addon
+//    103/71/68 cards on Inception/DK/BB. Single-cycle zeros here are
+//    throttle-window artifacts of the shared streamxtv sweep → info row.
+//  - verhdlink: site alive (SPA click-gate) — Task 162 token→embed-links fix
+//    shipped; now a revival-health info row.
+//  - movielinkbd: SEARCH recovered (we3rmb rotation, 200+rows) but content
+//    pages CF 'Just a moment' challenged family-wide → stays in the gate
+//    with a dedicated SEARCH_OK_CONTENT_CF_GATED verdict.
+// role: 'drift' = part of the recovery gate; 'info' = telemetry only
 const WATCHLIST = [
   { source: 'anichan', role: 'drift', type: 'series', id: ANIME_ID },
-  { source: 'framextv', role: 'drift', type: 'movie', id: MOVIE_ID },
-  { source: 'verhdlink', role: 'drift', type: 'movie', id: MOVIE_ID },
   { source: 'movielinkbd', role: 'drift', type: 'movie', id: MOVIE_ID },
+  { source: 'framextv', role: 'info', type: 'movie', id: MOVIE_ID },
+  { source: 'verhdlink', role: 'info', type: 'movie', id: MOVIE_ID },
   { source: 'animesdigital', role: 'info', type: 'series', id: ANIME_ID },
   { source: 'zxcstream', role: 'info', type: 'movie', id: MOVIE_ID },
   { source: 'primeshows', role: 'info', type: 'movie', id: MOVIE_ID },
@@ -122,7 +131,13 @@ async function probeMlbDirect(cand) {
       });
       entry.status = res.status;
       const loc = res.headers.get('location');
-      if (loc) entry.redirect = loc;
+      if (loc) {
+        entry.redirect = loc;
+        // follow one hop: the family 302s /search to the CURRENT subdomain,
+        // which answers 200 with real rows (Task 161b evidence) — capture it
+        const f = await fetchDirect(loc, { redirect: 'follow', timeout: 15000, readBody: true });
+        entry.landed = { status: f.status, rows: f.text ? MLB_RESULT_RE.test(f.text) : null };
+      }
       if (res.status === 200) entry.rows = MLB_RESULT_RE.test(await res.text());
     }
   } catch (e) {
@@ -135,9 +150,15 @@ async function probeMlbDirect(cand) {
 function verdictFor(entry, probe) {
   if (entry.source === 'movielinkbd') {
     if (typeof probe.count === 'number' && probe.count > 0) return 'RECOVERED_END_TO_END';
-    if ((probe.direct || []).some((d) => d.status === 200 && d.rows === true)) return 'SEARCH_RECOVERED_ADDON_PENDING';
+    const searchOk = (probe.direct || []).some((d) =>
+      (d.status === 200 && d.rows === true) || (d.landed && d.landed.status === 200 && d.landed.rows === true));
+    if (searchOk && probe.contentChallenge) return 'SEARCH_OK_CONTENT_CF_GATED';
+    if (searchOk) return 'SEARCH_RECOVERED_ADDON_PENDING';
     return 'STILL_DOWN';
   }
+  // verhdlink down-cache: the source short-circuits 10min after one failed
+  // page fetch — an instant zero (<1.5s) is a CACHE ARTIFACT, not fresh truth
+  if (entry.source === 'verhdlink' && probe.count === 0 && probe.ms < 1500) return 'CACHE_ARTIFACT';
   if (typeof probe.count === 'number' && probe.count > 0) return 'RECOVERED';
   if (probe.timedOut || probe.error) return probe.timedOut ? 'TIMEOUT' : 'ERR';
   return 'ZERO';
@@ -151,6 +172,22 @@ async function cycle(n) {
     if (entry.source === 'movielinkbd') {
       probe.direct = [];
       for (const cand of MLB_DIRECT) probe.direct.push(await probeMlbDirect(cand));
+      // content-page challenge detection on the current redirect target
+      probe.contentChallenge = false;
+      const target = (probe.direct.find((d) => d.redirect) || {}).redirect;
+      if (target) {
+        const mKs = target.match(/^(https:\/\/[^/]+)\/search/);
+        if (mKs) {
+          try {
+            const cr = await fetch(`${mKs[1]}/movie/mKs_lu43nqhwobdtyf53t2udow6yd4`, {
+              headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', Accept: 'text/html' },
+              redirect: 'follow', signal: AbortSignal.timeout(15000),
+            });
+            const body = cr.status === 200 ? await cr.text() : '';
+            probe.contentChallenge = /Just a moment|challenge-platform/.test(body);
+          } catch { probe.contentChallenge = null; }
+        }
+      }
     }
     const v = verdictFor(entry, probe);
     results[entry.source] = { role: entry.role, verdict: v, ...probe };

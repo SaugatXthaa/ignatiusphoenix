@@ -8,20 +8,20 @@
    "id": "tt22248376:1:1"
   },
   {
-   "source": "framextv",
+   "source": "movielinkbd",
    "role": "drift",
+   "type": "movie",
+   "id": "tt1375666"
+  },
+  {
+   "source": "framextv",
+   "role": "info",
    "type": "movie",
    "id": "tt1375666"
   },
   {
    "source": "verhdlink",
-   "role": "drift",
-   "type": "movie",
-   "id": "tt1375666"
-  },
-  {
-   "source": "movielinkbd",
-   "role": "drift",
+   "role": "info",
    "type": "movie",
    "id": "tt1375666"
   },
@@ -290,11 +290,131 @@
      "logs": []
     }
    }
+  },
+  {
+   "at": "2026-10-02T22:08:02.157Z",
+   "overall": "0/2_RECOVERED",
+   "results": {
+    "anichan": {
+     "role": "drift",
+     "verdict": "ERR",
+     "count": null,
+     "ms": 6448,
+     "timedOut": false,
+     "error": "Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+     "logs": []
+    },
+    "movielinkbd": {
+     "role": "drift",
+     "verdict": "STILL_DOWN",
+     "count": 0,
+     "ms": 3051,
+     "timedOut": false,
+     "error": null,
+     "logs": [],
+     "direct": [
+      {
+       "base": "https://w23gdv.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://yju532.movielinkbd.pw/search?q=Inception",
+       "ms": 566
+      },
+      {
+       "base": "https://vpha33.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://yju532.movielinkbd.pw/search?q=Inception",
+       "ms": 566
+      },
+      {
+       "base": "https://7wjhad.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://yju532.movielinkbd.pw/search?q=Inception",
+       "ms": 562
+      },
+      {
+       "base": "https://ssged4.movielinkbd.li",
+       "status": null,
+       "rows": false,
+       "ms": 190
+      },
+      {
+       "base": "https://movielinkbd.one",
+       "status": null,
+       "rows": false,
+       "ms": 60
+      }
+     ],
+     "contentChallenge": false
+    },
+    "framextv": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 98,
+     "ms": 27697,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[FrameX] delegated to shared StreamXTV sweep: 98 stream(s)"
+     ]
+    },
+    "verhdlink": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 8,
+     "ms": 993,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "animesdigital": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 5504,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/104543/",
+      "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/110794/"
+     ]
+    },
+    "zxcstream": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 32755,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[ZXCStream] embed: https://mfw09.org/e/gvg3ptu77cry?sub.info=https://qqqcdn.cloud/subtitles/fs/token/1g5uvpf.",
+      "[ZXCStream] PoW timeout"
+     ]
+    },
+    "primeshows": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 14,
+     "ms": 3486,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "anisnatch": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 1228,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    }
+   }
   }
  ],
  "firstRecovery": {
   "framextv": "2026-10-02T19:22:42.529Z",
   "zxcstream": "2026-10-02T19:22:42.529Z",
-  "primeshows": "2026-10-02T19:22:42.529Z"
+  "primeshows": "2026-10-02T19:22:42.529Z",
+  "verhdlink": "2026-10-02T22:08:02.157Z"
  }
 }
