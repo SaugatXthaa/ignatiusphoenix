@@ -1,0 +1,181 @@
+{
+ "startedAt": "2026-10-02T19:22:42.529Z",
+ "watchlist": [
+  {
+   "source": "anichan",
+   "role": "drift",
+   "type": "series",
+   "id": "tt22248376:1:1"
+  },
+  {
+   "source": "framextv",
+   "role": "drift",
+   "type": "movie",
+   "id": "tt1375666"
+  },
+  {
+   "source": "verhdlink",
+   "role": "drift",
+   "type": "movie",
+   "id": "tt1375666"
+  },
+  {
+   "source": "movielinkbd",
+   "role": "drift",
+   "type": "movie",
+   "id": "tt1375666"
+  },
+  {
+   "source": "animesdigital",
+   "role": "info",
+   "type": "series",
+   "id": "tt22248376:1:1"
+  },
+  {
+   "source": "zxcstream",
+   "role": "info",
+   "type": "movie",
+   "id": "tt1375666"
+  },
+  {
+   "source": "primeshows",
+   "role": "info",
+   "type": "movie",
+   "id": "tt1375666"
+  },
+  {
+   "source": "anisnatch",
+   "role": "info",
+   "type": "movie",
+   "id": "tt1375666"
+  }
+ ],
+ "cycles": [
+  {
+   "at": "2026-10-02T19:22:42.529Z",
+   "overall": "1/4_RECOVERED",
+   "results": {
+    "anichan": {
+     "role": "drift",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 6859,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout",
+      "[warn] [nxsha] mirror 403 on /api/servers"
+     ]
+    },
+    "framextv": {
+     "role": "drift",
+     "verdict": "RECOVERED",
+     "count": 1,
+     "ms": 20058,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt32338669.json -> HTTP 503",
+      "[err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt32338669.json -> HTTP 503"
+     ]
+    },
+    "verhdlink": {
+     "role": "drift",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 352,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "movielinkbd": {
+     "role": "drift",
+     "verdict": "STILL_DOWN",
+     "count": 0,
+     "ms": 1318,
+     "timedOut": false,
+     "error": null,
+     "logs": [],
+     "direct": [
+      {
+       "base": "https://w23gdv.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://we3rmb.movielinkbd.pw/search?q=Inception",
+       "ms": 561
+      },
+      {
+       "base": "https://vpha33.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://we3rmb.movielinkbd.pw/search?q=Inception",
+       "ms": 569
+      },
+      {
+       "base": "https://7wjhad.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://we3rmb.movielinkbd.pw/search?q=Inception",
+       "ms": 560
+      },
+      {
+       "base": "https://ssged4.movielinkbd.li",
+       "status": null,
+       "rows": false,
+       "ms": 235
+      },
+      {
+       "base": "https://movielinkbd.one",
+       "status": null,
+       "rows": false,
+       "ms": 65
+      }
+     ]
+    },
+    "animesdigital": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 5839,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/104543/",
+      "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/110794/"
+     ]
+    },
+    "zxcstream": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 1,
+     "ms": 4676,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[ZXCStream] embed: https://mfw09.org/e/gvg3ptu77cry?sub.info=https://qqqcdn.cloud/subtitles/fs/token/1g5uvpf."
+     ]
+    },
+    "primeshows": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 14,
+     "ms": 1109,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "anisnatch": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 595,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    }
+   }
+  }
+ ],
+ "firstRecovery": {
+  "framextv": "2026-10-02T19:22:42.529Z",
+  "zxcstream": "2026-10-02T19:22:42.529Z",
+  "primeshows": "2026-10-02T19:22:42.529Z"
+ }
+}
