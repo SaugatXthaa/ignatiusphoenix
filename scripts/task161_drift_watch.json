@@ -409,6 +409,125 @@
      "logs": []
     }
    }
+  },
+  {
+   "at": "2026-10-02T22:10:31.119Z",
+   "overall": "0/2_RECOVERED",
+   "results": {
+    "anichan": {
+     "role": "drift",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 6995,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "movielinkbd": {
+     "role": "drift",
+     "verdict": "STILL_DOWN",
+     "count": 0,
+     "ms": 1461,
+     "timedOut": false,
+     "error": null,
+     "logs": [],
+     "direct": [
+      {
+       "base": "https://w23gdv.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://yju532.movielinkbd.pw/search?q=Inception",
+       "error": "ReferenceError",
+       "ms": 564
+      },
+      {
+       "base": "https://vpha33.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://yju532.movielinkbd.pw/search?q=Inception",
+       "error": "ReferenceError",
+       "ms": 367
+      },
+      {
+       "base": "https://7wjhad.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://yju532.movielinkbd.pw/search?q=Inception",
+       "error": "ReferenceError",
+       "ms": 555
+      },
+      {
+       "base": "https://ssged4.movielinkbd.li",
+       "status": null,
+       "rows": false,
+       "ms": 203
+      },
+      {
+       "base": "https://movielinkbd.one",
+       "status": null,
+       "rows": false,
+       "ms": 52
+      }
+     ],
+     "contentChallenge": false
+    },
+    "framextv": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 90,
+     "ms": 6084,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[FrameX] delegated to shared StreamXTV sweep: 90 stream(s)"
+     ]
+    },
+    "verhdlink": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 8,
+     "ms": 867,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "animesdigital": {
+     "role": "info",
+     "verdict": "ERR",
+     "count": null,
+     "ms": 1971,
+     "timedOut": false,
+     "error": "Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+     "logs": []
+    },
+    "zxcstream": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 28242,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[ZXCStream] embed: https://mfw09.org/e/gvg3ptu77cry?sub.info=https://qqqcdn.cloud/subtitles/fs/token/1g5uvpf.",
+      "[ZXCStream] PoW timeout"
+     ]
+    },
+    "primeshows": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 14,
+     "ms": 1558,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "anisnatch": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 1526,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    }
+   }
   }
  ],
  "firstRecovery": {
