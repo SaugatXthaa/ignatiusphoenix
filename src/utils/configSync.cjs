@@ -146,4 +146,34 @@ function listEntries() {
   return [...entries.entries()].map(([sid, e]) => ({ sid, config: e.config, updatedAt: e.updatedAt }));
 }
 
-module.exports = { setConfig, getConfig, getEntry, listEntries, stats, normaliseSid, lastWriteAgeMs };
+// Task 168: BOOTSTRAP SELF-HEAL. The store lives in memory + /tmp; every
+// Render redeploy wipes it, and between the wipe and the user's next visit to
+// the configure page every sync install degrades to its embedded bootstrap
+// (store miss) — which is frozen at install time and silently EXCLUDES every
+// source integrated after the install was created (the dexter complaint).
+// Fix: on a store miss, seed the store FROM the embedded bootstrap the
+// install's own URL carries, with the new-source fail-open already applied
+// (bootstrap age is unknown — treat as ancient; explicit off keys, which the
+// configure page now emits (Task 168), are always respected). The install
+// then heals itself from its own traffic: first request seeds, every later
+// request is a store hit, and the next page save overwrites with the real
+// live config as before. Never overwrites an existing entry.
+function seedFromBootstrap(sid, rawConfig) {
+  loadFromDisk();
+  const id = normaliseSid(sid);
+  if (!id || !rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) return null;
+  if (!Object.keys(rawConfig).length) return null; // unconfigured install — nothing to seed
+  if (entries.has(id)) return null; // a real snapshot exists — never clobber
+  const { newSourcesForSnapshot } = require('./sourceRegistry.cjs');
+  const cfg = { ...rawConfig };
+  // savedAtMs=0 → every ADDED_AT source absent from the bootstrap counts as
+  // "new since the config was built" and gets injected as 'on'.
+  const injected = newSourcesForSnapshot(cfg, 0);
+  for (const fid of injected) cfg[`source_${fid}`] = 'on';
+  entries.set(id, { config: cfg, updatedAt: Date.now() });
+  lastWriteAt.set(id, Date.now());
+  schedulePersist();
+  return { config: cfg, injected };
+}
+
+module.exports = { setConfig, getConfig, getEntry, listEntries, seedFromBootstrap, stats, normaliseSid, lastWriteAgeMs };

@@ -1665,8 +1665,18 @@ function App() {
     // segment bootstrap carries it so even a store-less server can see the
     // id, and matching POSTs keep the live config under the same key.
     config.sync_id = deviceSyncId();
+    // Task 168: emit source_<id> EXPLICITLY for unselected sources too ("off").
+    // Until now only selected sources emitted a key, so an ABSENT key meant
+    // either "deliberately off" or "did not exist at save time" — the exact
+    // ambiguity that let newly-added sources (dexter) stay invisible for
+    // installs whose snapshots predated them (server-side mirror of the
+    // Task 144 rule). With explicit offs, absence now means ONLY "the source
+    // did not exist when this config was built", which the addon's new-source
+    // fail-open resolves to on. restore paths treat "off" as unselected
+    // (applyServerConfig compares against "on"/true), and normalizeConfig
+    // only picks "on" keys, so selection semantics are unchanged.
     for (const provider of providers()) {
-      if (selectedSources?.[provider.key]) config[provider.key] = "on";
+      config[provider.key] = selectedSources?.[provider.key] ? "on" : "off";
     }
     // Every quality tier is emitted explicitly (on AND off): the server
     // treats an ABSENT res_1440 key as "pre-1440p install — inherit the

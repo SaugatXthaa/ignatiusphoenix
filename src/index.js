@@ -55,7 +55,7 @@ const __dirname = dirname(__filename);
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.4.2';
+const VERSION = '1.4.3';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -192,8 +192,27 @@ function segmentConfigMiddleware(req, res, next) {
     }
     req.configSyncHit = true;
   } else {
-    req.rawConfig = raw || {};
-    req.configSyncMiss = true;
+    // Task 168: BOOTSTRAP SELF-HEAL — the store lives in memory + /tmp and
+    // every Render redeploy wipes it; until the user next opened the
+    // configure page, every sync install degraded to its frozen embedded
+    // bootstrap (store miss), which silently EXCLUDES every source
+    // integrated after the install was created — dexter invisible for every
+    // existing install after each deploy, no matter how correct the code
+    // was. Seed the store FROM the embedded config instead (new-source
+    // fail-open pre-applied; the configure page's explicit off keys are
+    // always respected), so the install heals from its own traffic: first
+    // request seeds, later requests are store hits, the next page save
+    // overwrites with the real live config. seedFromBootstrap never
+    // clobbers an existing entry and skips unconfigured (empty) installs.
+    const seeded = raw && typeof raw === 'object' ? configSync.seedFromBootstrap(syncId, raw) : null;
+    if (seeded) {
+      req.rawConfig = seeded.config;
+      req.configSyncHit = true;
+      logger.log(`[${ADDON_NAME}] sync ${syncId}: store miss → bootstrap seed${seeded.injected.length ? ` +fail-open ${seeded.injected.join(',')}` : ''}`);
+    } else {
+      req.rawConfig = raw || {};
+      req.configSyncMiss = true;
+    }
   }
   return app.handle(req, res, next);
 }
