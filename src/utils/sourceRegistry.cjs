@@ -42,6 +42,14 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   'nikastream', 'animesuge', 'streamxtv', 'atlantic', 'cinebyrocks', 'stellar',
   // ('raflix' family REMOVED Task 148 — Vercel DEPLOYMENT_DISABLED)
   'desiflix',
+  // Task 167: dexter (Task 166) — was MISSING from this set, the exact
+  // NUVIO_SOURCE_IDS registration trap documented in docs/SOURCE_ONBOARDING.md:
+  // NuvioExtractor.supports() requires meta.sourceId ∈ this set, so dexter's
+  // 4 cards (direct open-CDN 4K + /proxy-wrapped anime masters) were silently
+  // dropped in the extractor stage — "Source dexter returned 4 results" then
+  // "Returning 0 streams" (measured locally: /stream?sources=dexter → 0 while
+  // /debug/source isolated → 4). Registration restores the cards end-to-end.
+  'dexter',
   'hindmovie', 'hdhub4uv2', 'movieshuntv2', 'moviesdrivev2',
   'vixsrc', 'persianstremio', 'videasyto', 'imdbplay', 'animotvslash',
   // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip removed)

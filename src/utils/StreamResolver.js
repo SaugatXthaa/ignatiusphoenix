@@ -487,6 +487,15 @@ const WAVE1_SOURCE_ORDER = [
   // Light-productive starter → wave-0 light batch (unclassified sources
   // start wave-1 and structurally miss the budget on Render's 0.1 CPU).
   'devideosrc',
+  // Task 167: dexter.pw (Task 166) — light API source (isolated 4 cards
+  // @0.5-1.7s movies, 2 cards @0.7-13.7s anime incl SUB/DUB lanes, direct
+  // 4K CDN masters) left unclassified: merged sweeps measured queueMs
+  // 16.4s on Render's 0.1 CPU (68-source contention), so under the user's
+  // 15s client budget it could never deliver — bare /stream runs showed
+  // dexter=0 while /debug/source isolated runs passed every time, the
+  // exact anisnatch Task-120 starvation signature. Wave-0 light batch →
+  // first free slots, sub-2s work lands inside any budget.
+  'dexter',
   // Task 66: cinewave/watchseries/necro moved UP from the wave-0 tail.
   // The "heavy aggregator" label was wrong for cinewave — measured cold
   // 46 cards @1.5s isolated (its pixeldrain finals are instant HEADs; the

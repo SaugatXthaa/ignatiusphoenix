@@ -255,10 +255,16 @@ export class Dexter extends Source {
     const subsP = this.fetchSubtitles(ctx, hostUrl, `movie/${tmdb}`);
     const results = [];
 
-    // First alive family wins — s21 is the 4K server; s20 occasionally mirrors.
-    for (const src of hlsSources.slice(0, 3)) {
+    // Task 167: probe the first 3 families in PARALLEL (was serial per
+    // family) — under merged-sweep CPU contention the serial chain stretched
+    // the work phase past tight client budgets even after the wave-0
+    // promotion. "First alive family wins" ordering is preserved by
+    // iterating the loaded results in the original order.
+    const famProbe = await Promise.all(hlsSources.slice(0, 3).map(async (src) => {
       const masterUrl = src.url.startsWith('http') ? src.url : `${BASE}${src.url}`;
-      const master = await this.loadMaster(ctx, masterUrl);
+      return { src, master: await this.loadMaster(ctx, masterUrl) };
+    }));
+    for (const { src, master } of famProbe) {
       if (!master || !master.variants.length) continue;
 
       const subs = await subsP;
