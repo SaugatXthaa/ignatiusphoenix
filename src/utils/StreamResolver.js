@@ -1151,7 +1151,7 @@ export class StreamResolver {
       handleSource(s).finally(() => {
         settledCount++;
         if (wave0Ids.has(s.id)) wave0Settled++; // Task 70: gate early ship on wave-0 completion
-        if (Date.now() - raceT0 >= CLIENT_BUDGET_MS) settleCut(); // Task 171
+        if (Date.now() - raceT0 >= HARD_SHIP_MS) settleCut(); // Task 171: fires at budget−reserve (171b), not the raw budget
       })
     );
 
@@ -1201,6 +1201,19 @@ export class StreamResolver {
     // finishes before 30s are untouched; STREAM_EARLY_SHIP_LATE_MS=0
     // restores the strict gate.
     const EARLY_SHIP_LATE_MS = Math.max(0, parseInt(process.env.STREAM_EARLY_SHIP_LATE_MS, 10) || 30000);
+    // Task 171b: HARD SHIP — the last-resort guarantee that the response
+    // honors the player's budget. Production evidence (Se7en cold, 40s
+    // budget): with ~25 sources still outstanding at 30s, the ≤10 guards
+    // blocked both early ships, sync HTML parsing (streamxtv/framextv
+    // 85-card pages) starved the 250ms poll, no source settled between
+    // 40-61s (second-wave chains all inside their 35s timeouts) — the cut
+    // fired at 61.4s and the player rendered nothing. After
+    // CLIENT_BUDGET_MS - STREAM_HARD_SHIP_RESERVE_MS (default 5s) the
+    // response ships NO MATTER how many sources are outstanding; the
+    // reserve absorbs the post-cut card build and moderate timer lag. The
+    // tail/caching machinery converges the full set for the next open.
+    const HARD_SHIP_RESERVE_MS = Math.max(0, parseInt(process.env.STREAM_HARD_SHIP_RESERVE_MS, 10) || 5000);
+    const HARD_SHIP_MS = Math.max(0, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);
     const wave0Ids = new Set(sortedSources.filter(s => WAVE1_SOURCE_ORDER.includes(s.id)).map(s => s.id));
     let wave0Settled = 0;
     let earlyShipFired = false;
@@ -1227,6 +1240,12 @@ export class StreamResolver {
             (sortedSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING) {
           earlyShipLate = true;
           this.logger.info(`StreamResolver: late early-ship at ${elapsed}ms — ${sortedSources.length - settledCount} stragglers keep resolving in background (wave-0 gate expired at ${EARLY_SHIP_LATE_MS}ms)`);
+          return finish(false);
+        }
+        // Task 171b: hard ship — the budget promise beats completeness.
+        if (HARD_SHIP_MS > 0 && elapsed >= HARD_SHIP_MS) {
+          earlyShipLate = true;
+          this.logger.info(`StreamResolver: hard ship at ${elapsed}ms — ${sortedSources.length - settledCount} sources still outstanding, shipping partial to protect the player budget (${CLIENT_BUDGET_MS}ms)`);
           return finish(false);
         }
       }, 250);
