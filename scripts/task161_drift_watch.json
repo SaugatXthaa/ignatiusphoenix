@@ -650,6 +650,138 @@
      "logs": []
     }
    }
+  },
+  {
+   "at": "2026-10-03T04:00:05.754Z",
+   "overall": "1/2_RECOVERED",
+   "results": {
+    "anichan": {
+     "role": "drift",
+     "verdict": "RECOVERED",
+     "count": 10,
+     "ms": 4024,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[liveness] keep 401 (ip-class) abb.queilluxeferi-4297.workers.dev/",
+      "[liveness] keep 401 (ip-class) abb.queilluxeferi-4297.workers.dev/"
+     ]
+    },
+    "movielinkbd": {
+     "role": "drift",
+     "verdict": "STILL_DOWN",
+     "count": 0,
+     "ms": 6699,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[warn] [nxsha] POST 403 on /api/sources",
+      "[warn] [nxsha] POST 403 on /api/sources"
+     ],
+     "direct": [
+      {
+       "base": "https://w23gdv.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://3n5sqd.movielinkbd.pw/search?q=Inception",
+       "error": "ReferenceError",
+       "ms": 575
+      },
+      {
+       "base": "https://vpha33.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://3n5sqd.movielinkbd.pw/search?q=Inception",
+       "error": "ReferenceError",
+       "ms": 565
+      },
+      {
+       "base": "https://7wjhad.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://3n5sqd.movielinkbd.pw/search?q=Inception",
+       "error": "ReferenceError",
+       "ms": 567
+      },
+      {
+       "base": "https://ssged4.movielinkbd.li",
+       "status": null,
+       "rows": false,
+       "ms": 209
+      },
+      {
+       "base": "https://movielinkbd.one",
+       "status": null,
+       "rows": false,
+       "ms": 68
+      }
+     ],
+     "contentChallenge": false
+    },
+    "framextv": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 116,
+     "ms": 10706,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[warn] [nxsha] mirror error on /api/sources: The operation was aborted due to timeout",
+      "[warn] [nxsha] mirror error on /api/sources: The operation was aborted due to timeout"
+     ]
+    },
+    "verhdlink": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 4289,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[warn] [nxsha] mirror error on /api/sources: The operation was aborted due to timeout",
+      "[warn] [nxsha] mirror error on /api/sources: The operation was aborted due to timeout"
+     ]
+    },
+    "animesdigital": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 18489,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[ZXCStream] sentinel 403",
+      "[warn] [nxsha] mirror error on /api/sources: The operation was aborted due to timeout"
+     ]
+    },
+    "zxcstream": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 1,
+     "ms": 9876,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[FrameX] delegated to shared StreamXTV sweep: 68 stream(s)",
+      "[ZXCStream] embed: https://mfw09.org/e/gvg3ptu77cry?sub.info=https://qqqcdn.cloud/subtitles/fs/token/1g5uvpf."
+     ]
+    },
+    "primeshows": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 14,
+     "ms": 1005,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "anisnatch": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 902,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    }
+   }
   }
  ],
  "firstRecovery": {
