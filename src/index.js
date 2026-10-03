@@ -55,7 +55,7 @@ const __dirname = dirname(__filename);
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.3.9';
+const VERSION = '1.4.0';
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
 // but it was never SET anywhere, so startedAt silently fell back to a
@@ -347,10 +347,33 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     // "browse 60s then play" users — the reported "Atlantic shows an error".
     const minTtlSec = Number.isFinite(streamResolver._lastMinTtlMs)
       ? streamResolver._lastMinTtlMs / 1000 : Infinity;
-    const maxAgeSec = Number.isFinite(minTtlSec)
+    let maxAgeSec = Number.isFinite(minTtlSec)
       ? Math.max(10, Math.min(150, Math.floor(minTtlSec / 2)))
       : 150;
-    res.setHeader('Cache-Control', starved ? 'no-store' : `public, max-age=${maxAgeSec}`);
+    // Task 166: SETTINGS-SYNC FRESHNESS. Sync-enabled installs resolve their
+    // config from the STORE under a fixed URL (the segment never changes), so
+    // a settings change cannot invalidate the player's URL-keyed cache — the
+    // app would keep serving the pre-change response for up to the full TTL,
+    // which reads as "the configure UI doesn't sync without reinstall".
+    // Two levers, both only on the sync-hit path:
+    //   • a just-written store entry (<90s) answers no-store — the window in
+    //     which the user changes a setting and immediately tests it always
+    //     re-fetches, so the new setting is seen on the very next open;
+    //   • otherwise the public TTL is capped at 45s for sync installs (the
+    //     150s ceiling would leave stale behavior for minutes after edits),
+    //     EXCEPT when the run was starved (partial results) — the pre-existing
+    //     starved guard keeps answering no-store there.
+    // Non-sync installs (legacy segments, query-only) keep the exact old TTLs.
+    if (req.configSyncHit) {
+      if (starved || configSync.lastWriteAgeMs(req.configSyncId) < 90_000) {
+        res.setHeader('Cache-Control', 'no-store');
+      } else {
+        maxAgeSec = Math.min(maxAgeSec, 45);
+        res.setHeader('Cache-Control', `public, max-age=${maxAgeSec}`);
+      }
+    } else {
+      res.setHeader('Cache-Control', starved ? 'no-store' : `public, max-age=${maxAgeSec}`);
+    }
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.json({ streams });
   } catch (err) {

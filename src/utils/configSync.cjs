@@ -95,6 +95,7 @@ function setConfig(sid, config) {
   }
   entries.delete(id); // re-insert so this sid becomes the newest
   entries.set(id, { config, updatedAt: Date.now() });
+  lastWriteAt.set(id, Date.now());
   schedulePersist();
   return { ok: true, sid: id };
 }
@@ -107,9 +108,23 @@ function getConfig(sid) {
   return e ? e.config : null;
 }
 
+// Task 166: how long ago the config for this sid was last WRITTEN (ms), or
+// Infinity when never written this process. The stream route uses this to
+// answer no-store right after a settings change — otherwise the player
+// serves its cached pre-change response (the install URL never changes, so
+// the URL-keyed client cache cannot know the config behind it moved).
+const lastWriteAt = new Map(); // sid → epoch ms
+function lastWriteAgeMs(sid) {
+  loadFromDisk();
+  const id = normaliseSid(sid);
+  if (!id) return Infinity;
+  const ts = lastWriteAt.get(id);
+  return typeof ts === 'number' ? Date.now() - ts : Infinity;
+}
+
 function stats() {
   loadFromDisk();
   return { entries: entries.size, persistedTo: PERSIST_PATH };
 }
 
-module.exports = { setConfig, getConfig, stats, normaliseSid };
+module.exports = { setConfig, getConfig, stats, normaliseSid, lastWriteAgeMs };

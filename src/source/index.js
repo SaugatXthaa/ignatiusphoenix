@@ -107,6 +107,12 @@ import { ReAnime } from './ReAnime.js';
 //   Aggregates multiple upstream providers (flixsix.com MP4, vcdnx.com HLS,
 //   peakstorm.top 4K). Scraper has built-in retry for cold-start 504s.
 import { DesiFlix } from './DesiFlix.js';
+// dexter.pw — movies/TV/anime via its own HLS servers (Task 166): movies ship
+//   per-tier DIRECT cards from open CDN masters (4K ceiling, ACAO *, Range
+//   206 = native seek); anime episodes ship SUB/DUB adaptive cards through
+//   /proxy (relative /api/v/ trees need UA injection + CORS), site-synced
+//   VTT subtitles on every card. Non-anime TV is embed-only there → honest [].
+import { Dexter } from './Dexter.js';
 // persianstremio — Persian-language movies/TV with dual-audio (🇺🇸|🇮🇷)
 //   Direct MP4/MKV from cinamadownload.top, aslmd.sbs, abrtech.top
 // Task 97: RESTORED at user request — the vercel.app CF gate has cleared
@@ -281,6 +287,9 @@ export const createSources = (fetcher) => {
     new ReAnime(fetcher),
     // desiflix — movies/TV/anime via manifest.desitvhub.eu.org (multi-provider aggregation)
     new DesiFlix(fetcher),
+    // dexter.pw — movies 4K direct CDN tiers + anime SUB/DUB proxied masters
+    //   (Task 166 RE: /api/{movie,tv,subs/*}, UA-gated /api/v/ trees)
+    new Dexter(fetcher),
     // persianstremio — Persian dual-audio movies/TV (cinamadownload.top, aslmd.sbs)
     new PersianStremio(fetcher),
     // anichan.net — anime sub+dub HLS (AniList ID, /api/watch/m3u8, 1080p)

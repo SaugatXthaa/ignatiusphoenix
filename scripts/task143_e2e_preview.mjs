@@ -85,7 +85,9 @@ const r3 = await post({
   }],
 });
 const s3 = r3.samples?.[0];
-ok('rich subtitleTracks ::where(forced) via endpoint', s3?.name === '🇺🇸', s3?.name);
+// Task 142: en renders 🇬🇧 (measured real AIOStreams engine contract —
+// their languages.ts maps english to the UK flag), not the old 🇺🇸.
+ok('rich subtitleTracks ::where(forced) via endpoint', s3?.name === '🇬🇧', s3?.name);
 
 // 4. real /stream path keeps fail-open (no config → native; broken template never ships)
 const seg = (config) => 'z' + zlib.deflateRawSync(JSON.stringify(config)).toString('base64url');

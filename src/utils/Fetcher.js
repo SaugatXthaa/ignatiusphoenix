@@ -22,6 +22,15 @@ export class Fetcher {
     this.timeoutsCount = new Map();
     this.cfProtectedDomains = new Map();
     this.CF_DOMAIN_CACHE_TTL = 60 * 60 * 1000;
+    // Task 166: dexter.pw-style hosts challenge requests PROBABILISTICALLY
+    // (fingerprint-scored per request — the same client passes most calls
+    // and eats a managed challenge on a few). A single challenge+failed
+    // fallback must therefore not flip a host into the 60-min BlockedError
+    // cache: the very next plain request often passes. Cache only after
+    // REPEATED evidence — 2 fallback-confirmed challenges inside the window.
+    this.cfChallengeRecent = new Map(); // hostname → { count, firstAt }
+    this.CF_CHALLENGE_WINDOW = 10 * 60 * 1000;
+    this.CF_CHALLENGE_THRESHOLD = 2;
   }
 
   setCookie(url, cookieString) {
@@ -148,51 +157,95 @@ export class Fetcher {
           return;
         }
 
-        // Cloudflare detection — try got-scraping fallback for 403
+        // Cloudflare detection — try got-scraping fallback for 403.
+        // Task 166: the domain cache below used to fire for EVERY 403, but
+        // several upstreams (dexter.pw measured live) answer plain app-level
+        // 403s — CF rate-limit windows under burst load, "not available"
+        // responses. One such 403 then poisoned cfProtectedDomains for the
+        // full TTL (60 min) and every later request to that host threw
+        // BlockedError instantly — e.g. a Frieren episode with dead mirror
+        // families zeroed ALL Dexter titles for an hour. Now a 403 only
+        // caches the block with POSITIVE Cloudflare evidence: a
+        // cf-mitigated header, or a body that matches a CF challenge/block
+        // page. Plain 403s still get the got-scraping unblock attempt (it
+        // occasionally passes fingerprint-gated WAFs), they just degrade to
+        // a normal HttpError — retryable, cache-free — when it fails.
         if (res.headers['cf-mitigated'] === 'challenge' || res.statusCode === 403) {
-          // Don't cache the CF block yet — got-scraping might bypass it.
-          // Only cache if got-scraping also fails (below).
-
-          // Try got-scraping fallback (bypasses some CF challenges)
+          const cfHeaderEvidence = Boolean(res.headers['cf-mitigated']);
           if (!options.method || options.method === 'GET') {
-            // Import dynamically and handle async
-            import('got-scraping').then(async ({ gotScraping }) => {
-              const cookieString = this.cookieJar.getCookieStringSync(url.href);
-              try {
-                const resp = await gotScraping.get(url.href, {
-                  headers: {
-                    ...(cookieString && { Cookie: cookieString }),
-                    ...(options.headers || {}),
-                  },
-                  timeout: { request: options.timeout ?? this.DEFAULT_TIMEOUT },
-                  throwHttpErrors: false,
-                });
-
-                if (resp.statusCode >= 200 && resp.statusCode <= 399) {
-                  const setCookies = resp.headers['set-cookie'];
-                  if (setCookies) {
-                    const cookies = Array.isArray(setCookies) ? setCookies : [setCookies];
-                    for (const c of cookies) {
-                      try { this.cookieJar.setCookieSync(c, url.href); } catch {}
-                    }
-                  }
-                  resolve({
-                    status: resp.statusCode,
-                    statusText: resp.statusMessage || '',
-                    headers: resp.headers,
-                    data: resp.body,
-                  });
-                  return;
+            // Buffer a small body slice to sniff CF page markers. We consume
+            // the stream ourselves, so the final rejection settles directly
+            // with HttpError (handleErrorResponse would re-attach listeners
+            // to an already-ended stream and never fire).
+            const sniff = [];
+            let sniffLen = 0;
+            res.on('data', c => { if (sniffLen < 8192) { sniff.push(c); sniffLen += c.length; } });
+            res.on('end', () => {
+              const body = Buffer.concat(sniff).toString('utf8');
+              const cfEvidence = cfHeaderEvidence || /just a moment|challenge-platform|cf-browser-verification|cf_chl_|attention required.*cloudflare|cloudflare.*attention required/i.test(body);
+              const rejectPlain = () => reject(new HttpError(url, res.statusCode, res.statusMessage, res.headers));
+              const cacheIfCf = () => {
+                if (!cfEvidence) return;
+                const now = Date.now();
+                const rec = this.cfChallengeRecent.get(url.hostname);
+                const count = rec && now - rec.firstAt < this.CF_CHALLENGE_WINDOW ? rec.count + 1 : 1;
+                const firstAt = rec && now - rec.firstAt < this.CF_CHALLENGE_WINDOW ? rec.firstAt : now;
+                this.cfChallengeRecent.set(url.hostname, { count, firstAt });
+                if (count >= this.CF_CHALLENGE_THRESHOLD) {
+                  this.logger.log(`[fetcher] ${url.hostname}: ${count} fallback-confirmed CF challenges in window — caching host for ${this.CF_DOMAIN_CACHE_TTL / 60000}min`.slice(0, 180));
+                  this.cfProtectedDomains.set(url.hostname, now);
                 }
-              } catch (e) {
-                // got-scraping also failed
-              }
-              // got-scraping failed — NOW cache the CF block
-              this.cfProtectedDomains.set(url.hostname, Date.now());
-              this.handleErrorResponse(res, url, resolve, reject, options);
-            }).catch(() => {
-              this.cfProtectedDomains.set(url.hostname, Date.now());
-              this.handleErrorResponse(res, url, resolve, reject, options);
+              };
+              import('got-scraping').then(async ({ gotScraping }) => {
+                const cookieString = this.cookieJar.getCookieStringSync(url.href);
+                try {
+                  const resp = await gotScraping.get(url.href, {
+                    headers: {
+                      ...(cookieString && { Cookie: cookieString }),
+                      ...(options.headers || {}),
+                    },
+                    timeout: { request: options.timeout ?? this.DEFAULT_TIMEOUT },
+                    throwHttpErrors: false,
+                  });
+
+                  if (resp.statusCode >= 200 && resp.statusCode <= 399) {
+                    const setCookies = resp.headers['set-cookie'];
+                    if (setCookies) {
+                      const cookies = Array.isArray(setCookies) ? setCookies : [setCookies];
+                      for (const c of cookies) {
+                        try { this.cookieJar.setCookieSync(c, url.href); } catch {}
+                      }
+                    }
+                    resolve({
+                      status: resp.statusCode,
+                      statusText: resp.statusMessage || '',
+                      headers: resp.headers,
+                      data: resp.body,
+                    });
+                    return;
+                  }
+                  this.logger.log(`[fetcher] got-scraping fallback ${url.hostname} → ${resp.statusCode} (not 2xx)`.slice(0, 180));
+                  // Task 166: a got-scraping 404 means the fallback GOT
+                  // THROUGH the edge and received the app's real answer —
+                  // the resource simply does not exist (dexter.pw's dead
+                  // server families answered exactly this). Mapping it to
+                  // NotFoundError keeps the domain cache clean; treating it
+                  // as a block poisoned hosts for the full TTL.
+                  if (resp.statusCode === 404) {
+                    reject(new NotFoundError());
+                    return;
+                  }
+                } catch (e) {
+                  // got-scraping also failed
+                  this.logger.log(`[fetcher] got-scraping fallback threw for ${url.hostname}: ${e?.code || e?.message || e}`.slice(0, 180));
+                }
+                // got-scraping failed — cache the block ONLY on real CF evidence
+                cacheIfCf();
+                rejectPlain();
+              }).catch(() => {
+                cacheIfCf();
+                rejectPlain();
+              });
             });
             return; // Don't continue processing — async handler above will resolve/reject
           }
@@ -227,6 +280,10 @@ export class Fetcher {
         const chunks = [];
         res.on('data', c => chunks.push(c));
         res.on('end', () => {
+          // A clean 2xx proves the host is not hard-blocking us — reset the
+          // Task 166 repeated-challenge counter so one flaky challenge can
+          // never compound into the host cache.
+          this.cfChallengeRecent.delete(url.hostname);
           resolve({
             status: res.statusCode,
             statusText: res.statusMessage,
