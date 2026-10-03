@@ -108,6 +108,18 @@ function getConfig(sid) {
   return e ? e.config : null;
 }
 
+// Task 168: config + write timestamp together. The stream route's new-source
+// fail-open needs the snapshot's updatedAt — a snapshot last written BEFORE a
+// source's ADDED_AT cannot have made a deliberate choice about that source,
+// so absent source keys for it get injected as 'on' (sourceRegistry.cjs).
+function getEntry(sid) {
+  loadFromDisk();
+  const id = normaliseSid(sid);
+  if (!id) return null;
+  const e = entries.get(id);
+  return e ? { config: e.config, updatedAt: e.updatedAt } : null;
+}
+
 // Task 166: how long ago the config for this sid was last WRITTEN (ms), or
 // Infinity when never written this process. The stream route uses this to
 // answer no-store right after a settings change — otherwise the player
@@ -127,4 +139,11 @@ function stats() {
   return { entries: entries.size, persistedTo: PERSIST_PATH };
 }
 
-module.exports = { setConfig, getConfig, stats, normaliseSid, lastWriteAgeMs };
+// Task 168: introspection for /debug/configsync — snapshots with their sids
+// and write times so the effective per-install config can be audited from prod.
+function listEntries() {
+  loadFromDisk();
+  return [...entries.entries()].map(([sid, e]) => ({ sid, config: e.config, updatedAt: e.updatedAt }));
+}
+
+module.exports = { setConfig, getConfig, getEntry, listEntries, stats, normaliseSid, lastWriteAgeMs };

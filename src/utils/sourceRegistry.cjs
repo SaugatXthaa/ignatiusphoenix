@@ -131,6 +131,43 @@ function deriveTagsFor(source, { animeOnly } = {}) {
   return tags;
 }
 
+// ── Task 168: NEW-SOURCE FAIL-OPEN REGISTRY ──────────────────────────────────
+// The config-sync store snapshot REPLACES the whole config (Task 133), and the
+// configure page emits source_<id>=on keys ONLY for selected sources — so an
+// id ABSENT from a saved snapshot means either "deliberately off" or "did not
+// exist when the user last saved". Indistinguishable server-side… unless the
+// source has a known ADDED_AT date: a snapshot last written BEFORE a source's
+// ADDED_AT cannot have made a deliberate choice about it, so absence = "new
+// since save" and the addon injects source_<id>=on (fail-open, mirroring the
+// Task 144 UI rule where registry keys absent from a saved selection default
+// to CHECKED). Snapshots written AFTER the date keep absent=off semantics —
+// the user saw the source in the UI and turned it off; that choice is final.
+//
+// MAINTENANCE CONTRACT (same one-line discipline as the registry itself):
+// whenever a source is ADDED to this addon, add its id → ISO timestamp here.
+// The timestamp must be the moment the source first shipped to production
+// (use the commit date of the integration task).
+const SOURCE_ADDED_AT = {
+  // Task 166 (commit 966b2bc, deployed 2026-10-03): dexter.pw integration.
+  dexter: '2026-10-03T08:32:13Z',
+};
+
+function newSourcesForSnapshot(storedConfig, savedAtMs) {
+  if (!Number.isFinite(savedAtMs)) return [];
+  const cfg = storedConfig && typeof storedConfig === 'object' ? storedConfig : {};
+  const fresh = [];
+  for (const [id, iso] of Object.entries(SOURCE_ADDED_AT)) {
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t) || t <= savedAtMs) continue;
+    const key = `source_${id}`;
+    // explicit key present (on OR off) → the snapshot postdates the source or
+    // an install-time bootstrap carried it; never touch it.
+    if (cfg[key] != null) continue;
+    fresh.push(id);
+  }
+  return fresh;
+}
+
 module.exports = {
   NUVIO_ROUTED_SOURCE_IDS,
   ANIME_ONLY_SOURCE_IDS,
@@ -142,4 +179,6 @@ module.exports = {
   isGatedSourceHost,
   instanceTagsFor,
   deriveTagsFor,
+  SOURCE_ADDED_AT,
+  newSourcesForSnapshot,
 };

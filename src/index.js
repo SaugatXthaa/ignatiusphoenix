@@ -55,7 +55,8 @@ const __dirname = dirname(__filename);
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
+const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
 // but it was never SET anywhere, so startedAt silently fell back to a
@@ -169,7 +170,26 @@ function segmentConfigMiddleware(req, res, next) {
     // formatter (defined by both) appeared to sync. With replace, absent
     // = off for whitelists and = unset for optional keys, which is exactly
     // the saved version's semantics.
-    req.rawConfig = stored;
+    // Task 168: NEW-SOURCE FAIL-OPEN. Replace-semantics has one blind spot:
+    // the page emits source_<id>=on ONLY for selected sources, so an id
+    // absent from the snapshot means "deliberately off" OR "did not exist
+    // at save time". A snapshot last written BEFORE a source shipped cannot
+    // have chosen — absence for it means "new since save", and the addon
+    // injects source_<id>=on (mirrors the Task 144 UI default-check rule).
+    // Without this, every source integrated AFTER the user's last save is
+    // silently filtered out of /stream forever ("dexter not showing any
+    // streams" — the code was fixed and verified, the snapshot just never
+    // contained it). Snapshots written after the source's ADDED_AT keep
+    // absent=off semantics: the user saw it and turned it off — final.
+    const entry = configSync.getEntry(syncId);
+    const freshIds = entry ? newSourcesForSnapshot(stored, entry.updatedAt) : [];
+    if (freshIds.length) {
+      req.rawConfig = { ...stored };
+      for (const id of freshIds) req.rawConfig[`source_${id}`] = 'on';
+      logger.log(`[${ADDON_NAME}] sync ${syncId}: new-source fail-open +${freshIds.join(',')} (snapshot predates their addition)`);
+    } else {
+      req.rawConfig = stored;
+    }
     req.configSyncHit = true;
   } else {
     req.rawConfig = raw || {};
@@ -2006,6 +2026,45 @@ app.get('/debug/env', (req, res) => {
     FLARESOLVERR_ENDPOINT: !!process.env.FLARESOLVERR_ENDPOINT,
     NODE_ENV: process.env.NODE_ENV || 'development',
   });
+});
+
+// Task 168: config-sync STORE introspection — answers "what does the user's
+// install actually resolve to?" without Render log access. Lists every store
+// entry (one per install/browser) with a SUMMARY of the saved snapshot: which
+// sources are enabled, the quality whitelist, per-source quality caps, and the
+// timeout. Read-only; sid is truncated (diagnostic correlation only); config
+// values are never dumped raw (formatter templates can be large).
+app.get('/debug/configsync', (req, res) => {
+  const stats = configSync.stats();
+  const list = configSync.listEntries ? configSync.listEntries() : [];
+  const rows = list.map(({ sid, updatedAt, config }) => {
+    const sourceOn = Object.entries(config)
+      .filter(([k, v]) => k.startsWith('source_') && (v === 'on' || v === '1' || v === true))
+      .map(([k]) => k.slice('source_'.length));
+    const resKeys = ['res_2160', 'res_1440', 'res_1080', 'res_720', 'res_480', 'res_360']
+      .filter((k) => config[k] != null)
+      .map((k) => `${k}=${config[k]}`);
+    const caps = Object.entries(config)
+      .filter(([k]) => k.startsWith('quality_limit_'))
+      .map(([k, v]) => `${k.slice('quality_limit_'.length)}=${v}`);
+    // Task 168: which fail-open injections WOULD this snapshot get?
+    const fresh = newSourcesForSnapshot(config, updatedAt);
+    return {
+      sid: `${String(sid).slice(0, 6)}…`,
+      updatedAt: new Date(updatedAt).toISOString(),
+      ageMin: Math.round((Date.now() - updatedAt) / 60000),
+      sourceOnCount: sourceOn.length,
+      sourceOn: sourceOn.length > 40 ? `${sourceOn.slice(0, 40).join(',')}…` : sourceOn.join(','),
+      res: resKeys.join(' ') || '(none — no whitelist)',
+      qualityCaps: caps.join(' ') || '(none)',
+      maxTimeout: config.max_timeout ?? '(unset)',
+      subtitlesDisabled: config.subtitles_disabled ?? '(unset)',
+      disableDirect: config.disable_direct ?? '(unset)',
+      formatter: config.formatter_name ? 'yes' : 'no',
+      newSourceFailOpen: fresh.length ? fresh : '(none)',
+    };
+  });
+  res.json({ ...stats, entries: rows });
 });
 
 // Task 49: universal-subtitle diagnostic — runs the SHARED subtitle module
