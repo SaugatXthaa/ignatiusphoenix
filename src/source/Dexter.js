@@ -247,7 +247,12 @@ export class Dexter extends Source {
       .filter(s => s && s.kind === 'hls' && s.sealed !== true && typeof s.url === 'string');
     if (!hlsSources.length) return [];
 
-    const subs = await this.fetchSubtitles(ctx, hostUrl, `movie/${tmdb}`);
+    // Task 167: fire subs in PARALLEL with master probing — a challenged
+    // subs call (CF 403 → got-scraping fallback, up to ~10s) used to run
+    // SERIALLY before the first master fetch and pushed the whole source
+    // past the merged-sweep client budget (measured 13.7s on Frieren S1E1).
+    // fetchSubtitles never throws (internal catch → []), so no rejection risk.
+    const subsP = this.fetchSubtitles(ctx, hostUrl, `movie/${tmdb}`);
     const results = [];
 
     // First alive family wins — s21 is the 4K server; s20 occasionally mirrors.
@@ -256,6 +261,7 @@ export class Dexter extends Source {
       const master = await this.loadMaster(ctx, masterUrl);
       if (!master || !master.variants.length) continue;
 
+      const subs = await subsP;
       const serverLabel = src.label || `Server ${src.family || ''}`;
       const seenTiers = new Set();
       let alive = 0;
@@ -303,7 +309,8 @@ export class Dexter extends Source {
       .filter(s => s && s.kind === 'hls' && s.sealed !== true && typeof s.url === 'string');
     if (!hlsSources.length) return [];
 
-    const subs = await this.fetchSubtitles(ctx, hostUrl, `tv/${tmdb}/${season}/${episode}`);
+    // Task 167: subs in parallel with the master probes (see handleMovie).
+    const subsP = this.fetchSubtitles(ctx, hostUrl, `tv/${tmdb}/${season}/${episode}`);
 
     // Probe order: SUB channel first, DUB second, then unlabeled mirrors.
     // These are the anime sub/dub lanes the source explicitly tags.
@@ -326,6 +333,7 @@ export class Dexter extends Source {
 
     const results = [];
     const seenServers = new Set();
+    const subs = await subsP;
     for (const { src, master, masterUrl } of loaded) {
       if (!master || !master.variants.length) continue;
       const family = src.family || (src.id || '').split('-')[0].replace('s', '') || '?';

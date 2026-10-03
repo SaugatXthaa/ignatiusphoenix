@@ -31,6 +31,19 @@ export class Fetcher {
     this.cfChallengeRecent = new Map(); // hostname → { count, firstAt }
     this.CF_CHALLENGE_WINDOW = 10 * 60 * 1000;
     this.CF_CHALLENGE_THRESHOLD = 2;
+    // Task 167: a poisoned host used to hard-fail EVERY request for the full
+    // 60-min TTL with no path back to health — dexter.pw's probabilistic CF
+    // rate-limit bursts (2 fallback-confirmed challenges during one anime
+    // episode's mirror sweep) then zeroed ALL of that host's streams for an
+    // hour even though the same client passed minutes later (measured live:
+    // movie API 200 in 756ms inside the very window the series path got
+    // challenged). Poisoned hosts now admit ONE real plain-client probe per
+    // CF_PROBE_INTERVAL; a clean 2xx clears the poison immediately (the
+    // normal success path already deleted it), a confirmed challenge just
+    // refreshes the poison timestamp. Fast-fail protection between probes is
+    // unchanged.
+    this.cfProbeRecent = new Map(); // hostname → lastProbeAt
+    this.CF_PROBE_INTERVAL = 45 * 1000;
   }
 
   setCookie(url, cookieString) {
@@ -120,10 +133,17 @@ export class Fetcher {
   async fetchWithTimeout(ctx, url, options = {}) {
     const timeout = options.timeout ?? this.DEFAULT_TIMEOUT;
     const cfDetectedAt = this.cfProtectedDomains.get(url.hostname);
-    if (cfDetectedAt) {
-      if (Date.now() - cfDetectedAt < this.CF_DOMAIN_CACHE_TTL) {
+    if (cfDetectedAt && Date.now() - cfDetectedAt < this.CF_DOMAIN_CACHE_TTL) {
+      // Task 167: self-heal probe-through — once per CF_PROBE_INTERVAL, let
+      // ONE request attempt the real fetch instead of failing fast. Success
+      // clears the poison (below + the got-scraping fallback resolve); a
+      // fresh confirmed challenge re-poisons via the normal cacheIfCf path.
+      const lastProbe = this.cfProbeRecent.get(url.hostname) || 0;
+      if (Date.now() - lastProbe < this.CF_PROBE_INTERVAL) {
         throw new BlockedError(url, BlockedReason.cloudflare_challenge, {});
       }
+      this.cfProbeRecent.set(url.hostname, Date.now());
+    } else if (cfDetectedAt) {
       this.cfProtectedDomains.delete(url.hostname);
     }
 
@@ -216,6 +236,12 @@ export class Fetcher {
                         try { this.cookieJar.setCookieSync(c, url.href); } catch {}
                       }
                     }
+                    // Task 167: the fallback PASSING is also positive evidence
+                    // the host is not hard-blocked — clear poison + counters
+                    // so the next window of flaky challenges starts from zero.
+                    this.cfProtectedDomains.delete(url.hostname);
+                    this.cfChallengeRecent.delete(url.hostname);
+                    this.cfProbeRecent.delete(url.hostname);
                     resolve({
                       status: resp.statusCode,
                       statusText: resp.statusMessage || '',
@@ -282,13 +308,20 @@ export class Fetcher {
         res.on('end', () => {
           // A clean 2xx proves the host is not hard-blocking us — reset the
           // Task 166 repeated-challenge counter so one flaky challenge can
-          // never compound into the host cache.
+          // never compound into the host cache. Task 167: also clear the
+          // poison itself — this is the self-heal path for probe-through
+          // requests (and for any host that recovered while poisoned).
           this.cfChallengeRecent.delete(url.hostname);
+          this.cfProtectedDomains.delete(url.hostname);
+          this.cfProbeRecent.delete(url.hostname);
           resolve({
             status: res.statusCode,
             statusText: res.statusMessage,
             headers: res.headers,
-            data: Buffer.concat(chunks).toString('utf8'),
+            // Task 167: opt-in raw mode — binary-safe body for the /proxy
+            // relay path (AES-128 keys / TS segments riding m3u8-pattern
+            // URLs). Default stays utf8 text for every existing caller.
+            data: options.rawBuffer ? Buffer.concat(chunks) : Buffer.concat(chunks).toString('utf8'),
           });
         });
       });

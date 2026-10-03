@@ -55,7 +55,7 @@ const __dirname = dirname(__filename);
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.4.0';
+const VERSION = '1.4.1';
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
 // but it was never SET anywhere, so startedAt silently fell back to a
@@ -687,12 +687,15 @@ app.get('/proxy', async (req, res) => {
           try { atlMod = createRequire(import.meta.url)('./nuvio/atlantic.cjs'); } catch { }
           const cachedBody = atlMod?.takeValidatedBody?.(targetUrl.href) || null;
           if (cachedBody) {
-            m3u8Res = { statusCode: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' }, body: cachedBody };
+            m3u8Res = { statusCode: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' }, body: Buffer.from(cachedBody, 'utf8') };
             logger.log(`[${ADDON_NAME}] proxy atlantic validated-body handoff for ${targetUrl.hostname}`);
           } else {
             try {
-              const plain = await fetcher.fetchWithTimeout(null, targetUrl, { timeout: 15000, headers: proxyHeaders });
-              m3u8Res = { statusCode: plain.status, headers: plain.headers || {}, body: String(plain.data || '') };
+              // Task 167: rawBuffer — the payload gateway also serves AES-128
+              // keys and TS segments through the SAME m3u8-proxy.m3u8?data=
+              // URL shape; a utf8-decoded string destroys binary bodies.
+              const plain = await fetcher.fetchWithTimeout(null, targetUrl, { timeout: 15000, headers: proxyHeaders, rawBuffer: true });
+              m3u8Res = { statusCode: plain.status, headers: plain.headers || {}, body: Buffer.isBuffer(plain.data) ? plain.data : Buffer.from(String(plain.data || ''), 'utf8') };
             } catch (e) {
               lastErr = e; // fall through to got-scraping below
             }
@@ -706,6 +709,15 @@ app.get('/proxy', async (req, res) => {
               timeout: { request: 30000 },
               throwHttpErrors: false,
               followRedirect: true,
+              // Task 167: buffer mode — URLs that merely LOOK like playlists
+              // (route.transcode.cfd/m3u8-proxy.m3u8?data=… carries masters,
+              // AES-128 keys AND segments; totallyacdn cdn-m3u8/<seg>.jpg the
+              // same) return BINARY here. got's default text mode utf8-decodes
+              // the body and irreversibly replaces invalid bytes with U+FFFD
+              // — mpv then dies with "Error when loading first segment" on a
+              // playlist whose master/child/keys all loaded fine. Buffer mode
+              // keeps bytes intact; text is materialized only for playlists.
+              responseType: 'buffer',
               // Task 60: got's built-in retry (default 2× on 429/network errors)
               // stacks 30s timeouts into 45s+ hangs on CF-gated payload workers
               // (Atlantic peraspera class) — the handler's own fallbacks
@@ -750,11 +762,13 @@ app.get('/proxy', async (req, res) => {
               signal: AbortSignal.timeout(15000),
             });
             if (alt.ok) {
-              const text = await alt.text();
+              // Task 167: arrayBuffer, not .text() — same binary-preservation
+              // rule as the primary fetch (key/segment URLs land here too).
+              const ab = await alt.arrayBuffer();
               m3u8Res = {
                 statusCode: alt.status,
                 headers: { get: (k) => alt.headers.get(k) },
-                body: text,
+                body: Buffer.from(ab),
               };
               logger.log(`[${ADDON_NAME}] proxy fingerprint-fallback OK for ${targetUrl.hostname} (got-scraping got ${origStatus})`);
             }
@@ -774,8 +788,16 @@ app.get('/proxy', async (req, res) => {
           return res.status(m3u8Res.statusCode).send(`Upstream error: ${m3u8Res.statusCode}`);
         }
 
-        const body = m3u8Res.body;
-        const isHls = body.trimStart().startsWith('#EXTM3U');
+        // Task 167: unified raw-body handling. The buffered branch serves
+        // three content classes through one code path: playlist TEXT (rewrite
+        // + relay), and BINARY bodies (AES-128 keys, TS/fMP4 segments) whose
+        // URLs happen to match the m3u8/stream patterns. Text-decoding the
+        // binary class corrupted it (U+FFFD replacement); keep the bytes and
+        // materialize a string ONLY for playlist sniffing/rewriting.
+        const rawBody = Buffer.isBuffer(m3u8Res.body) ? m3u8Res.body : Buffer.from(String(m3u8Res.body ?? ''), 'utf8');
+        const sniffHead = rawBody.subarray(0, 256).toString('latin1');
+        const isHls = /^\uFEFF?\s*#EXTM3U/.test(sniffHead);
+        const body = isHls ? rawBody.toString('utf8') : null;
 
         // Task 153 — DECOY/PLACEHOLDER GUARD for proxied HLS trees. Two play-time
         // failure classes shipped non-media bytes to players (mpv: "Failed to
@@ -792,7 +814,7 @@ app.get('/proxy', async (req, res) => {
         // codec one. Non-HLS NON-HTML bodies keep the legacy relay below.
         if (!isHls && (req.query.hls === '1' || isAtlanticPayload)) {
           const respCt = String(m3u8Res.headers?.['content-type'] || m3u8Res.headers?.get?.('content-type') || '').toLowerCase();
-          const bodyHead = String(body).slice(0, 64);
+          const bodyHead = sniffHead.slice(0, 64);
           const looksHtml = respCt.includes('text/html') || /^\s*<(!doctype|html|\?xml)/i.test(bodyHead);
           // Task 87: the Helios "master.m3u8?q=<b64>" mode answers STALE/expired
           // q-blobs with 200 application/json {"sources":{...}} (verified live on
@@ -847,11 +869,12 @@ app.get('/proxy', async (req, res) => {
           const contentLength = parseInt(m3u8Res.headers['content-length'] || '0');
           if (contentLength > 0 && contentLength < 1024 * 1024) {
             // Small response — serve as-is (might be a redirect or error page)
+            // Task 167: raw buffer (byte-identical), not the utf8 string.
             res.status(200);
-            const ct = m3u8Res.headers['content-type'] || 'application/octet-stream';
+            const ct = m3u8Res.headers?.['content-type'] || 'application/octet-stream';
             res.setHeader('Content-Type', ct);
-            res.setHeader('Content-Length', Buffer.byteLength(body));
-            res.send(body);
+            res.setHeader('Content-Length', rawBody.length);
+            res.send(rawBody);
             return;
           }
           // Large response — fall through to streaming mode
@@ -861,12 +884,18 @@ app.get('/proxy', async (req, res) => {
         // doesn't start with #EXTM3U). Serve the buffered body directly.
         // HEAD already confirmed it's not a large video file (Content-Type
         // would have been video/* and forceHls would have been cleared).
+        // Task 167: relay the RAW BUFFER — this is the make-or-break relay
+        // for Atlantic Helios/Aphrodite trees (hls=1 children): AES-128 key
+        // URIs and every segment ride m3u8-pattern URLs, and a string relay
+        // here utf8-mangled them (measured: 16-byte key → 30 bytes starting
+        // EF BF BD = U+FFFD; TS segments lost the 0x47 sync class) → mpv
+        // "Error when loading first segment" exactly as user-reported.
         if (forceHls) {
           res.status(200);
-          const ct = m3u8Res.headers['content-type'] || 'application/octet-stream';
+          const ct = m3u8Res.headers?.['content-type'] || m3u8Res.headers?.get?.('content-type') || 'application/octet-stream';
           res.setHeader('Content-Type', ct);
-          res.setHeader('Content-Length', Buffer.byteLength(body));
-          res.send(body);
+          res.setHeader('Content-Length', rawBody.length);
+          res.send(rawBody);
           return;
         }
       }
