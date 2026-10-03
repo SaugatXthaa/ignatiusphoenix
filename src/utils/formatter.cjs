@@ -127,7 +127,8 @@ const FIELD_REGISTRY = {
     'languageEmojis', 'uLanguageEmojis', 'subtitleEmojis', 'uSubtitleEmojis',
     'languageCodes', 'uLanguageCodes', 'subtitleCodes', 'uSubtitleCodes',
     'smallLanguageCodes', 'uSmallLanguageCodes', 'smallSubtitleCodes',
-    'uSmallSubtitleCodes', 'visualTags', 'audioTags', 'audioTracks',
+    'uSmallSubtitleCodes', 'wedontknowwhatakilometeris',
+    'uWedontknowwhatakilometeris', 'visualTags', 'audioTags', 'audioTracks',
     'subtitleTracks', 'releaseGroup', 'regexMatched', 'rankedRegexMatched',
     'regexScore', 'nRegexScore', 'encode', 'audioChannels', 'edition',
     'editions', 'remastered', 'regraded', 'repack', 'proper', 'uncensored',
@@ -196,7 +197,9 @@ const LANGUAGE_MAP = {
   multi: ['Multi', '🌐'], sq: ['Albanian', '🇦🇱'], ar: ['Arabic', '🇸🇦'],
   bg: ['Bulgarian', '🇧🇬'], bn: ['Bengali', '🇧🇩'], cs: ['Czech', '🇨🇿'],
   da: ['Danish', '🇩🇰'], de: ['German', '🇩🇪'], el: ['Greek', '🇬🇷'],
-  en: ['English', '🇺🇸'], es: ['Spanish', '🇪🇸'], et: ['Estonian', '🇪🇪'],
+  // Task 142: en → 🇬🇧 (real-engine parity — AIOStreams' languages.ts maps
+  // english:'🇬🇧'; community templates pair English with the UK flag)
+  en: ['English', '🇬🇧'], es: ['Spanish', '🇪🇸'], et: ['Estonian', '🇪🇪'],
   fa: ['Persian', '🇮🇷'], fi: ['Finnish', '🇫🇮'], fr: ['French', '🇫🇷'],
   gu: ['Gujarati', '🇮🇳'], he: ['Hebrew', '🇮🇱'], hi: ['Hindi', '🇮🇳'],
   hr: ['Croatian', '🇭🇷'], hu: ['Hungarian', '🇭🇺'], id: ['Indonesian', '🇮🇩'],
@@ -692,9 +695,18 @@ function parseTemplate(src) {
     // not an expression: "{prose" stays prose; clearly expression-shaped junk
     // (e.g. "{stream." with a broken tail) emits an engine-error marker so the
     // fail-open guard can ship the card's original text instead of junk
+    // Task 142 (real-engine parity, measured on AIOStreams v2 core): the
+    // {invalid_expression(...)} marker fires ONLY for well-formed
+    // `section.prop` spans whose field/modifier NAME lookup failed. Grammar-
+    // broken spans — no closing brace, empty prop ('{stream.}'), or an
+    // unclosed argument paren — render as LITERAL text there (prose rule /
+    // modifier-arguments class), never as markers.
     const closing = src.indexOf('}', i);
     const inner = closing === -1 ? src.slice(i + 1) : src.slice(i + 1, closing);
-    if (!inner.includes('{') && /^\s*(?:stream|addon|service|metadata|user|config|debug|tools)\./i.test(inner)) {
+    const bracesClosed = closing !== -1;
+    const propWellFormed = /^\s*(?:stream|addon|service|metadata|user|config|debug|tools)\.[A-Za-z_]/i.test(inner);
+    const parensBalanced = (inner.match(/\(/g) || []).length === (inner.match(/\)/g) || []).length;
+    if (bracesClosed && parensBalanced && !inner.includes('{') && propWellFormed) {
       flush();
       nodes.push({ kind: 'text', text: `{invalid_expression(${inner.trim()})}` });
       i = closing === -1 ? src.length : closing + 1;
@@ -1456,6 +1468,13 @@ const pvNonNeg = (v) => {
   return Number.isFinite(n) && n >= 0 ? n : null;
 };
 const pvBool = (v) => (typeof v === 'boolean' ? v : null);
+// Task 142: real-engine parity — {stream.age} formats a NUMBER of hours
+// compactly (formatHours: <24 → 'Nh', else floor(h/24)+'d'); strings pass
+// through (scenario surface).
+const pvAge = (v) => {
+  if (typeof v === 'number' && Number.isFinite(v) && v > 0) return v < 24 ? `${v}h` : `${Math.floor(v / 24)}d`;
+  return (v != null && v !== '') ? String(v).slice(0, 24) : null;
+};
 const pvList = (v, itemCap = 120, maxItems = 8) => {
   if (!Array.isArray(v)) return null;
   const items = [...new Set(v
@@ -1801,7 +1820,21 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
   const smallLangCodes = langCodes.map((c) => makeSmall(c));
 
   const subTracks = Array.isArray(meta?.subtitles) ? meta.subtitles : [];
-  const subCodes = [...new Set(subTracks.map((t) => String(t?.lang || '').toLowerCase().trim()).filter(Boolean))];
+  // Task 142 (real-engine parity): subtitle langs arrive as CODES ('en'),
+  // full NAMES ('English') or provider labels — normalise through the same
+  // name→code resolver the languageCode/languageEmoji modifiers use, so
+  // {stream.subtitleCodes}/{stream.subtitleEmojis} populate for real cards
+  // whose meta.subtitles carry display names (measured: torrentio community
+  // template's "Subs / 🇬🇧" segment rendered empty because subCodes held
+  // 'english', which LANGUAGE_MAP — keyed by code — could not resolve).
+  const subCodes = [...new Set(subTracks.map((t) => {
+    const raw = String(t?.lang || '').toLowerCase().trim();
+    if (!raw) return '';
+    const code = normaliseLangCode(raw);
+    if (LANGUAGE_MAP[code]) return code;
+    const byName = Object.entries(LANGUAGE_MAP).find(([, [n]]) => n.toLowerCase() === raw);
+    return byName ? byName[0] : raw;
+  }).filter(Boolean))];
   const subNames = [...new Set(subCodes.map((c) => LANGUAGE_MAP[c]?.[0]).filter(Boolean))];
   const subEmojis = [...new Set(subCodes.map((c) => LANGUAGE_MAP[c]?.[1]).filter(Boolean))];
 
@@ -1922,6 +1955,19 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     uSubtitleCodes: uSubCodes.length ? uSubCodes : null,
     uSubtitleEmojis: uSubEmojis.length ? uSubEmojis : null,
     uSmallSubtitleCodes: uSubCodes.length ? uSubCodes.map((c) => makeSmall(c)) : null,
+    // Task 142: real AIOStreams parity — subbed/dubbed are ADVERTISED stream
+    // fields in the real engine (derived from parsedFile booleans there).
+    // They were listed in the field table but never populated here, so any
+    // community template referencing them rendered absent. Booleans stay
+    // absent when unknown (pvBool), matching the docs' 3-branch contract.
+    subbed: pvBool(meta?.subbed),
+    dubbed: pvBool(meta?.dubbed),
+    // Task 142: real AIOStreams parity (packages/core/src/formatters/base.ts
+    // getters) — the joke-named field is an ALIAS of the language-emoji
+    // variants list (their languageVariants().usEmojis / userUsEmojis):
+    // community templates may reference it.
+    wedontknowwhatakilometeris: langEmojis.length ? langEmojis : null,
+    uWedontknowwhatakilometeris: uLangEmojis.length ? uLangEmojis : null,
     visualTags: visualTags && visualTags.length ? visualTags : null,
     audioTags: audioTags && audioTags.length ? audioTags : null,
     audioChannels: audioChannels && audioChannels.length ? audioChannels : null,
@@ -1991,7 +2037,7 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     proxied: pvBool(meta?.proxied) ?? proxied,
     indexer: pvStr(meta?.indexer, 120),
     seeders: pvNonNeg(meta?.seeders),
-    age: pvStr(meta?.age, 24),
+    age: pvAge(meta?.age),
     ageHours: pvAgeHours(meta?.age),
     duration: pvPos(meta?.duration),
     infoHash: pvStr(meta?.infoHash, 64),

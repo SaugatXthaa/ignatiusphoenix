@@ -227,7 +227,7 @@ const EX = [
   ['{stream.languages::languageCode::join(",")}', 'EN,DE'],
   // ours maps English → 🇺🇸 (established card convention across all sources;
   // reference languageEmojiMap uses '🇬🇧' — documented delta, see task report)
-  ['{stream.languages::languageEmoji::join("")}', '🇺🇸🇩🇪'],
+  ['{stream.languages::languageEmoji::join("")}', '🇬🇧🇩🇪'], // Task 142: en→🇬🇧 real AIOStreams parity
   ['{stream.languages::slice(0,1)::join(",")}', 'English'],
   // Object lists (where / pluck / each — incl. field references)
   [`{stream.subtitleTracks::where('hearingImpaired')::exists["CC"||""]}`, 'CC'],
@@ -307,7 +307,7 @@ ok('wrong-type modifier → formatStream fail-opens to the NATIVE name (Task 118
   const out = formatStream({ nameTemplate: 'X {stream.filename::bytes} Y', descriptionTemplate: '', meta, stream: { name: 'Native Card Name', title: 'Native Title' }, addonName: 'PhoeniX' });
   return out.name === 'Native Card Name';
 })(), 'fallback mismatch');
-ok('broken tail → {invalid_expression} marker in raw render (fail-open guard fuel)', renderTemplate('{stream.', SAMPLE).includes('invalid_expression'));
+ok('broken tail renders LITERAL prose (Task 142 real-engine parity: markers only for well-formed spans)', renderTemplate('{stream.', SAMPLE).includes('{stream.') && !renderTemplate('{stream.', SAMPLE).includes('invalid_expression'));
 ok('bare object-list token renders the docs {unrenderable_list} marker inline (Task 143 closed the documented delta)', renderTemplate('{stream.audioTracks}', SAMPLE) === '{unrenderable_list(stream.audioTracks)}', renderTemplate('{stream.audioTracks}', SAMPLE));
 
 console.log(`\n═══ task136_docs_token_matrix: ${pass} passed, ${fail} failed ═══`);

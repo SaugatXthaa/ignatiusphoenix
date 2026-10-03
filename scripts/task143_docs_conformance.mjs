@@ -138,11 +138,11 @@ check('visualTags::replace::unique::join', run("{stream.visualTags::replace('HDR
 
 // ═══ 7. Track[] modifiers (docs Tracks + Object list sections) ═══
 check('subtitleTracks::where(hearingImpaired)::exists', runTracks('{stream.subtitleTracks::where(\'hearingImpaired\')::exists["CC"||""]}'), 'CC');
-check('subtitleTracks::where(forced)::pluck::languageEmoji', runTracks("{stream.subtitleTracks::where('forced')::pluck('lang')::languageEmoji::join(' ')}"), '🇺🇸');
+check('subtitleTracks::where(forced)::pluck::languageEmoji', runTracks("{stream.subtitleTracks::where('forced')::pluck('lang')::languageEmoji::join(' ')}"), '🇬🇧');
 check('audioTracks::where(commentary)::exists', runTracks('{stream.audioTracks::where(\'commentary\')::exists["🎙️"||""]}'), '🎙️');
 check('subtitleTracks::where(title~ubtitle)::length', runTracks("{stream.subtitleTracks::where('title~ubtitle')::length}"), '1');
 check('audioTracks::each docs example', runTracks('{stream.audioTracks::each("{track.lang::languageCode} {track.tag} {track.channels}")::join(\' | \')}'), 'EN TrueHD 7.1 | EN DD 2.0 | FR DD+ 5.1');
-check("audioTracks::where('lang={user.languages}')", runTracks("{stream.audioTracks::where('lang={user.languages}')::pluck('lang')::languageEmoji::join('')}"), '🇺🇸'); // pluck dedupes
+check("audioTracks::where('lang={user.languages}')", runTracks("{stream.audioTracks::where('lang={user.languages}')::pluck('lang')::languageEmoji::join('')}"), '🇬🇧'); // pluck dedupes
 check('each + in({user.languages}) star', runTracks('{stream.audioTracks::each("{track.lang::languageCode}{track.lang::in({user.languages})["⭐"||""]}")::join(\' \')}'), 'EN⭐ EN⭐ FR');
 check("subtitleTracks::where('lang={user.subtitles}', '!forced')::exists", runTracks("{stream.subtitleTracks::where('lang={user.subtitles}', '!forced')::exists[\"💬\"||\"\"]}"), '💬');
 check('audioTracks::exists on non-empty', runTracks('{stream.audioTracks::exists["has"||"none"]}'), 'has');
@@ -179,7 +179,7 @@ check('tools.removeLine drops its line', run('{stream.quality}{tools.removeLine}
 // ═══ 11. Inline engine errors (docs: "shown inline") ═══
 check('wrong-type modifier marker inline', run('{stream.filename::bytes}'), '{unknown_string_modifier(bytes)}');
 check('good tokens around a bad one still render', run('Q{stream.filename::bytes}R'), 'Q{unknown_string_modifier(bytes)}R');
-check('invalid expression marker inline', run('{stream.}'), '{invalid_expression(stream.)}');
+check('unbraced/empty-prop span renders literal prose (Task 142 real-engine parity)', run('{stream.}'), '{stream.}');
 // real-card mode keeps the fail-open contract (junk never reaches Stremio)
 const safe = formatStream({ ...BASE, inlineErrors: false, nameTemplate: 'Q{stream.filename::bytes}R', descriptionTemplate: '' });
 check('real cards fail open to the native text', safe.name, 'Native name');

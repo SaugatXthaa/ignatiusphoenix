@@ -76,7 +76,7 @@ ok('slice', eq(renderTemplate("{stream.visualTags::slice(1)::join(',')}", V({ vi
 ok('keep', eq(renderTemplate("{stream.visualTags::keep('HDR')::join(',')}", V({ visualTags: ['HDR', 'DV'] })), 'HDR'));
 ok('remove', eq(renderTemplate("{stream.visualTags::remove('DV')::join(',')}", V({ visualTags: ['HDR', 'DV'] })), 'HDR'));
 ok('replace on array', eq(renderTemplate("{stream.visualTags::replace('HDR10+','HDR')::unique::join(' | ')}", V({ visualTags: ['HDR10+', 'DV', 'HDR'] })), 'HDR | DV'));
-ok('languageEmoji', eq(renderTemplate('{stream.languages::languageEmoji::join("")}', V({ languages: ['Japanese', 'English'] })), '🇯🇵🇺🇸'));
+ok('languageEmoji', eq(renderTemplate('{stream.languages::languageEmoji::join("")}', V({ languages: ['Japanese', 'English'] })), '🇯🇵🇬🇧')); // Task 142: en→🇬🇧 real AIOStreams parity
 ok('languageCode', eq(renderTemplate('{stream.languages::languageCode::join(",")}', V({ languages: ['Japanese', 'English'] })), 'JA,EN'));
 ok('smallcaps on array renders the docs inline marker; ::first::smallcaps small-caps (Task 143: errors are inline, real cards fail-open via the UNRENDERED_TOKEN guard)', eq(renderTemplate('{stream.languageCodes::smallcaps}', V({ languageCodes: ['JA'] })), '{unknown_array_modifier(smallcaps)}') && eq(renderTemplate('{stream.languageCodes::first::smallcaps}', V({ languageCodes: ['JA', 'EN'] })), 'ᴊᴀ'));
 
