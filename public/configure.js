@@ -952,9 +952,12 @@ function App() {
   // Task 149: true while a debounced preview request is scheduled or in flight.
   const [formatterPreviewLoading, setFormatterPreviewLoading] = useState(false);
   // Task 149: the template pair the editor last had APPLIED (preset chip,
-  // saved load, import, default reset, or save). Divergence from it drives
-  // the "Modified" pill — only shown when there is an applied context, so
-  // free-typing without any applied template never nags.
+  // saved load, import, default reset, or save). Every apply path re-bases
+  // it as the discipline record of "which pair the editor was handed".
+  // Task 169b: the Modified pill NO LONGER READS it — it compares the editor
+  // pair against the OWNED saved format's pair (reload-immune; see the
+  // savedEditDirty comment). Retained for the apply-path model and any
+  // future "discard changes" affordance.
   const [editorBaseline, setEditorBaseline] = useState(null);
   const formatterImportRef = useRef(null);
   // Task 100: saved-template library — unlimited entries in localStorage,
@@ -1697,15 +1700,19 @@ function App() {
   // applied template (preset chip, saved load, import, default reset, save).
   // Shown only when something IS applied — free-typing without an applied
   // template never nags.
-  const editorDirty = editorBaseline != null && (formatterName !== editorBaseline.name || formatterDescription !== editorBaseline.description);
-  // Task 169: the Modified affordance is SCOPED TO SAVED FORMATS — the
-  // editor's pair belongs to a saved format (provenance) AND diverges from
-  // that format's templates. Preset chips / Default / free-typing never
-  // offer an in-place overwrite (they are starting points; their Save path
-  // stays the naming dialog). Value-based like the config version card:
-  // editing shows it, returning the pair to the saved templates hides it.
+  // Task 169b (browser-hunt fix): the saved-format affordance must NOT key
+  // off editorBaseline. On a page load with UNSAVED edits, the boot baseline
+  // IS the modified config pair (autosave restored it), so "pair vs
+  // baseline" went false and the Modified pill silently absorbed the edit —
+  // the exact nagging-free state the config version card never enters
+  // (activatedVersionDirty compares live vs the VERSION's snapshot, not vs
+  // itself). The pill therefore compares the editor pair directly against
+  // the OWNED saved format's pair — value-based and reload-immune by
+  // construction. Session behavior is identical (loading a format re-bases
+  // the baseline to its pair anyway); preset chips / Default / free-typing
+  // have no provenance and never nag.
   const editingSaved = editingSavedId ? (savedTemplates.find((t) => t.id === editingSavedId) || null) : null;
-  const savedEditDirty = Boolean(editingSaved) && editorDirty;
+  const savedEditDirty = Boolean(editingSaved) && (formatterName !== (editingSaved.name || "") || formatterDescription !== (editingSaved.description || ""));
   // Task 169: while the editor belongs to a saved format, hand-editing away
   // un-marks the row (applied = exact match) and hand-editing BACK to that
   // format's templates re-marks it — the pair's VALUE decides, not the

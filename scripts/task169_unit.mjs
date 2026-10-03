@@ -59,8 +59,9 @@ check('version activation clears provenance (applyServerConfig)', /rememberEditi
 check('exactly 7 rememberEditingSaved call sites (8 = decl + 7, no strays)', countAll(/rememberEditingSaved\(/g) === 8, String(countAll(/rememberEditingSaved\(/g)));
 
 console.log('== 4. dirty affordance scoped to saved formats, value-based ==');
-check('savedEditDirty = provenance AND editorDirty', /const savedEditDirty = Boolean\(editingSaved\) && editorDirty;/.test(js));
-check('pill NO LONGER driven by bare editorDirty (presets stay silent)', !js.includes('editorDirty ? h("div", { className: "editor-toolbar-status" }'));
+check('savedEditDirty = provenance AND value-compare vs the OWNED entry\'s pair', /const savedEditDirty = Boolean\(editingSaved\) && \(formatterName !== \(editingSaved\.name \|\| ""\) \|\| formatterDescription !== \(editingSaved\.description \|\| ""\)\);/.test(js));
+check('pill does NOT key off editorBaseline (reload-with-unsaved-edit immune)', !/savedEditDirty[^\n]*editorBaseline/.test(js) && !js.includes('editorDirty'));
+check('editorBaseline retained as apply-path record only (documented)', js.includes('the Modified pill NO LONGER READS it'));
 check('pill driven by savedEditDirty', js.includes('savedEditDirty ? h("div", { className: "editor-toolbar-status" }'));
 check('re-mark effect: pair returning to the saved templates re-marks applied', /if \(formatterName === \(entry\.name \|\| ""\) && formatterDescription === \(entry\.description \|\| ""\)\) \{\s*\n\s*setActiveTemplateId\(editingSavedId\);/.test(js));
 

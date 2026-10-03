@@ -223,9 +223,9 @@ for (const [sid, min] of [['animo', 4], ['anikage', 2]]) {
 }
 
 console.log('\n== 5. Formatter Editor layout (Task 140 UI) ==');
-const js = await (await fetch(`${BASE}/public/configure.js?v=142`)).text();
+const js = await (await fetch(`${BASE}/public/configure.js?v=143`)).text();
 // Task 150: toolbar nowrap contract lives in the stylesheet too
-const css = await (await fetch(`${BASE}/public/configure.css?v=142`)).text();
+const css = await (await fetch(`${BASE}/public/configure.css?v=143`)).text();
 check('v=142 served', js.length > 1000);
 // Renames
 check('Import renamed (no "Import file" in editor)', !js.includes('"Import file"'));
