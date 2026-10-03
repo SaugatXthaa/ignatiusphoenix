@@ -260,6 +260,118 @@ async function searchContent(title, fetcher, ctx) {
   return results;
 }
 
+// ─── Task 163: static search-suggest shard discovery (search-outage fallback) ───
+// Measured live 2026-10-03: the site's /search?keyword= renders EMPTY for every
+// query (bangla + hollywood, all mirrors) and /api/search-suggest-live.php
+// returns [] — the search subsystem is down site-side. But the homepage's
+// suggest widget reads a STATIC shard catalog that still works:
+//   GET /search-suggest/manifest → {ready:1, v, count:15270, shards:1296, limit:240}
+//   GET /search-suggest/{v}/{2-char-key} → [[title, slug, poster, type, year, flag], ...]
+// Keys are the first 2 [a-z0-9] chars of the normalized title (1296 possible).
+// Rows cap at 240/shard — busy prefixes ("th" holds every "The …" post)
+// truncate alphabetically, so we ALSO try the article-stripped key
+// ("the dark knight" → "da") which restored The Dark Knight (2008) in testing.
+// Coverage measured 9/10 popular titles (Inception, Dark Knight, Frieren,
+// Squid Game, Interstellar, Oppenheimer, Avengers, Your Name …).
+// NOTE: content pages are separately Turnstile-gated from DC egress right now
+// (403 "Just a moment" family-wide, got-scraping included), so this restores
+// DISCOVERY only — the moment the gate lifts, the unchanged content pipeline
+// (fetch → mlbdInlinePlayerData blob → cdn.dramalinkbd.tv tokens) works again.
+const SHARD_TTL = 10 * 60 * 1000;
+let _shardManifest = { v: null, ts: 0 };
+const _shardCache = new Map(); // "v:key" → rows (bounded)
+
+async function getSuggestVersion(base, fetcher, ctx) {
+  const now = Date.now();
+  if (_shardManifest.v && now - _shardManifest.ts < SHARD_TTL) return _shardManifest.v;
+  try {
+    const txt = await fetchText(`${base}/search-suggest/manifest`, {
+      fetcher, ctx, timeout: SEARCH_TIMEOUT, headers: { Accept: 'application/json' },
+    });
+    const j = JSON.parse(txt);
+    if (j && j.ready === 1 && j.v) {
+      _shardManifest = { v: String(j.v), ts: now };
+      return _shardManifest.v;
+    }
+  } catch { /* fall through */ }
+  return null;
+}
+
+async function getShardRows(base, v, key, fetcher, ctx) {
+  const ck = `${v}:${key}`;
+  const hit = _shardCache.get(ck);
+  if (hit) return hit;
+  if (_shardCache.size > 64) _shardCache.clear();
+  let rows = [];
+  try {
+    const txt = await fetchText(
+      `${base}/search-suggest/${encodeURIComponent(v)}/${encodeURIComponent(key)}`,
+      { fetcher, ctx, timeout: SEARCH_TIMEOUT, headers: { Accept: 'application/json' } },
+    );
+    const parsed = JSON.parse(txt);
+    if (Array.isArray(parsed)) rows = parsed;
+  } catch { /* miss → [] */ }
+  _shardCache.set(ck, rows);
+  return rows;
+}
+
+// Row title → display title (strip quality/episode tags like "[ORG Hindi]",
+// "[Ep01-28] Completed", "[Full HD]" — the year parens stay).
+function shardRowTitle(raw) {
+  return String(raw || '').replace(/\[[^\]]*\]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// Shard-key candidates: plain first-2 alnum chars + article-stripped retry.
+function shardKeysFor(title) {
+  const keys = [];
+  const push = (t) => {
+    const k = normalize(t).replace(/[^a-z0-9]/g, '').slice(0, 2);
+    if (k.length === 2 && !keys.includes(k)) keys.push(k);
+  };
+  push(title);
+  const stripped = normalize(title).replace(/^(the|a|an)\s+/, '');
+  if (stripped && stripped !== normalize(title)) push(stripped);
+  return keys;
+}
+
+// Static-shard discovery → same entry shape as searchContent()
+// ({path: full URL, section, title}); ranked like rankCandidates.
+async function shardSearchContent(info, fetcher, ctx) {
+  const base = await getBase(fetcher, ctx);
+  const v = await getSuggestVersion(base, fetcher, ctx);
+  if (!v) return [];
+  const keys = shardKeysFor(info.title);
+  const rows = [];
+  for (const key of keys) {
+    rows.push(...await getShardRows(base, v, key, fetcher, ctx));
+  }
+  if (!rows.length) return [];
+
+  const nameNorm = normalize(info.title);
+  const origNorm = normalize(info.originalTitle);
+  const words = nameNorm.split(' ').filter(w => w.length > 2);
+  const scored = [];
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length < 4) continue;
+    const slug = String(row[1] || '').trim();
+    const type = ['movie', 'series', 'drama', 'anime'].includes(String(row[3])) ? String(row[3]) : 'movie';
+    if (!slug) continue;
+    const clean = shardRowTitle(row[0]);
+    const tNorm = normalize(clean);
+    if (!tNorm) continue;
+    const hasName = (nameNorm && tNorm.includes(nameNorm)) || (origNorm && tNorm.includes(origNorm));
+    const wordHits = words.filter(w => tNorm.includes(w)).length;
+    if (!hasName && words.length > 0 && wordHits / words.length < 0.6) continue;
+    let score = hasName ? 4 : wordHits;
+    if (origNorm && tNorm.includes(origNorm)) score += 2;
+    const ym = clean.match(/\b(19|20)\d{2}\b/);
+    if (info.year && ym && ym[0] === String(info.year)) score += 2;
+    scored.push({ path: `${base}/${type}/${encodeURIComponent(slug)}`, section: type, title: clean, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored;
+}
+
 // Candidate ranking: normalized-title containment mandatory; score = name
 // equality + year. TV keeps several candidates (seasons live in different
 // posts: "Squid Game (2021) season 1" vs "(2024) Season 2").
@@ -431,7 +543,15 @@ async function getStreams(tmdbId, type, season, episode, preloaded) {
   if (!info.title) return [];
   console.log(`[MovieLinkBD] TMDB: ${info.title}${info.year ? ' (' + info.year + ')' : ''}`);
 
-  const posts = await searchContent(info.title, fetcher, ctx);
+  let posts = await searchContent(info.title, fetcher, ctx);
+  if (!posts.length) {
+    // Task 163: the site's search subsystem is in an outage (empty results for
+    // every query, all mirrors) — fall back to the static suggest shards.
+    posts = await shardSearchContent(info, fetcher, ctx);
+    if (posts.length) {
+      console.log(`[MovieLinkBD] search empty → shard fallback: ${posts.length} candidate row(s), top: ${posts[0].title}`);
+    }
+  }
   if (!posts.length) {
     console.log('[MovieLinkBD] no search results');
     return [];
@@ -577,4 +697,4 @@ async function getStreams(tmdbId, type, season, episode, preloaded) {
   });
 }
 
-module.exports = { getStreams, searchContent, parseContentPage, rankCandidates, movieFileMatches, nameQuality, titleSeason, extractSizeMap };
+module.exports = { getStreams, searchContent, shardSearchContent, parseContentPage, rankCandidates, movieFileMatches, nameQuality, titleSeason, extractSizeMap };
