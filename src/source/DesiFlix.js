@@ -89,12 +89,14 @@ export class DesiFlix extends Source {
     const mediaType = tmdbId.season ? 'tv' : 'movie';
     let streams;
     try {
-      // The scraper has built-in retry logic for cold-start 504s (12s timeout
-      // per attempt × 3 retries with 2s backoff = ~40s worst case). We give
-      // it 45s total to accommodate the full retry cycle.
+      // Task 165: race 45s → 32s. The resolver's flat per-source cap is 35s
+      // (Task 56) — a 45s race could never run to completion, and the dead
+      // zone between 32s and 35s only wasted the sweep window. 32s matches
+      // the moviesdrive wrapper pattern and leaves the scraper's compressed
+      // retry ladder (Task 165: 3×(9s+2s) ≈ 31s worst case) room to land.
       streams = await Promise.race([
         mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null),
-        new Promise(r => setTimeout(() => r(null), 45000)),
+        new Promise(r => setTimeout(() => r(null), 32000)),
       ]);
     } catch (e) {
       console.error(`[desiflix] getStreams error: ${e?.message || e}`);

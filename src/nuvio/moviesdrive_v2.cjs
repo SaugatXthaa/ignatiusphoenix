@@ -1319,12 +1319,22 @@ async function getStreams(tmdbId, type, season, episode) {
       // (pdAliveCached) so steady-state adds zero latency; the single probe
       // runs AFTER the primary is resolved, so worst case the whole chain
       // lands in the 5-min cache for the warm request instead of missing it.
+      // Task 165: the gamer bridge page lists mirrors in arbitrary order and
+      // the FIRST one is frequently a DMCA-deleted decoy (measured live:
+      // negn6f 404 not_found while the very next id on the same page served
+      // the 7.59GB 2160p file with native 206) — the old single find() picked
+      // the dead id and gave up, starving every request of the seekable
+      // mirror class. Iterate ALL mirror ids; first liveness-verified one wins.
       let pdExtra = null;
       if (resolved.pixeldrainIds && resolved.pixeldrainIds.length > 0) {
-        const pdId = resolved.pixeldrainIds.find(id => `https://pixeldrain.dev/api/file/${id}` !== playUrl);
-        if (pdId && await pdAliveCached(pdId)) {
-          pdExtra = buildStream(`https://pixeldrain.dev/api/file/${pdId}?download`, info, quality, language, 'PixelDrain', resolved.size || '', fileName, isAnime);
-          console.log(`[MoviesDrive]   ✓ PixelDrain mirror alive: ${pdId}`);
+        for (const pdId of resolved.pixeldrainIds) {
+          if (playUrl.includes(pdId)) continue;
+          if (await pdAliveCached(pdId)) {
+            pdExtra = buildStream(`https://pixeldrain.dev/api/file/${pdId}?download`, info, quality, language, 'PixelDrain', resolved.size || '', fileName, isAnime);
+            console.log(`[MoviesDrive]   ✓ PixelDrain mirror alive: ${pdId}`);
+            break;
+          }
+          console.log(`[MoviesDrive]   ✗ PixelDrain mirror dead/unverified: ${pdId}`);
         }
       }
       return pdExtra ? [primary, pdExtra] : primary;

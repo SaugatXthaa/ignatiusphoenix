@@ -83,7 +83,17 @@ const BASE_URLS = [
 // (Azure Container App behind Cloudflare) has cold-start delays: the first
 // request after idle returns 504 in ~10s, but subsequent requests are fast
 // (~0.6s). Without retries, the scraper fails on every cold start.
-function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 30000 } = {}) {
+// Task 165: per-attempt timeout 30s → 9s. The resolver caps this source at
+// 35s TOTAL (Task 56 flat cap) and the wrapper race is 32s — a 30s
+// per-attempt cap meant ONE cold attempt burned ~all the budget: the retry
+// ladder (2×30s + backoff per base × 2 bases × 3 path variants) could never
+// land inside the cap, so cold-backend cycles shipped ZERO cards on prod
+// (measured: prod tt37287335 round = 0 desiflix cards @49.8s while the same
+// title delivered all 4 tiers incl 2160p locally). The backend answers in
+// ~0.6s warm and its cold-start 504 arrives ~10s — a 9s cap fails fast
+// through the cold window and lets the retry actually reach the warmed
+// backend. 3 retries × (9s + 2s backoff) ≈ 31s worst case per URL.
+function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 9000 } = {}) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
       headers: {
@@ -128,7 +138,7 @@ function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 30000 } = {}) {
 // after idle, then warms up and serves fast 200s. We retry up to 3 times
 // with a 2s backoff, which is enough to outlast the cold-start window.
 async function fetchJson(url, opts = {}) {
-  const maxRetries = 2;
+  const maxRetries = 3;
   const backoffMs = 2000;
   let lastErr;
   for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -161,9 +171,11 @@ async function getTMDBInfo(tmdbId, type) {
   const url = `https://api.themoviedb.org/3/${isTV ? 'tv' : 'movie'}/${tmdbId}` +
               `?api_key=${TMDB_API_KEY}&append_to_response=external_ids`;
   try {
+    // Task 165: 10s → 6s cap — TMDB is a fast CDN; the old cap could eat
+    // a sixth of the source budget on one flaky lookup.
     const res = await fetch(url, {
       headers: { 'User-Agent': BROWSER_UA },
-      signal: AbortSignal.timeout(10000),
+      signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const j = await res.json();
@@ -334,9 +346,20 @@ async function getStreams(tmdbId, type, season, episode) {
     }
   }
 
-  // 3. Try each path
+  // 3. Try each path — Task 165: TIME-GATED. The three path variants hit
+  // the same backend; when it is cold/timing out, iterating all of them
+  // serially multiplied the timeout burn (3 × full retry ladder) and
+  // guaranteed the 35s resolver cap killed the source mid-ladder with zero
+  // cards. Path 2/3 are only tried while there is still real budget left.
+  const PATH_LADDER_DEADLINE_MS = 28000;
+  const pathT0 = Date.now();
   let data = null;
   for (const path of paths) {
+    if (data && data.streams && data.streams.length > 0) break;
+    if (pathT0 !== 0 && Date.now() - pathT0 > PATH_LADDER_DEADLINE_MS) {
+      console.log(`[DesiFlix] path ladder budget exhausted after ${path} — stopping`);
+      break;
+    }
     try {
       data = await fetchFromApi(path);
       if (data && data.streams && data.streams.length > 0) break;

@@ -162,6 +162,11 @@ function normalizeQuality(rawQuality) {
   const q = String(rawQuality).trim();
   const ql = q.toLowerCase();
 
+  // Task 165: 4K detection FIRST (parity with streamxtv.cjs fix) — the API
+  // emits combined labels like "4K / 1080p"; the old first-\d+p-match
+  // relabeled those streams 1080p and the source's 4K tier vanished.
+  if (/(^|[^a-z])4k([^a-z]|$)/i.test(ql) || ql.includes('2160')) return '4K';
+
   // Standard resolution labels
   if (ql === '2160p' || ql === '4k') return '4K';
   if (ql === '1440p') return '1440p';

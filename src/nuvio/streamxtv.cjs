@@ -135,6 +135,15 @@ function normalizeQuality(rawQuality) {
   const q = String(rawQuality).trim();
   const ql = q.toLowerCase();
 
+  // Task 165: 4K detection FIRST — the API emits combined labels like
+  // "4K / 1080p" (measured live on barbarian/super_barbarian/valkyrie for
+  // Inception: 1 source per provider labeled '4K / 1080p'). The old order
+  // matched the first \d+p substring (1080p) and silently RELABELED the 4K
+  // stream as 1080p — the source's whole 4K tier vanished from cards while
+  // still playing the 4K file. A 4K mention anywhere in the label means the
+  // best variant is 4K.
+  if (/(^|[^a-z])4k([^a-z]|$)/i.test(ql) || ql.includes('2160')) return '4K';
+
   // Standard resolution labels
   if (ql === '2160p' || ql === '4k') return '4K';
   if (ql === '1440p') return '1440p';
