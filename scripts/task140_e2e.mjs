@@ -223,10 +223,10 @@ for (const [sid, min] of [['animo', 4], ['anikage', 2]]) {
 }
 
 console.log('\n== 5. Formatter Editor layout (Task 140 UI) ==');
-const js = await (await fetch(`${BASE}/public/configure.js?v=130`)).text();
+const js = await (await fetch(`${BASE}/public/configure.js?v=142`)).text();
 // Task 150: toolbar nowrap contract lives in the stylesheet too
-const css = await (await fetch(`${BASE}/public/configure.css?v=130`)).text();
-check('v=130 served', js.length > 1000);
+const css = await (await fetch(`${BASE}/public/configure.css?v=142`)).text();
+check('v=142 served', js.length > 1000);
 // Renames
 check('Import renamed (no "Import file" in editor)', !js.includes('"Import file"'));
 check('Export renamed (no "Export JSON")', !js.includes('"Export JSON"'));
@@ -257,8 +257,13 @@ check('every editor action iconed + primary Save in-row', rowSlice.includes('h(U
 // Import = .json device picker
 const iEditorImport = js.indexOf('accept: "application/json,.json"');
 check('editor Import input filtered to .json', iEditorImport > 0 && iEditorImport < js.indexOf('"Formatter template"'), '');
-// Save button still opens the save dialog; Reset still restores default
-check('Save wired to openSaveDialog', rowSlice.includes('onClick: openSaveDialog'));
+// Save wiring — Task 169: the primary action is CONDITIONAL now. A saved
+// format that is loaded AND edited saves in place (updateSavedTemplateInPlace,
+// one tap, no dialog); every other context keeps the naming-dialog flow.
+check('Save wired to openSaveDialog (clean/preset context)', rowSlice.includes('openSaveDialog'));
+check('Task 169: Save modified wired for edited saved formats', rowSlice.includes('savedEditDirty ? updateSavedTemplateInPlace : openSaveDialog'));
+check('Task 169: dirty pill is a real save button (not a passive span)', js.includes('className: "dirty-pill", onClick: updateSavedTemplateInPlace') && js.includes('savedEditDirty ? h("div", { className: "editor-toolbar-status" }'));
+check('Task 169: provenance persisted + restored across reloads', js.includes('LS.editingTemplate') && js.includes('rememberEditingSaved'));
 check('Reset wired to handleUseDefaultFormatter', rowSlice.includes('onClick: handleUseDefaultFormatter'));
 
 console.log(`\n=== RESULT: ${pass} pass, ${fail} fail ===`);

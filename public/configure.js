@@ -57,6 +57,8 @@ const LS = {
   versions: "phoenix-versions",
   activeVersion: "phoenix-active-version",
   syncId: "phoenix-sync-id",
+  // Task 169: which saved format the editor's template pair belongs to.
+  editingTemplate: "phoenix-editing-template",
 };
 
 // ── Task 124: stable SYNC ID for auto-sync ──
@@ -970,6 +972,20 @@ function App() {
   const [saveDialogError, setSaveDialogError] = useState("");
   const [activeTemplateId, setActiveTemplateId] = useState(null);
   const saveDialogInputRef = useRef(null);
+  // Task 169: WHICH saved format the editor's template pair currently
+  // belongs to (its provenance). Unlike activeTemplateId — which means
+  // "applied: the pair matches exactly" and is cleared by any hand edit —
+  // provenance SURVIVES edits, so an edited saved format can offer to save
+  // the modification back into THAT actual saved format ("Save modified").
+  // Every apply path re-points or clears it: saved load / import-apply /
+  // save-new set it; preset chip / Default reset / version activation clear
+  // it. Persisted so a reload restores "you were editing <format X>" — the
+  // same persistence model as the activated config version marker.
+  const [editingSavedId, setEditingSavedId] = useState(null);
+  function rememberEditingSaved(id) {
+    setEditingSavedId(id);
+    try { if (id) localStorage.setItem(LS.editingTemplate, id); else localStorage.removeItem(LS.editingTemplate); } catch {}
+  }
   // Task 108: the SAME naming dialog doubles as Rename — when renameDialogId
   // is set, confirm renames that saved format instead of saving a new one.
   const [renameDialogId, setRenameDialogId] = useState(null);
@@ -1229,6 +1245,7 @@ function App() {
     setFormatterDescription(DEFAULT_FORMATTER_TEMPLATES.description);
     setFormatterPreset("default");
     setActiveTemplateId(null);
+    rememberEditingSaved(null); // Task 169: the built-in format owns the editor now, no saved format does
     setEditorBaseline({ name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description });
     setFormatterPreview(null);
     scheduleFormatterPreview({ name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description });
@@ -1241,6 +1258,7 @@ function App() {
     setFormatterDescription(preset.description);
     setFormatterPreset(presetKey);
     setActiveTemplateId(null);
+    rememberEditingSaved(null); // Task 169: preset chips never offer in-place saves — only saved formats do
     setEditorBaseline({ name: preset.name, description: preset.description });
     scheduleFormatterPreview({ name: preset.name, description: preset.description });
   }
@@ -1303,6 +1321,7 @@ function App() {
     setFormatterDescription(applied.description);
     setFormatterPreset(null);
     setActiveTemplateId(applied.id);
+    rememberEditingSaved(applied.id); // Task 169: the applied import IS a saved-library entry — editing it can update it in place
     setEditorBaseline({ name: applied.name, description: applied.description });
     scheduleFormatterPreview({ name: applied.name, description: applied.description });
     const failed = errors.length ? ` (${errors.length} file${errors.length === 1 ? "" : "s"} failed)` : "";
@@ -1342,6 +1361,15 @@ function App() {
     // format, that format starts out as the applied/selected one.
     const hit = list.find((t) => t.name === formatterName && t.description === formatterDescription);
     if (hit) setActiveTemplateId(hit.id);
+    // Task 169: restore the editing provenance across reloads — if the page
+    // closed while a saved format was loaded (possibly with UNSAVED edits,
+    // which autosync already persisted into the live config), the Modified
+    // pill re-offers "Save modified" instead of stranding the edit.
+    try {
+      const rememberedId = localStorage.getItem(LS.editingTemplate);
+      if (rememberedId && list.some((t) => t.id === rememberedId)) setEditingSavedId(rememberedId);
+      else if (rememberedId) localStorage.removeItem(LS.editingTemplate);
+    } catch {}
     // Task 149: the restored config pair is the initial "applied" baseline —
     // the Modified pill only lights up once the user actually diverges.
     setEditorBaseline({ name: formatterName, description: formatterDescription });
@@ -1433,12 +1461,37 @@ function App() {
     };
     persistTemplates([...savedTemplates, entry]);
     setActiveTemplateId(entry.id);
+    rememberEditingSaved(entry.id); // Task 169: the new entry owns the editor — later edits offer to update it in place
     // Task 149: the saved pair IS the editor's current pair — after saving,
     // the editor matches the applied baseline again.
     setEditorBaseline({ name: formatterName, description: formatterDescription });
     setSaveDialogOpen(false);
     setFormatterUiTab("saved");
     setTemplateLibraryMsg(`Saved "${label}" — applied and selected in your saved formats.`);
+  }
+  // Task 169: "Save modified" — the editor pair was loaded from a saved
+  // format and edited, so Save writes the modified pair back into THAT
+  // actual saved format (id and label untouched, templates + savedAt
+  // refreshed) instead of minting a new entry. Re-applies it, re-bases the
+  // dirty state (the pill hides), and re-pushes the config — every keystroke
+  // already autosynced to the store, this only guarantees it is not left
+  // behind. NOT offered for editor templates (preset chips / Default): those
+  // are built-in starting points, their Save path stays the naming dialog.
+  function updateSavedTemplateInPlace() {
+    const entry = editingSaved;
+    if (!entry) return;
+    if (!formatterName.trim() && !formatterDescription.trim()) {
+      setFormatterImportOk(false);
+      setFormatterImportMsg("Nothing to save — both templates are empty.");
+      return;
+    }
+    persistTemplates(savedTemplates.map((t) => (t.id === entry.id ? { ...t, name: formatterName, description: formatterDescription, savedAt: new Date().toISOString() } : t)));
+    setActiveTemplateId(entry.id);
+    setEditorBaseline({ name: formatterName, description: formatterDescription });
+    setFormatterImportOk(true);
+    setFormatterImportMsg(`Updated "${entry.label}" — your modified templates are saved in that format.`);
+    setTemplateLibraryMsg(`Updated "${entry.label}" with your modified templates.`);
+    queueServerSync();
   }
   function loadTemplate(id) {
     const entry = savedTemplates.find((t) => t.id === id);
@@ -1447,6 +1500,7 @@ function App() {
     setFormatterDescription(entry.description || "");
     setFormatterPreset(null);
     setActiveTemplateId(id);
+    rememberEditingSaved(id); // Task 169: this saved format now owns the editor's pair
     setEditorBaseline({ name: entry.name || "", description: entry.description || "" });
     scheduleFormatterPreview({ name: entry.name || "", description: entry.description || "" });
     setTemplateLibraryMsg(`Applied "${entry.label}" — this format is now active.`);
@@ -1466,6 +1520,9 @@ function App() {
     persistTemplates(savedTemplates.filter((t) => t.id !== id));
     // A deleted format can no longer be the applied one.
     setActiveTemplateId((current) => (current === id ? null : current));
+    // Task 169: …and can no longer own the editor's provenance (any unsaved
+    // edit to it stays in the live config but loses its "Save modified" path).
+    if (editingSavedId === id) rememberEditingSaved(null);
     setTemplateLibraryMsg(entry ? `Deleted "${entry.label ?? label}".` : "Template deleted.");
   }
   function normalizeTemplateEntry(raw, index) {
@@ -1641,6 +1698,26 @@ function App() {
   // Shown only when something IS applied — free-typing without an applied
   // template never nags.
   const editorDirty = editorBaseline != null && (formatterName !== editorBaseline.name || formatterDescription !== editorBaseline.description);
+  // Task 169: the Modified affordance is SCOPED TO SAVED FORMATS — the
+  // editor's pair belongs to a saved format (provenance) AND diverges from
+  // that format's templates. Preset chips / Default / free-typing never
+  // offer an in-place overwrite (they are starting points; their Save path
+  // stays the naming dialog). Value-based like the config version card:
+  // editing shows it, returning the pair to the saved templates hides it.
+  const editingSaved = editingSavedId ? (savedTemplates.find((t) => t.id === editingSavedId) || null) : null;
+  const savedEditDirty = Boolean(editingSaved) && editorDirty;
+  // Task 169: while the editor belongs to a saved format, hand-editing away
+  // un-marks the row (applied = exact match) and hand-editing BACK to that
+  // format's templates re-marks it — the pair's VALUE decides, not the
+  // keystroke history. Same rule the activated config version follows.
+  useEffect(() => {
+    if (!editingSavedId || activeTemplateId === editingSavedId) return;
+    const entry = savedTemplates.find((t) => t.id === editingSavedId);
+    if (!entry) return;
+    if (formatterName === (entry.name || "") && formatterDescription === (entry.description || "")) {
+      setActiveTemplateId(editingSavedId);
+    }
+  }, [editingSavedId, activeTemplateId, savedTemplates, formatterName, formatterDescription]);
   const selectedProviderCount = providers().filter(({ key }) => selectedSources?.[key]).length;
   const selectedQualityCount = qualities.filter(({ key }) => selectedQualities[key]).length;
   const canGenerate = selectedProviderCount > 0 && selectedQualityCount > 0;
@@ -2173,9 +2250,19 @@ function App() {
     setMaxTimeout(config.max_timeout || 15);
     setMinSizeGb(config.min_size_gb != null && config.min_size_gb !== "" ? String(config.min_size_gb) : "");
     setMaxSizeGb(config.max_size_gb != null && config.max_size_gb !== "" ? String(config.max_size_gb) : "");
-    setFormatterName((config.formatter_name || "").trim() ? config.formatter_name : DEFAULT_FORMATTER_TEMPLATES.name);
-    setFormatterDescription((config.formatter_description || "").trim() ? config.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description);
+    // Task 169: a version activation IS an apply path for the formatter pair —
+    // it re-bases the editor's dirty baseline (the stale one would light the
+    // Modified pill against a pair the user never touched), clears the
+    // applied marker and the saved-format provenance (no saved format owns
+    // the editor's pair after the snapshot overwrote it).
+    const fmtName = (config.formatter_name || "").trim() ? config.formatter_name : DEFAULT_FORMATTER_TEMPLATES.name;
+    const fmtDesc = (config.formatter_description || "").trim() ? config.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description;
+    setFormatterName(fmtName);
+    setFormatterDescription(fmtDesc);
     setFormatterPreset(detectFormatterPreset(config.formatter_name || "", config.formatter_description || ""));
+    setActiveTemplateId(null);
+    rememberEditingSaved(null);
+    setEditorBaseline({ name: fmtName, description: fmtDesc });
     const limits = {};
     for (const [key, value] of Object.entries(config)) {
       if (key.startsWith("quality_limit_")) {
@@ -2483,10 +2570,22 @@ function App() {
                     h("button", { className: "tool-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is read and applied right away" }, h(Upload, { size: 13 }), "Import"),
                     h("input", { ref: formatterImportRef, type: "file", multiple: true, accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", tabIndex: -1, onChange: importFormatterFiles }),
                     h("button", { className: "tool-button", type: "button", onClick: exportFormatterFile, title: "Download the current templates as formatter.json" }, h(Download, { size: 13 }), "Export"),
-                    h("button", { className: "tool-button is-primary", type: "button", onClick: openSaveDialog, title: "Save these templates to your Saved formats — you'll pick a name" }, h(Bookmark, { size: 13 }), "Save"),
+                    // Task 169: when the editor pair belongs to a saved format
+                    // and diverges from it, Save writes the modification into
+                    // THAT saved format (one tap, no dialog) — the saved
+                    // format itself is kept, only its templates are replaced.
+                    // Editor templates (preset chips / Default / free-typing)
+                    // keep the naming-dialog flow via openSaveDialog.
+                    h("button", { className: "tool-button is-primary", type: "button", onClick: savedEditDirty ? updateSavedTemplateInPlace : openSaveDialog, title: savedEditDirty ? `Update "${editingSaved?.label}" with your modified templates — the saved format itself is kept, only its templates are replaced` : "Save these templates to your Saved formats — you'll pick a name" }, h(Bookmark, { size: 13 }), savedEditDirty ? "Save modified" : "Save"),
                     h("button", { className: "tool-button", type: "button", onClick: handleUseDefaultFormatter, title: "Reset to the built-in PhoeniX format — replaces the templates in the editor" }, h(RotateCcw, { size: 13 }), "Reset"),
                     ),
-                    editorDirty ? h("div", { className: "editor-toolbar-status" }, h("span", { className: "dirty-pill", title: "The templates in the editor differ from the applied format — press Save to keep your changes, or re-apply a saved format / preset to discard them" }, "Modified — Save to keep")) : null,
+                    // Task 169: the pill is a real button now (it used to be
+                    // a passive span) and shows ONLY for an edited saved
+                    // format — tapping it saves the modification into that
+                    // actual saved format. Reverting the pair to the saved
+                    // templates removes it, exactly like the config version's
+                    // "Save this change".
+                    savedEditDirty ? h("div", { className: "editor-toolbar-status" }, h("button", { type: "button", className: "dirty-pill", onClick: updateSavedTemplateInPlace, title: `The templates in the editor differ from "${editingSaved?.label}" — tap to save your changes into that saved format, or re-apply it from the Saved tab to discard them` }, "Modified — Save to keep")) : null,
                   ),
                   formatterImportMsg ? h("p", { style: { margin: "8px 0 0", color: formatterImportOk ? "var(--accent)" : "var(--danger)", fontSize: "0.78rem" } }, formatterImportMsg) : null,
                   h("div", { className: "preset-bar", role: "group", "aria-label": "Formatter template", style: { marginTop: "10px" } },

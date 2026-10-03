@@ -337,10 +337,17 @@
         align-items: center;
         gap: 6px;
         min-width: 0;
+        /* Task 169: "Save modified" widens the primary action — tiny phones
+           may overflow the nowrap row, so scroll horizontally instead of
+           clipping (Task 150's never-wraps contract holds; the scrollbar is
+           hidden, touch/wheel scrolling still reaches every action). */
+        overflow-x: auto;
+        scrollbar-width: none;
       }
+      .editor-toolbar-actions::-webkit-scrollbar { display: none; }
 
       .editor-toolbar-actions .tool-button {
-        flex: 0 1 auto;
+        flex: 0 0 auto;
         min-width: 0;
         white-space: nowrap;
         padding: 0 10px;
@@ -424,6 +431,16 @@
         font-size: 0.72rem;
         font-weight: 600;
         white-space: nowrap;
+        /* Task 169: the pill is a real BUTTON — tapping it saves the modified
+           templates into the saved format the editor is editing. Buttons do
+           not inherit the font family and ship a default cursor, so both are
+           explicit here. */
+        cursor: pointer;
+        font-family: inherit;
+      }
+
+      .dirty-pill:hover {
+        background: color-mix(in srgb, var(--accent) 18%, transparent);
       }
 
       /* presets,  muted pill row */
