@@ -53,6 +53,14 @@ const LS = {
   savedTemplates: "phoenix-formatter-templates",
   preview: "phoenix-formatter-preview",
   config: "phoenix-config",
+  // Task 170: the UNSAVED editor pair (draft). LS.config always carries the
+  // last COMMITTED formatter pair (the one actually applied/pushed); the
+  // draft key carries what the user typed but has NOT saved anywhere yet.
+  // Keeping them separate is what makes "edits go live only on an explicit
+  // save press" survive reloads: the editor re-opens with the draft and the
+  // Modified pill (if a saved format owns it), while the committed pair —
+  // the one installed addons render — is untouched until a real press.
+  formatterDraft: "phoenix-formatter-draft",
   sidebar: "phoenix-sidebar",
   versions: "phoenix-versions",
   activeVersion: "phoenix-active-version",
@@ -933,9 +941,27 @@ function App() {
   const [maxSizeGb, setMaxSizeGb] = useState(savedConfig?.maxSizeGb ?? "");
   // Task 103: the Default preset shows its template text in the editor — the
   // pass-through pair that renders the native pre-UI format byte-exact.
-  const [formatterName, setFormatterName] = useState((savedConfig?.formatter_name || "").trim() ? savedConfig.formatter_name : DEFAULT_FORMATTER_TEMPLATES.name);
-  const [formatterDescription, setFormatterDescription] = useState((savedConfig?.formatter_description || "").trim() ? savedConfig.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description);
-  const [formatterPreset, setFormatterPreset] = useState(() => detectFormatterPreset(savedConfig?.formatter_name || "", savedConfig?.formatter_description || ""));
+  // Task 170: the editor restores the UNSAVED draft (if one exists and still
+  // differs from the committed pair) so a reload re-offers "Save modified"
+  // instead of silently absorbing or silently dropping the edit — while the
+  // COMMITTED pair (what addons render) stays untouched until a real press.
+  const bootDraft = (() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LS.formatterDraft) || "null");
+      if (raw && typeof raw.name === "string" && typeof raw.description === "string") return raw;
+    } catch {}
+    return null;
+  })();
+  const bootCommitted = {
+    name: (savedConfig?.formatter_name || "").trim() ? savedConfig.formatter_name : DEFAULT_FORMATTER_TEMPLATES.name,
+    description: (savedConfig?.formatter_description || "").trim() ? savedConfig.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description,
+  };
+  const bootEditor = bootDraft && (bootDraft.name !== bootCommitted.name || bootDraft.description !== bootCommitted.description)
+    ? bootDraft
+    : bootCommitted;
+  const [formatterName, setFormatterName] = useState(bootEditor.name);
+  const [formatterDescription, setFormatterDescription] = useState(bootEditor.description);
+  const [formatterPreset, setFormatterPreset] = useState(() => detectFormatterPreset(bootEditor.name, bootEditor.description));
   const [formatterPreview, setFormatterPreview] = useState(null);
   const formatterPreviewTimerRef = useRef(null);
   // Monotonic sequence guards — whichever preview request the user triggered
@@ -975,6 +1001,18 @@ function App() {
   const [saveDialogError, setSaveDialogError] = useState("");
   const [activeTemplateId, setActiveTemplateId] = useState(null);
   const saveDialogInputRef = useRef(null);
+  // Task 170: the COMMITTED formatter pair — the template pair that is
+  // actually APPLIED to the addon (buildConfig emits it, autosync pushes it,
+  // config versions snapshot it, install URLs embed it). The editor state
+  // (formatterName/formatterDescription) is the LIVE pair and may hold an
+  // UNSAVED draft; drafts reach the config/store/versions ONLY when an
+  // explicit apply/save press commits them. Every apply path (Default,
+  // preset chip, saved load, import, save-new, Save modified, version
+  // activation) re-commits its pair — keystrokes never do.
+  const [committedFormatter, setCommittedFormatter] = useState(() => ({
+    name: (savedConfig?.formatter_name || "").trim() ? savedConfig.formatter_name : DEFAULT_FORMATTER_TEMPLATES.name,
+    description: (savedConfig?.formatter_description || "").trim() ? savedConfig.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description,
+  }));
   // Task 169: WHICH saved format the editor's template pair currently
   // belongs to (its provenance). Unlike activeTemplateId — which means
   // "applied: the pair matches exactly" and is cleared by any hand edit —
@@ -1085,7 +1123,7 @@ function App() {
     const live = buildConfig(); delete live.sync_id;
     const saved = { ...version.config }; delete saved.sync_id;
     return stableString(live) !== stableString(saved);
-  }, [activatedVersionId, localVersions, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
+  }, [activatedVersionId, localVersions, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -1246,6 +1284,7 @@ function App() {
   function handleUseDefaultFormatter() {
     setFormatterName(DEFAULT_FORMATTER_TEMPLATES.name);
     setFormatterDescription(DEFAULT_FORMATTER_TEMPLATES.description);
+    setCommittedFormatter({ name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description }); // Task 170: Default IS a press — it applies
     setFormatterPreset("default");
     setActiveTemplateId(null);
     rememberEditingSaved(null); // Task 169: the built-in format owns the editor now, no saved format does
@@ -1259,6 +1298,7 @@ function App() {
     if (!preset) return;
     setFormatterName(preset.name);
     setFormatterDescription(preset.description);
+    setCommittedFormatter({ name: preset.name, description: preset.description }); // Task 170: a preset chip IS a press — it applies
     setFormatterPreset(presetKey);
     setActiveTemplateId(null);
     rememberEditingSaved(null); // Task 169: preset chips never offer in-place saves — only saved formats do
@@ -1322,6 +1362,7 @@ function App() {
     if (added.length) persistTemplates([...savedTemplates, ...added]);
     setFormatterName(applied.name);
     setFormatterDescription(applied.description);
+    setCommittedFormatter({ name: applied.name, description: applied.description }); // Task 170: import-apply IS a press — it applies
     setFormatterPreset(null);
     setActiveTemplateId(applied.id);
     rememberEditingSaved(applied.id); // Task 169: the applied import IS a saved-library entry — editing it can update it in place
@@ -1366,8 +1407,10 @@ function App() {
     if (hit) setActiveTemplateId(hit.id);
     // Task 169: restore the editing provenance across reloads — if the page
     // closed while a saved format was loaded (possibly with UNSAVED edits,
-    // which autosync already persisted into the live config), the Modified
-    // pill re-offers "Save modified" instead of stranding the edit.
+    // which ride the dedicated draft key), the Modified pill re-offers
+    // "Save modified" instead of stranding the edit. Task 170: the draft
+    // NEVER touched the live config — the committed pair the addons render
+    // is intact until a real save press.
     try {
       const rememberedId = localStorage.getItem(LS.editingTemplate);
       if (rememberedId && list.some((t) => t.id === rememberedId)) setEditingSavedId(rememberedId);
@@ -1468,6 +1511,7 @@ function App() {
     // Task 149: the saved pair IS the editor's current pair — after saving,
     // the editor matches the applied baseline again.
     setEditorBaseline({ name: formatterName, description: formatterDescription });
+    setCommittedFormatter({ name: formatterName, description: formatterDescription }); // Task 170: Save-new IS the press that makes this pair live
     setSaveDialogOpen(false);
     setFormatterUiTab("saved");
     setTemplateLibraryMsg(`Saved "${label}" — applied and selected in your saved formats.`);
@@ -1476,10 +1520,12 @@ function App() {
   // format and edited, so Save writes the modified pair back into THAT
   // actual saved format (id and label untouched, templates + savedAt
   // refreshed) instead of minting a new entry. Re-applies it, re-bases the
-  // dirty state (the pill hides), and re-pushes the config — every keystroke
-  // already autosynced to the store, this only guarantees it is not left
-  // behind. NOT offered for editor templates (preset chips / Default): those
-  // are built-in starting points, their Save path stays the naming dialog.
+  // dirty state (the pill hides), and re-pushes the config. NOT offered for
+  // editor templates (preset chips / Default): those are built-in starting
+  // points, their Save path stays the naming dialog.
+  // Task 170: this press is ALSO the only thing that puts the modified pair
+  // into the live config / store — edits autosync NOTHING until it lands
+  // (buildConfig emits the committed pair, which only apply paths change).
   function updateSavedTemplateInPlace() {
     const entry = editingSaved;
     if (!entry) return;
@@ -1491,6 +1537,7 @@ function App() {
     persistTemplates(savedTemplates.map((t) => (t.id === entry.id ? { ...t, name: formatterName, description: formatterDescription, savedAt: new Date().toISOString() } : t)));
     setActiveTemplateId(entry.id);
     setEditorBaseline({ name: formatterName, description: formatterDescription });
+    setCommittedFormatter({ name: formatterName, description: formatterDescription }); // Task 170: THE press that makes the modified pair live
     setFormatterImportOk(true);
     setFormatterImportMsg(`Updated "${entry.label}" — your modified templates are saved in that format.`);
     setTemplateLibraryMsg(`Updated "${entry.label}" with your modified templates.`);
@@ -1501,6 +1548,7 @@ function App() {
     if (!entry) return;
     setFormatterName(entry.name || "");
     setFormatterDescription(entry.description || "");
+    setCommittedFormatter({ name: entry.name || "", description: entry.description || "" }); // Task 170: loading a saved format IS a press — it applies
     setFormatterPreset(null);
     setActiveTemplateId(id);
     rememberEditingSaved(id); // Task 169: this saved format now owns the editor's pair
@@ -1780,8 +1828,10 @@ function App() {
     // must actually run with that timeout — omitting the key would silently
     // fall back to the server's 40s default while the UI claims 15s.
     if (maxTimeout) config.max_timeout = maxTimeout;
-    if (formatterName && formatterName.trim()) config.formatter_name = formatterName;
-    if (formatterDescription && formatterDescription.trim()) config.formatter_description = formatterDescription;
+    // Task 170: the COMMITTED pair ships, never the live editor pair — an
+    // unsaved draft must not ride along when an unrelated setting syncs.
+    if (committedFormatter.name && committedFormatter.name.trim()) config.formatter_name = committedFormatter.name;
+    if (committedFormatter.description && committedFormatter.description.trim()) config.formatter_description = committedFormatter.description;
     for (const [limitKey, limit] of Object.entries(qualityLimits)) {
       if (limit > 0 || limit === 0) config[`quality_limit_${limitKey}`] = String(limit);
     }
@@ -1790,11 +1840,18 @@ function App() {
 
   function saveToLocalStorage() {
     try {
+      // Task 170: LS.config keeps the COMMITTED formatter pair — the one
+      // actually applied — so a reload can never mistake an unsaved draft
+      // for a saved setting. The draft (if the editor pair differs) rides
+      // its own key and is restored into the EDITOR only.
       localStorage.setItem(LS.config, JSON.stringify({
         selectedSources, selectedQualities, subtitlesDisabled, disableDirect,
         qualityLimits, groupBy, sortBy, providerOrder, maxTimeout,
-        minSizeGb, maxSizeGb, formatter_name: formatterName, formatter_description: formatterDescription,
+        minSizeGb, maxSizeGb, formatter_name: committedFormatter.name, formatter_description: committedFormatter.description,
       }));
+      const liveEqualsCommitted = formatterName === committedFormatter.name && formatterDescription === committedFormatter.description;
+      if (liveEqualsCommitted) localStorage.removeItem(LS.formatterDraft);
+      else localStorage.setItem(LS.formatterDraft, JSON.stringify({ name: formatterName, description: formatterDescription }));
     } catch {}
   }
 
@@ -1870,7 +1927,7 @@ function App() {
     } else {
       queueServerSync();
     }
-  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady]);
 
   // Task 124: precompute the install URL on every config change so the Copy
   // button never has to await anything inside the click gesture.
@@ -1885,7 +1942,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, sourcesReady]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady]);
 
   // Task 132: keep the Activated marker on the version the user activated
   // LAST — editing settings never unselects it. The old divergence auto-clear
@@ -2266,6 +2323,7 @@ function App() {
     const fmtDesc = (config.formatter_description || "").trim() ? config.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description;
     setFormatterName(fmtName);
     setFormatterDescription(fmtDesc);
+    setCommittedFormatter({ name: fmtName, description: fmtDesc }); // Task 170: activation IS a press — the snapshot's pair becomes live
     setFormatterPreset(detectFormatterPreset(config.formatter_name || "", config.formatter_description || ""));
     setActiveTemplateId(null);
     rememberEditingSaved(null);

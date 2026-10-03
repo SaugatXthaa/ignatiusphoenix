@@ -88,5 +88,23 @@ check('toolbar never wraps (Task 150 contract intact)', css.includes('.editor-to
 check('toolbar scrolls instead of clipping "Save modified" on tiny phones', css.includes('overflow-x: auto;') && css.includes('scrollbar-width: none;'));
 check('actions no longer shrink under their labels (text stays whole)', /\.editor-toolbar-actions \.tool-button \{[^}]*flex: 0 0 auto;/s.test(css));
 
+console.log('== 9. Task 170: edits go live ONLY on an explicit press (committed pair) ==');
+check('LS.formatterDraft key exists', js.includes('formatterDraft: "phoenix-formatter-draft"'));
+check('committedFormatter state declared', js.includes('const [committedFormatter, setCommittedFormatter] = useState('));
+check('buildConfig emits the COMMITTED pair, never the live editor pair', /if \(committedFormatter\.name && committedFormatter\.name\.trim\(\)\) config\.formatter_name = committedFormatter\.name;/.test(js) && /if \(committedFormatter\.description && committedFormatter\.description\.trim\(\)\) config\.formatter_description = committedFormatter\.description;/.test(js));
+check('saveToLocalStorage keeps LS.config committed + draft on its own key', /formatter_name: committedFormatter\.name, formatter_description: committedFormatter\.description,/.test(js) && /localStorage\.setItem\(LS\.formatterDraft, JSON\.stringify\(\{ name: formatterName, description: formatterDescription \}\)\)/.test(js));
+check('boot restores an UNSAVED draft into the editor only (reload re-offers Save modified)', /const bootEditor = bootDraft && \(bootDraft\.name !== bootCommitted\.name \|\| bootDraft\.description !== bootCommitted\.description\)/.test(js));
+check('commit sites: exactly 7 apply paths (declaration destructures without a call paren)', countAll(/setCommittedFormatter\(/g) === 7, String(countAll(/setCommittedFormatter\(/g)));
+check('Default reset commits', /function handleUseDefaultFormatter\(\) \{[\s\S]*?setCommittedFormatter\(\{ name: DEFAULT_FORMATTER_TEMPLATES\.name/.test(js));
+check('preset chip commits', /function applyFormatterPreset\(presetKey\) \{[\s\S]*?setCommittedFormatter\(\{ name: preset\.name/.test(js));
+check('import-apply commits', /setFormatterDescription\(applied\.description\);\s*\n\s*setCommittedFormatter\(\{ name: applied\.name/.test(js));
+check('saved load commits', /function loadTemplate\(id\) \{[\s\S]*?setCommittedFormatter\(\{ name: entry\.name/.test(js));
+check('save-new dialog commits', /setEditorBaseline\(\{ name: formatterName, description: formatterDescription \}\);\s*\n\s*setCommittedFormatter\(\{ name: formatterName, description: formatterDescription \}\); \/\/ Task 170: Save-new/.test(js));
+check('Save modified commits (THE press that makes the edit live)', /setEditorBaseline\(\{ name: formatterName, description: formatterDescription \}\);\s*\n\s*setCommittedFormatter\(\{ name: formatterName, description: formatterDescription \}\); \/\/ Task 170: THE press/.test(js));
+check('version activation commits the snapshot pair', /setFormatterDescription\(fmtDesc\);\s*\n\s*setCommittedFormatter\(\{ name: fmtName, description: fmtDesc \}\);/.test(js));
+check('autosync effect watches committedFormatter (commit fires the push)', /maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady\]\);/.test(js));
+check('version dirty compare keys off committedFormatter (drafts never mark versions dirty)', /maxSizeGb, committedFormatter, sourcesReady\]\);/.test(js) && !/maxSizeGb, formatterName, formatterDescription, sourcesReady\]\);/.test(js));
+check('no stale "keystrokes autosync" claim survives in comments', !js.includes('already autosynced to the store'));
+
 console.log(`\n=== RESULT: ${pass} pass, ${fail} fail ===`);
 process.exit(fail ? 1 : 0);
