@@ -528,12 +528,135 @@
      "logs": []
     }
    }
+  },
+  {
+   "at": "2026-10-03T00:38:40.548Z",
+   "overall": "1/2_RECOVERED",
+   "results": {
+    "anichan": {
+     "role": "drift",
+     "verdict": "RECOVERED",
+     "count": 11,
+     "ms": 2624,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "movielinkbd": {
+     "role": "drift",
+     "verdict": "STILL_DOWN",
+     "count": 0,
+     "ms": 1391,
+     "timedOut": false,
+     "error": null,
+     "logs": [],
+     "direct": [
+      {
+       "base": "https://w23gdv.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://yju532.movielinkbd.pw/search?q=Inception",
+       "error": "ReferenceError",
+       "ms": 569
+      },
+      {
+       "base": "https://vpha33.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://yju532.movielinkbd.pw/search?q=Inception",
+       "error": "ReferenceError",
+       "ms": 558
+      },
+      {
+       "base": "https://7wjhad.movielinkbd.pw",
+       "status": 302,
+       "redirect": "https://yju532.movielinkbd.pw/search?q=Inception",
+       "error": "ReferenceError",
+       "ms": 567
+      },
+      {
+       "base": "https://ssged4.movielinkbd.li",
+       "status": null,
+       "rows": false,
+       "ms": 254
+      },
+      {
+       "base": "https://movielinkbd.one",
+       "status": null,
+       "rows": false,
+       "ms": 64
+      }
+     ],
+     "contentChallenge": false
+    },
+    "framextv": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 100,
+     "ms": 22656,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout",
+      "[FrameX] delegated to shared StreamXTV sweep: 100 stream(s)"
+     ]
+    },
+    "verhdlink": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 8,
+     "ms": 1011,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "animesdigital": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 6396,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/104543/",
+      "[AnimesDigital] video page is ad-click-gated (Task 160 class) — honest zero: https://animesdigital.org/video/a/110794/"
+     ]
+    },
+    "zxcstream": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 1,
+     "ms": 6037,
+     "timedOut": false,
+     "error": null,
+     "logs": [
+      "[ZXCStream] embed: https://mfw09.org/e/gvg3ptu77cry?sub.info=https://qqqcdn.cloud/subtitles/fs/token/1g5uvpf."
+     ]
+    },
+    "primeshows": {
+     "role": "info",
+     "verdict": "RECOVERED",
+     "count": 14,
+     "ms": 4543,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    },
+    "anisnatch": {
+     "role": "info",
+     "verdict": "ZERO",
+     "count": 0,
+     "ms": 1405,
+     "timedOut": false,
+     "error": null,
+     "logs": []
+    }
+   }
   }
  ],
  "firstRecovery": {
   "framextv": "2026-10-02T19:22:42.529Z",
   "zxcstream": "2026-10-02T19:22:42.529Z",
   "primeshows": "2026-10-02T19:22:42.529Z",
-  "verhdlink": "2026-10-02T22:08:02.157Z"
+  "verhdlink": "2026-10-02T22:08:02.157Z",
+  "anichan": "2026-10-03T00:38:40.548Z"
  }
 }
