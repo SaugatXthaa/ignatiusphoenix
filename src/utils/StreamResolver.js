@@ -1131,10 +1131,27 @@ export class StreamResolver {
 
     // Track how many sources have fully settled (scrape + extractor stage).
     let settledCount = 0;
+    // Task 171: the settle-event budget cut. The 250ms poll below is a TIMER
+    // — under merged contention (15 chains grinding TLS+cheerio on 0.1 CPU)
+    // libuv batches timer callbacks behind I/O and the cut fired up to
+    // +12-16s PAST the configured budget (prod: 45s config → 57.2s response,
+    // 40s config → 55.9s response), which reads to the player as a total
+    // timeout — the user's "movies/series time out, anime fine" (anime
+    // settles <6s, far from the starved window). Each source's finally runs
+    // as a promise job interleaved with that same I/O, so checking the
+    // budget HERE fires the cut an order of magnitude closer to the wire.
+    // raceFinish/raceSettled are assigned by the race promise below (null
+    // until then — a settle landing before the executor runs is a no-op; the
+    // poll still covers it).
+    let raceFinish = null;
+    let raceSettled = false;
+    const settleCut = () => { if (!raceSettled && raceFinish) raceFinish(false); };
+    const raceT0 = Date.now();
     const allSourcePromises = sortedSources.map(s =>
       handleSource(s).finally(() => {
         settledCount++;
         if (wave0Ids.has(s.id)) wave0Settled++; // Task 70: gate early ship on wave-0 completion
+        if (Date.now() - raceT0 >= CLIENT_BUDGET_MS) settleCut(); // Task 171
       })
     );
 
@@ -1169,13 +1186,29 @@ export class StreamResolver {
     // settles.
     const EARLY_SHIP_AFTER_MS = Math.max(0, parseInt(process.env.STREAM_EARLY_SHIP_AFTER_MS, 10) || 20000);
     const EARLY_SHIP_MAX_REMAINING = Math.max(0, parseInt(process.env.STREAM_EARLY_SHIP_MAX_REMAINING, 10) || 10);
+    // Task 171: LATE early-ship. Production timing evidence (Oct 2026): on
+    // cold contended titles the wave-0 members (cinewave 40.5s, uhdmovies
+    // 35-38.5s, cinejoyaio 35.1s — all count=0 AT THE CUT, their cards only
+    // ever landing via the background tail) keep the Task 70 gate holding
+    // the response from 20s to the budget — where the budget cut ships
+    // WITHOUT them anyway. Holding buys nothing on those titles; it only
+    // makes the user stare 10-20s longer (or blow past the player's
+    // patience entirely → zero streams rendered). After
+    // STREAM_EARLY_SHIP_LATE_MS (30s) the gate stops binding: ship once
+    // ≤ EARLY_SHIP_MAX_REMAINING sources remain, wave-0 or not — identical
+    // tail/caching machinery to the budget cut, just without the extra
+    // wait. Warm resolves (allSettled fast path) and titles where wave-0
+    // finishes before 30s are untouched; STREAM_EARLY_SHIP_LATE_MS=0
+    // restores the strict gate.
+    const EARLY_SHIP_LATE_MS = Math.max(0, parseInt(process.env.STREAM_EARLY_SHIP_LATE_MS, 10) || 30000);
     const wave0Ids = new Set(sortedSources.filter(s => WAVE1_SOURCE_ORDER.includes(s.id)).map(s => s.id));
     let wave0Settled = 0;
     let earlyShipFired = false;
+    let earlyShipLate = false;
     const allSettled = await new Promise(resolve => {
-      const raceT0 = Date.now();
       let done = false;
-      const finish = (v) => { if (!done) { done = true; clearInterval(poll); resolve(v); } };
+      const finish = (v) => { if (!done) { done = true; raceSettled = true; clearInterval(poll); resolve(v); } };
+      raceFinish = finish;
       const poll = setInterval(() => {
         if (settledCount >= sortedSources.length) return finish(true);
         const elapsed = Date.now() - raceT0;
@@ -1187,9 +1220,18 @@ export class StreamResolver {
           this.logger.info(`StreamResolver: early ship at ${elapsed}ms — ${sortedSources.length - settledCount} stragglers (≤${EARLY_SHIP_MAX_REMAINING}) keep resolving in background`);
           return finish(false);
         }
+        // Task 171: late early-ship — past EARLY_SHIP_LATE_MS the wave-0
+        // gate no longer binds (the stragglers were heading for the budget
+        // cut anyway; evidence in the EARLY_SHIP_LATE_MS comment).
+        if (EARLY_SHIP_LATE_MS > 0 && elapsed >= EARLY_SHIP_LATE_MS &&
+            (sortedSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING) {
+          earlyShipLate = true;
+          this.logger.info(`StreamResolver: late early-ship at ${elapsed}ms — ${sortedSources.length - settledCount} stragglers keep resolving in background (wave-0 gate expired at ${EARLY_SHIP_LATE_MS}ms)`);
+          return finish(false);
+        }
       }, 250);
     });
-    this._lastEarlyShip = { fired: earlyShipFired, afterMs: EARLY_SHIP_AFTER_MS, maxRemaining: EARLY_SHIP_MAX_REMAINING };
+    this._lastEarlyShip = { fired: earlyShipFired, late: earlyShipLate, afterMs: EARLY_SHIP_AFTER_MS, maxRemaining: EARLY_SHIP_MAX_REMAINING };
 
     // Task 54: flip the background-tail switch the moment the budget expires —
     // queued sources now start at BACKGROUND_MAX_CONCURRENT and only between
