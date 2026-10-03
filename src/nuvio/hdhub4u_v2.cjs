@@ -394,7 +394,8 @@ async function resolveHubcloudDrive(driveUrl) {
       if (await headOk(lh3Url)) return lh3Url;
     }
     const pdMatch = gxHtml.match(/https:\/\/pixeldrain\.[a-z]+\/u\/([A-Za-z0-9]+)/);
-    if (pdMatch) return 'https://pixeldrain.com/api/file/' + pdMatch[1] + '?download';
+    // Task 172: bare streaming endpoint — no ?download (lighter rate class, no attachment disposition)
+    if (pdMatch) return 'https://pixeldrain.com/api/file/' + pdMatch[1];
     return null;
   } catch (e) { return null; }
 }

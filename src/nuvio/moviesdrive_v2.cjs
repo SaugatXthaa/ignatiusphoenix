@@ -743,14 +743,25 @@ async function headOk(url) {
 // (the extra mirror card is skipped, the primary card is untouched).
 const _pdAliveCache = new Map(); // pdId -> { alive, at }
 const PD_ALIVE_TTL_MS = 30 * 60 * 1000;
-const { pdVideoOk } = require('../utils/streamGate.cjs');
+const { pdVideoOk, probe: pdProbe } = require('../utils/streamGate.cjs');
 async function pdAliveCached(pdId) {
   const hit = _pdAliveCache.get(pdId);
   if (hit && Date.now() - hit.at < PD_ALIVE_TTL_MS) return hit.alive;
-  const alive = await pdVideoOk(`https://pixeldrain.dev/api/file/${pdId}?download`);
+  // Task 172: verdict-aware caching + the BARE streaming endpoint. (1) Only
+  // DEFINITIVE verdicts (alive/dead) are cached — an 'unknown' (Render
+  // datacenter-IP 403 gate, network flake) previously poisoned the cache as
+  // alive=false for 30min while the user's residential IP would pass the
+  // very gate that rejected ours, starving the seekable mirror class.
+  // (2) The probe (and every shipped card) uses /api/file/<id> WITHOUT
+  // ?download — the bare endpoint is the streaming class (lighter per-IP
+  // rate accounting than registered downloads) and carries no
+  // Content-Disposition: attachment for the player to trip over. Verified
+  // live: bare endpoint answers 206 + Accept-Ranges on multi-GB mkv.
+  const verdict = await pdProbe(`https://pixeldrain.dev/api/file/${pdId}`);
+  const definitive = verdict === 'alive' || verdict === 'dead';
   if (_pdAliveCache.size > 256) _pdAliveCache.clear();
-  _pdAliveCache.set(pdId, { alive, at: Date.now() });
-  return alive;
+  if (definitive) _pdAliveCache.set(pdId, { alive: verdict === 'alive', at: Date.now() });
+  return verdict === 'alive';
 }
 
 // Task 34: gpdl.hubcloud.* is a 302 front for a workers.dev backend. Probe
@@ -1253,12 +1264,14 @@ async function getStreams(tmdbId, type, season, episode) {
         return null;
       }
 
-      // Prefer pixel.hubcloud.cx (→ googleusercontent — direct MKV, plays via /range-proxy)
-      // Then Cloudflare worker (*.workers.dev — Range native)
-      // Then GPDL (10Gbps server)
-      // Then PixelDrain (last resort — DMCA decoys common, HEAD-checked)
+      // Task 172 candidate order (replaces the old pixel→worker→gpdl→pd
+      // "last resort" ladder): liveness-verified SEEKABLE mirrors first
+      // (PixelDrain 206-native → range-native worker → gpdl non-google),
+      // googleusercontent last. See the SEEKABLE-FIRST note below.
       let playUrl = null;
       let source = null;
+      let googleUrl = null; // Task 172: the resolved googleusercontent URL (non-seekable fallback class)
+      let workerAliveUrl = null; // Task 172: a liveness-verified range-native worker URL
       if (resolved.pixelUrl) {
         console.log(`[MoviesDrive]   Following pixel.hubcloud.cx redirect chain...`);
         let finalUrl = await resolvePixelToDirect(resolved.pixelUrl);
@@ -1268,57 +1281,90 @@ async function getStreams(tmdbId, type, season, episode) {
           finalUrl = await resolvePixelToDirect(resolved.pixelUrl);
         }
         if (finalUrl && (finalUrl.includes('googleusercontent.com') || finalUrl.includes('workers.dev'))) {
-          playUrl = finalUrl;
-          source = 'GDrive';
-          console.log(`[MoviesDrive]   ✓ Resolved: ${playUrl.slice(0, 80)}...`);
+          if (finalUrl.includes('workers.dev')) workerAliveUrl = finalUrl; // the chain's last hop IS a range-native worker
+          else googleUrl = finalUrl;
         }
       }
-      if (!playUrl && resolved.workerUrl) {
-        playUrl = resolved.workerUrl;
-        source = 'Cloudflare-Worker';
+      if (!workerAliveUrl && resolved.workerUrl) {
+        // Task 172: a STANDALONE worker URL from the gamer page — verify it
+        // serves before trusting it (dead workers ship dead cards).
+        if (await headOk(resolved.workerUrl)) workerAliveUrl = resolved.workerUrl;
       }
-      if (!playUrl && resolved.gpdlUrl) {
+      let gpdlTarget = null;
+      if (resolved.gpdlUrl) {
         // Task 34: gpdl-class URL → decode gamerxyt bridge / probe worker
         // liveness; fall through to PixelDrain mirrors when dead/unusable
-        const gpdl = await resolveGpdlTarget(resolved.gpdlUrl);
-        if (gpdl) {
-          playUrl = gpdl.url;
-          source = gpdl.source;
-        } else {
-          console.log(`[MoviesDrive]   ✗ GPDL dead/unusable, trying PixelDrain mirrors`);
-        }
+        gpdlTarget = await resolveGpdlTarget(resolved.gpdlUrl);
+        if (!gpdlTarget) console.log(`[MoviesDrive]   ✗ GPDL dead/unusable, trying PixelDrain mirrors`);
       }
-      if (!playUrl && resolved.pixeldrainIds && resolved.pixeldrainIds.length > 0) {
-        // Dead decoys are common — liveness-check each candidate, use the
-        // first mirror that actually serves the file
+      // Task 172: liveness-verified PixelDrain mirrors — probed ONCE here and
+      // reused for BOTH the seekable-primary preference and the extra card.
+      let pdAliveUrl = null;
+      if (resolved.pixeldrainIds && resolved.pixeldrainIds.length > 0) {
         for (const pdId of resolved.pixeldrainIds) {
           const pdUrl = `https://pixeldrain.dev/api/file/${pdId}`;
-          if (await headOk(pdUrl)) {
-            playUrl = pdUrl;
-            source = 'PixelDrain';
-            break;
-          }
+          if (await headOk(pdUrl)) { pdAliveUrl = pdUrl; break; }
           console.log(`[MoviesDrive]   ✗ PixelDrain ${pdId} dead (DMCA decoy), skipping`);
         }
       }
+
+      // Task 172: SEEKABLE-FIRST primary. googleusercontent serves the player
+      // a 200-no-range open response → libavformat marks the stream
+      // non-seekable (linear playback only — the user's "moviesdrive can't
+      // seek" report). PixelDrain answers real 206s (measured: 206 +
+      // Accept-Ranges on a 1.26GB mkv) and Cloudflare workers are range-native
+      // by construction. When a LIVE range-friendly mirror exists for the
+      // SAME file it becomes the PRIMARY card — seeking works out of the box
+      // (auto-play picks the first card) — while the googleusercontent URL is
+      // still shipped as a fallback card, so the 4K delivery the user knows
+      // never disappears (a mirror dying between resolve and play falls back
+      // to the card that always played). With no live mirror, google remains
+      // primary exactly as before.
+      if (pdAliveUrl) {
+        playUrl = pdAliveUrl;
+        source = 'PixelDrain';
+      } else if (workerAliveUrl) {
+        playUrl = workerAliveUrl;
+        source = 'Cloudflare-Worker';
+      } else if (gpdlTarget && gpdlTarget.url && !gpdlTarget.url.includes('googleusercontent.com')) {
+        playUrl = gpdlTarget.url;
+        source = gpdlTarget.source;
+      } else if (gpdlTarget && gpdlTarget.url) {
+        playUrl = gpdlTarget.url;
+        source = gpdlTarget.source;
+        if (playUrl.includes('googleusercontent.com')) googleUrl = playUrl; // bridge decoded to google
+      } else if (googleUrl) {
+        playUrl = googleUrl;
+        source = 'GDrive';
+      }
+      if (playUrl) console.log(`[MoviesDrive]   ✓ ${source}${(pdAliveUrl || workerAliveUrl) ? ' (seekable mirror live)' : ''}: ${playUrl.slice(0, 80)}...`);
       if (!playUrl) {
         console.log(`[MoviesDrive]   ✗ Could not resolve to a playable URL`);
         return null;
       }
-      console.log(`[MoviesDrive]   ✓ ${source}: ${playUrl.slice(0, 80)}...`);
 
       const primary = buildStream(playUrl, info, quality, language, source, resolved.size || '', fileName, isAnime);
 
+      // Task 172: ship the googleusercontent URL as a FALLBACK card whenever
+      // it resolved but a seekable mirror won the primary slot — the 4K
+      // linear-playback card the user has always had stays available (a
+      // mirror can be DMCA'd between resolve and play; google tokens expire
+      // on their own clock — each card covers the other's failure class).
+      let gFallback = null;
+      if (googleUrl && !playUrl.includes('googleusercontent.com')) {
+        gFallback = buildStream(googleUrl, info, quality, language, 'GDrive', resolved.size || '', fileName, isAnime);
+        console.log(`[MoviesDrive]   ✓ GDrive fallback card shipped (seekable primary active)`);
+      }
+
       // Task 41: ship a liveness-verified PixelDrain mirror as an EXTRA card
-      // when the gamer page carries one. PixelDrain is the most robust
-      // delivery path for players — the file is fetched client-side with
-      // native Range support, no addon proxy hop and no expiring
-      // googleusercontent token (the 403/502-at-play class). Previously these
-      // mirrors shipped only as a single last-resort fallback, so a live
-      // googleusercontent chain starved them. Probe verdict is cached
-      // (pdAliveCached) so steady-state adds zero latency; the single probe
-      // runs AFTER the primary is resolved, so worst case the whole chain
-      // lands in the 5-min cache for the warm request instead of missing it.
+      // when the gamer page carries one AND the primary is NOT already that
+      // mirror (Task 172: a live mirror is now the seekable PRIMARY; this
+      // extra only fires when the primary is google/worker/gpdl class and a
+      // SECOND pd mirror exists). PixelDrain is the most robust delivery
+      // path for players — the file is fetched client-side with native Range
+      // support, no addon proxy hop and no expiring googleusercontent token
+      // (the 403/502-at-play class). Probe verdict is cached (pdAliveCached)
+      // so steady-state adds zero latency.
       // Task 165: the gamer bridge page lists mirrors in arbitrary order and
       // the FIRST one is frequently a DMCA-deleted decoy (measured live:
       // negn6f 404 not_found while the very next id on the same page served
@@ -1326,17 +1372,18 @@ async function getStreams(tmdbId, type, season, episode) {
       // the dead id and gave up, starving every request of the seekable
       // mirror class. Iterate ALL mirror ids; first liveness-verified one wins.
       let pdExtra = null;
-      if (resolved.pixeldrainIds && resolved.pixeldrainIds.length > 0) {
+      if (resolved.pixeldrainIds && resolved.pixeldrainIds.length > 0 && !playUrl.includes('pixeldrain')) {
         for (const pdId of resolved.pixeldrainIds) {
           if (playUrl.includes(pdId)) continue;
           if (await pdAliveCached(pdId)) {
-            pdExtra = buildStream(`https://pixeldrain.dev/api/file/${pdId}?download`, info, quality, language, 'PixelDrain', resolved.size || '', fileName, isAnime);
+            pdExtra = buildStream(`https://pixeldrain.dev/api/file/${pdId}`, info, quality, language, 'PixelDrain', resolved.size || '', fileName, isAnime);
             console.log(`[MoviesDrive]   ✓ PixelDrain mirror alive: ${pdId}`);
             break;
           }
           console.log(`[MoviesDrive]   ✗ PixelDrain mirror dead/unverified: ${pdId}`);
         }
       }
+      if (gFallback) return [primary, gFallback, ...(pdExtra ? [pdExtra] : [])];
       return pdExtra ? [primary, pdExtra] : primary;
     } catch (e) {
       console.log(`[MoviesDrive]   ✗ Resolution failed: ${e.message.slice(0, 80)}`);

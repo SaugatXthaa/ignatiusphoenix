@@ -410,7 +410,8 @@ async function resolveHubcloudDrive(driveUrl) {
         // HEAD inflates 2-3x and the probe tail was eating the whole race
         // Task 42: content-aware — a candidate only wins if it is a VIDEO file
         for (const pdId of candidates.slice(0, 3)) {
-          const pdUrl = 'https://pixeldrain.com/api/file/' + pdId + '?download';
+          // Task 172: bare streaming endpoint — no ?download (lighter rate class, no attachment disposition)
+          const pdUrl = 'https://pixeldrain.com/api/file/' + pdId;
           if (await pdVideoOk(pdUrl)) return pdUrl;
         }
       }
@@ -428,9 +429,10 @@ async function resolveHubcloudDrive(driveUrl) {
       // Find video-downloads URL
       const vdMatch = svHtml.match(/https:\/\/video-downloads\.googleusercontent\.com\/[^\s"'<>]+/);
       if (vdMatch) return vdMatch[0];
-      // Find pixeldrain API download URL — Task 42: only ship VERIFIED videos
-      const pdMatch = svHtml.match(/https:\/\/pixeldrain\.[a-z]+\/api\/file\/[A-Za-z0-9]+\?download/);
-      if (pdMatch && await pdVideoOk(pdMatch[0])) return pdMatch[0];
+      // Find pixeldrain API streaming URL — Task 42: only ship VERIFIED videos
+      // Task 172: normalize to the bare endpoint (strip ?download)
+      const pdMatch = svHtml.match(/https:\/\/pixeldrain\.[a-z]+\/api\/file\/([A-Za-z0-9]+)/);
+      if (pdMatch && await pdVideoOk('https://pixeldrain.com/api/file/' + pdMatch[1])) return 'https://pixeldrain.com/api/file/' + pdMatch[1];
       // Find R2 Cloudflare direct MKV URL (bucket form — never IP-blocked)
       const r2Match = svHtml.match(/https:\/\/[a-z0-9]+\.r2\.cloudflarestorage\.com\/[^\s"'<>]+\.mkv[^\s"'<>]*/);
       if (r2Match) return r2Match[0];
@@ -439,7 +441,8 @@ async function resolveHubcloudDrive(driveUrl) {
       // alive-beats-a-dead-mirror, but only when the file is real video.
       const svPd = [...new Set([...svHtml.matchAll(/https:\/\/pixeldrain\.[a-z]+\/u\/([A-Za-z0-9]+)/gi)].map(m => m[1]))];
       for (const pdId of svPd.slice(0, 3)) {
-        const pdUrl = 'https://pixeldrain.com/api/file/' + pdId + '?download';
+        // Task 172: bare streaming endpoint (no ?download)
+        const pdUrl = 'https://pixeldrain.com/api/file/' + pdId;
         if (await pdVideoOk(pdUrl)) return pdUrl;
       }
       // pub-*.r2.dev form LAST: direct + Range-native, but Cloudflare blocks
