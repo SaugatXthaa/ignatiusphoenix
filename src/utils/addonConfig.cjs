@@ -100,6 +100,9 @@ const SOURCE_TAGS = {
   'rivestream':     ['4K', 'HLS', '1080p', 'Multi-Server', 'Anime'],
   'movieblast':     ['HLS', '1080p', 'Mainstream'],
   'uhdmovies':      ['4K', '1080p', 'Direct', 'Movies Only', 'Dual Audio'],
+  // Task 173 — multishows.top: multi-audio HLS masters (hi+en in-band), VTT
+  // subs, 4K ceiling on fresh uploads; anime via series path (dub servers).
+  'multishows':     ['HLS', '4K', '1080p', 'Multi-Audio', 'Dual Audio', 'Anime', 'Subtitles'],
 };
 
 // ── Config decode ────────────────────────────────────────────────────────

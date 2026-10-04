@@ -118,6 +118,13 @@ import { Dexter } from './Dexter.js';
 // Task 97: RESTORED at user request — the vercel.app CF gate has cleared
 //   (user confirms it works perfectly); zero code drift vs pre-Task-96.
 import { PersianStremio } from './PersianStremio.js';
+// multishows.top — movies/TV/anime via the Laravel+Livewire site (Task 173):
+//   WAF JS challenge solved in-sandbox (wssplashchk clearance), title search,
+//   Livewire watch-component server lists, gdmirrorbot multi-host files
+//   resolved through the UpnShare/StreamP2P AES-128-CBC API (static key RE'd
+//   from the site bundle) → multi-audio HLS masters up to 4K + side-loaded
+//   VTT subtitles. Anime rides the series path (per-episode embeds).
+import { MultiShows } from './MultiShows.js';
 // videasy.to — movies/TV via Playwright headless browser (speedracelight API)
 //   9 providers, direct playable HLS/MP4 up to 4K with subtitles
 //   SEPARATE from 'videasy' (which uses player.videasy.net without Playwright)
@@ -178,6 +185,9 @@ export const createSources = (fetcher) => {
 
   const sources = [
     // multi
+    // multishows.top — movies/TV/anime, multi-audio HLS up to 4K + VTT subs
+    //   (Task 173: WAF sandbox solver + gdmirrorbot UpnShare/StreamP2P chain)
+    new MultiShows(fetcher),
     new FourKHDHub(fetcher),
     // cinefreak.net — movies/series with direct googleusercontent MKV
     // (revived Task 38: search-api.php JSON + cinecloud /w/ direct URL)

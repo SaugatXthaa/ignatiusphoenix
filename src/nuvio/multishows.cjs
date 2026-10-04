@@ -1,0 +1,630 @@
+// src/nuvio/multishows.cjs
+// multishows.top — movies / TV / anime provider (Task 173)
+//
+// CHAIN (fully reverse-engineered from the live site, measured end-to-end):
+//
+//   1. WAF JS challenge ("One moment, please…", wsidchk family, openresty):
+//        GET / → challenge page embeds an obfuscated script that builds a form
+//        (action = /<sha1>, method GET, fields wsidchk/pdata/id/ts/cttl).
+//        We run that script in a Node `vm` sandbox with DOM stubs, capture the
+//        constructed form fields, replay the GET, and receive the clearance
+//        cookie `wssplashchk` (Max-Age 3600). The cookie is fingerprint-bound,
+//        so EVERY multishows.top request in this module uses the same client
+//        (got) + identical headers. Session cached ~50min; re-solved on any
+//        challenge-page response (one automatic retry per request).
+//
+//   2. Title mapping: TMDB name+year → GET /search/<name> (server-rendered
+//      Laravel/Livewire page) → result cards carry
+//        href="https://multishows.top/(movie|tv-show)/<slug>", alt="<title>",
+//        <span>YYYY</span> year + runtime spans. Best-match by normalized
+//      title + type + year (±1).
+//
+//   3. Server list: detail pages (movie/<slug>, tv-show/<slug>) and EPISODE
+//      pages (episode/<slug>/<s>-<e> — works for arbitrary S/E) embed a
+//      Livewire "watch-component" whose wire:snapshot JSON carries
+//      data.videos = [[{label, type, link}, …], …] — link = /embed/<id>.
+//
+//   4. Embed pages (/embed/<id>) wrap one of:
+//        - gdmirrorbot.nl/embed/<sid> (site JS swaps domain → filesforever.link)
+//        - strmup.to/<code>           (dead — parked domain, skipped)
+//        - pixeldrain.dev/api/file/…  (Tryl server; observed dead on live
+//          titles — skipped, our other pixeldrain sources cover pd files)
+//      For gdmirrorbot: POST https://filesforever.link/embedhelper2.php
+//        (sid, UserFavSite, currentDomain) → { sources: {<key>: {siteUrl,
+//        friendlyName}}, mresult: base64(JSON) } → per-host file codes.
+//
+//   5. Host resolution — upnshare (multishows.upns.ink) + streamp2p
+//      (multishows.strp2p.com) share the Vite player API family:
+//        GET <host>/api/v1/video?id=<code>&w=1280&h=720&r=multishows.top
+//      → hex body → AES-128-CBC (WebCrypto in the site bundle; we use node
+//        crypto) with the STATIC key "kiemtienmua911ca" / IV
+//        "1234567890oiuytr" (verified identical across every embed code —
+//        the bundle derives both from location.protocol + a fixed table
+//        entry, never from the hash) → JSON:
+//          { title: "<release filename>",
+//            source: "https://<ip>/v4/<token>/…/master.m3u8?v=…",
+//            cfNative: "https://<host>/v4/pl/<cfDomain>/…/master.m3u8?k=…&kx=…",
+//            subtitle: { "<lang>": "/path/<lang>.vtt#<lang>" }, … }
+//      cfNative (host = the player domain itself, k/kx tokened ≈ 3.5h) is the
+//      preferred URL — the raw `source` sits on a bare IP that 403s without
+//      Origin/Referer; both are emitted with the host as Referer+Origin so
+//      /proxy rewrites every variant/segment correctly.
+//
+//   6. Quality + audio enrichment: the master playlist is probed once
+//      (#EXT-X-STREAM-INF RESOLUTION + #EXT-X-MEDIA AUDIO LANGUAGE codes),
+//      giving exact tier (up to 4K — the site uploads 2160p files) and the
+//      multi-audio track list (Hindi/English/Tamil/…, anime sub+dub files
+//      carry both audios; the player switches tracks in-band).
+//
+//   Rate/latency: challenge (cold ≈2-3s) + search + detail + per-embed
+//   chains (embedhelper + upns + p2p in parallel) — internal deadline 22s,
+//   well under the source-level 25s race.
+
+'use strict';
+
+const vm = require('vm');
+const crypto = require('crypto');
+
+const SITE = 'https://multishows.top';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+// Identical headers on EVERY request — the WAF binds the clearance cookie to
+// the client fingerprint, so the solver and the fetchers must not diverge.
+const BASE_HEADERS = {
+  'user-agent': UA,
+  'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8',
+  'accept-language': 'en-US,en;q=0.9',
+};
+
+// AES-128-CBC for the /api/v1/* payloads (static across all codes — verified
+// on cf5b8a/ast5lp/skznje/6porhv/j3f8nc/t8mdl/yowmj8; derived in the site
+// bundle from location.protocol + fixed table entries, not the embed hash).
+const AES_KEY = 'kiemtienmua911ca';
+const AES_IV = '1234567890oiuytr';
+
+const INTERNAL_DEADLINE_MS = 22000;
+const PAGE_TIMEOUT_MS = 10000;
+const HOST_TIMEOUT_MS = 9000;
+const MASTER_PROBE_TIMEOUT_MS = 5000;
+const MAX_EMBEDS = 3;        // first N multishows embeds resolved (per title)
+const MAX_SUBTITLES = 6;
+const SEARCH_CACHE_TTL = 15 * 60 * 1000;
+const DETAIL_CACHE_TTL = 10 * 60 * 1000;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ── got loader (got v14 is ESM; dynamic import works on Node 20) ────────────
+let _gotPromise = null;
+function getGot() {
+  if (!_gotPromise) {
+    _gotPromise = import('got').then((m) => m.got).catch(() => null);
+  }
+  return _gotPromise;
+}
+
+// ── AES hex decrypt ──────────────────────────────────────────────────────────
+function decryptHexPayload(hex) {
+  const clean = String(hex || '').trim();
+  if (!clean || /[^0-9a-f]/i.test(clean) || clean.length % 2 !== 0) return null;
+  try {
+    const d = crypto.createDecipheriv('aes-128-cbc', AES_KEY, AES_IV);
+    const out = Buffer.concat([d.update(Buffer.from(clean, 'hex')), d.final()]);
+    const json = JSON.parse(out.toString('utf8'));
+    return (json && typeof json === 'object') ? json : null;
+  } catch {
+    return null;
+  }
+}
+
+// ── WAF challenge session ──────────────────────────────────────────────────
+const SESSION_TTL_MS = 50 * 60 * 1000; // cookie Max-Age 3600 — refresh early
+let _session = { cookie: '', at: 0 };
+let _solveInFlight = null; // cold-start dedupe: a merged burst waits on ONE solve
+
+function isChallengePage(body) {
+  return typeof body === 'string' && (body.includes('wsidchk') || body.includes('One moment, please'));
+}
+
+// Run the challenge page's obfuscated script in a sandbox with DOM stubs and
+// capture the form it submits (rotation-proof — never parse the obfuscation).
+function buildChallengeQuery(challengeHtml) {
+  const scripts = [...challengeHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+  const script = scripts.find((s) => s.includes('wsidchk') && s.length > 800);
+  if (!script) throw new Error('challenge script not found');
+
+  const created = [];
+  const byId = Object.create(null);
+  const recorder = (tag) => {
+    const el = { _tag: tag, _children: [], style: {}, id: '', name: '', value: '', type: '', action: '', method: '', submitted: false };
+    el.appendChild = (c) => { el._children.push(c); return c; };
+    el.setAttribute = (k, v) => { el[k] = v; };
+    el.submit = () => { el.submitted = true; };
+    return el;
+  };
+  const sandbox = {};
+  sandbox.document = {
+    documentElement: recorder('html'),
+    body: recorder('body'),
+    getElementById: (id) => (byId[id] ||= recorder('div#' + id)),
+    createElement: (tag) => { const el = recorder(tag); created.push(el); return el; },
+    addEventListener: (_e, fn) => { try { fn && fn(); } catch { /* self-defense noise */ } },
+    attachEvent: (_e, fn) => { try { fn && fn(); } catch { /* noop */ } },
+    readyState: 'complete',
+    cookie: '',
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  sandbox.setTimeout = (fn) => { try { fn(); } catch { /* noop */ } return 0; };
+  sandbox.clearTimeout = () => {};
+  sandbox.XMLHttpRequest = class { open() {} send() {} setRequestHeader() {} };
+  // Present a CLEAN browser — any failed bot-check switches the script to the
+  // XHR path, whose payload is NOT the form the WAF expects from real users.
+  sandbox.navigator = {
+    userAgent: UA,
+    appVersion: '5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
+    languages: ['en-US', 'en'],
+    language: 'en-US',
+    plugins: { length: 0 },
+    mimeTypes: { length: 0 },
+    webdriver: false,
+  };
+  sandbox.location = { href: SITE, reload() {} };
+  sandbox.URLSearchParams = URLSearchParams;
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(script, ctx, { timeout: 5000 });
+
+  const form = created.find((e) => e._tag === 'form' && e.submitted);
+  if (!form) throw new Error('no submitted form captured');
+  const fields = {};
+  for (const c of form._children) if (c.name) fields[c.name] = String(c.value);
+  return { action: new URL(form.action, SITE).toString(), fields, method: String(form.method || 'GET').toUpperCase() };
+}
+
+async function solveChallenge() {
+  const got = await getGot();
+  if (!got) throw new Error('got unavailable');
+  const first = await got(SITE, {
+    headers: BASE_HEADERS,
+    throwHttpErrors: false,
+    followRedirect: true,
+    timeout: { request: PAGE_TIMEOUT_MS },
+  });
+  const body = typeof first.body === 'string' ? first.body : '';
+  if (!isChallengePage(body)) return ''; // no challenge — nothing to clear
+  const { action, fields, method } = buildChallengeQuery(body);
+  const target = method === 'GET'
+    ? action + '?' + new URLSearchParams(fields).toString()
+    : action;
+  const res = await got(target, {
+    method,
+    ...(method === 'POST' ? { form: fields } : {}),
+    headers: { ...BASE_HEADERS, referer: SITE + '/', origin: new URL(SITE).origin },
+    throwHttpErrors: false,
+    followRedirect: false,
+    timeout: { request: PAGE_TIMEOUT_MS },
+  });
+  const cookies = (res.headers['set-cookie'] || [])
+    .map((c) => String(c).split(';')[0])
+    .filter(Boolean);
+  if (!cookies.length) throw new Error('challenge solved but no clearance cookie');
+  return cookies.join('; ');
+}
+
+async function ensureSession() {
+  if (_session.cookie && Date.now() - _session.at < SESSION_TTL_MS) return _session.cookie;
+  // Task 173: merged sweeps fire the source from multiple waves at once on a
+  // cold boot — solve ONCE and share the clearance (parallel solves would
+  // hammer the WAF and each mint its own cookie).
+  if (!_solveInFlight) {
+    _solveInFlight = solveChallenge()
+      .then((cookie) => {
+        if (cookie) _session = { cookie, at: Date.now() };
+        return _session.cookie;
+      })
+      .finally(() => { _solveInFlight = null; });
+  }
+  return _solveInFlight;
+}
+
+function invalidateSession() { _session = { cookie: '', at: 0 }; }
+
+// GET a multishows.top page through the challenge session; one automatic
+// re-solve when the WAF re-challenges (expired cookie / fingerprint drift).
+async function fetchSitePage(pathOrUrl, { referer } = {}) {
+  const got = await getGot();
+  if (!got) throw new Error('got unavailable');
+  const url = pathOrUrl.startsWith('http') ? pathOrUrl : SITE + pathOrUrl;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const cookie = await ensureSession();
+    const res = await got(url, {
+      headers: { ...BASE_HEADERS, ...(cookie && { cookie }), ...(referer && { referer }) },
+      throwHttpErrors: false,
+      followRedirect: true,
+      timeout: { request: PAGE_TIMEOUT_MS },
+    });
+    const body = typeof res.body === 'string' ? res.body : '';
+    if (res.statusCode === 200 && !isChallengePage(body)) return body;
+    invalidateSession();
+    if (res.statusCode === 404 || res.statusCode >= 500) return body;
+  }
+  return '';
+}
+
+// ── text helpers ─────────────────────────────────────────────────────────────
+const normTitle = (s) => String(s || '')
+  .toLowerCase()
+  .normalize('NFD')
+  .replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, ' ')
+  .trim();
+
+function decodeEntities(s) {
+  return String(s || '')
+    .replace(/&quot;/g, '"')
+    .replace(/&#0?39;/g, "'")
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>');
+}
+
+// ── search + match ───────────────────────────────────────────────────────────
+const _searchCache = new Map(); // normName → { at, cards }
+
+function parseSearchCards(html) {
+  const out = [];
+  const re = /href="https:\/\/multishows\.top\/(movie|tv-show)\/([a-z0-9-]+)"/g;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    const type = m[1] === 'movie' ? 'movie' : 'series';
+    const slug = m[2];
+    // Card tail: title in <img alt>, year in the first <span>YYYY</span> before
+    // the next result anchor (nav/footer links carry no alt/year — filtered by
+    // requiring the alt text).
+    const chunk = html.slice(m.index, m.index + 2200);
+    const alt = chunk.match(/alt="([^"]{2,120})"/);
+    const yearM = chunk.match(/<span>((?:19|20)\d{2})<\/span>/);
+    if (!alt) continue;
+    out.push({ type, slug, title: decodeEntities(alt[1]), year: yearM ? Number(yearM[1]) : null });
+  }
+  // dedupe (same slug can repeat across grid sections)
+  const seen = new Set();
+  return out.filter((c) => (seen.has(c.type + '/' + c.slug) ? false : (seen.add(c.type + '/' + c.slug), true)));
+}
+
+async function searchTitle(name) {
+  const key = normTitle(name);
+  if (!key) return [];
+  const hit = _searchCache.get(key);
+  if (hit && Date.now() - hit.at < SEARCH_CACHE_TTL) return hit.cards;
+  const body = await fetchSitePage('/search/' + encodeURIComponent(name));
+  const cards = body ? parseSearchCards(body) : [];
+  // bounded cache — a runaway title variety must not grow the map forever
+  if (_searchCache.size > 200) _searchCache.clear();
+  _searchCache.set(key, { at: Date.now(), cards });
+  return cards;
+}
+
+function scoreCandidate(card, { name, year, type }) {
+  if (card.type !== type) return 0; // type is authoritative from TMDB
+  const a = normTitle(name);
+  const b = normTitle(card.title);
+  const slugB = normTitle(card.slug.replace(/-/g, ' '));
+  let score = 0;
+  if (b === a || slugB === a) score = 100;
+  else if (b.includes(a) || a.includes(b)) score = 82 * Math.min(a.length, b.length) / Math.max(a.length, b.length);
+  else {
+    // token overlap (handles subtitle ordering differences)
+    const at = new Set(a.split(' '));
+    const bt = b.split(' ');
+    const overlap = bt.filter((t) => at.has(t)).length;
+    if (bt.length > 0) score = Math.round(70 * overlap / Math.max(bt.length, at.size));
+  }
+  if (score <= 0) return 0;
+  if (year && card.year && Math.abs(card.year - Number(year)) > 1) score -= 30;
+  return score;
+}
+
+async function findTitle(name, year, type) {
+  const cards = await searchTitle(name);
+  let best = null;
+  let bestScore = 0;
+  for (const c of cards) {
+    const s = scoreCandidate(c, { name, year, type });
+    if (s > bestScore) { best = c; bestScore = s; }
+  }
+  if (best && bestScore >= 55) return best;
+  // Fallback: slugified direct hit (search index sometimes lags fresh uploads)
+  const slug = normTitle(name).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  if (slug) {
+    const detailPath = (type === 'series' ? 'tv-show/' : 'movie/') + slug;
+    const detail = await getDetailEmbeds(detailPath, { probeOnly: true });
+    if (detail && detail.embeds.length > 0) return { type, slug, title: name, year: Number(year) || null };
+  }
+  return null;
+}
+
+// ── detail / episode page → server list ──────────────────────────────────────
+const _detailCache = new Map(); // path → { at, embeds }
+
+function parseWatchEmbeds(detailHtml) {
+  const decoded = detailHtml
+    .match(/wire:snapshot="([^"]+)"/g)
+    ?.map((m) => decodeEntities(m.slice('wire:snapshot="'.length, -1))) || [];
+  const wc = decoded.find((s) => s.includes('watch-component'));
+  if (!wc) return [];
+  try {
+    const j = JSON.parse(wc);
+    const groups = (j.data && j.data.videos && j.data.videos[0]) || [];
+    return groups
+      .map((g) => (Array.isArray(g) ? g[0] : g))
+      .filter((v) => v && v.link && typeof v.link === 'string')
+      .map((v) => ({ label: String(v.label || 'Server'), type: String(v.type || 'embed'), link: v.link }));
+  } catch {
+    return [];
+  }
+}
+
+async function getDetailEmbeds(detailPath, { probeOnly = false } = {}) {
+  const hit = _detailCache.get(detailPath);
+  if (hit && Date.now() - hit.at < DETAIL_CACHE_TTL) return hit;
+  const html = await fetchSitePage('/' + detailPath, { referer: SITE + '/' });
+  const embeds = html && !isChallengePage(html) ? parseWatchEmbeds(html) : [];
+  const found = { embeds };
+  if (!probeOnly) _detailCache.set(detailPath, { at: Date.now(), ...found });
+  return found;
+}
+
+// ── embed page → inner player ────────────────────────────────────────────────
+async function resolveMultishowsEmbed(embedUrl) {
+  const html = await fetchSitePage(embedUrl, { referer: SITE + '/' });
+  if (!html) return null;
+  const iframe = html.match(/<iframe[^>]*src="(https?:\/\/[^"]+)"/)?.[1];
+  const source = html.match(/<source[^>]*src="(https?:\/\/[^"]+)"/)?.[1];
+  if (iframe && /gdmirrorbot\.nl|filesforever\.link/i.test(iframe)) {
+    const sid = iframe.match(/\/embed\/([a-z0-9]+)/i)?.[1];
+    return sid ? { kind: 'mirrorbot', sid } : null;
+  }
+  // strmup.to (parked/dead) and pixeldrain Tryl (observed dead) skipped —
+  // documented in the Task 173 worklog entry.
+  return null;
+}
+
+// ── gdmirrorbot embedhelper ──────────────────────────────────────────────────
+async function mirrorbotHostCodes(sid) {
+  const got = await getGot();
+  if (!got) return null;
+  const res = await got('https://filesforever.link/embedhelper2.php', {
+    method: 'POST',
+    form: { sid, UserFavSite: 'multishows.top', currentDomain: 'multishows.top' },
+    headers: {
+      'user-agent': UA,
+      referer: 'https://filesforever.link/embed/' + sid,
+      origin: 'https://filesforever.link',
+    },
+    throwHttpErrors: false,
+    timeout: { request: HOST_TIMEOUT_MS },
+  });
+  try {
+    const data = JSON.parse(typeof res.body === 'string' ? res.body : '');
+    if (!data || !data.mresult) return null;
+    const codes = JSON.parse(Buffer.from(data.mresult, 'base64').toString('utf8'));
+    const hosts = [];
+    for (const [key, info] of Object.entries(data.sources || {})) {
+      const code = codes[key];
+      const base = info && info.siteUrl ? String(info.siteUrl).replace(/\/#$/, '').replace(/\/$/, '') : '';
+      // Only the two hosts sharing the /api/v1 decrypt family are wired;
+      // earnvids/abyss/azonahub need separate pipelines (see module header).
+      if (!code || !base || !/upns\.ink|strp2p\.com/i.test(base)) continue;
+      const hostName = /upns\.ink/i.test(base) ? 'UpnShare' : 'StreamP2P';
+      hosts.push({ key, code, base, hostName });
+    }
+    return hosts;
+  } catch {
+    return null;
+  }
+}
+
+// ── upnshare / streamp2p API resolve ─────────────────────────────────────────
+async function resolveP2PHost(base, code, referrerDomain) {
+  const got = await getGot();
+  if (!got) return null;
+  const url = `${base}/api/v1/video?id=${encodeURIComponent(code)}&w=1280&h=720&r=${encodeURIComponent(referrerDomain)}`;
+  const res = await got(url, {
+    headers: { 'user-agent': UA, accept: 'application/json,text/plain,*/*', referer: base + '/' },
+    throwHttpErrors: false,
+    timeout: { request: HOST_TIMEOUT_MS },
+  });
+  const body = typeof res.body === 'string' ? res.body : '';
+  if (res.statusCode !== 200 || !body) return null;
+  const video = decryptHexPayload(body);
+  if (!video || (!video.cfNative && !video.source)) return null;
+  return video;
+}
+
+// Probe the master playlist for exact tier + audio languages.
+async function probeMaster(url, base) {
+  const got = await getGot();
+  if (!got) return null;
+  const res = await got(url, {
+    headers: { 'user-agent': UA, referer: base + '/', origin: base },
+    throwHttpErrors: false,
+    timeout: { request: MASTER_PROBE_TIMEOUT_MS },
+  });
+  const text = typeof res.body === 'string' ? res.body : '';
+  if (res.statusCode !== 200 || !text.trim().startsWith('#EXTM3U')) return null;
+  // Capture width AND height — scope-format films are 1920x816 etc.; the
+  // tier label follows the WIDTH (the site/scene convention: a 1920-wide
+  // file is "1080p" even though the visible height is 816).
+  let maxWidth = 0;
+  let maxHeight = 0;
+  for (const m of text.matchAll(/RESOLUTION=(\d+)x(\d+)/g)) {
+    const w = Number(m[1]);
+    const h = Number(m[2]);
+    if (w > maxWidth) maxWidth = w;
+    if (h > maxHeight) maxHeight = h;
+  }
+  const audioLangs = [];
+  for (const m of text.matchAll(/#EXT-X-MEDIA:TYPE=AUDIO[^\n]*/g)) {
+    const lang = (m[0].match(/LANGUAGE="([^"]+)"/) || [])[1];
+    const name = (m[0].match(/NAME="([^"]+)"/) || [])[1];
+    if (lang && !audioLangs.includes(lang)) audioLangs.push(lang);
+    else if (!lang && name && !audioLangs.includes(name)) audioLangs.push(name);
+  }
+  return { maxWidth, maxHeight, audioLangs, isMaster: /#EXT-X-STREAM-INF/.test(text) };
+}
+
+const LANG_NAMES = { en: 'English', hi: 'Hindi', ta: 'Tamil', te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', ja: 'Japanese', ko: 'Korean', zh: 'Chinese', es: 'Spanish', fr: 'French', de: 'German', ru: 'Russian', ar: 'Arabic', pt: 'Portuguese', tr: 'Turkish', bn: 'Bengali', mr: 'Marathi', pa: 'Punjabi', gu: 'Gujarati', th: 'Thai', vi: 'Vietnamese', id: 'Indonesian', ms: 'Malay', fa: 'Persian', uk: 'Ukrainian', it: 'Italian', pl: 'Polish', nl: 'Dutch' };
+function langCodeToName(code) {
+  const c = String(code || '').toLowerCase().slice(0, 2);
+  return LANG_NAMES[c] || String(code || '').slice(0, 12);
+}
+
+function qualityFromHeight(h) {
+  if (!h) return null;
+  if (h >= 2160) return '4K';
+  if (h >= 1440) return '1440p';
+  if (h >= 1080) return '1080p';
+  if (h >= 720) return '720p';
+  if (h >= 480) return '480p';
+  if (h >= 360) return '360p';
+  return null;
+}
+
+// Tier from the master's real pixel dimensions — width-driven (1920x816
+// scope files are "1080p", 3840x1600 4K, etc.).
+function qualityFromDimensions(w, h) {
+  if (!w && !h) return null;
+  if (w >= 3800 || h >= 2100) return '4K';
+  if (w >= 2500 || h >= 1400) return '1440p';
+  if (w >= 1900 || h >= 1040) return '1080p';
+  if (w >= 1260 || h >= 700) return '720p';
+  if (w >= 840 || h >= 460) return '480p';
+  return null;
+}
+
+// ── main ─────────────────────────────────────────────────────────────────────
+// getStreams(payload, type, season, episode)
+//   payload: JSON string { name, year } (the source wrapper serializes TMDB
+//   metadata; the nuvio provider signature passes it as the first arg).
+async function getStreams(payload, type, season, episode) {
+  let name = '';
+  let year = '';
+  try {
+    const parsed = typeof payload === 'string' && payload.startsWith('{') ? JSON.parse(payload) : null;
+    if (parsed) { name = String(parsed.name || ''); year = String(parsed.year || ''); }
+    else name = String(payload || '');
+  } catch { name = String(payload || ''); }
+  const isTv = type === 'tv' || type === 'series' || type === 'anime';
+  if (!name) return [];
+  const startedAt = Date.now();
+  const remaining = () => INTERNAL_DEADLINE_MS - (Date.now() - startedAt);
+  console.log(`[MultiShows] Request: name="${name}" year=${year} type=${type}` +
+    (isTv ? ` S${season || '?'}E${episode || '?'}` : ''));
+
+  try {
+    // 1) title match
+    const match = await findTitle(name, year, isTv ? 'series' : 'movie');
+    if (!match) { console.log('[MultiShows] no title match'); return []; }
+    if (remaining() < 6000) { console.log('[MultiShows] deadline after match'); return []; }
+    console.log(`[MultiShows] matched ${match.type}/${match.slug} (${match.title})`);
+
+    // 2) server list — episode pages for series, detail page for movies
+    const detailPath = isTv
+      ? `episode/${match.slug}/${season || 1}-${episode || 1}`
+      : `movie/${match.slug}`;
+    const { embeds } = await getDetailEmbeds(detailPath);
+    if (!embeds.length) { console.log('[MultiShows] no server embeds on page'); return []; }
+    console.log(`[MultiShows] ${embeds.length} server embed(s): ${embeds.map((e) => e.label).slice(0, 3).join(' | ')}`);
+
+    // 3) resolve each embed chain in parallel (embed page → mirrorbot sid →
+    //    host codes → upns/p2p video decrypt)
+    const embedResults = await Promise.allSettled(embeds.slice(0, MAX_EMBEDS).map(async (embed) => {
+      const inner = await resolveMultishowsEmbed(embed.link);
+      if (!inner || inner.kind !== 'mirrorbot') return [];
+      const hosts = await mirrorbotHostCodes(inner.sid);
+      if (!hosts || !hosts.length) return [];
+      const videos = await Promise.allSettled(hosts.map(async (h) => ({
+        host: h,
+        video: await resolveP2PHost(h.base, h.code, 'multishows.top'),
+      })));
+      const out = [];
+      for (const r of videos) {
+        if (r.status !== 'fulfilled' || !r.value || !r.value.video) continue;
+        out.push({ embed, ...r.value });
+      }
+      return out;
+    }));
+
+    const streams = [];
+    const seenUrls = new Set();
+    for (const er of embedResults) {
+      if (er.status !== 'fulfilled' || !Array.isArray(er.value)) continue;
+      for (const { embed, host, video } of er.value) {
+        // Prefer the host-domain tokened master (cfNative); fall back to the
+        // raw IP source (needs Origin/Referer, which we carry anyway).
+        const masterUrl = String(video.cfNative || video.source || '');
+        if (!masterUrl || !masterUrl.startsWith('http')) continue;
+        if (seenUrls.has(masterUrl)) continue;
+        seenUrls.add(masterUrl);
+
+        const filename = String(video.title || '');
+        // 4) probe the master for exact tier + audio languages (best effort)
+        let probe = null;
+        if (remaining() > 4000) {
+          try { probe = await probeMaster(masterUrl, host.base); } catch { probe = null; }
+        }
+        const quality = (probe && qualityFromDimensions(probe.maxWidth, probe.maxHeight))
+          || (filename.match(/2160p|4k/i) ? '4K' : null)
+          || qualityFromHeight(parseInt((filename.match(/(\d{3,4})p/i) || [])[1], 10))
+          || 'HLS';
+        const audioLangs = (probe && probe.audioLangs.length)
+          ? probe.audioLangs
+          : ((filename.match(/(?:Hindi|English|Tamil|Telugu|Japanese|Korean|Tamil|Malayalam)/gi) || []).map((x) => x.toLowerCase()));
+        const audioTracks = [...new Set(audioLangs.map(langCodeToName))].slice(0, 6);
+
+        // 5) subtitles — video.subtitle = { lang: "/path/<lang>.vtt#lang" },
+        //    paths resolve on the player domain itself.
+        const subtitles = [];
+        try {
+          for (const [lang, raw] of Object.entries(video.subtitle || {})) {
+            if (!raw || typeof raw !== 'string') continue;
+            const path = raw.split('#')[0];
+            if (!path) continue;
+            // resolve against the host root (handles "/path/vtt" and bare
+            // relative "sub/en.vtt" shapes alike)
+            const vttUrl = path.startsWith('http') ? path : new URL(path, host.base + '/').href;
+            subtitles.push({ id: String(lang).slice(0, 8), url: vttUrl, lang: String(lang).slice(0, 8) });
+            if (subtitles.length >= MAX_SUBTITLES) break;
+          }
+        } catch { /* subs are best-effort */ }
+
+        const sizeMatch = /\[([\d.]+\s*[GM]B)\]/i.exec(embed.label || '');
+        streams.push({
+          name: `MultiShows - ${quality} ${host.hostName}`,
+          title: `MultiShows ${host.hostName} ${quality}`,
+          url: masterUrl,
+          quality,
+          type: 'application/vnd.apple.mpegurl',
+          headers: { Referer: host.base + '/', Origin: host.base },
+          audioTracks,
+          hasMultipleAudio: audioTracks.length > 1,
+          ...(sizeMatch && { size: sizeMatch[1].toUpperCase() }),
+          ...(subtitles.length && { subtitles }),
+          _serverLabel: embed.label || host.hostName,
+          _filename: filename,
+        });
+      }
+    }
+
+    // Quality sort, 4K first (repo convention)
+    const Q_ORDER = { '4K': 0, '1440p': 1, '1080p': 2, '720p': 3, '480p': 4, '360p': 5, 'HLS': 6 };
+    streams.sort((a, b) => ((Q_ORDER[a.quality] ?? 9) - (Q_ORDER[b.quality] ?? 9)) || a.name.localeCompare(b.name));
+
+    console.log(`[MultiShows] ${streams.length} stream(s) in ${Date.now() - startedAt}ms`);
+    return streams;
+  } catch (e) {
+    console.log(`[MultiShows] getStreams error: ${e?.message || e}`);
+    return [];
+  }
+}
+
+module.exports = { getStreams, decryptHexPayload, parseSearchCards, parseWatchEmbeds, scoreCandidate, buildChallengeQuery };

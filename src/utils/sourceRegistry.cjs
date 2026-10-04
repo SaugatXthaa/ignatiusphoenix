@@ -150,6 +150,9 @@ function deriveTagsFor(source, { animeOnly } = {}) {
 const SOURCE_ADDED_AT = {
   // Task 166 (commit 966b2bc, deployed 2026-10-03): dexter.pw integration.
   dexter: '2026-10-03T08:32:13Z',
+  // Task 173 (2026-10-04): multishows.top integration — multi-audio HLS
+  // (UpnShare/StreamP2P gdmirrorbot chain), up to 4K, VTT subtitles.
+  multishows: '2026-10-04T00:20:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {
