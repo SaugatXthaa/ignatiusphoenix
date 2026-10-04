@@ -519,15 +519,17 @@ async function getDetailEmbeds(detailPath, { probeOnly = false } = {}) {
 // ── embed page → inner player ────────────────────────────────────────────────
 async function resolveMultishowsEmbed(embedUrl) {
   const html = await fetchSitePage(embedUrl, { referer: SITE + '/' });
-  if (!html) return null;
+  if (!html) { trace(`embed ${embedUrl.slice(-20)} no page`); return null; }
   const iframe = html.match(/<iframe[^>]*src="(https?:\/\/[^"]+)"/)?.[1];
   const source = html.match(/<source[^>]*src="(https?:\/\/[^"]+)"/)?.[1];
   if (iframe && /gdmirrorbot\.nl|filesforever\.link/i.test(iframe)) {
     const sid = iframe.match(/\/embed\/([a-z0-9]+)/i)?.[1];
+    trace(`embed ${embedUrl.slice(-20)} mirrorbot sid=${sid || 'none'}`);
     return sid ? { kind: 'mirrorbot', sid } : null;
   }
   // strmup.to (parked/dead) and pixeldrain Tryl (observed dead) skipped —
   // documented in the Task 173 worklog entry.
+  trace(`embed ${embedUrl.slice(-20)} unwired (${(iframe || source || 'no player').slice(0, 50)})`);
   return null;
 }
 
