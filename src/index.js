@@ -2053,6 +2053,19 @@ app.get('/debug/env', (req, res) => {
 // sources are enabled, the quality whitelist, per-source quality caps, and the
 // timeout. Read-only; sid is truncated (diagnostic correlation only); config
 // values are never dumped raw (formatter templates can be large).
+// Task 175: multishows transport trace — the provider's relay/direct ladder
+// events (page fetches, relay statuses, cooldowns) land here so prod behavior
+// is observable without Render log access. Read-only, last 60 events. The
+// provider is a require() singleton (callNuvioProvider uses the same resolved
+// path), so this reads the SAME module state the source pass wrote.
+app.get('/debug/multishows-trace', (req, res) => {
+  try {
+    const provider = createRequire(import.meta.url)('./nuvio/multishows.cjs');
+    res.json({ trace: provider._trace || [] });
+  } catch (e) {
+    res.json({ trace: [], error: e?.message || String(e) });
+  }
+});
 app.get('/debug/configsync', (req, res) => {
   const stats = configSync.stats();
   const list = configSync.listEntries ? configSync.listEntries() : [];

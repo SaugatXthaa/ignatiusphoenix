@@ -92,6 +92,17 @@ const DETAIL_CACHE_TTL = 10 * 60 * 1000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+// Task 175: transport ring buffer — the debug route exposes the last N
+// transport events so prod relay/direct behavior is observable end to end
+// (the console capture closes too early for background pass logs).
+const _trace = [];
+const TRACE_MAX = 60;
+function trace(msg) {
+  const line = `${new Date().toISOString().slice(11, 19)} ${msg}`;
+  _trace.push(line);
+  if (_trace.length > TRACE_MAX) _trace.shift();
+}
+
 // ── got loader (got v14 is ESM; dynamic import works on Node 20) ────────────
 let _gotPromise = null;
 function getGot() {
@@ -264,12 +275,20 @@ async function relayOnce(got, target, isJson) {
   const gap = now - _lastRelayStart;
   if (gap < RELAY_MIN_GAP_MS) await sleep(RELAY_MIN_GAP_MS - gap);
   _lastRelayStart = Date.now();
-  const res = await got(target, {
-    headers: { 'user-agent': UA, accept: 'text/html,*/*' },
-    throwHttpErrors: false,
-    followRedirect: true,
-    timeout: { request: RELAY_TIMEOUT_MS },
-  });
+  const svc = target.includes('allorigins') ? 'allorigins' : 'codetabs';
+  let res;
+  try {
+    res = await got(target, {
+      headers: { 'user-agent': UA, accept: 'text/html,*/*' },
+      throwHttpErrors: false,
+      followRedirect: true,
+      timeout: { request: RELAY_TIMEOUT_MS },
+    });
+  } catch (e) {
+    trace(`relay ${svc} NETERR ${String(e?.message || e).slice(0, 60)}`);
+    throw e;
+  }
+  trace(`relay ${svc} ${res.statusCode} len=${String(res.body || '').length}`);
   if (res.statusCode === 429 || (res.statusCode === 403 && String(res.body || '').length < 500)) {
     _relayCooldownUntil = Date.now() + RELAY_RATE_LIMIT_COOLDOWN_MS;
     console.log(`[MultiShows] relay rate-limited (${res.statusCode}) — pausing ${RELAY_RATE_LIMIT_COOLDOWN_MS / 1000}s`);
@@ -330,6 +349,7 @@ async function fetchSitePage(pathOrUrl, { referer } = {}) {
   if (inflight) return inflight;
   const p = (async () => {
     const directDead = Date.now() < _directBlockedUntil;
+    trace(`page ${pathOrUrl.slice(0, 60)} ${directDead ? 'direct-blocked -> relay' : 'direct first'}`);
     if (!directDead) {
       try {
         for (let attempt = 0; attempt < 2; attempt++) {
@@ -356,7 +376,9 @@ async function fetchSitePage(pathOrUrl, { referer } = {}) {
       // returns automatically in case the site lifts the block.
       _directBlockedUntil = Date.now() + 45 * 60 * 1000;
     }
-    return fetchViaRelay(pathOrUrl);
+    const rel = await fetchViaRelay(pathOrUrl);
+    trace(`page ${pathOrUrl.slice(0, 60)} relay ${rel ? 'OK ' + rel.length + 'B' : 'EMPTY'}`);
+    return rel;
   })();
   _pageInFlight.set(url, p);
   try {
@@ -777,4 +799,4 @@ module.exports = { getStreams, decryptHexPayload, parseSearchCards, parseWatchEm
   // Task 175: shared page machinery for the azona fallback (single source of
   // truth for the direct→relay ladder + caches — the fallback must not
   // duplicate transports it cannot run from Render's TCP-blocked egress).
-  findTitle, getDetailEmbeds, fetchSitePage };
+  findTitle, getDetailEmbeds, fetchSitePage, _trace };
