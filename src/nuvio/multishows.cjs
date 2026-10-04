@@ -239,7 +239,6 @@ function invalidateSession() { _session = { cookie: '', at: 0 }; }
 const RELAY_BASE = 'https://api.allorigins.win/raw?url=';
 const RELAY_JSON_BASE = 'https://api.allorigins.win/get?url=';
 const RELAY_TIMEOUT_MS = 12000;
-const RELAY_ATTEMPTS = 4;
 const DIRECT_CONNECT_TIMEOUT_MS = 3500; // TCP-block class dies here, fast
 const DIRECT_REQUEST_TIMEOUT_MS = 6000;
 let _directBlockedUntil = 0;
@@ -249,14 +248,27 @@ const _pageInFlight = new Map(); // page url → Promise<html> (Task 175 single-
 // and per-URL success is probabilistic — single attempts failed 6+ times in a
 // row while the retry loop landed a 200 on attempt 2-5. So the relay path
 // RETRIES, alternating the raw endpoint with the JSON-wrapper endpoint
-// (different upstream paths — /get often answers while /raw 522s).
+// (different upstream paths — /get often answers while /raw 522s), and then
+// codetabs (a genuinely different relay service) as the last two attempts —
+// measured 522-ing from the sandbox at the same moment allorigins served 200s,
+// i.e. their bad-minutes are not correlated.
 async function fetchViaRelay(pathOrUrl) {
   const got = await getGot();
   if (!got) return '';
   const url = pathOrUrl.startsWith('http') ? pathOrUrl : SITE + pathOrUrl;
-  for (let attempt = 0; attempt < RELAY_ATTEMPTS; attempt++) {
-    const isRaw = attempt % 2 === 0;
-    const target = (isRaw ? RELAY_BASE : RELAY_JSON_BASE) + encodeURIComponent(url);
+  const enc = encodeURIComponent(url);
+  // each entry: [target, isJsonWrapper] — raw endpoints answer with the page
+  // body itself, the /get endpoint wraps it as {contents}
+  const targets = [
+    [RELAY_BASE + enc, false],
+    [RELAY_JSON_BASE + enc, true],
+    [RELAY_BASE + enc, false],
+    [RELAY_JSON_BASE + enc, true],
+    ['https://api.codetabs.com/v1/proxy?quest=' + enc, false],
+    ['https://api.codetabs.com/v1/proxy?quest=' + enc, false],
+  ];
+  for (let attempt = 0; attempt < targets.length; attempt++) {
+    const [target, isJson] = targets[attempt];
     try {
       const res = await got(target, {
         headers: { 'user-agent': UA, accept: 'text/html,*/*' },
@@ -265,7 +277,7 @@ async function fetchViaRelay(pathOrUrl) {
         timeout: { request: RELAY_TIMEOUT_MS },
       });
       if (res.statusCode === 200) {
-        if (isRaw) {
+        if (!isJson) {
           const body = typeof res.body === 'string' ? res.body : '';
           if (body.length > 500) return body;
         } else {
@@ -277,7 +289,7 @@ async function fetchViaRelay(pathOrUrl) {
         }
       }
     } catch { /* next attempt */ }
-    if (attempt < RELAY_ATTEMPTS - 1) await sleep(700 + attempt * 600);
+    if (attempt < targets.length - 1) await sleep(500 + attempt * 400);
   }
   return '';
 }
@@ -485,20 +497,31 @@ async function resolveMultishowsEmbed(embedUrl) {
 async function mirrorbotHostCodes(sid) {
   const got = await getGot();
   if (!got) return null;
-  const res = await got('https://filesforever.link/embedhelper2.php', {
-    method: 'POST',
-    form: { sid, UserFavSite: 'multishows.top', currentDomain: 'multishows.top' },
-    headers: {
-      'user-agent': UA,
-      referer: 'https://filesforever.link/embed/' + sid,
-      origin: 'https://filesforever.link',
-    },
-    throwHttpErrors: false,
-    timeout: { request: HOST_TIMEOUT_MS },
-  });
+  let res;
   try {
-    const data = JSON.parse(typeof res.body === 'string' ? res.body : '');
-    if (!data || !data.mresult) return null;
+    res = await got('https://filesforever.link/embedhelper2.php', {
+      method: 'POST',
+      form: { sid, UserFavSite: 'multishows.top', currentDomain: 'multishows.top' },
+      headers: {
+        'user-agent': UA,
+        referer: 'https://filesforever.link/embed/' + sid,
+        origin: 'https://filesforever.link',
+      },
+      throwHttpErrors: false,
+      timeout: { request: HOST_TIMEOUT_MS },
+    });
+  } catch (e) {
+    console.log(`[MultiShows] embedhelper ${sid}: network error ${e?.message || e}`);
+    return null;
+  }
+  const rawBody = typeof res.body === 'string' ? res.body : '';
+  if (res.statusCode !== 200) {
+    console.log(`[MultiShows] embedhelper ${sid}: HTTP ${res.statusCode} len=${rawBody.length}`);
+    return null;
+  }
+  try {
+    const data = JSON.parse(rawBody);
+    if (!data || !data.mresult) { console.log(`[MultiShows] embedhelper ${sid}: no mresult`); return null; }
     const codes = JSON.parse(Buffer.from(data.mresult, 'base64').toString('utf8'));
     const hosts = [];
     for (const [key, info] of Object.entries(data.sources || {})) {
@@ -510,8 +533,10 @@ async function mirrorbotHostCodes(sid) {
       const hostName = /upns\.ink/i.test(base) ? 'UpnShare' : 'StreamP2P';
       hosts.push({ key, code, base, hostName });
     }
+    console.log(`[MultiShows] embedhelper ${sid}: hosts=${hosts.map((h) => h.hostName + ':' + h.code).join(',') || 'none'}`);
     return hosts;
   } catch {
+    console.log(`[MultiShows] embedhelper ${sid}: unparsable body len=${rawBody.length}`);
     return null;
   }
 }
@@ -521,15 +546,27 @@ async function resolveP2PHost(base, code, referrerDomain) {
   const got = await getGot();
   if (!got) return null;
   const url = `${base}/api/v1/video?id=${encodeURIComponent(code)}&w=1280&h=720&r=${encodeURIComponent(referrerDomain)}`;
-  const res = await got(url, {
-    headers: { 'user-agent': UA, accept: 'application/json,text/plain,*/*', referer: base + '/' },
-    throwHttpErrors: false,
-    timeout: { request: HOST_TIMEOUT_MS },
-  });
+  let res;
+  try {
+    res = await got(url, {
+      headers: { 'user-agent': UA, accept: 'application/json,text/plain,*/*', referer: base + '/' },
+      throwHttpErrors: false,
+      timeout: { request: HOST_TIMEOUT_MS },
+    });
+  } catch (e) {
+    console.log(`[MultiShows] ${base} ${code}: network error ${e?.message || e}`);
+    return null;
+  }
   const body = typeof res.body === 'string' ? res.body : '';
-  if (res.statusCode !== 200 || !body) return null;
+  if (res.statusCode !== 200 || !body) {
+    console.log(`[MultiShows] ${base} ${code}: HTTP ${res.statusCode} ${body.slice(0, 60)}`);
+    return null;
+  }
   const video = decryptHexPayload(body);
-  if (!video || (!video.cfNative && !video.source)) return null;
+  if (!video || (!video.cfNative && !video.source)) {
+    console.log(`[MultiShows] ${base} ${code}: undecryptable (len=${body.length})`);
+    return null;
+  }
   return video;
 }
 
