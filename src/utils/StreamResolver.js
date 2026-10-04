@@ -1662,6 +1662,24 @@ export class StreamResolver {
         ]);
       }
     }
+    // Task 178: FAST-path subtitle wait. A cache-keeper-warmed resolve can
+    // ship in 2-6s — long before the parallel unified/OpenSubtitles fetches
+    // settle (they are fired at resolve start but take 10-25s cold). Measured
+    // on prod v1.4.15: 22 warm cards shipped with ZERO subtitle tracks while
+    // every provider was healthy. Give any still-pending subtitle promise a
+    // SHORT bounded wait (1.5s cap, never past the client budget): 6h-cache
+    // hits settle instantly (0 added latency), cold titles get their tracks
+    // on the NEXT request via the warm background fetch.
+    if (!subsState.settled || !osBaseState.settled) {
+      const elapsed = Date.now() - resolveT0;
+      const fastWaitMs = Math.max(0, Math.min(1500, CLIENT_BUDGET_MS - 2000 - elapsed));
+      if (fastWaitMs > 0) {
+        await Promise.race([
+          Promise.allSettled([unifiedSubsP, osBaseP]),
+          new Promise(resolve => setTimeout(resolve, fastWaitMs)),
+        ]);
+      }
+    }
     const universalSubs = subsState.value;
 
     const seen = new Set();
