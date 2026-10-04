@@ -81,7 +81,7 @@ const BASE_HEADERS = {
 const AES_KEY = 'kiemtienmua911ca';
 const AES_IV = '1234567890oiuytr';
 
-const INTERNAL_DEADLINE_MS = 22000;
+const INTERNAL_DEADLINE_MS = 28000;
 const PAGE_TIMEOUT_MS = 10000;
 const HOST_TIMEOUT_MS = 9000;
 const MASTER_PROBE_TIMEOUT_MS = 5000;
@@ -286,10 +286,18 @@ async function fetchViaRelay(pathOrUrl) {
 // One automatic re-solve when the WAF re-challenges a direct response.
 // Task 175: single-flight per URL — the parallel azona fallback resolves the
 // same paths in the same tick; one direct/relay fetch serves both callers.
+// PLUS a 5min TTL page cache (bounded): a relayed page costs up to 4 relay
+// attempts, and the provider + fallback passes (and repeated probes) hit the
+// SAME embed/detail/search URLs — the second reader must never re-relay.
+const PAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+const _pageCache = new Map(); // url → { at, html }
+
 async function fetchSitePage(pathOrUrl, { referer } = {}) {
   const got = await getGot();
   if (!got) return '';
   const url = pathOrUrl.startsWith('http') ? pathOrUrl : SITE + pathOrUrl;
+  const hit = _pageCache.get(url);
+  if (hit && Date.now() - hit.at < PAGE_CACHE_TTL_MS) return hit.html;
   const inflight = _pageInFlight.get(url);
   if (inflight) return inflight;
   const p = (async () => {
@@ -312,12 +320,26 @@ async function fetchSitePage(pathOrUrl, { referer } = {}) {
       } catch {
         // network-level failure (TCP block class) → mark + fall through to relay
       }
-      _directBlockedUntil = Date.now() + 10 * 60 * 1000;
+      // Task 175: the Render TCP block is PERMANENT (site host 103.161.46.28
+      // drops datacenter ranges — Task 173b measurement), and re-probing it
+      // every 10min burned 7-14s of direct connect-timeouts per window. The
+      // failure class here is a network-level throw (SYN drop), not an HTTP
+      // answer — remember it for 45min; the sticky direct-first path still
+      // returns automatically in case the site lifts the block.
+      _directBlockedUntil = Date.now() + 45 * 60 * 1000;
     }
     return fetchViaRelay(pathOrUrl);
   })();
   _pageInFlight.set(url, p);
-  try { return await p; } finally { _pageInFlight.delete(url); }
+  try {
+    const html = await p;
+    // cache only real pages; a bounded map keeps runaway varieties in check
+    if (html && html.length > 500) {
+      if (_pageCache.size > 120) _pageCache.clear();
+      _pageCache.set(url, { at: Date.now(), html });
+    }
+    return html;
+  } finally { _pageInFlight.delete(url); }
 }
 
 // ── text helpers ─────────────────────────────────────────────────────────────

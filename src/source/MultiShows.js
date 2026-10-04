@@ -90,13 +90,17 @@ export class MultiShows extends Source {
     // the fallback: the old sequential flow started the fallback only after
     // the 26s provider race — beyond the 35s source budget on Render, where
     // the site's host is TCP-blocked and every page goes through the relay.
+    // Task 175b budgets: the provider's relayed pages can eat 15-20s under
+    // allorigins storms (measured on prod) — the old 26s race left the host
+    // chains starved right at "matched". Races now fit inside the 35s source
+    // timeout with the fallback's tail protected.
     const provRun = Promise.race([
       withRetryOnEmpty(run, { maxTotalMs: 24000, tag: 'multishows' }),
-      new Promise((r) => setTimeout(() => r([]), 26000)),
+      new Promise((r) => setTimeout(() => r([]), 30000)),
     ]).catch(() => []);
     const fbRun = Promise.race([
       multiShowsFallbackCards(ctx, this.fetcher, tmdbId, name, year, Boolean(tmdbId.season)),
-      new Promise((r) => setTimeout(() => r([]), 30000)),
+      new Promise((r) => setTimeout(() => r([]), 32000)),
     ]).catch(() => []);
     const [provR, fbR] = await Promise.allSettled([provRun, fbRun]);
     const streams = (provR.status === 'fulfilled' && Array.isArray(provR.value)) ? provR.value : [];
