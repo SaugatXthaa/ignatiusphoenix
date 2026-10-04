@@ -186,7 +186,7 @@ async function solveChallenge() {
     headers: BASE_HEADERS,
     throwHttpErrors: false,
     followRedirect: true,
-    timeout: { request: PAGE_TIMEOUT_MS },
+    timeout: { connect: DIRECT_CONNECT_TIMEOUT_MS, request: DIRECT_REQUEST_TIMEOUT_MS },
   });
   const body = typeof first.body === 'string' ? first.body : '';
   if (!isChallengePage(body)) return ''; // no challenge — nothing to clear
@@ -200,7 +200,7 @@ async function solveChallenge() {
     headers: { ...BASE_HEADERS, referer: SITE + '/', origin: new URL(SITE).origin },
     throwHttpErrors: false,
     followRedirect: false,
-    timeout: { request: PAGE_TIMEOUT_MS },
+    timeout: { connect: DIRECT_CONNECT_TIMEOUT_MS, request: DIRECT_REQUEST_TIMEOUT_MS },
   });
   const cookies = (res.headers['set-cookie'] || [])
     .map((c) => String(c).split(';')[0])
@@ -227,26 +227,68 @@ async function ensureSession() {
 
 function invalidateSession() { _session = { cookie: '', at: 0 }; }
 
-// GET a multishows.top page through the challenge session; one automatic
-// re-solve when the WAF re-challenges (expired cookie / fingerprint drift).
-async function fetchSitePage(pathOrUrl, { referer } = {}) {
+// ── transport ladder for multishows.top pages ─────────────────────────────
+// The site's host (103.161.46.28) TCP-blocks Render's datacenter IP range
+// entirely (measured 2026-10-04: connection dies on 443 AND 80 from prod
+// egress while filesforever/upns/p2p stay reachable). The same pages fetch
+// cleanly through the allorigins text-relay (their egress passes the WAF —
+// the real page arrives challenge-free), so page fetches fall back to it
+// automatically. The relay is sticky for a while after a direct failure so
+// we don't pay the connect-timeout penalty on every request, and direct
+// stays preferred (cookie-solver path) in case the block is lifted.
+const RELAY_BASE = 'https://api.allorigins.win/raw?url=';
+const RELAY_TIMEOUT_MS = 15000;
+const DIRECT_CONNECT_TIMEOUT_MS = 3500; // TCP-block class dies here, fast
+const DIRECT_REQUEST_TIMEOUT_MS = 6000;
+let _directBlockedUntil = 0;
+
+async function fetchViaRelay(pathOrUrl) {
   const got = await getGot();
-  if (!got) throw new Error('got unavailable');
+  if (!got) return '';
   const url = pathOrUrl.startsWith('http') ? pathOrUrl : SITE + pathOrUrl;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const cookie = await ensureSession();
-    const res = await got(url, {
-      headers: { ...BASE_HEADERS, ...(cookie && { cookie }), ...(referer && { referer }) },
+  try {
+    const res = await got(RELAY_BASE + encodeURIComponent(url), {
+      headers: { 'user-agent': UA, accept: 'text/html,*/*' },
       throwHttpErrors: false,
       followRedirect: true,
-      timeout: { request: PAGE_TIMEOUT_MS },
+      timeout: { request: RELAY_TIMEOUT_MS },
     });
     const body = typeof res.body === 'string' ? res.body : '';
-    if (res.statusCode === 200 && !isChallengePage(body)) return body;
-    invalidateSession();
-    if (res.statusCode === 404 || res.statusCode >= 500) return body;
+    if (res.statusCode === 200 && body.length > 500) return body;
+    return '';
+  } catch {
+    return '';
   }
-  return '';
+}
+
+// GET a multishows.top page: direct (challenge session) → relay fallback.
+// One automatic re-solve when the WAF re-challenges a direct response.
+async function fetchSitePage(pathOrUrl, { referer } = {}) {
+  const got = await getGot();
+  if (!got) return '';
+  const url = pathOrUrl.startsWith('http') ? pathOrUrl : SITE + pathOrUrl;
+  const directDead = Date.now() < _directBlockedUntil;
+  if (!directDead) {
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const cookie = await ensureSession();
+        const res = await got(url, {
+          headers: { ...BASE_HEADERS, ...(cookie && { cookie }), ...(referer && { referer }) },
+          throwHttpErrors: false,
+          followRedirect: true,
+          timeout: { connect: DIRECT_CONNECT_TIMEOUT_MS, request: DIRECT_REQUEST_TIMEOUT_MS },
+        });
+        const body = typeof res.body === 'string' ? res.body : '';
+        if (res.statusCode === 200 && !isChallengePage(body)) return body;
+        if (res.statusCode === 404 || res.statusCode >= 500) return body;
+        invalidateSession();
+      }
+    } catch {
+      // network-level failure (TCP block class) → mark + fall through to relay
+    }
+    _directBlockedUntil = Date.now() + 10 * 60 * 1000;
+  }
+  return fetchViaRelay(pathOrUrl);
 }
 
 // ── text helpers ─────────────────────────────────────────────────────────────
