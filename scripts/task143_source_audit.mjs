@@ -18,7 +18,10 @@
 //
 // Usage: node scripts/task143_source_audit.mjs [local|prod] [concurrency]
 
-const BASE = process.argv[3] === 'prod'
+// Task 177 fix: argv[2] = target (local|prod), argv[3] = concurrency — the
+// old code read argv[3] for BOTH, so `node task143_source_audit.mjs prod`
+// could never actually select prod.
+const BASE = process.argv[2] === 'prod'
   ? 'https://ignatiusphoenix-5zrn.onrender.com'
   : 'http://127.0.0.1:7161';
 const CONC = Math.max(1, parseInt(process.argv[3], 10) || (BASE.includes('onrender') ? 3 : 5));
@@ -45,16 +48,20 @@ for (const sid of sources) {
 const srcMeta = await fetch(`${BASE}/sources.json`, { signal: AbortSignal.timeout(30000) }).then(r => r.json());
 const typeOf = {};
 const labelOf = {};
+const animeOnlySet = new Set();
 for (const s of srcMeta.sources || srcMeta) {
   const id = s.id || s.sourceId;
   typeOf[id] = s.contentTypes || [];
   labelOf[id] = s.label || id;
+  if (s.animeOnly) animeOnlySet.add(id);
 }
 
 function planFor(sid) {
   const types = typeOf[sid] || ['movie', 'series'];
   const plan = [];
-  if (ANIME_ONLY.has(sid)) {
+  // Task 177: use the registry-driven animeOnly flag (the hardcoded set had
+  // gone stale — still listed removed animezey, missed newer additions)
+  if (animeOnlySet.has(sid)) {
     // anime-only: skipped on movie rounds by the resolver (Task 69) — series round only
     plan.push({ t: 'series', id: ANIME_ID, tag: 'anime' });
     if (types.includes('movie')) plan.push({ t: 'movie', id: MOVIE_ID, tag: 'movie(anime-capable)' });

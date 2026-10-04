@@ -551,8 +551,40 @@ function parseModifier(src, pos) {
     let p = pos;
     while (p < src.length && isIdentChar(src[p])) p += 1;
     const name = src.slice(pos, p).toLowerCase();
-    if (!name || !PLAIN_MODIFIER_NAMES.has(name)) return undefined;
-    return { source: src.slice(start, p), end: p };
+    if (name && PLAIN_MODIFIER_NAMES.has(name)) {
+      return { source: src.slice(start, p), end: p };
+    }
+    // Task 177 — unknown modifier names now DEGRADE docs-exact instead of
+    // invalidating the whole expression. The old `return undefined` made the
+    // operand parse abort at this modifier, the template then failed as
+    // {invalid_expression}, and the real-card fail-open guard discarded the
+    // ENTIRE user template for one typo ({stream.title::upperr} → native
+    // name, zero signal beyond a generic preview marker). Docs behaviour
+    // (mirroring the known-name-wrong-type path below at eval): the unknown
+    // name reaches compileModifier → resolves undefined → the existing typed
+    // marker path renders {unknown_string_modifier(name)} (or number/array/
+    // boolean/object by input) — preview becomes actionable ("upperr is not a
+    // string modifier") and real cards keep the established fail-open
+    // contract (UNRENDERED_TOKEN still matches the marker). Balanced call
+    // groups are captured too, so {field::junkmod('x')} degrades the same way.
+    if (name && src[p] === '(') {
+      let depth = 1;
+      let q = p + 1;
+      let inStr = null;
+      while (q < src.length && depth > 0) {
+        const c = src[q];
+        if (inStr) {
+          if (c === '\\' && src[q + 1] === inStr) { q += 2; continue; }
+          if (c === inStr) inStr = null;
+        } else if (c === '"' || c === "'") inStr = c;
+        else if (c === '(') depth += 1;
+        else if (c === ')') depth -= 1;
+        q += 1;
+      }
+      if (depth === 0) return { source: src.slice(start, q), end: q };
+    }
+    if (name) return { source: src.slice(start, p), end: p }; // unknown bare name
+    return undefined;
   }
 }
 
@@ -2199,6 +2231,21 @@ function humanSize(n) {
 // (fail-open, same contract as before; junk can never reach a card).
 const UNRENDERED_TOKEN = /\{(?:stream|addon|source|service|metadata|user|config|debug|tools)\.|invalid_expression|unknown_variableType|unknown_propertyName|unknown_(?:string|number|array|boolean|object)_modifier|cannot_coerce_boolean|unrenderable_list|unable_to_compare/;
 
+// Task 177 — fail-open diagnostics. The fallback used to be silent unless
+// FORMATTER_DEBUG was set, so a broken saved template shipped built-in cards
+// with NO trail ("formatter not showing as per the format" was undiagnosable
+// on prod). Log the fallback ALWAYS, but rate-limited per (reason+template)
+// key — one line per 10 minutes per broken template, not one per card.
+const _fallbackLogAt = new Map();
+function warnFallback(key, detail) {
+  const now = Date.now();
+  const last = _fallbackLogAt.get(key) || 0;
+  if (now - last < 10 * 60 * 1000) return;
+  if (_fallbackLogAt.size > 256) _fallbackLogAt.clear();
+  _fallbackLogAt.set(key, now);
+  console.warn(`[formatter] ${detail}`);
+}
+
 function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonName, config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata, user, inlineErrors }) {
   // Task 143: docs-exact preview mode. Official behaviour: "Applying one to
   // the wrong type is an error and is shown inline, e.g. {stream.filename::bytes}
@@ -2207,13 +2254,14 @@ function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonNa
   // reaches Stremio); the editor's preview surfaces the marker INLINE so the
   // user can see exactly which token broke instead of silently getting the
   // built-in card.
-  const build = (tpl, fallback) => {
+  const build = (tpl, fallback, slot) => {
     if (!tpl || !String(tpl).trim()) return tidyRenderedText(fallback);
     try {
       const values = fieldsForStream(meta, stream, addonName, { config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata, user });
       const raw = capRender(renderParsed(parseTemplate(String(tpl)), values));
       if (UNRENDERED_TOKEN.test(raw) && !inlineErrors) {
         if (process.env.FORMATTER_DEBUG) console.error('[formatter] unrendered token → fallback:', JSON.stringify(raw.slice(0, 120)));
+        warnFallback(`tok:${slot}:${String(tpl).slice(0, 120)}`, `template "${String(tpl).slice(0, 60)}" (${slot}) fell back to native — unrendered token: ${JSON.stringify(raw.slice(0, 160))}`);
         return tidyRenderedText(fallback);
       }
       // Task 118: drop blank-only lines (optional-group collapse gaps) and
@@ -2227,6 +2275,7 @@ function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonNa
         // never ships with a blank card.
         if (!inlineErrors) {
           if (process.env.FORMATTER_DEBUG) console.error('[formatter] rendered empty → fallback');
+          warnFallback(`empty:${slot}:${String(tpl).slice(0, 120)}`, `template "${String(tpl).slice(0, 60)}" (${slot}) fell back to native — rendered empty`);
           return tidyRenderedText(fallback);
         }
         return '';
@@ -2238,12 +2287,13 @@ function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonNa
         return String(e.message);
       }
       if (process.env.FORMATTER_DEBUG) console.error('[formatter] render threw → fallback:', e && e.stack ? e.stack.split('\n').slice(0, 3).join(' | ') : e);
+      warnFallback(`throw:${slot}:${String(tpl).slice(0, 120)}`, `template "${String(tpl).slice(0, 60)}" (${slot}) fell back to native — render threw: ${String(e && e.message || e).slice(0, 120)}`);
       return tidyRenderedText(fallback);
     }
   };
   return {
-    name: build(nameTemplate, stream?.name || 'PhoeniX'),
-    description: build(descriptionTemplate, stream?.title || ''),
+    name: build(nameTemplate, stream?.name || 'PhoeniX', 'name'),
+    description: build(descriptionTemplate, stream?.title || '', 'description'),
   };
 }
 

@@ -88,7 +88,10 @@ function deviceSyncId() {
     }
     return id;
   } catch {
-    return "web" + Date.now().toString(36);
+    // Task 177: add randomness — two browsers falling back in the same
+    // millisecond shared one sync id and last-write-wins clobbered each
+    // other's store entries.
+    return "web" + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   }
 }
 
@@ -227,7 +230,7 @@ const FORMATTER_PRESETS = {
   "tamtaro": {
     label: "TamTaro",
     name: "{stream.resolution::exists[\"{stream.resolution::replace('2160p','   4K ')::replace('1440p','    2K ')::replace('p','P')}‍\"||\"‍     \"]}{?‍{stream.type::replace('debrid','    ')::replace('p2p','⁽ᵖ²ᵖ⁾')::replace('live','⁽ˡᶦᵛᵉ⁾')::replace('http','⁽ʷᵉᵇ⁾')::replace('info','⁽ᶦⁿᶠᵒ⁾')::replace('statistic','⁽ˢᵗᵃᵗˢ⁾')::replace('external','⁽ᵉˣᵗ⁾')::replace('error','⁽ᵉʳʳᵒʳ⁾')::replace('youtube','⁽ʸᵗ⁾')}‍‍‍?}{service.cached[\"⚡\"||\"‍⏳‍​\"||\"\"]}{?‍‍\\n  〈{stream.quality::title::replace('Bluray Remux','Remux')::replace('Web-dl','Web‍-‍dl')::replace('Hc Hd-rip','HC HDRip')::replace('Hdrip','HDRip')}〉‍     ?}{stream.message::~Download[\"{tools.removeLine}\\n\"||\"\"]}{?‍\\n  {stream.nSeScore::star::replace('⯪','☆')}            ?}{stream.message::~Download[\"{tools.removeLine}\\n\"||\"\"]}",
-    description: "{stream.title::exists[\"{stream.library::istrue[\"☁︎\"||\"{stream.preloading::istrue[\"➤\"||\"✎\"]}\"]}  {stream.date::exists[\"{stream.title::title::truncate(20)}\"||\"{stream.title::title::truncate(15)}\"]}\"||\"\"]}{? · {stream.country} ?}{metadata.queryType::~series[\"{stream.date::exists[\" · {stream.date::date('%-d %b %Y')} \"||\"\"]}\"||\"{stream.date::exists[\" · {stream.date::date('%-d %b %Y')} \"||\"{? ({stream.year::replace('-20', '-')::replace('-19', '-')}) ?}\"]}\"]}{?  {stream.seasonEpisode::join('·')::replace('E','ᴇ')::replace('S','s')::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')}?}\n{?▣  {stream.encode}  ?}{stream.visualTags::exists[\"{stream.visualTags::in('DV','HLG','HDR','HDR10','HDR10+')[\"✦  \"||\"✧  \"]}{stream.visualTags::sort::join(' · ')::replace('HDR · HDR','HDR')::replace('HDR10 · HDR10','HDR10')}  \"||\"\"]}{stream.visualTags::length::<=1::and::stream.audioTags::length::=1::and::stream.audioChannels::length::<=1[\"♬  {stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')}{?  ♯ {stream.audioChannels::rsort::join(' · ')}?}\"||\"\"]}\n{stream.visualTags::length::>1::or::stream.audioTags::length::=0::or::stream.audioTags::length::>1::or::stream.audioChannels::length::>1[\"{stream.audioTags::length::>0[\"♬  {stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')}  \"||\"\"]}{stream.audioChannels::length::>0[\"♯  {stream.audioChannels::rsort::join(' · ')} \"||\"\"]}\"||\"\"]}\n{stream.size::>0[\"{stream.seasonPack[\"❖ \"||\"◈ \"||\"\"]}{stream.size::>0::and::stream.folderSize::>0::and::stream.size::sbytes::~GB::and::stream.folderSize::sbytes::~GB[\"{stream.size::sbytes::replace(' GB','')}\"||\"{stream.size::sbytes}\"]}\"||\"\"]}{stream.folderSize::>0[\" / {stream.folderSize::sbytes}\"||\"\"]}{? · {stream.bitrate::sbitrate::replace('Mbps','ᴹᵇᵖˢ')::replace('Kbps','ᴷᵇᵖˢ')} ?}{stream.message::~Download[\"{tools.removeLine}\"||\"\"]}{service.cached::isfalse::or::stream.type::=p2p::and::stream.seeders::>0[\"⇄ {stream.seeders}❦ \"||\"\"]}{?· {stream.age}?}\n{stream.proxied::istrue[\"⛊ \"||\"⛉ \"]}{?[{service.shortName}] ?}{source.name}{stream.private[\" ⚿ ᴘʀɪᴠᴀᴛᴇ \"||\"\"]}{? · {stream.releaseGroup::truncate(13)}?}{stream.message::~Download[\"{tools.removeLine}\n\"||\"\"]}\n{?{stream.subtitles::exists[\"✓\"||\"⛿\"]} {stream.uSmallLanguageCodes::join(' · ')::replace('ꜱ','s')::replace('ᴅᴜᴀʟ ᴀᴜᴅɪᴏ','ᴅᴜᴏ')::replace('ᴅᴜʙʙᴇᴅ','ᴅᴜʙ')} ?}{stream.subbed[\"{stream.uLanguages::exists[\"· sᴜʙ \"||\"⛿ sᴜʙ \"]}\"||\"\"]}{?({stream.uSmallSubtitleCodes::join(' · ')::replace('ꜱ','s')}) ?}{stream.seadex::or::stream.message::length::>0::or::stream.rseMatched::length::>0::or::stream.editions::exists::or::stream.network::exists::or::stream.seScore::>0::or::stream.seScore::<0[\"{stream.uSmallLanguageCodes::length::>2::or::stream.uSmallSubtitleCodes::length::>2::or::stream.rseMatched::remove('TrueHD ATMOS','DD+ ATMOS','ATMOS','TrueHD','DTS-HD MA','FLAC','DTS-HD HRA','DD+','DD','DTS-ES','DTS X','DTS','AAC','Opus','DV (Disk)','DV','HDR10+ Boost','HDR','IMAX Enhanced','IMAX','UHD Streaming Boost','HD Streaming Boost','INTERNAL','No-RlsGroup','FHD','UHD','HD','4K','126811','SiC','FraMeSToR','TheFarm','hallowed','BHDStudio','FLUX','Season Pack')::join(' ')::length::>10[\"\n» \"||\" » \"]}\"||\"\"]}{stream.seadex[\"{stream.seadexBest[\" ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ \"||\" ᴀʟᴛ ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ \"]}\"||\"\"]}{stream.seadex::isfalse::and::stream.rseMatched::length::>0[\"{stream.rseMatched::remove('TrueHD ATMOS','DD+ ATMOS','ATMOS','TrueHD','DTS-HD MA','FLAC','DTS-HD HRA','DD+','DD','DTS-ES','DTS X','DTS','AAC','Opus','DV (Disk)','DV','HDR10+ Boost','HDR','IMAX Enhanced','IMAX','UHD Streaming Boost','HD Streaming Boost','INTERNAL','No-RlsGroup','FHD','UHD','HD','4K','126811','SiC','FraMeSToR','TheFarm','hallowed','BHDStudio','FLUX','Season Pack')::join(' ')::replace('UHD ','')::replace('HD ','')::replace('Movies Anywhere','MA')::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seadex::isfalse::and::stream.rseMatched::length::>0::isfalse::and::stream.network::exists[\"{stream.network::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seadex::isfalse::and::stream.rseMatched::length::>0::isfalse::and::stream.network::exists::isfalse::and::stream.editions::exists[\"{stream.editions::join(' ')::remove('Edition')::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seScore::>0::or::stream.seScore::<0[\"{stream.seScore::string::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')}\"||\"\"]}{stream.message::~Download[\"{tools.removeLine}\"||\"\"]}{service.cached::istrue::and::stream.message::~Download::istrue[\"\n➥ DL Stream\"||\"\"]}",
+    description: "{stream.title::exists[\"{stream.library::istrue[\"☁︎\"||\"{stream.preloading::istrue[\"➤\"||\"✎\"]}\"]}  {stream.date::exists[\"{stream.title::title::truncate(20)}\"||\"{stream.title::title::truncate(15)}\"]}\"||\"\"]}{? · {stream.country} ?}{metadata.queryType::~series[\"{stream.date::exists[\" · {stream.date::date('%-d %b %Y')} \"||\"\"]}\"||\"{stream.date::exists[\" · {stream.date::date('%-d %b %Y')} \"||\"{? ({stream.year::replace('-20', '-')::replace('-19', '-')}) ?}\"]}\"]}{?  {stream.seasonEpisode::join('·')::replace('E','ᴇ')::replace('S','s')::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')}?}\n{?▣  {stream.encode}  ?}{stream.visualTags::exists[\"{stream.visualTags::in('DV','Dolby Vision','HLG','HDR','HDR10','HDR10+')[\"✦  \"||\"✧  \"]}{stream.visualTags::sort::join(' · ')::replace('HDR · HDR','HDR')::replace('HDR10 · HDR10','HDR10')}  \"||\"\"]}{stream.visualTags::length::<=1::and::stream.audioTags::length::=1::and::stream.audioChannels::length::<=1[\"♬  {stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')}{?  ♯ {stream.audioChannels::rsort::join(' · ')}?}\"||\"\"]}\n{stream.visualTags::length::>1::or::stream.audioTags::length::=0::or::stream.audioTags::length::>1::or::stream.audioChannels::length::>1[\"{stream.audioTags::length::>0[\"♬  {stream.audioTags::lsort::join(' · ')::replace('DD · DD','DD')::replace('DTS · DTS','DTS')}  \"||\"\"]}{stream.audioChannels::length::>0[\"♯  {stream.audioChannels::rsort::join(' · ')} \"||\"\"]}\"||\"\"]}\n{stream.size::>0[\"{stream.seasonPack[\"❖ \"||\"◈ \"||\"\"]}{stream.size::>0::and::stream.folderSize::>0::and::stream.size::sbytes::~GB::and::stream.folderSize::sbytes::~GB[\"{stream.size::sbytes::replace(' GB','')}\"||\"{stream.size::sbytes}\"]}\"||\"\"]}{stream.folderSize::>0[\" / {stream.folderSize::sbytes}\"||\"\"]}{? · {stream.bitrate::sbitrate::replace('Mbps','ᴹᵇᵖˢ')::replace('Kbps','ᴷᵇᵖˢ')} ?}{stream.message::~Download[\"{tools.removeLine}\"||\"\"]}{service.cached::isfalse::or::stream.type::=p2p::and::stream.seeders::>0[\"⇄ {stream.seeders}❦ \"||\"\"]}{?· {stream.age}?}\n{stream.proxied::istrue[\"⛊ \"||\"⛉ \"]}{?[{service.shortName}] ?}{source.name}{stream.private[\" ⚿ ᴘʀɪᴠᴀᴛᴇ \"||\"\"]}{? · {stream.releaseGroup::truncate(13)}?}{stream.message::~Download[\"{tools.removeLine}\n\"||\"\"]}\n{?{stream.subtitles::exists[\"✓\"||\"⛿\"]} {stream.uSmallLanguageCodes::join(' · ')::replace('ꜱ','s')::replace('ᴅᴜᴀʟ ᴀᴜᴅɪᴏ','ᴅᴜᴏ')::replace('ᴅᴜʙʙᴇᴅ','ᴅᴜʙ')} ?}{stream.subbed[\"{stream.uLanguages::exists[\"· sᴜʙ \"||\"⛿ sᴜʙ \"]}\"||\"\"]}{?({stream.uSmallSubtitleCodes::join(' · ')::replace('ꜱ','s')}) ?}{stream.seadex::or::stream.message::length::>0::or::stream.rseMatched::length::>0::or::stream.editions::exists::or::stream.network::exists::or::stream.seScore::>0::or::stream.seScore::<0[\"{stream.uSmallLanguageCodes::length::>2::or::stream.uSmallSubtitleCodes::length::>2::or::stream.rseMatched::remove('TrueHD ATMOS','DD+ ATMOS','ATMOS','TrueHD','DTS-HD MA','FLAC','DTS-HD HRA','DD+','DD','DTS-ES','DTS X','DTS','AAC','Opus','DV (Disk)','DV','HDR10+ Boost','HDR','IMAX Enhanced','IMAX','UHD Streaming Boost','HD Streaming Boost','INTERNAL','No-RlsGroup','FHD','UHD','HD','4K','126811','SiC','FraMeSToR','TheFarm','hallowed','BHDStudio','FLUX','Season Pack')::join(' ')::length::>10[\"\n» \"||\" » \"]}\"||\"\"]}{stream.seadex[\"{stream.seadexBest[\" ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ \"||\" ᴀʟᴛ ʙᴇsᴛ ʀᴇʟᴇᴀsᴇ \"]}\"||\"\"]}{stream.seadex::isfalse::and::stream.rseMatched::length::>0[\"{stream.rseMatched::remove('TrueHD ATMOS','DD+ ATMOS','ATMOS','TrueHD','DTS-HD MA','FLAC','DTS-HD HRA','DD+','DD','DTS-ES','DTS X','DTS','AAC','Opus','DV (Disk)','DV','HDR10+ Boost','HDR','IMAX Enhanced','IMAX','UHD Streaming Boost','HD Streaming Boost','INTERNAL','No-RlsGroup','FHD','UHD','HD','4K','126811','SiC','FraMeSToR','TheFarm','hallowed','BHDStudio','FLUX','Season Pack')::join(' ')::replace('UHD ','')::replace('HD ','')::replace('Movies Anywhere','MA')::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seadex::isfalse::and::stream.rseMatched::length::>0::isfalse::and::stream.network::exists[\"{stream.network::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seadex::isfalse::and::stream.rseMatched::length::>0::isfalse::and::stream.network::exists::isfalse::and::stream.editions::exists[\"{stream.editions::join(' ')::remove('Edition')::smallcaps::replace('ꜱ','s')} \"||\"\"]}{stream.seScore::>0::or::stream.seScore::<0[\"{stream.seScore::string::translate('0123456789','₀₁₂₃₄₅₆₇₈₉')}\"||\"\"]}{stream.message::~Download[\"{tools.removeLine}\"||\"\"]}{service.cached::istrue::and::stream.message::~Download::istrue[\"\n➥ DL Stream\"||\"\"]}",
   },
 };
 
@@ -286,7 +289,13 @@ const PREVIEW_METADATA_DEFAULTS = {
 // reference's parsed-file equivalent, directly editable here).
 const PREVIEW_PARSED_DEFAULTS = {
   title: "Sample Movie", year: "2024", quality: "BluRay", codec: "HEVC",
-  audioCodec: "TrueHD Atmos", audioChannels: "7.1", hdr: "DV",
+  // Task 177 value forms mirror enrichMeta's REAL outputs ({stream.quality}
+  // reads meta.sourceType: 'WebDL' one-word; {stream.visualTags} splits
+  // meta.hdr: 'Dolby Vision'/'HDR10+'; {stream.audioTags} = meta.audioCodec:
+  // 'TrueHD'/'Atmos'/'DD+') — the old sample forms ('Web-DL', 'DV',
+  // 'TrueHD Atmos') never occur on real cards, so conditionals that looked
+  // right in preview silently missed in production.
+  audioCodec: "TrueHD", audioChannels: "7.1", hdr: "Dolby Vision",
   releaseGroup: "GROUP", network: "", format: "mkv", languages: "en,it",
   subtitles: "",
 };
@@ -380,7 +389,7 @@ const PREVIEW_SCENARIOS = [
       folderName: "Series.Title.S02.1080p.WEB-DL.DDP5.1.H.264-GROUP",
       size: 3500000000, folderSize: 35000000000, duration: 2700000,
       parsed: {
-        title: "Series Title", year: "2019-2024", quality: "Web-DL",
+        title: "Series Title", year: "2019-2024", quality: "WebDL",
         codec: "H.264", audioCodec: "DD+", audioChannels: "5.1", hdr: "",
         releaseGroup: "GROUP", network: "", format: "mkv", languages: "en",
         subtitles: "",
@@ -404,7 +413,7 @@ const PREVIEW_SCENARIOS = [
       size: 1400000000, folderSize: 33600000000, duration: 1440000,
       seadex: true,
       parsed: {
-        title: "Anime Title", year: "2024", quality: "Web-DL", codec: "HEVC",
+        title: "Anime Title", year: "2024", quality: "WebDL", codec: "HEVC",
         audioCodec: "AAC", audioChannels: "2.0", hdr: "",
         releaseGroup: "SubsPlease", network: "", format: "mkv",
         languages: "ja,en", subtitles: "en",
@@ -432,8 +441,8 @@ const PREVIEW_SCENARIOS = [
       size: 84000000000, folderSize: 84000000000, duration: "", type: "p2p",
       seeders: 42,
       parsed: {
-        title: "Series Title", year: "2019", quality: "Web-DL", codec: "H.265",
-        audioCodec: "DD+", audioChannels: "5.1", hdr: "DV,HDR10",
+        title: "Series Title", year: "2019", quality: "WebDL", codec: "H.265",
+        audioCodec: "DD+", audioChannels: "5.1", hdr: "Dolby Vision,HDR10+",
         releaseGroup: "GROUP", network: "", format: "mkv", languages: "en",
         subtitles: "",
       },
@@ -1868,6 +1877,7 @@ function App() {
   // no re-add needed. Also refreshes the precomputed install URL.
   const serverSyncTimerRef = useRef(null);
   const lastSyncedConfigRef = useRef("");
+  const syncRetryCountRef = useRef(0); // Task 177: bounded auto-sync retries
   const installUrlTimerRef = useRef(null);
   // Task 129: track the last auto-sync POST outcome so the Overview card can
   // show the pengu.uk-style status row: ✓ All changes saved / ✗ Not synced.
@@ -1878,8 +1888,51 @@ function App() {
   // "Syncing…" forever. "pending" is now a real transient: set when a POST
   // actually fires, shown as "Saving…", and always resolved by its outcome.
   const [syncState, setSyncState] = useState("synced"); // synced | pending | failed
-  function trackSync(res) { setSyncState(res && res.ok ? "synced" : "failed"); }
-  function trackSyncError() { setSyncState("failed"); }
+  function trackSync(res) {
+    setSyncState(res && res.ok ? "synced" : "failed");
+    // Task 177: retry a failed sync — a Render cold-start 503 / net blip used
+    // to leave the store stale forever (the dedupe ref only updates on
+    // SUCCESS now, so the same payload is eligible again; without a retry
+    // timer it would still wait for an unrelated edit).
+    if (!res || !res.ok) scheduleSyncRetry();
+    else syncRetryCountRef.current = 0;
+  }
+  function trackSyncError() {
+    setSyncState("failed");
+    scheduleSyncRetry();
+  }
+  const SYNC_MAX_BYTES = 60000; // store rejects > 64KB (configSync MAX_CONFIG_BYTES); stay under with headroom
+  function syncTooLarge(json) {
+    try { return new Blob([json]).size > SYNC_MAX_BYTES; } catch { return json.length > SYNC_MAX_BYTES; }
+  }
+  function scheduleSyncRetry() {
+    try {
+      if (syncRetryCountRef.current >= 3) return; // bounded — the status pill stays "✗ Not synced" past this
+      syncRetryCountRef.current += 1;
+      if (serverSyncTimerRef.current) window.clearTimeout(serverSyncTimerRef.current);
+      serverSyncTimerRef.current = window.setTimeout(() => {
+        serverSyncTimerRef.current = null;
+        queueServerSync();
+      }, 5000);
+    } catch {}
+  }
+  function postSync(config, json) {
+    // Task 177: the dedupe ref now records the payload ONLY on success —
+    // setting it before the fetch resolved meant a failed POST (cold start
+    // 503, 413 body limit, store rejection) marked that exact config as
+    // already-synced and it was NEVER retried while the store kept the
+    // previous snapshot — the "either not syncing" report class.
+    setSyncState("pending");
+    fetch(`/api/config/${config.sync_id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: json,
+      keepalive: true,
+    }).then((res) => {
+      if (res && res.ok) lastSyncedConfigRef.current = json;
+      trackSync(res);
+    }).catch(trackSyncError);
+  }
   function queueServerSync() {
     if (serverSyncTimerRef.current) window.clearTimeout(serverSyncTimerRef.current);
     serverSyncTimerRef.current = window.setTimeout(() => {
@@ -1888,14 +1941,15 @@ function App() {
         const config = buildConfig();
         const json = JSON.stringify(config);
         if (json === lastSyncedConfigRef.current) return;
-        lastSyncedConfigRef.current = json;
-        setSyncState("pending");
-        fetch(`/api/config/${config.sync_id}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: json,
-          keepalive: true,
-        }).then(trackSync).catch(trackSyncError);
+        // Task 177: the store rejects configs over 64KB while the UI happily
+        // builds them (20KB per formatter template alone) — the POST used to
+        // fail with a generic "not synced" and no reason. Surface the cause.
+        if (syncTooLarge(json)) {
+          console.error("[sync] configuration exceeds the 64KB sync-store limit — shorten your formatter templates (they are the largest contributor)");
+          setSyncState("failed");
+          return;
+        }
+        postSync(config, json);
       } catch {}
     }, 1200);
   }
@@ -1904,14 +1958,13 @@ function App() {
       if (serverSyncTimerRef.current) { window.clearTimeout(serverSyncTimerRef.current); serverSyncTimerRef.current = null; }
       const config = buildConfig();
       const json = JSON.stringify(config);
-      lastSyncedConfigRef.current = json;
-      setSyncState("pending");
-      fetch(`/api/config/${config.sync_id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: json,
-        keepalive: true,
-      }).then(trackSync).catch(trackSyncError);
+      if (json === lastSyncedConfigRef.current) { setSyncState("synced"); return; }
+      if (syncTooLarge(json)) {
+        console.error("[sync] configuration exceeds the 64KB sync-store limit — shorten your formatter templates (they are the largest contributor)");
+        setSyncState("failed");
+        return;
+      }
+      postSync(config, json);
     } catch {}
   }
   useEffect(() => {
@@ -2801,11 +2854,11 @@ function App() {
                     : previewFieldTab === "parsed" ? [
                       scenarioInput("parsed", "title", "Title", "{stream.title}"),
                       scenarioInput("parsed", "year", "Year", "{stream.year}"),
-                      scenarioInput("parsed", "quality", "Quality type", "BluRay Remux / Web-DL — {stream.quality}"),
+                      scenarioInput("parsed", "quality", "Quality type", "BluRay Remux / WebDL — {stream.quality}"),
                       scenarioInput("parsed", "codec", "Video codec", "HEVC / AVC / x264 — {stream.encode}"),
                       scenarioInput("parsed", "audioCodec", "Audio codec", "TrueHD / DD+ / AAC — {stream.audioTags}"),
                       scenarioInput("parsed", "audioChannels", "Audio channels", "5.1 / 7.1 / 2.0 — {stream.audioChannels}"),
-                      scenarioInput("parsed", "hdr", "HDR tags", "DV,HDR10 — {stream.visualTags}"),
+                      scenarioInput("parsed", "hdr", "HDR tags", "Dolby Vision,HDR10+ — {stream.visualTags}"),
                       scenarioInput("parsed", "releaseGroup", "Release group", "FRAM — {stream.releaseGroup}"),
                       scenarioSelect("parsed", "format", "Container", [["", "Unknown"], ["mp4", "MP4"], ["mkv", "MKV"], ["hls", "HLS"], ["ts", "TS"], ["webm", "WebM"]], "{stream.container}"),
                       scenarioInput("parsed", "network", "Network", "Netflix — {stream.network}"),

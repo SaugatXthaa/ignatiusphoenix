@@ -31,7 +31,11 @@ ok('translate', eq(renderTemplate("{stream.title::translate('Bl','Яⅼ')}", V({
 ok('quoted literal operand', eq(renderTemplate("{'n/a'::upper}", {}), 'N/A'));
 ok('unknown modifier → fail-open via formatStream', (() => {
   const o = formatStream({ nameTemplate: '{stream.title::noSuchMod}', meta: {}, stream: { name: 'orig', title: 't' }, addonName: 'P' });
-  return eq(o.name, 'orig') && /invalid_expression/.test(renderTemplate('{stream.title::noSuchMod}', V({ title: 'x' })));
+  // Task 177: unknown modifier names degrade DOCS-EXACT — the typed inline
+  // marker {unknown_string_modifier(name)} (same shape as a known name on the
+  // wrong type), NOT the old whole-expression {invalid_expression}. The
+  // real-card fail-open half (o.name === 'orig') is unchanged.
+  return eq(o.name, 'orig') && /unknown_string_modifier\(noSuchMod\)/.test(renderTemplate('{stream.title::noSuchMod}', V({ title: 'x' })));
 })());
 
 console.log('── number / byte modifiers ──');

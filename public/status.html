@@ -499,7 +499,10 @@
 
       function formatRelativeTime(isoString) {
         if (!isoString) return "Never checked";
-        const diffMs = Date.now() - new Date(isoString).getTime();
+        const t = new Date(isoString).getTime();
+        // Task 177: guard malformed timestamps — NaN used to render "NaNm ago".
+        if (!Number.isFinite(t)) return "Never checked";
+        const diffMs = Date.now() - t;
         const minutes = Math.floor(diffMs / 60000);
         if (minutes < 1) return "Just now";
         if (minutes < 60) return `${minutes}m ago`;

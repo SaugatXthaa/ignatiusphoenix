@@ -270,12 +270,53 @@ function isMediaBody(body) {
 //   'm3u8'  → valid playlist, body + first child line returned
 //   'media' → binary/video response (segment or direct file)
 //   'unknown' → inconclusive (network flake, 5xx, weird body)
+
+// Task 177 — BOUNDED body read. `res.text()` buffers the ENTIRE upstream
+// body before the 16KB slice below, so when Task 176 added the direct-file
+// family hakunaymatata.com (bcdn/bcdnxw 1-2GB MP4s) to GATED_HOST_RE, every
+// moviebox/vidlink resolve kicked a probe that streamed up to 4s of
+// full-speed video into memory from the shared egress IP — and because the
+// 4s abort turned the read into 'unknown' (never cached, kick() skips
+// unknown), it repeated on EVERY request per card. That is the Task-95
+// OOM class burning exactly the egress the CDN already 429-rate-limits, and
+// it competes with real playback bandwidth. Read at most maxBytes via the
+// stream reader and cancel the rest: playlists arrive whole (KB-sized),
+// MP4/MKV bodies yield the 2KB isMediaBody head, nothing over-reads, and a
+// completed read now yields a definitive media verdict that caches for the
+// full alive-TTL instead of re-probing every request.
+async function readBodyCapped(res, maxBytes = 16384) {
+  if (!res || !res.body || typeof res.body.getReader !== 'function') {
+    // No stream body (mocked/undici weirdness) — old behaviour, bounded by caller's timeout.
+    try { return String(await res.text()).slice(0, maxBytes); } catch (e) { return ''; }
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(Buffer.from(value));
+      total += value.length;
+      if (total >= maxBytes) {
+        try { await reader.cancel(); } catch (_) { /* already closing */ }
+        break;
+      }
+    }
+  } catch (e) {
+    // abort/tar-pit mid-read: return whatever arrived (caller handles '' as unknown)
+  } finally {
+    try { reader.releaseLock(); } catch (_) { /* reader already closed */ }
+  }
+  return Buffer.concat(chunks).subarray(0, maxBytes).toString('utf8');
+}
+
 async function fetchHlsLevel(url, headers = {}) {
   let res;
   let body = '';
   try {
     res = await fetchWithTimeout(url, { headers: { 'user-agent': UA, ...headers } });
-    body = (await res.text()).slice(0, 16384); // playlists are KB-sized
+    body = await readBodyCapped(res, 16384); // playlists are KB-sized; files stop at 16KB
   } catch (e) {
     if (isNxDomainErr(e)) {
       // DNS NXDOMAIN (Task 44: prox.anicore.tv relay outage — every anikage

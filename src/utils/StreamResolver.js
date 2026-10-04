@@ -641,7 +641,10 @@ const WAVE2_SOURCE_IDS = new Set([
   // wave-2 starts land at ~25-40s on cold resolves and never finish.
   // nowhdtime REMOVED Task 96 (nhdapi gates Render egress — zero prod
   //   deliveries; source + provider deleted).
-  'hindmoviez', 'cinebyrocks', 'zxcstream',
+  // Task 177: duplicate 'hindmoviez' entry removed — it is ALREADY in
+  // WAVE1_SOURCE_ORDER above (Task 70 repromotion comment), and wave-0 wins
+  // waveOf(), so this WAVE2 entry was unreachable stale drift.
+  'cinebyrocks', 'zxcstream',
   'imdbplay', 'framextv',
   // Task 70: 'vixsrc' and 'peckle' promoted to wave-0 (user-named class).
   // kmmovies REMOVED Task 96 (magiclinks CF-gates Render egress — zero prod
@@ -674,7 +677,11 @@ const BACKGROUND_ONLY_SOURCE_IDS = new Set([
   // persianstremio REMOVED Task 61: promoted to wave-2 (measured 21 cards
   // @11.3s isolated — inside the 40s budget, was invisible as background-only)
   'videasyto',      // Playwright headless 30-60s
-  'verhdlink', 'movix',
+  // Task 177: stale 'movix' removed — the Movix class is deliberately dormant
+  // (upstream alive but embed hosts lack extractors; see
+  // scripts/task177_registration_audit.mjs DORMANT_CLASSES). A wave entry for
+  // an unregistered id can never match a live source.
+  'verhdlink',
 ]);
 export const ANIME_ONLY_SOURCE_IDS = sourceRegistry.ANIME_ONLY_SOURCE_IDS;
 // Task 69: anime-only sources are episode-scrapers — on MOVIE requests
@@ -1042,17 +1049,34 @@ export class StreamResolver {
     };
 
     const handleSource = async (source) => {
-      // Concurrency gate: wait if too many sources are already running
+      // Concurrency gate: wait if too many sources are already running.
+      // Task 177 REGRESSION FIX (post-budget burst): the cap used to be
+      // checked exactly ONCE at entry, and every source enters at t=0 while
+      // budgetExpired is still false — so the background cap (4) never bound.
+      // Worse, waiters released by completions parked in playbackGate.quiet()
+      // WITHOUT holding a slot, and when playback went quiet every parked
+      // waiter woke within one poll tick and activeCount++'d TOGETHER — a
+      // burst start of the whole queued tail exactly when playback needs the
+      // CPU (the Task-54 class this cap exists to prevent). The cap is now
+      // re-checked after EVERY wait: a released waiter that finds the slot
+      // taken re-queues itself (FIFO, woken by the next completion) —
+      // burst-proof, deadlock-free (completions always wake exactly one
+      // waiter, and every loop iteration awaits).
       const queueStart = Date.now();
-      if (activeCount >= effectiveCap()) {
-        await new Promise(resolve => waitQueue.push(resolve));
-      }
-      // Task 54: post-budget starts additionally wait out active playback
-      // (bounded). Holding this AFTER the slot wait keeps queue order stable:
-      // the released slot is taken by this source, which then yields the CPU
-      // to playback before firing its first upstream fetch.
-      if (budgetExpired) {
-        await playbackGate.quiet(BACKGROUND_PLAYBACK_MAX_WAIT_MS);
+      for (;;) {
+        if (activeCount >= effectiveCap()) {
+          await new Promise(resolve => waitQueue.push(resolve));
+          continue; // re-check after wake
+        }
+        // Task 54: post-budget starts additionally wait out active playback
+        // (bounded). Holding this AFTER the slot wait keeps queue order stable:
+        // the released slot is taken by this source, which then yields the CPU
+        // to playback before firing its first upstream fetch.
+        if (budgetExpired) {
+          await playbackGate.quiet(BACKGROUND_PLAYBACK_MAX_WAIT_MS);
+          continue; // re-check the cap after the quiet wait (burst guard)
+        }
+        break;
       }
       const queueTime = Date.now() - queueStart;
       activeCount++;
@@ -1172,7 +1196,12 @@ export class StreamResolver {
     const settleCut = () => { if (!raceSettled && raceFinish) raceFinish(false); };
     const raceT0 = Date.now();
     const allSourcePromises = sortedSources.map(s =>
-      handleSource(s).finally(() => {
+      // Task 177: .catch(() => {}) hardening — handleSource covers its body in
+      // try/catch today, but any future throw in the pre-try prologue or in
+      // this finally block would be a process-killing unhandled rejection
+      // (Node ≥15 default). The finally side-effects below are
+      // rejection-independent (settledCount/wave0 bookkeeping must still run).
+      handleSource(s).catch(() => {}).finally(() => {
         settledCount++;
         if (wave0Ids.has(s.id)) wave0Settled++; // Task 70: gate early ship on wave-0 completion
         if (Date.now() - raceT0 >= HARD_SHIP_MS) settleCut(); // Task 171: fires at budget−reserve (171b), not the raw budget
@@ -1655,7 +1684,10 @@ export class StreamResolver {
       let finalMeta = urlResult.meta;
       // Task 96: `let` — the seekGate upgrade below flips it when a
       // range-proxy card is rewritten to its direct 206 target.
-      let isAlreadyProxied = finalUrl.href.includes('/proxy?') || finalUrl.href.includes('/range-proxy?');
+      let isAlreadyProxied = finalUrl.pathname === '/proxy' || finalUrl.pathname === '/range-proxy';
+      // (Task 177: pathname test, not href substring — an upstream URL whose
+      // own path/query merely CONTAINS '/proxy?' must not be mistaken for our
+      // wrapper, or it would skip the needsProxy/vidlink/seekGate branches.)
 
       // Task 92: pixeldrain "?download" → Content-Disposition: attachment
       // (measured live: the bare /api/file/{id} answers `inline` with identical
@@ -1663,8 +1695,15 @@ export class StreamResolver {
       // the hubcloud extractor now strips it at its own layer, this covers the
       // rest), and an attachment response turns Stremio Web / browsers into a
       // DOWNLOAD instead of playback. Central sanitize at card assembly.
+      // Task 177 REGRESSION FIX on the Task 92 sanitize: the regex only
+      // matched a BARE `?download` or `?download&…`, but the measured real-world
+      // form is `?download=1` (any value) — those cards shipped WITH the
+      // attachment disposition and downloaded instead of playing. Rebuild via
+      // searchParams.delete so `?download`, `?download=1`, `?download=true&x=y`
+      // all sanitize while other params survive byte-identically.
       if (!isAlreadyProxied && /(^|\.)pixeldrain\.(dev|com)$/i.test(finalUrl.hostname) && finalUrl.searchParams.has('download')) {
-        finalUrl = new URL(finalUrl.href.replace(/\?download=?(?:&|$)/, m => m.endsWith('&') ? '?' : ''));
+        finalUrl = new URL(finalUrl.href);
+        finalUrl.searchParams.delete('download');
       }
 
       // Task 96: SeekGate upgrade — when the google-family target behind a
@@ -1760,13 +1799,23 @@ export class StreamResolver {
       // the /proxy wrap — the shared addon egress IP is now 429-rate-limited
       // by the CDN (measured on prod) while the player's own IP with the
       // Referer rides past the same gate the moviebox branch above relies on.
-      if (!isAlreadyProxied && !hasProxyHeaders && /(^|\.)(bcdn|hbcdn)\.hakunaymatata\.com$/i.test(finalUrl.hostname)) {
+      // Task 177 REGRESSION FIX on the Task 176 branch: the original regex
+      // pinned the exact labels (bcdn|hbcdn), but the CDN rotates label
+      // suffixes — bcdnxw.hakunaymatata.com is measured shipping in prod
+      // (6 samples in task143/task62 audit captures) and the Task 176 commit
+      // message itself names bcdnxw as the gate-active host. A vidlink card
+      // landing on bcdnxw matched NEITHER this branch (label mismatch) NOR
+      // the moviebox branch above (VidLink sets no requestHeaders) → shipped
+      // bare headerless → the measured 429 → dead/loading cards. Any
+      // *.hakunaymatata.com subdomain now gets the Referer + browser UA
+      // (the moviebox branch 1750 already keys on the bare domain match).
+      if (!isAlreadyProxied && !hasProxyHeaders && /(^|\.)[a-z0-9-]*hakunaymatata\.com$/i.test(finalUrl.hostname)) {
         urlResult.requestHeaders = {
           ...(urlResult.requestHeaders || {}),
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
           'Referer': 'https://vidlink.pro/',
         };
-        this.logger.info('StreamResolver: vidlink hakunaymatata MP4 shipped direct+proxyHeaders (referer gate, Task 176)');
+        this.logger.info(`StreamResolver: vidlink hakunaymatata MP4 shipped direct+proxyHeaders (referer gate, Task 176/177): ${finalUrl.hostname}`);
       }
 
       // Task 98: custom name/description formatting + stream grouping.
@@ -1898,7 +1947,7 @@ export class StreamResolver {
     }
 
     // Download indicator for file-hosting sources
-    if (['4khdhub', 'moviesdrive'].includes(meta.sourceId)) {
+    if (['4khdhub', 'moviesdrivev2'].includes(meta.sourceId)) {
       parts.push('📥');
     }
 

@@ -40,7 +40,11 @@ export class ExtractorRegistry {
     this.logger = logger;
     this.extractors = extractors;
     this.urlResultCache = new Map();
-    this.lazyUrlResultCache = new Map();
+    // Task 177: lazyUrlResultCache REMOVED — it was written on every
+    // successful extraction but never read anywhere in the repo (dead
+    // unbounded Map holding full result arrays for the life of the
+    // instance — a leak on the 512MB tier; its only "clear" lived inside
+    // this.urlResultCache's overflow sweep, so quiet traffic never cleared it).
     this.inFlight = new Map();
   }
 
@@ -108,7 +112,6 @@ export class ExtractorRegistry {
       for (const [key, val] of this.urlResultCache) {
         if (now - val.ts > (val.ttl || 300000)) this.urlResultCache.delete(key);
       }
-      this.lazyUrlResultCache.clear(); // Clear lazy cache too
     }
 
     // Check in-flight
@@ -146,8 +149,6 @@ export class ExtractorRegistry {
       if (successResults.length > 0) {
         const minTtl = Math.min(...successResults.map(r => r.ttl));
         this.urlResultCache.set(cacheKey, { results: successResults, ts: Date.now(), ttl: minTtl });
-        // Lazy cache for 24h
-        this.lazyUrlResultCache.set(canonicalUrl.href, { results: successResults, ts: Date.now() });
       }
 
       return results;

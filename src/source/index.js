@@ -27,13 +27,17 @@ import { HDHub4uV2 } from './HDHub4uV2.js';
 import { MoviesHuntV2 } from './MoviesHuntV2.js';
 // MoviesDrive v2 — movies/TV via new3.moviesdrive.christmas WP API (up to 4K)
 import { MoviesDriveV2 } from './MoviesDriveV2.js';
-import { Eurostreaming } from './Eurostreaming.js';
+// Task 177: Eurostreaming/MostraGuarda/Movix imports REMOVED — the classes
+// are deliberately dormant (Eurostreaming + MostraGuarda: upstream DNS dead,
+// old-repo removal 835ce26; Movix: api.movix.cash alive again but its embed
+// hosts uqload/vidmoly/emmmmbed/wishonly have no extractor coverage yet —
+// see scripts/task177_registration_audit.mjs DORMANT_CLASSES). The
+// src/source/*.js files are kept for revival; re-add the import only when
+// wiring the source back into the production array below.
 import { FourKHDHub } from './FourKHDHub.js';
 import { CineFreak } from './CineFreak.js';
-import { MostraGuarda } from './MostraGuarda.js';
 import { MovieBox } from './MovieBox.js';
 import { Necro } from './Necro.js';
-import { Movix } from './Movix.js';
 import { PrimeShows } from './PrimeShows.js';
 import { VerHdLink } from './VerHdLink.js';
 import { VidSrcSbs } from './VidSrcSbs.js';

@@ -8,6 +8,13 @@
 // on one run, clean /pass_md5 page on the next) killed the whole extraction.
 // extractInternal now rotates mirrors with the last-good host remembered
 // process-wide, so a flaky first hop no longer drops the card.
+//
+// Task 177: class ttl lowered 6h → 30min. The extractor's cached result is a
+// /proxy URL carrying a MINTED pass_md5 token (Task 176 IP-lock design); that
+// token is short-lived upstream, so a 5-hour-old warm cache served dead cards
+// through /proxy (upstream 403 → stuck loading) with no gate coverage — dood
+// hosts are not in GATED_HOST_RE. 30min keeps re-mint cost bounded (~2-8s,
+// background on warm requests) while every shipped token is fresh.
 
 import { Format } from '../types.js';
 import { Extractor } from './Extractor.js';
@@ -33,7 +40,9 @@ export class DoodStream extends Extractor {
     super(fetcher, logger);
     this.id = 'doodstream';
     this.label = 'DoodStream';
-    this.ttl = 21600000; // 6h
+    this.ttl = 1800000; // 30min — Task 177: /proxy cards carry a minted
+    // pass_md5 token that is far shorter-lived than the old 6h cache; stale
+    // warm cards played dead through /proxy (upstream 403, no gate coverage).
   }
 
   supports(_ctx, url) {
@@ -101,7 +110,7 @@ export class DoodStream extends Extractor {
             signal: AbortSignal.timeout(8000),
             redirect: 'follow',
           });
-          if (!probe.ok && probe.status !== 206) continue;
+          if (!probe.ok) continue; // 206 IS ok (2xx) — one clause is enough
           await probe.body?.cancel().catch(() => {});
         } catch {
           continue; // direct CDN unreachable — try the next mirror
