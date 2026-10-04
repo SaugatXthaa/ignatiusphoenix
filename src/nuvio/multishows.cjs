@@ -246,12 +246,47 @@ const _pageInFlight = new Map(); // page url → Promise<html> (Task 175 single-
 
 // Task 175 (measured live): allorigins 522/500-storms return FAST (0.3-19s)
 // and per-URL success is probabilistic — single attempts failed 6+ times in a
-// row while the retry loop landed a 200 on attempt 2-5. So the relay path
-// RETRIES, alternating the raw endpoint with the JSON-wrapper endpoint
-// (different upstream paths — /get often answers while /raw 522s), and then
-// codetabs (a genuinely different relay service) as the last two attempts —
-// measured 522-ing from the sandbox at the same moment allorigins served 200s,
-// i.e. their bad-minutes are not correlated.
+// row while the retry loop landed a 200 on attempt 2-5. But the relay is ALSO
+// rate-limited at its own edge (the AcerMovies Task 84b lesson, and measured
+// here: "[acermovies] relay rate-limited" from the shared egress) — hammering
+// it with retries makes everything worse. So: a shared pacing gate (min gap
+// between relay STARTS) + a 90s cooldown on rate-limit signatures + at most 3
+// attempts per page (allorigins raw → allorigins /get → codetabs, whose bad
+// minutes are uncorrelated with allorigins').
+let _relayCooldownUntil = 0;
+let _lastRelayStart = 0;
+const RELAY_MIN_GAP_MS = 600;
+const RELAY_RATE_LIMIT_COOLDOWN_MS = 90 * 1000;
+
+async function relayOnce(got, target, isJson) {
+  const now = Date.now();
+  if (now < _relayCooldownUntil) return null;
+  const gap = now - _lastRelayStart;
+  if (gap < RELAY_MIN_GAP_MS) await sleep(RELAY_MIN_GAP_MS - gap);
+  _lastRelayStart = Date.now();
+  const res = await got(target, {
+    headers: { 'user-agent': UA, accept: 'text/html,*/*' },
+    throwHttpErrors: false,
+    followRedirect: true,
+    timeout: { request: RELAY_TIMEOUT_MS },
+  });
+  if (res.statusCode === 429 || (res.statusCode === 403 && String(res.body || '').length < 500)) {
+    _relayCooldownUntil = Date.now() + RELAY_RATE_LIMIT_COOLDOWN_MS;
+    console.log(`[MultiShows] relay rate-limited (${res.statusCode}) — pausing ${RELAY_RATE_LIMIT_COOLDOWN_MS / 1000}s`);
+    return null;
+  }
+  if (res.statusCode !== 200) return null;
+  if (!isJson) {
+    const body = typeof res.body === 'string' ? res.body : '';
+    return body.length > 500 ? body : null;
+  }
+  try {
+    const j = JSON.parse(typeof res.body === 'string' ? res.body : '{}');
+    const contents = j && typeof j.contents === 'string' ? j.contents : '';
+    return contents.length > 500 ? contents : null;
+  } catch { return null; }
+}
+
 async function fetchViaRelay(pathOrUrl) {
   const got = await getGot();
   if (!got) return '';
@@ -262,34 +297,15 @@ async function fetchViaRelay(pathOrUrl) {
   const targets = [
     [RELAY_BASE + enc, false],
     [RELAY_JSON_BASE + enc, true],
-    [RELAY_BASE + enc, false],
-    [RELAY_JSON_BASE + enc, true],
-    ['https://api.codetabs.com/v1/proxy?quest=' + enc, false],
     ['https://api.codetabs.com/v1/proxy?quest=' + enc, false],
   ];
   for (let attempt = 0; attempt < targets.length; attempt++) {
-    const [target, isJson] = targets[attempt];
+    if (Date.now() < _relayCooldownUntil) return '';
     try {
-      const res = await got(target, {
-        headers: { 'user-agent': UA, accept: 'text/html,*/*' },
-        throwHttpErrors: false,
-        followRedirect: true,
-        timeout: { request: RELAY_TIMEOUT_MS },
-      });
-      if (res.statusCode === 200) {
-        if (!isJson) {
-          const body = typeof res.body === 'string' ? res.body : '';
-          if (body.length > 500) return body;
-        } else {
-          try {
-            const j = JSON.parse(typeof res.body === 'string' ? res.body : '{}');
-            const contents = j && typeof j.contents === 'string' ? j.contents : '';
-            if (contents.length > 500) return contents;
-          } catch { /* next attempt */ }
-        }
-      }
+      const html = await relayOnce(got, targets[attempt][0], targets[attempt][1]);
+      if (html) return html;
     } catch { /* next attempt */ }
-    if (attempt < targets.length - 1) await sleep(500 + attempt * 400);
+    if (attempt < targets.length - 1) await sleep(900);
   }
   return '';
 }
