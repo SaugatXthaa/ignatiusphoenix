@@ -2278,6 +2278,12 @@ app.get('/debug/source/:sourceId', async (req, res) => {
       new Promise(r => setTimeout(() => r({ __timeout: true }), 35000)),
     ]);
     const dt = Date.now() - t0;
+    // Task 175: ?wait=N — hold the console capture open N ms after the call
+    // resolves so background-continuation logs (a raced provider pass that
+    // keeps running, host-chain failure lines) land INSIDE the capture.
+    // Bounded 15s; diagnostic only.
+    const waitMs = Math.min(15000, Math.max(0, parseInt(req.query.wait, 10) || 0));
+    if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs));
     restoreConsole();
     if (results?.__timeout) {
       return res.json({ source: sourceId, type, id: rawId, timedOut: true, durationMs: dt, logs: capturedLogs });
