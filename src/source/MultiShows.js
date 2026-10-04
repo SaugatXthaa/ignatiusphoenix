@@ -57,7 +57,7 @@ export class MultiShows extends Source {
     this.fetcher = fetcher;
     // Masters are k/kx tokened (~3.5h observed) — but the provider resolves
     // fresh tokens per request anyway; the TTL only governs the card cache.
-    this.ttl = 10 * 60 * 1000;
+    this.ttl = 30 * 60 * 1000; // Task 175: prod egress windows are intermittent (CF tarpits both public relays from Render) — a good pass must serve requests for longer
     // Task 110 auto-registration flags
     this.usesNuvioExtractor = true;
     this.tags = ['HLS', '4K', '1080p', 'Multi-Audio', 'Dual Audio', 'Anime', 'Subtitles'];
