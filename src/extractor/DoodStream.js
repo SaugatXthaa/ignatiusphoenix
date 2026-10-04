@@ -108,11 +108,24 @@ export class DoodStream extends Extractor {
         }
 
         lastGoodHost.host = host;
+        // Task 176 — IP-LOCK FIX: dood's pass_md5 mints the direct URL for the
+        // REQUESTER's IP. The ship-time probe passes (same server IP) but the
+        // card shipped DIRECT let the PLAYER fetch it — different IP → the CDN
+        // answers `error_wrong_ip` (measured 2026-10-04 on VerHdLink and
+        // DeVideoSRC cards; connection-refused from non-browser TLS clients —
+        // the dood family fingerprints those too). Route the play URL through
+        // our own /proxy instead: the proxy egress = the minting egress, so
+        // the token validates for every player. Measured: the same cloudatacdn
+        // URL that refuses direct device-class connections answers 206
+        // video/mp4 in <2s through /proxy with the dood Referer. The proxy
+        // streams MP4s unbuffered with Range passthrough, so seeking works.
+        const playUrl = new URL('/proxy', ctx.hostUrl);
+        playUrl.searchParams.set('url', directUrl.href);
+        playUrl.searchParams.set('referer', `https://${host}/`);
         return [{
-          url: directUrl,
+          url: playUrl,
           format: Format.mp4,
           meta: { ...meta },
-          requestHeaders: { Referer: `https://${host}/` },
         }];
       } catch {
         continue; // network error / timeout on this mirror — try the next

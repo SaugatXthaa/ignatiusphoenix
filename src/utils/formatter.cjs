@@ -558,11 +558,24 @@ function parseModifier(src, pos) {
 
 // `["yes"||"no"]` — brace depth tracked so nested conditionals' quotes don't
 // close the branch; \" escapes are honoured.
+// Task 176: the branch separator may also be a SINGLE pipe — `exists["A"|"B"]`
+// — which is what the configure UI's own helper text teaches ("conditionals
+// like {field:exists[\"A\"|\"B\"]}") and what AIOStreams community formatters
+// write in the wild. The old parser accepted only `||`, so every single-pipe
+// conditional degraded to invalid_expression and the real-card fail-open
+// guard then discarded the WHOLE template — the user's saved formatter
+// silently shipped built-in cards (measured 2026-10-04:
+// {stream.languages::exists["🌍› English | Hindi"|""]} → invalid_expression
+// → fallback; fix verified: parses, yes-branch renders). `||` is still
+// accepted first, so every docs-exact template is byte-identical. Branch
+// quotes make a single `|` + quote unambiguous, and whitespace around the
+// separator / before branch quotes is tolerated (Task 142 spirit).
 function parseCheck(src, pos) {
   const start = pos;
   if (src[pos] !== '[') return undefined;
   pos += 1;
   const branch = () => {
+    pos = skipWs(src, pos);
     if (src[pos] !== '"') return undefined;
     pos += 1;
     let text = '';
@@ -578,18 +591,23 @@ function parseCheck(src, pos) {
     }
     return undefined;
   };
+  const sep = () => {
+    pos = skipWs(src, pos);
+    if (src.startsWith('||', pos)) { pos += 2; return true; }
+    if (src[pos] === '|') { pos += 1; return true; }
+    return false;
+  };
   const yes = branch();
   if (yes === undefined) return undefined;
-  if (!src.startsWith('||', pos)) return undefined;
-  pos += 2;
+  if (!sep()) return undefined;
   const no = branch();
   if (no === undefined) return undefined;
   let absent;
-  if (src.startsWith('||', pos)) {
-    pos += 2;
+  if (sep()) {
     absent = branch();
     if (absent === undefined) return undefined;
   }
+  pos = skipWs(src, pos);
   if (src[pos] !== ']') return undefined;
   pos += 1;
   return { yes, no, absent, end: pos, start };

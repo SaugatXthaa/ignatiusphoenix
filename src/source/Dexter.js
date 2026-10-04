@@ -260,12 +260,22 @@ export class Dexter extends Source {
     // the work phase past tight client budgets even after the wave-0
     // promotion. "First alive family wins" ordering is preserved by
     // iterating the loaded results in the original order.
+    // Task 176 (user report: 4K plays but buffers every second): the s21 CDN
+    // served 12.6 MB/s from a datacenter probe yet the user's route to it
+    // stalls — one CDN family gives the player no alternative at the same
+    // quality. Ship up to TWO alive families (s21 AND s20), deduped by CDN
+    // hostname so a second family on the same hosts adds zero cards. Each
+    // extra family is validated exactly like the first (validateVariant),
+    // so a dead CDN never ships.
     const famProbe = await Promise.all(hlsSources.slice(0, 3).map(async (src) => {
       const masterUrl = src.url.startsWith('http') ? src.url : `${BASE}${src.url}`;
       return { src, master: await this.loadMaster(ctx, masterUrl) };
     }));
+    const shippedCdnHosts = new Set();
+    let familiesShipped = 0;
     for (const { src, master } of famProbe) {
       if (!master || !master.variants.length) continue;
+      if (familiesShipped >= 2) break;
 
       const subs = await subsP;
       const serverLabel = src.label || `Server ${src.family || ''}`;
@@ -287,6 +297,13 @@ export class Dexter extends Source {
         const { height, isRelative, abs } = parsed[i];
         if (!height || seenTiers.has(height)) continue;
         if (!validations[i]) continue;
+        // Task 176: CDN-host dedupe across families — an absolute variant on
+        // a host we already shipped (from the first alive family) adds no
+        // route diversity; skip it. Relative /api/v/ trees ride dexter.pw
+        // itself (single host) — only ship those from the first family.
+        let cdnHost = '';
+        try { cdnHost = new URL(abs).hostname; } catch { }
+        if (cdnHost && shippedCdnHosts.has(cdnHost)) continue;
         const resLabel = height >= 2160 ? '4K' : `${height}p`;
         const t = `${title} — Dexter · ${resLabel}`;
         if (isRelative) {
@@ -294,10 +311,12 @@ export class Dexter extends Source {
         } else {
           results.push(this.buildDirectCard({ ctx, url: abs, title: t, height, subs, serverLabel }));
         }
+        if (cdnHost) shippedCdnHosts.add(cdnHost);
         seenTiers.add(height);
         alive += 1;
       }
-      if (alive > 0) break; // one working family is enough (s21 always 4 tiers)
+      if (alive > 0) familiesShipped += 1;
+      if (familiesShipped >= 2) break; // Task 176: two CDN families max (was 1)
     }
     return results;
   }

@@ -1737,31 +1737,36 @@ export class StreamResolver {
         finalUrl = proxyUrl;
       }
 
-      // hakunaymatata.com (MovieBox CDN) returns 429 (Too Many Requests) when
-      // accessed without a Referer. If the source set requestHeaders with a
-      // Referer, route through /proxy WITH the Referer param so the proxy
-      // sends it. This avoids the 429 rate limit.
+      // Task 176: hakunaymatata Referer gate — MEASURED 2026-10-04: bcdnxw
+      // answers 429 headerless but 206 video/mp4 instantly with the source's
+      // Referer from a DATACENTER IP, so the gate is Referer-based, not
+      // IP-based. The old /proxy wrap here (added for the 429 era) routes
+      // every user through the addon's shared egress IP — which the CDN now
+      // rate-limits (429/426 measured on prod for BOTH moviebox and vidlink
+      // cards) — while the player's own IP + behaviorHints.proxyHeaders makes
+      // exactly the request the real site's browser makes. Ship direct with
+      // the source's requestHeaders (already on urlResult) — same measured
+      // contract as the workers.dev direct+proxyHeaders branch above.
       if (!isAlreadyProxied && hasProxyHeaders && /hakunaymatata/.test(finalUrl.hostname)) {
-        const proxyUrl = new URL('/proxy', ctx.hostUrl);
-        proxyUrl.searchParams.set('url', finalUrl.href);
-        const referer = urlResult.requestHeaders.Referer || urlResult.requestHeaders.referer || 'https://movie-box.co/';
-        proxyUrl.searchParams.set('referer', referer);
-        finalUrl = proxyUrl;
+        this.logger.info(`StreamResolver: hakunaymatata MP4 shipped direct+proxyHeaders (referer gate, Task 176): ${finalUrl.hostname}`);
       }
 
       // Task 153: VidLink's bcdn/hbcdn.hakunaymatata.com stopped accepting
       // HEADERLESS requests — measured live 2026-10-01: a freshly-minted
       // VidLink card answered 428 "Forbidden" from prod AND sandbox vantages,
       // while Referer-bearing requests moved past the gate (the old "plays
-      // fine without proxy" assumption above is stale). Route through /proxy
-      // with the vidlink.pro Referer — same CDN family as MovieBox, which has
-      // ridden the proxy for exactly this reason since the 429 era.
+      // fine without proxy" assumption above is stale).
+      // Task 176: ship DIRECT + proxyHeaders{Referer: vidlink.pro} instead of
+      // the /proxy wrap — the shared addon egress IP is now 429-rate-limited
+      // by the CDN (measured on prod) while the player's own IP with the
+      // Referer rides past the same gate the moviebox branch above relies on.
       if (!isAlreadyProxied && !hasProxyHeaders && /(^|\.)(bcdn|hbcdn)\.hakunaymatata\.com$/i.test(finalUrl.hostname)) {
-        const proxyUrl = new URL('/proxy', ctx.hostUrl);
-        proxyUrl.searchParams.set('url', finalUrl.href);
-        proxyUrl.searchParams.set('referer', 'https://vidlink.pro/');
-        finalUrl = proxyUrl;
-        this.logger.info('StreamResolver: vidlink hakunaymatata MP4 routed via /proxy (428 headerless-gate class)');
+        urlResult.requestHeaders = {
+          ...(urlResult.requestHeaders || {}),
+          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+          'Referer': 'https://vidlink.pro/',
+        };
+        this.logger.info('StreamResolver: vidlink hakunaymatata MP4 shipped direct+proxyHeaders (referer gate, Task 176)');
       }
 
       // Task 98: custom name/description formatting + stream grouping.

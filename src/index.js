@@ -55,7 +55,7 @@ const __dirname = dirname(__filename);
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.4.10';
+const VERSION = '1.4.11';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -608,6 +608,16 @@ app.get('/proxy', async (req, res) => {
                               /(^|\.)transcode\.cfd$/i.test(atlHost) ||
                               /(^|\.)hls\.lol$/i.test(atlHost) ||
                               /\.workers\.dev$/i.test(atlHost);
+    // Task 176: stellar resolved-playlist hosts (h.plumbingservice.cc family —
+    // rotates, so no hostname pattern can track it) TARPIT got-scraping's
+    // browser TLS fingerprint from Render's egress: /proxy?forceHls=1 produced
+    // no byte in 150s (measured 2026-10-04) while the SAME url without
+    // forceHls 200'd in 0.6s, and the plain Fetcher + plain undici fetch pass
+    // every time. The rotation-proof discriminator: stellar is the only source
+    // that ships origin=https://stellar.gdn on its /proxy cards (and
+    // rewriteM3u8Urls propagates origin onto every child), so the whole tree
+    // is covered by one query check.
+    const isStellarPayload = rawOrigin === 'https://stellar.gdn';
     if (isAtlanticPayload) {
       proxyHeaders['Accept-Language'] = 'en-US,en;q=0.9';
       proxyHeaders['Sec-Fetch-Dest'] = 'empty';
@@ -676,19 +686,13 @@ app.get('/proxy', async (req, res) => {
         } catch { /* HEAD failed — try buffering (might be playlist) */ }
       }
 
-      // For forceHls (ambiguous URL): do a HEAD request first to check
-      // Content-Type. If it's a video file (MP4/MKV), skip buffering to
-      // avoid OOM on Render's 512MB tier.
-      // Task 150: cdn.4animo.xyz NEVER answers HEAD on /p?t= (tarpit —
-      // measured 3× on prod: every forceHls probe stalls >25s while a plain
-      // GET of the SAME freshly-minted token returns 206/200 in 0.7s). Animo
-      // masters are always playlists, so the HEAD can never help there —
-      // skip it entirely or every /proxy?hls=1 card hangs.
+      // Task 150: skip the HEAD for Animo too — cdn.4animo.xyz NEVER answers
+      // HEAD on /p?t= (tarpit — measured 3× on prod).
+      // Task 176: skip the HEAD for stellar resolved hosts too — the gateway
+      // tarpits got-scraping from Render's egress (see isStellarPayload); the
+      // HEAD burns 8s of the play window and the GET below carries the answer.
       const isAnimoCdn = targetUrl.hostname === 'cdn.4animo.xyz';
-      // Task 153: skip the HEAD for Atlantic payload URLs too — we know they
-      // are HLS playlists, the HEAD burns up to 8s of the play window against
-      // a 429-happy gateway, and the GET below carries the real answer.
-      if (forceHls && !isAnimoCdn && !isAtlanticPayload) {
+      if (forceHls && !isAnimoCdn && !isAtlanticPayload && !isStellarPayload) {
         try {
           const headRes = await gotScraping.head(targetUrl.href, {
             headers: proxyHeaders,
@@ -721,10 +725,14 @@ app.get('/proxy', async (req, res) => {
         //   2. plain node TLS via the Fetcher — same client ship-time
         //      validation used, which the gateway does not gate.
         // got-scraping stays as the fallback for both.
-        if (isAtlanticPayload) {
+        // Task 176: stellar resolved hosts get bypass (2) — the gateway tarpits
+        // got-scraping from Render (measured: forceHls=1 no byte in 150s) —
+        // with no stash (stellar's payload tokens live longer than the request
+        // window, so the ship-time probe body is stale by play time).
+        if (isAtlanticPayload || isStellarPayload) {
           let atlMod = null;
           try { atlMod = createRequire(import.meta.url)('./nuvio/atlantic.cjs'); } catch { }
-          const cachedBody = atlMod?.takeValidatedBody?.(targetUrl.href) || null;
+          const cachedBody = isAtlanticPayload ? (atlMod?.takeValidatedBody?.(targetUrl.href) || null) : null;
           if (cachedBody) {
             m3u8Res = { statusCode: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' }, body: Buffer.from(cachedBody, 'utf8') };
             logger.log(`[${ADDON_NAME}] proxy atlantic validated-body handoff for ${targetUrl.hostname}`);
@@ -735,6 +743,7 @@ app.get('/proxy', async (req, res) => {
               // URL shape; a utf8-decoded string destroys binary bodies.
               const plain = await fetcher.fetchWithTimeout(null, targetUrl, { timeout: 15000, headers: proxyHeaders, rawBuffer: true });
               m3u8Res = { statusCode: plain.status, headers: plain.headers || {}, body: Buffer.isBuffer(plain.data) ? plain.data : Buffer.from(String(plain.data || ''), 'utf8') };
+              if (isStellarPayload) logger.log(`[${ADDON_NAME}] proxy stellar plain-fetch ${plain.status} for ${targetUrl.hostname}`);
             } catch (e) {
               lastErr = e; // fall through to got-scraping below
             }
@@ -987,6 +996,10 @@ app.get('/proxy', async (req, res) => {
       }
     } catch (e) {
       try { stream.destroy(); } catch {}
+      // Task 176: stellar gate tarpits got-scraping from Render's egress — a
+      // response timeout here IS the tarpit, not a dead upstream. Retry once
+      // with plain undici fetch piped unbuffered before declaring failure.
+      if (isStellarPayload && await proxyPlainFetchPipe(res, targetUrl, proxyHeaders, 'stellar')) return;
       throw e;
     }
 
@@ -995,22 +1008,11 @@ app.get('/proxy', async (req, res) => {
     // branch's plain-client path). When the streaming path still lands >=400
     // for those hosts, retry once with plain undici fetch and pipe through
     // UNBUFFERED (segments can be large — never buffer them on 512MB).
-    if (isAtlanticPayload && response.statusCode >= 400) {
+    // Task 176: stellar hosts get the same >=400 fallback (their gateway
+    // 403/429s got-scraping from Render instead of tarpitting in some windows).
+    if ((isAtlanticPayload || isStellarPayload) && response.statusCode >= 400) {
       try { stream.destroy(); } catch {}
-      try {
-        const alt = await fetch(targetUrl.href, { headers: proxyHeaders, redirect: 'follow', signal: AbortSignal.timeout(20000) });
-        if (alt.ok && alt.body) {
-          const { Readable } = await import('stream');
-          res.status(alt.status);
-          for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
-            const v = alt.headers.get(h);
-            if (v) res.setHeader(h, v);
-          }
-          logger.log(`[${ADDON_NAME}] proxy atlantic plain-fetch stream fallback OK for ${targetUrl.hostname}`);
-          Readable.fromWeb(alt.body).pipe(res);
-          return;
-        }
-      } catch { /* fall through to the standard error response below */ }
+      if (await proxyPlainFetchPipe(res, targetUrl, proxyHeaders, isStellarPayload ? 'stellar' : 'atlantic')) return;
     }
 
     if (response.statusCode >= 400) {
@@ -1909,6 +1911,28 @@ function getAtlanticCjs() {
   return _atlanticCjs;
 }
 
+// Task 176 helper — shared plain-undici pipe fallback for gated payload hosts
+// (Atlantic + stellar). Streams the upstream body through to the player
+// UNBUFFERED (segments can be large); returns true when the response was
+// handed off, false when the caller must keep its own error path.
+async function proxyPlainFetchPipe(res, targetUrl, headers, tag) {
+  try {
+    const alt = await fetch(targetUrl.href, { headers, redirect: 'follow', signal: AbortSignal.timeout(20000) });
+    if (alt.ok && alt.body) {
+      const { Readable } = await import('stream');
+      res.status(alt.status);
+      for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+        const v = alt.headers.get(h);
+        if (v) res.setHeader(h, v);
+      }
+      logger.log(`[${ADDON_NAME}] proxy ${tag} plain-fetch stream fallback OK for ${targetUrl.hostname}`);
+      Readable.fromWeb(alt.body).pipe(res);
+      return true;
+    }
+  } catch { /* caller falls through to its standard error response */ }
+  return false;
+}
+
 async function atlanticReresolve(req) {
   try {
     if (req.query.ar || req.query.ares !== '1') return null; // one retry only
@@ -2069,6 +2093,9 @@ app.get('/debug/multishows-trace', (req, res) => {
 app.get('/debug/configsync', (req, res) => {
   const stats = configSync.stats();
   const list = configSync.listEntries ? configSync.listEntries() : [];
+  // Task 176: full=1 → include the saved formatter templates verbatim so a
+  // broken save can be replayed through the engine locally (diagnostic only).
+  const wantFull = req.query.full === '1';
   const rows = list.map(({ sid, updatedAt, config }) => {
     const sourceOn = Object.entries(config)
       .filter(([k, v]) => k.startsWith('source_') && (v === 'on' || v === '1' || v === true))
@@ -2093,6 +2120,10 @@ app.get('/debug/configsync', (req, res) => {
       subtitlesDisabled: config.subtitles_disabled ?? '(unset)',
       disableDirect: config.disable_direct ?? '(unset)',
       formatter: config.formatter_name ? 'yes' : 'no',
+      ...(wantFull && {
+        formatterName: config.formatter_name ? String(config.formatter_name).slice(0, 4000) : null,
+        formatterDescription: config.formatter_description ? String(config.formatter_description).slice(0, 12000) : null,
+      }),
       newSourceFailOpen: fresh.length ? fresh : '(none)',
     };
   });
