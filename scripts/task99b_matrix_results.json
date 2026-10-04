@@ -3,7 +3,7 @@
     {
       "case": "videasyto×torrentio",
       "cards": 0,
-      "ms": 255,
+      "ms": 257,
       "fails": [
         "no-cards"
       ]
@@ -35,7 +35,7 @@
     {
       "case": "videasyto×minimalisticgdrive",
       "cards": 0,
-      "ms": 255,
+      "ms": 253,
       "fails": [
         "no-cards"
       ]
@@ -58,164 +58,164 @@
     },
     {
       "case": "stellar×torrentio",
-      "cards": 9,
-      "ms": 268,
-      "fails": []
-    },
-    {
-      "case": "stellar×torbox",
-      "cards": 9,
-      "ms": 261,
-      "fails": []
-    },
-    {
-      "case": "stellar×gdrive",
-      "cards": 9,
-      "ms": 277,
-      "fails": []
-    },
-    {
-      "case": "stellar×lightgdrive",
-      "cards": 9,
-      "ms": 257,
-      "fails": []
-    },
-    {
-      "case": "stellar×minimalisticgdrive",
-      "cards": 9,
-      "ms": 256,
-      "fails": []
-    },
-    {
-      "case": "stellar×prism",
-      "cards": 9,
-      "ms": 259,
-      "fails": []
-    },
-    {
-      "case": "stellar×tamtaro",
-      "cards": 9,
-      "ms": 264,
-      "fails": []
-    },
-    {
-      "case": "vidlink2×torrentio",
-      "cards": 1,
-      "ms": 254,
-      "fails": []
-    },
-    {
-      "case": "vidlink2×torbox",
-      "cards": 1,
-      "ms": 254,
-      "fails": []
-    },
-    {
-      "case": "vidlink2×gdrive",
-      "cards": 1,
-      "ms": 254,
-      "fails": []
-    },
-    {
-      "case": "vidlink2×lightgdrive",
-      "cards": 1,
-      "ms": 254,
-      "fails": []
-    },
-    {
-      "case": "vidlink2×minimalisticgdrive",
-      "cards": 1,
-      "ms": 254,
-      "fails": []
-    },
-    {
-      "case": "vidlink2×prism",
-      "cards": 1,
-      "ms": 256,
-      "fails": []
-    },
-    {
-      "case": "vidlink2×tamtaro",
-      "cards": 1,
-      "ms": 254,
-      "fails": []
-    },
-    {
-      "case": "4khdhub×torrentio",
-      "cards": 10,
-      "ms": 260,
-      "fails": []
-    },
-    {
-      "case": "4khdhub×torbox",
-      "cards": 10,
-      "ms": 257,
-      "fails": []
-    },
-    {
-      "case": "4khdhub×gdrive",
-      "cards": 10,
-      "ms": 261,
-      "fails": []
-    },
-    {
-      "case": "4khdhub×lightgdrive",
-      "cards": 10,
-      "ms": 259,
-      "fails": []
-    },
-    {
-      "case": "4khdhub×minimalisticgdrive",
-      "cards": 10,
-      "ms": 257,
-      "fails": []
-    },
-    {
-      "case": "4khdhub×prism",
-      "cards": 10,
-      "ms": 261,
-      "fails": []
-    },
-    {
-      "case": "4khdhub×tamtaro",
       "cards": 10,
       "ms": 265,
       "fails": []
     },
     {
-      "case": "uhdmovies×torrentio",
-      "cards": 4,
+      "case": "stellar×torbox",
+      "cards": 10,
       "ms": 257,
       "fails": []
     },
     {
-      "case": "uhdmovies×torbox",
-      "cards": 4,
-      "ms": 254,
+      "case": "stellar×gdrive",
+      "cards": 10,
+      "ms": 261,
       "fails": []
     },
     {
-      "case": "uhdmovies×gdrive",
-      "cards": 4,
+      "case": "stellar×lightgdrive",
+      "cards": 10,
+      "ms": 279,
+      "fails": []
+    },
+    {
+      "case": "stellar×minimalisticgdrive",
+      "cards": 10,
       "ms": 259,
       "fails": []
     },
     {
-      "case": "uhdmovies×lightgdrive",
-      "cards": 4,
+      "case": "stellar×prism",
+      "cards": 10,
+      "ms": 259,
+      "fails": []
+    },
+    {
+      "case": "stellar×tamtaro",
+      "cards": 10,
+      "ms": 268,
+      "fails": []
+    },
+    {
+      "case": "vidlink2×torrentio",
+      "cards": 3,
+      "ms": 255,
+      "fails": []
+    },
+    {
+      "case": "vidlink2×torbox",
+      "cards": 3,
       "ms": 256,
       "fails": []
     },
     {
-      "case": "uhdmovies×minimalisticgdrive",
+      "case": "vidlink2×gdrive",
+      "cards": 3,
+      "ms": 255,
+      "fails": []
+    },
+    {
+      "case": "vidlink2×lightgdrive",
+      "cards": 3,
+      "ms": 254,
+      "fails": []
+    },
+    {
+      "case": "vidlink2×minimalisticgdrive",
+      "cards": 3,
+      "ms": 255,
+      "fails": []
+    },
+    {
+      "case": "vidlink2×prism",
+      "cards": 3,
+      "ms": 253,
+      "fails": []
+    },
+    {
+      "case": "vidlink2×tamtaro",
+      "cards": 3,
+      "ms": 258,
+      "fails": []
+    },
+    {
+      "case": "4khdhub×torrentio",
+      "cards": 11,
+      "ms": 260,
+      "fails": []
+    },
+    {
+      "case": "4khdhub×torbox",
+      "cards": 11,
+      "ms": 260,
+      "fails": []
+    },
+    {
+      "case": "4khdhub×gdrive",
+      "cards": 11,
+      "ms": 259,
+      "fails": []
+    },
+    {
+      "case": "4khdhub×lightgdrive",
+      "cards": 11,
+      "ms": 260,
+      "fails": []
+    },
+    {
+      "case": "4khdhub×minimalisticgdrive",
+      "cards": 11,
+      "ms": 256,
+      "fails": []
+    },
+    {
+      "case": "4khdhub×prism",
+      "cards": 11,
+      "ms": 260,
+      "fails": []
+    },
+    {
+      "case": "4khdhub×tamtaro",
+      "cards": 11,
+      "ms": 267,
+      "fails": []
+    },
+    {
+      "case": "uhdmovies×torrentio",
       "cards": 4,
       "ms": 255,
       "fails": []
     },
     {
+      "case": "uhdmovies×torbox",
+      "cards": 4,
+      "ms": 255,
+      "fails": []
+    },
+    {
+      "case": "uhdmovies×gdrive",
+      "cards": 4,
+      "ms": 254,
+      "fails": []
+    },
+    {
+      "case": "uhdmovies×lightgdrive",
+      "cards": 4,
+      "ms": 254,
+      "fails": []
+    },
+    {
+      "case": "uhdmovies×minimalisticgdrive",
+      "cards": 4,
+      "ms": 254,
+      "fails": []
+    },
+    {
       "case": "uhdmovies×prism",
       "cards": 4,
-      "ms": 257,
+      "ms": 256,
       "fails": []
     },
     {
@@ -226,43 +226,43 @@
     },
     {
       "case": "merged4×torrentio",
-      "cards": 23,
+      "cards": 25,
       "ms": 263,
       "fails": []
     },
     {
       "case": "merged4×torbox",
-      "cards": 23,
-      "ms": 262,
+      "cards": 25,
+      "ms": 264,
       "fails": []
     },
     {
       "case": "merged4×gdrive",
-      "cards": 23,
-      "ms": 265,
+      "cards": 25,
+      "ms": 267,
       "fails": []
     },
     {
       "case": "merged4×lightgdrive",
-      "cards": 23,
-      "ms": 266,
+      "cards": 25,
+      "ms": 264,
       "fails": []
     },
     {
       "case": "merged4×minimalisticgdrive",
-      "cards": 23,
+      "cards": 25,
       "ms": 261,
       "fails": []
     },
     {
       "case": "merged4×prism",
-      "cards": 23,
+      "cards": 25,
       "ms": 268,
       "fails": []
     },
     {
       "case": "merged4×tamtaro",
-      "cards": 23,
+      "cards": 25,
       "ms": 274,
       "fails": []
     },
@@ -277,7 +277,7 @@
     {
       "case": "videasyto-series×torbox",
       "cards": 0,
-      "ms": 1272,
+      "ms": 911,
       "fails": [
         "no-cards"
       ]
@@ -285,7 +285,7 @@
     {
       "case": "videasyto-series×gdrive",
       "cards": 0,
-      "ms": 253,
+      "ms": 252,
       "fails": [
         "no-cards"
       ]
@@ -301,7 +301,7 @@
     {
       "case": "videasyto-series×minimalisticgdrive",
       "cards": 0,
-      "ms": 253,
+      "ms": 252,
       "fails": [
         "no-cards"
       ]
@@ -309,7 +309,7 @@
     {
       "case": "videasyto-series×prism",
       "cards": 0,
-      "ms": 253,
+      "ms": 252,
       "fails": [
         "no-cards"
       ]
@@ -317,63 +317,63 @@
     {
       "case": "videasyto-series×tamtaro",
       "cards": 0,
-      "ms": 254,
+      "ms": 252,
       "fails": [
         "no-cards"
       ]
     },
     {
       "case": "merged3-series×torrentio",
-      "cards": 17,
-      "ms": 3011,
+      "cards": 18,
+      "ms": 7890,
       "fails": [
         "count-parity"
       ]
     },
     {
       "case": "merged3-series×torbox",
-      "cards": 17,
-      "ms": 268,
+      "cards": 18,
+      "ms": 259,
       "fails": [
         "count-parity"
       ]
     },
     {
       "case": "merged3-series×gdrive",
-      "cards": 17,
-      "ms": 268,
-      "fails": [
-        "count-parity"
-      ]
-    },
-    {
-      "case": "merged3-series×lightgdrive",
-      "cards": 17,
-      "ms": 270,
-      "fails": [
-        "count-parity"
-      ]
-    },
-    {
-      "case": "merged3-series×minimalisticgdrive",
-      "cards": 17,
+      "cards": 18,
       "ms": 262,
       "fails": [
         "count-parity"
       ]
     },
     {
+      "case": "merged3-series×lightgdrive",
+      "cards": 18,
+      "ms": 262,
+      "fails": [
+        "count-parity"
+      ]
+    },
+    {
+      "case": "merged3-series×minimalisticgdrive",
+      "cards": 18,
+      "ms": 264,
+      "fails": [
+        "count-parity"
+      ]
+    },
+    {
       "case": "merged3-series×prism",
-      "cards": 17,
-      "ms": 269,
+      "cards": 18,
+      "ms": 265,
       "fails": [
         "count-parity"
       ]
     },
     {
       "case": "merged3-series×tamtaro",
-      "cards": 17,
-      "ms": 268,
+      "cards": 18,
+      "ms": 270,
       "fails": [
         "count-parity"
       ]

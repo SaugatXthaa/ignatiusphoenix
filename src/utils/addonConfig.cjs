@@ -43,6 +43,8 @@ const SOURCE_TAGS = {
   'moviebox':       ['Fast', '1080p', 'Regional', 'Anime', 'Indie'],
   'cinewave':       ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Subtitles', 'Anime'],
   'vidfast':        ['HLS', '4K', '1080p', 'Mainstream', 'Series', 'Fast'],
+  // Task 178: movix.cash — French multi-host aggregator (uqload HLS wave 1)
+  'movix':          ['HLS', '1080p', 'Mainstream', 'Series', 'Fast'],
   'vidlink2':       ['HLS', '4K', '1440p', '1080p', 'Mainstream', 'Classic TV', 'Fast', 'Anime'],
   // vidking REMOVED Task 148 — www.vidking.net DNS A-records empty globally
   // (check-host.net multi-location evidence); source shipped dead embeds.

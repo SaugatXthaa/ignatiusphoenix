@@ -55,6 +55,10 @@ import { VidSrcMe } from './VidSrcMe.js';
 // UnlimPlay — Task 92: unlimplay.com Spanish multi-server aggregator (CineHDPlus
 // delivery) — EMBEDS map + _sl=1 async loader + f.php?_hlsextract=1 worker.
 import { UnlimPlay } from './UnlimPlay.js';
+// UqLoad — Task 178: uqload.<tld> embed pages (Movix delivery) — p.a.c.k.e.d
+// jwplayer setup → signed HLS master; playback rides /proxy with the
+// measured site-level referer (embed-style referers are CDN-blocked).
+import { UqLoad } from './UqLoad.js';
 
 export { Extractor } from './Extractor.js';
 export { ExtractorRegistry } from './ExtractorRegistry.js';
@@ -125,6 +129,9 @@ export const createExtractors = (fetcher, logger) => {
     // JS+PHP app the generic fallback cannot read, and ExternalUrl would list
     // the embed as an unplayable external card.
     new UnlimPlay(fetcher, logger),
+    // UqLoad — Task 178: uqload embeds (Movix delivery). Claims before the
+    // generic EmbedResolver fallback, which cannot unpack the jwplayer setup.
+    new UqLoad(fetcher, logger),
     // EmbedResolver — generic fallback for embed pages (vidsrc.to, vidzee, voe, etc.)
     new EmbedResolver(fetcher, logger),
 

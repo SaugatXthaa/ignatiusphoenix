@@ -153,6 +153,9 @@ const SOURCE_ADDED_AT = {
   // Task 173 (2026-10-04): multishows.top integration — multi-audio HLS
   // (UpnShare/StreamP2P gdmirrorbot chain), up to 4K, VTT subtitles.
   multishows: '2026-10-04T00:20:00Z',
+  // Task 178 (2026-10-05): movix.cash onboarding wave 1 — uqload extractors
+  // live; remaining embed hosts drop honestly until their extractors land.
+  movix: '2026-10-04T22:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {

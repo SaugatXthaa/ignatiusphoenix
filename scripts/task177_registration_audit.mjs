@@ -53,7 +53,7 @@ console.log(`\n== L1: ${classDefs.size} source-class files in src/source ==\n`);
 const DORMANT_CLASSES = new Map([
   ['Eurostreaming', 'upstream DNS-dead (removal 835ce26); file kept for revival'],
   ['MostraGuarda', 'upstream DNS-dead (removal 835ce26); file kept for revival'],
-  ['Movix', 'upstream alive but embed hosts lack extractors — needs full onboarding'],
+  // Task 178: Movix ONBOARDED — removed from dormant (uqload extractor shipped).
   ['NuvioSource', 'dormant adapter — dedicated per-provider sources ship instead'],
 ]);
 

@@ -27,13 +27,13 @@ import { HDHub4uV2 } from './HDHub4uV2.js';
 import { MoviesHuntV2 } from './MoviesHuntV2.js';
 // MoviesDrive v2 — movies/TV via new3.moviesdrive.christmas WP API (up to 4K)
 import { MoviesDriveV2 } from './MoviesDriveV2.js';
-// Task 177: Eurostreaming/MostraGuarda/Movix imports REMOVED — the classes
-// are deliberately dormant (Eurostreaming + MostraGuarda: upstream DNS dead,
-// old-repo removal 835ce26; Movix: api.movix.cash alive again but its embed
-// hosts uqload/vidmoly/emmmmbed/wishonly have no extractor coverage yet —
-// see scripts/task177_registration_audit.mjs DORMANT_CLASSES). The
-// src/source/*.js files are kept for revival; re-add the import only when
-// wiring the source back into the production array below.
+// Task 178 (revives the Task 177 dormant class): Movix ONBOARDED —
+// api.movix.cash is alive (measured 7-9 player_links/movie) and the UqLoad
+// extractor (Task 178) covers its uqload.<tld> embeds (packed jwplayer →
+// signed HLS via /proxy). Remaining hosts drop honestly in the registry
+// until their extractors land (veev/waaw/vidmoly/emmmmbed/wishonly/coflix —
+// see src/extractor/UqLoad.js header for the measured state).
+import { Movix } from './Movix.js';
 import { FourKHDHub } from './FourKHDHub.js';
 import { CineFreak } from './CineFreak.js';
 import { MovieBox } from './MovieBox.js';
@@ -304,6 +304,10 @@ export const createSources = (fetcher) => {
     // dexter.pw — movies 4K direct CDN tiers + anime SUB/DUB proxied masters
     //   (Task 166 RE: /api/{movie,tv,subs/*}, UA-gated /api/v/ trees)
     new Dexter(fetcher),
+    // movix.cash — French multi-host aggregator (Task 178 onboarding wave 1):
+    //   uqload embeds extract to signed HLS through /proxy; the remaining
+    //   embed hosts drop in the registry until their extractors land.
+    new Movix(fetcher),
     // persianstremio — Persian dual-audio movies/TV (cinamadownload.top, aslmd.sbs)
     new PersianStremio(fetcher),
     // anichan.net — anime sub+dub HLS (AniList ID, /api/watch/m3u8, 1080p)

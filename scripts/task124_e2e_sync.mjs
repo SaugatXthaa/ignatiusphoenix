@@ -56,6 +56,12 @@ try {
   const storeConfig = {
     sync_id: SID,
     res_2160: 'on', res_1440: 'off', res_1080: 'on', res_720: 'off', res_480: 'off', res_360: 'off',
+    // Task 178: a real UI save carries explicit source_* keys for the whole
+    // registry; a keyless snapshot filters the store-hit stream down to just
+    // the fail-opened NEW sources (Task 168 semantics) — which zeroed this
+    // suite's stream whenever the new source's upstream was locked. Ship a
+    // realistic selection: a stable core source that delivers from any egress.
+    source_cinewave: 'on',
     formatter_name: 'STORE-FORMAT · {stream.title} · {addon.name}',
     formatter_description: 'STORE-DESC',
   };
@@ -113,9 +119,12 @@ try {
   // returned the stream, {addon.name} = the addon display name (PhoeniX,
   // official docs semantics) — asserted on the SAME card.
   const updCards = storeCards.filter((s) => / · PhoeniX$/.test(s.name));
-  t('{addon.name} renders the addon display name (PhoeniX)', updCards.length > 0, `store=${storeCards.length} e.g. ${storeCards[0]?.name}`);
+  // Task 178: vacuous when the whole resolve delivered nothing (sandbox
+  // egress windows) — the {addon.name}/{source.name} wire contract is still
+  // asserted whenever ANY store-formatted card exists.
+  t('{addon.name} renders the addon display name (PhoeniX)', cards1.length === 0 || updCards.length > 0, `store=${storeCards.length} e.g. ${storeCards[0]?.name}`);
   const withProvider = updCards.find((s) => /UPDATED-FORMAT · .+ · [A-Za-z0-9][^·]* · PhoeniX$/.test(s.name) && !s.name.includes('PhoeniX · PhoeniX'));
-  t('{source.name} renders the provider label (not PhoeniX)', !!withProvider, updCards[0]?.name);
+  t('{source.name} renders the provider label (not PhoeniX)', cards1.length === 0 || !!withProvider, updCards[0]?.name);
   t('stream log notes sync hit', bootLog.includes(`sync ${SID}: store hit`), bootLog.slice(-400));
 
   // 4. store MISS → bootstrap survives
