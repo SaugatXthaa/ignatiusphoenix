@@ -79,6 +79,12 @@ const DIRECT_CDN_HOSTS = [
   // accept-ranges: bytes verified 206 mid-file, CORS *). Native Range support
   // → passthrough as-is, NO range-proxy hop needed.
   'cdn.dramalinkbd.tv',
+  // Task 150: multishows — acek-cdn.com signed Earnvids HLS masters
+  // (morencius.com player family). Validated 200 #EXTM3U from this egress
+  // with the card's Referer; ship DIRECT + requestHeaders so the player
+  // fetches the whole HLS tree with its own proxyHeaders (same measured
+  // contract as cdn.4animo.xyz above).
+  'acek-cdn.com',
 ];
 
 // Google Drive hosts that DON'T support HTTP Range requests.
@@ -95,6 +101,9 @@ const DIRECT_CDN_SUFFIXES = [
   '.r2.dev',
   '.r2.cloudflarestorage.com',
   '.hakunaymatata.com',
+  // Task 150: multishows — Earnvids serves per-item subdomains
+  // (e.g. yjrny6vwd3y1oxuh.acek-cdn.com) → suffix match required.
+  '.acek-cdn.com',
 ];
 
 function isDirectCdnHost(hostname) {

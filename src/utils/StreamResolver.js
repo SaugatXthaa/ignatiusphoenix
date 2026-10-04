@@ -601,6 +601,12 @@ const WAVE1_SOURCE_ORDER = [
   // more cold): wave-0 slot required for in-budget landing; wave-1 start
   // measured zero in every merged round on prod (debug/source isolated 19
   // cards @2s vs merged 0 — pure scheduling starvation).
+  // Task 150: multishows — wsidchk challenge + Livewire search + item page +
+  // embed-helper chains measure 10-17s isolated; wave-2 merged run never
+  // landed it inside the 40s budget (identical starvation signature to
+  // anisnatch above). Same evidence standard: /debug/source delivered a
+  // validated 1080p multi-audio card @10s isolated vs merged 0.
+  'multishows',
 ];
 const WAVE2_SOURCE_IDS = new Set([
   // measured 8-16s solo — partial cold landing, rest cached in background

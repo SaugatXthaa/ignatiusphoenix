@@ -67,6 +67,7 @@ const SOURCE_TAGS = {
   'anikototv':      ['Anime', 'HLS', 'Series'],
   'anikage':        ['Anime', 'HLS', 'Dub', 'Series', 'Subtitles'],
   'animo':          ['Anime', 'HLS', 'Dub', 'Series', 'Subtitles'],
+  'multishows':     ['HLS', 'Multi-Server', 'Subtitles', 'Multi-Audio'],
   'anibd':          ['Anime', 'HLS', 'Series'],
   'animeflix':      ['Anime', 'HLS', 'Dub', 'Series'],
   '2dhive':         ['Anime', 'HLS', 'Movies Only'],

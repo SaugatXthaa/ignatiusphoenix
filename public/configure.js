@@ -2566,7 +2566,11 @@ function App() {
               ),
               h("section", { className: "section" },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Zap, { size: 14 }), "Seekability")),
-                h("label", { className: "option-row" },
+                // div, not <label>: a wrapping label would forward clicks on the
+                // option name / (?) icon to the switch (implicit label-control
+                // association) — the toggle must respond ONLY to taps on the
+                // switch itself (Task 150 user fix).
+                h("div", { className: "option-row" },
                   h("span", { className: "option-label" }, "Filter non-seekable files", h("span", { className: "help-icon", "data-tooltip": "Hides streams that open a web page instead of playing inline — a player cannot seek inside those." }, "?")),
                   h("button", { type: "button", role: "switch", "aria-checked": disableDirect, className: `switch${disableDirect ? " is-on" : ""}`, onClick: () => setDisableDirect((v) => !v) }),
                 ),
@@ -2909,7 +2913,8 @@ function App() {
               h("section", { className: "section" },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(SlidersHorizontal, { size: 14 }), "Preferences")),
                 h("div", { className: "options-block" },
-                  h("label", { className: "option-row" },
+                  // div, not <label> — switch must toggle only on direct taps (Task 150)
+                  h("div", { className: "option-row" },
                     h("span", { className: "option-label" }, "Hide subtitles", h("span", { className: "help-icon", "data-tooltip": "Strips subtitle tracks from every stream and serves an empty list for subtitle requests. On = hidden everywhere, Off = subtitles back — both apply to the installed addon on its next load, no reinstall." }, "?")),
                     h("button", { type: "button", role: "switch", "aria-checked": subtitlesDisabled, className: `switch${subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
                   ),
