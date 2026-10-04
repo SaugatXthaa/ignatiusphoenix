@@ -237,58 +237,87 @@ function invalidateSession() { _session = { cookie: '', at: 0 }; }
 // we don't pay the connect-timeout penalty on every request, and direct
 // stays preferred (cookie-solver path) in case the block is lifted.
 const RELAY_BASE = 'https://api.allorigins.win/raw?url=';
-const RELAY_TIMEOUT_MS = 15000;
+const RELAY_JSON_BASE = 'https://api.allorigins.win/get?url=';
+const RELAY_TIMEOUT_MS = 12000;
+const RELAY_ATTEMPTS = 4;
 const DIRECT_CONNECT_TIMEOUT_MS = 3500; // TCP-block class dies here, fast
 const DIRECT_REQUEST_TIMEOUT_MS = 6000;
 let _directBlockedUntil = 0;
+const _pageInFlight = new Map(); // page url → Promise<html> (Task 175 single-flight)
 
+// Task 175 (measured live): allorigins 522/500-storms return FAST (0.3-19s)
+// and per-URL success is probabilistic — single attempts failed 6+ times in a
+// row while the retry loop landed a 200 on attempt 2-5. So the relay path
+// RETRIES, alternating the raw endpoint with the JSON-wrapper endpoint
+// (different upstream paths — /get often answers while /raw 522s).
 async function fetchViaRelay(pathOrUrl) {
   const got = await getGot();
   if (!got) return '';
   const url = pathOrUrl.startsWith('http') ? pathOrUrl : SITE + pathOrUrl;
-  try {
-    const res = await got(RELAY_BASE + encodeURIComponent(url), {
-      headers: { 'user-agent': UA, accept: 'text/html,*/*' },
-      throwHttpErrors: false,
-      followRedirect: true,
-      timeout: { request: RELAY_TIMEOUT_MS },
-    });
-    const body = typeof res.body === 'string' ? res.body : '';
-    if (res.statusCode === 200 && body.length > 500) return body;
-    return '';
-  } catch {
-    return '';
+  for (let attempt = 0; attempt < RELAY_ATTEMPTS; attempt++) {
+    const isRaw = attempt % 2 === 0;
+    const target = (isRaw ? RELAY_BASE : RELAY_JSON_BASE) + encodeURIComponent(url);
+    try {
+      const res = await got(target, {
+        headers: { 'user-agent': UA, accept: 'text/html,*/*' },
+        throwHttpErrors: false,
+        followRedirect: true,
+        timeout: { request: RELAY_TIMEOUT_MS },
+      });
+      if (res.statusCode === 200) {
+        if (isRaw) {
+          const body = typeof res.body === 'string' ? res.body : '';
+          if (body.length > 500) return body;
+        } else {
+          try {
+            const j = JSON.parse(typeof res.body === 'string' ? res.body : '{}');
+            const contents = j && typeof j.contents === 'string' ? j.contents : '';
+            if (contents.length > 500) return contents;
+          } catch { /* next attempt */ }
+        }
+      }
+    } catch { /* next attempt */ }
+    if (attempt < RELAY_ATTEMPTS - 1) await sleep(700 + attempt * 600);
   }
+  return '';
 }
 
 // GET a multishows.top page: direct (challenge session) → relay fallback.
 // One automatic re-solve when the WAF re-challenges a direct response.
+// Task 175: single-flight per URL — the parallel azona fallback resolves the
+// same paths in the same tick; one direct/relay fetch serves both callers.
 async function fetchSitePage(pathOrUrl, { referer } = {}) {
   const got = await getGot();
   if (!got) return '';
   const url = pathOrUrl.startsWith('http') ? pathOrUrl : SITE + pathOrUrl;
-  const directDead = Date.now() < _directBlockedUntil;
-  if (!directDead) {
-    try {
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const cookie = await ensureSession();
-        const res = await got(url, {
-          headers: { ...BASE_HEADERS, ...(cookie && { cookie }), ...(referer && { referer }) },
-          throwHttpErrors: false,
-          followRedirect: true,
-          timeout: { connect: DIRECT_CONNECT_TIMEOUT_MS, request: DIRECT_REQUEST_TIMEOUT_MS },
-        });
-        const body = typeof res.body === 'string' ? res.body : '';
-        if (res.statusCode === 200 && !isChallengePage(body)) return body;
-        if (res.statusCode === 404 || res.statusCode >= 500) return body;
-        invalidateSession();
+  const inflight = _pageInFlight.get(url);
+  if (inflight) return inflight;
+  const p = (async () => {
+    const directDead = Date.now() < _directBlockedUntil;
+    if (!directDead) {
+      try {
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const cookie = await ensureSession();
+          const res = await got(url, {
+            headers: { ...BASE_HEADERS, ...(cookie && { cookie }), ...(referer && { referer }) },
+            throwHttpErrors: false,
+            followRedirect: true,
+            timeout: { connect: DIRECT_CONNECT_TIMEOUT_MS, request: DIRECT_REQUEST_TIMEOUT_MS },
+          });
+          const body = typeof res.body === 'string' ? res.body : '';
+          if (res.statusCode === 200 && !isChallengePage(body)) return body;
+          if (res.statusCode === 404 || res.statusCode >= 500) return body;
+          invalidateSession();
+        }
+      } catch {
+        // network-level failure (TCP block class) → mark + fall through to relay
       }
-    } catch {
-      // network-level failure (TCP block class) → mark + fall through to relay
+      _directBlockedUntil = Date.now() + 10 * 60 * 1000;
     }
-    _directBlockedUntil = Date.now() + 10 * 60 * 1000;
-  }
-  return fetchViaRelay(pathOrUrl);
+    return fetchViaRelay(pathOrUrl);
+  })();
+  _pageInFlight.set(url, p);
+  try { return await p; } finally { _pageInFlight.delete(url); }
 }
 
 // ── text helpers ─────────────────────────────────────────────────────────────
@@ -669,4 +698,8 @@ async function getStreams(payload, type, season, episode) {
   }
 }
 
-module.exports = { getStreams, decryptHexPayload, parseSearchCards, parseWatchEmbeds, scoreCandidate, buildChallengeQuery };
+module.exports = { getStreams, decryptHexPayload, parseSearchCards, parseWatchEmbeds, scoreCandidate, buildChallengeQuery,
+  // Task 175: shared page machinery for the azona fallback (single source of
+  // truth for the direct→relay ladder + caches — the fallback must not
+  // duplicate transports it cannot run from Render's TCP-blocked egress).
+  findTitle, getDetailEmbeds, fetchSitePage };

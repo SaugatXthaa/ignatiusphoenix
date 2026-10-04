@@ -1710,7 +1710,11 @@ function App() {
   }
   function scenarioSwitch(section, key, label, hint, disabled) {
     const on = Boolean(fieldGetter(section, key));
-    return h("label", { key, className: "scenario-field", style: disabled ? { opacity: 0.45 } : undefined },
+    // div, not <label>: a wrapping label would forward clicks on the field
+    // name/hint to the switch (implicit label-control association) — the
+    // toggle must respond ONLY to taps on the switch itself (Task 175, same
+    // tap-target contract as the Filtering section's switches).
+    return h("div", { key, className: "scenario-field", style: disabled ? { opacity: 0.45 } : undefined },
       h("span", { className: "scenario-field-label" }, label),
       h("button", { type: "button", className: `toggle-switch${on ? " is-on" : ""}`, role: "switch", "aria-checked": on, "aria-label": label, disabled, onClick: () => !disabled && fieldSetter(section, key)(!on) }),
       hint ? h("span", { className: "scenario-field-hint" }, hint) : null,

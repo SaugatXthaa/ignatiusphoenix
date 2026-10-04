@@ -93,6 +93,24 @@ export const sizeCompare = (a, b) => {
   return qualityPriorityOf(b) - qualityPriorityOf(a);
 };
 
+// Task 175: the "Filter non-seekable files" (disable_direct) predicate.
+// A card is dropped when the toggle is on and EITHER
+//   (a) it is an external player-page card (opens a web page, never plays
+//       inline — the historic isExternal class), OR
+//   (b) its seekGate verdict says the upstream answers 200-full-body — the
+//       player cannot Range-seek inside those (google drive finals behind
+//       /range-proxy: measured 200 + full body, Task 96). Cards with a
+//       'seekable' verdict stay: the build loop rewrites them to direct 206
+//       targets. No verdict → KEEP (fail-open; never drop what cannot be
+//       verified — same contract as the height/size filters).
+// Module-scope for the task175_unit contract guard — never inline new copies.
+export const disableDirectDrops = (disableDirect, urlResult) => {
+  if (!disableDirect) return false;
+  if (urlResult?.isExternal) return true;
+  if (!urlResult?.url) return false;
+  return seekGate.verdictSync(urlResult.url.href) === 'linear';
+};
+
 // Extract a release name from a stream's meta + URL for OpenSubtitles
 // release-name matching. Returns "" if no recognizable release name found.
 //
@@ -1531,9 +1549,11 @@ export class StreamResolver {
         if (ac.maxBytes != null && b > 0 && b > ac.maxBytes) return false;
         // hide non-seekable: external player-page cards (zxcstream class) —
         // they open a web page, not an inline stream, so a player cannot
-        // seek inside them. Everything else this addon ships is either a
-        // direct URL, a Range-capable /range-proxy wrap, or HLS.
-        if (ac.disableDirect && r.isExternal) return false;
+        // seek inside them — PLUS probed-linear cards (Task 175: upstream
+        // answered 200-full-body to the 1KB Range probe, the google drive
+        // finals class). Fail-open: no verdict → kept. The predicate is
+        // module-scope disableDirectDrops (task175_unit guard).
+        if (disableDirectDrops(ac.disableDirect, r)) return false;
         // per-source resolution caps
         if (ac.qualityCaps) {
           const sid = r.meta?.sourceId || '';

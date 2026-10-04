@@ -82,25 +82,27 @@ export class MultiShows extends Source {
       timeoutMs: 25000,
     });
 
-    const streams = await Promise.race([
+    // Task 175: run the provider (UpnShare/StreamP2P AES chain) and the
+    // azona/earnvids fallback CONCURRENTLY. They share the page machinery
+    // (src/nuvio/multishows.cjs findTitle/getDetailEmbeds/fetchSitePage —
+    // single-flight per URL + page caches), so the parallel pass costs no
+    // extra site fetches; and a file-dead provider pass can no longer starve
+    // the fallback: the old sequential flow started the fallback only after
+    // the 26s provider race — beyond the 35s source budget on Render, where
+    // the site's host is TCP-blocked and every page goes through the relay.
+    const provRun = Promise.race([
       withRetryOnEmpty(run, { maxTotalMs: 24000, tag: 'multishows' }),
       new Promise((r) => setTimeout(() => r([]), 26000)),
-    ]);
+    ]).catch(() => []);
+    const fbRun = Promise.race([
+      multiShowsFallbackCards(ctx, this.fetcher, tmdbId, name, year, Boolean(tmdbId.season)),
+      new Promise((r) => setTimeout(() => r([]), 30000)),
+    ]).catch(() => []);
+    const [provR, fbR] = await Promise.allSettled([provRun, fbRun]);
+    const streams = (provR.status === 'fulfilled' && Array.isArray(provR.value)) ? provR.value : [];
+    const fbCards = (fbR.status === 'fulfilled' && Array.isArray(fbR.value)) ? fbR.value : [];
 
-    if (!Array.isArray(streams) || streams.length === 0) {
-      // Task 150 integration: the Task 173 AES chain covers gdmirrorbot-family
-      // hosts; the site's current "Multi Server • MultiShows" rows mostly
-      // route through short.azonahub.biz → cloud.azonahub.biz → TOXcloud →
-      // Earnvids (measured: doing-life provider 0 streams, fallback 1
-      // validated 1080p multi-audio card). Run the measured azona/earnvids
-      // fallback before honestly reporting zero.
-      try {
-        const fb = await multiShowsFallbackCards(ctx, this.fetcher, tmdbId, name, year, Boolean(tmdbId.season));
-        if (fb.length) {
-          console.log(`[multishows] ${type} ${title} → ${fb.length} card(s) (azona/earnvids fallback)`);
-          return fb;
-        }
-      } catch { /* fallback must never mask the honest zero */ }
+    if (streams.length === 0 && fbCards.length === 0) {
       console.log(`[multishows] ${type} ${title} → 0 card(s)`);
       return [];
     }
@@ -148,7 +150,19 @@ export class MultiShows extends Source {
       }));
     }
 
-    console.log(`[multishows] ${type} ${title} → ${results.length} card(s)`);
+    // Fallback cards are already Shape-A (built by buildFallbackCard) — merge
+    // after the provider's enrichment, deduped by final URL (the provider's
+    // upns/p2p masters and the fallback's earnvids/azonahub masters never
+    // collide by host, but a retried pass can produce the same URL twice).
+    for (const card of fbCards) {
+      try {
+        const key = card.url.href;
+        if (results.some(r => r.url && r.url.href === key)) continue;
+        results.push(card);
+      } catch { /* defensive — a malformed fallback card never breaks the pass */ }
+    }
+
+    console.log(`[multishows] ${type} ${title} → ${results.length} card(s)${fbCards.length ? ` (${fbCards.length} azona/earnvids)` : ''}`);
     return results;
   }
 }
