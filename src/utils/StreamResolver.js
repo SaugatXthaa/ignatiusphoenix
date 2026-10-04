@@ -1050,36 +1050,39 @@ export class StreamResolver {
 
     const handleSource = async (source) => {
       // Concurrency gate: wait if too many sources are already running.
-      // Task 177 REGRESSION FIX (post-budget burst): the cap used to be
-      // checked exactly ONCE at entry, and every source enters at t=0 while
-      // budgetExpired is still false — so the background cap (4) never bound.
-      // Worse, waiters released by completions parked in playbackGate.quiet()
-      // WITHOUT holding a slot, and when playback went quiet every parked
-      // waiter woke within one poll tick and activeCount++'d TOGETHER — a
-      // burst start of the whole queued tail exactly when playback needs the
-      // CPU (the Task-54 class this cap exists to prevent). The cap is now
-      // re-checked after EVERY wait: a released waiter that finds the slot
-      // taken re-queues itself (FIFO, woken by the next completion) —
-      // burst-proof, deadlock-free (completions always wake exactly one
-      // waiter, and every loop iteration awaits).
+      // Task 177 REGRESSION FIX (post-budget burst) — and a lesson about the
+      // first attempt of this fix: the cap must be re-checked after waits, but
+      // NEVER in a loop that also re-waits on playbackGate.quiet(): quiet()
+      // resolves IMMEDIATELY when playback is already settled (first poll
+      // check, no sleep), so `loop { quiet(); continue; }` with a free slot
+      // and quiet playback spun an infinite microtask ping-pong that starved
+      // the event loop and wedged the whole instance (prod outage, measured:
+      // /health >15s timeouts until rollback of the pattern).
+      //
+      // Correct shape (this code): a proper semaphore. The ONLY wake source is
+      // a real completion (macrotask → no spin possible), and the bounded
+      // playback-quiet wait happens ONCE while HOLDING the reserved slot, so
+      // the cap bounds wake→run transitions and the Task 54 burst is
+      // structurally impossible:
+      //   1. acquireSlot(): re-checks effectiveCap() after every wake; when
+      //      the slot is free it is RESERVED (activeCount++) before returning.
+      //   2. post-budget sources then wait out active playback (bounded by
+      //      BACKGROUND_PLAYBACK_MAX_WAIT_MS) while holding that reservation —
+      //      the Task 54 ordering (slot → yield CPU to playback → first
+      //      fetch) is preserved, and extra woken waiters cannot slip past
+      //      the cap because every slot is reserved exactly once.
       const queueStart = Date.now();
       for (;;) {
-        if (activeCount >= effectiveCap()) {
-          await new Promise(resolve => waitQueue.push(resolve));
-          continue; // re-check after wake
-        }
-        // Task 54: post-budget starts additionally wait out active playback
-        // (bounded). Holding this AFTER the slot wait keeps queue order stable:
-        // the released slot is taken by this source, which then yields the CPU
-        // to playback before firing its first upstream fetch.
-        if (budgetExpired) {
-          await playbackGate.quiet(BACKGROUND_PLAYBACK_MAX_WAIT_MS);
-          continue; // re-check the cap after the quiet wait (burst guard)
-        }
-        break;
+        if (activeCount < effectiveCap()) { activeCount++; break; }
+        await new Promise(resolve => waitQueue.push(resolve));
+        // re-check after the wake (the wake is a real completion's release)
+      }
+      if (budgetExpired) {
+        // Task 54: post-budget starts yield the CPU to active playback before
+        // their first upstream fetch. Bounded; holding the reservation.
+        await playbackGate.quiet(BACKGROUND_PLAYBACK_MAX_WAIT_MS);
       }
       const queueTime = Date.now() - queueStart;
-      activeCount++;
 
       const start = Date.now();
       let status = 'ok';
