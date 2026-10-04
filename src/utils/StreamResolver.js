@@ -898,6 +898,29 @@ export class StreamResolver {
     // (subtitles_disabled=on). Skip the upstream fetch AND the per-card merge;
     // a pre-resolved promise keeps the wait machinery below intact.
     const universalSubsWanted = !ctx.addonConfig?.subtitlesDisabled;
+    // Task 178: the OpenSubtitles phase below only ran on the FULL path
+    // (allSettled && settled-early) — cold/partial responses (the 40s budget
+    // expires with 69 sources in flight; the normal first-open case) shipped
+    // with ONLY the unified set, and when that set was a poverty set the user
+    // saw 2-6 subtitle languages. Fix: fire the IMDB-only OpenSubtitles fetch
+    // HERE, in parallel with the source resolves (same pattern as the unified
+    // fetch — zero added latency; SubtitleFetcher's 6h cache dedupes with the
+    // full path's later imdbOnlyGroup lookup, which hits the same cache key).
+    // At card-build time streams without release-matched tracks get this base
+    // set as their primary. Best-effort: unsettled at ship time → skipped.
+    const osBaseState = { settled: false, value: [] };
+    const osBaseP = universalSubsWanted
+      ? SubtitleFetcher.fetchByTmdbId(
+          this.fetcher, ctx,
+          id,
+          type,
+          typeof id === 'object' ? id.season : undefined,
+          typeof id === 'object' ? id.episode : undefined,
+        )
+      : Promise.resolve([]);
+    osBaseP
+      .then(v => { osBaseState.settled = true; osBaseState.value = Array.isArray(v) ? v : []; })
+      .catch(() => { osBaseState.settled = true; osBaseState.value = [] });
     const unifiedSubsP = universalSubsWanted ? fetchUnifiedSubs({
       tmdbId: subsTmdbId,
       imdbId: subsImdbId,
@@ -1467,9 +1490,11 @@ export class StreamResolver {
         if (imdbOnlyGroup.length > 0) {
           fetchTasks.push(
             Promise.race([
+              // Task 178: pass the id OBJECT (tt string ids handled inside
+              // fetchByTmdbId — the old id.id string hit parseInt('tt…')=NaN)
               SubtitleFetcher.fetchByTmdbId(
                 this.fetcher, ctx,
-                typeof id === 'object' ? id.id : id,
+                id,
                 type,
                 typeof id === 'object' ? id.season : undefined,
                 typeof id === 'object' ? id.episode : undefined,
@@ -1485,7 +1510,7 @@ export class StreamResolver {
             Promise.race([
               SubtitleFetcher.fetchByTmdbId(
                 this.fetcher, ctx,
-                typeof id === 'object' ? id.id : id,
+                id, // Task 178: object form — tt ids resolved inside fetchByTmdbId
                 type,
                 typeof id === 'object' ? id.season : undefined,
                 typeof id === 'object' ? id.episode : undefined,
@@ -1904,7 +1929,19 @@ export class StreamResolver {
         // merge skipped).
         ...(() => {
           if (ctx.addonConfig?.subtitlesDisabled) return {};
-          const merged = mergeSubtitleTracks(urlResult.meta?.subtitles, universalSubs);
+          // Task 178: primary = release-matched OpenSubtitles tracks (full path
+          // attach) when present, else the early IMDB-only base set (partial
+          // path gets real subs too); universal granite+natsuki+subtitlecat
+          // fills the rest. Deduped by language, capped at 48.
+          // NB: an EMPTY meta.subtitles array is TRUTHY in JS — sources that
+          // attach `subtitles: []` (Stellar's "+ 0 subtitle(s)", multishows,
+          // …) must fall through to the osBase/universal providers, measured
+          // 108 of 261 cards shipped zero tracks through exactly this hole.
+          const ownSubs = urlResult.meta?.subtitles;
+          const primarySubs = (Array.isArray(ownSubs) && ownSubs.length > 0)
+            ? ownSubs
+            : (osBaseState.settled ? osBaseState.value : null);
+          const merged = mergeSubtitleTracks(primarySubs, universalSubs);
           return merged.length > 0 ? { subtitles: merged } : {};
         })(),
       };

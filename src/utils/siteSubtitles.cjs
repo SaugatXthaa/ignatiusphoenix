@@ -71,6 +71,19 @@ const MAX_GRANITE_SUBS = 32;
 
 const CACHE_TTL = 6 * 60 * 60 * 1000;   // 6h — subtitle sets are stable
 const NEG_CACHE_TTL = 5 * 60 * 1000;    // 5min — don't hammer a flaky upstream
+// Task 178: POVERTY-SET FREEZE ROOT CAUSE (user report: "only 2 or 3 max
+// subtitles for movies/series and animes"). The unified fetch is single-shot
+// per provider per title; when granite+subtitlecat flap in the same ~12s
+// computation window (measured live: both healthy from sandbox, both empty
+// from the resolver instance minutes apart) the surviving 2-6 natsuki tracks
+// were cached for the FULL 6h — every card on every request then showed a
+// handful of languages for hours. Fixes: (a) each provider gets ONE retry on
+// an empty result — a single flapped window no longer defines the set;
+// (b) tiered TTL — rich sets (≥8 tracks) still cache 6h, POVERTY sets (1-7)
+// only 10min so the next request re-computes, empty stays at the 5min neg TTL.
+const POOR_CACHE_TTL = 10 * 60 * 1000;  // 10min — poverty sets re-fetch soon
+const RICH_TRACK_COUNT = 8;             // ≥ this many tracks = rich set
+const RETRY_ON_EMPTY_DELAY_MS = 1200;   // gap between provider attempts
 
 // Task 143: route universal-subtitle track files through the addon's own
 // /subfix sanitizer — the upstream files carry AD-SPAM cue blocks (measured:
@@ -561,6 +574,18 @@ async function guardSubtitleTracks(tracks, { fetcher, ctx, tmdbId, tv, season, e
   return out;
 }
 
+// Task 178: run a provider fetch; on an EMPTY result give it one more attempt
+// after a short gap (transient-window class: measured granite 16 tracks vs 0
+// on the same instance minutes apart). Never retries on non-empty results —
+// the 6h cache stays the single upstream cost in the healthy path.
+async function withRetryOnEmpty(fn) {
+  const first = await fn();
+  if (Array.isArray(first) && first.length > 0) return first;
+  await new Promise(r => setTimeout(r, RETRY_ON_EMPTY_DELAY_MS));
+  const second = await fn();
+  return Array.isArray(second) && second.length > 0 ? second : (first || []);
+}
+
 // ─── Public API ──────────────────────────────────────────────────────────────
 
 /**
@@ -587,7 +612,11 @@ async function fetchUnifiedSubs({ tmdbId, imdbId, type, season, episode, hostUrl
 
   const cached = subsCache.get(key);
   if (cached) {
-    const ttl = (Array.isArray(cached.value) && cached.value.length > 0) ? CACHE_TTL : NEG_CACHE_TTL;
+    // Task 178 tiered TTL: the TTL is a property of the SET QUALITY, decided
+    // at read time from the cached value itself (a frozen poverty set expires
+    // in 10min instead of poisoning the title for 6h; rich sets keep 6h).
+    const len = Array.isArray(cached.value) ? cached.value.length : 0;
+    const ttl = len >= RICH_TRACK_COUNT ? CACHE_TTL : (len > 0 ? POOR_CACHE_TTL : NEG_CACHE_TTL);
     if (Date.now() - cached.ts < ttl) return cached.value;
     subsCache.delete(key);
   }
@@ -607,11 +636,13 @@ async function fetchUnifiedSubs({ tmdbId, imdbId, type, season, episode, hostUrl
       if (n) { subcatTitle = n; subcatYear = y; }
     } catch { /* no TMDB mapping — subtitlecat skipped, granite+natsuki still run */ }
 
+    // Task 178: each provider wrapped in withRetryOnEmpty — a flapped window
+    // gets one immediate second chance before the (tiered-TTL) cache freezes.
     const [granite, natsuki, subtitlecat] = await Promise.all([
-      fetchGraniteSubs(tmdbId, tv ? 'tv' : 'movie', s, e, fetcher, ctx, hostUrl),
-      fetchNatsukiSubs(tmdbId, imdbId, tv ? 'tv' : 'movie', s, e, hostUrl, fetcher, ctx),
+      withRetryOnEmpty(() => fetchGraniteSubs(tmdbId, tv ? 'tv' : 'movie', s, e, fetcher, ctx, hostUrl)),
+      withRetryOnEmpty(() => fetchNatsukiSubs(tmdbId, imdbId, tv ? 'tv' : 'movie', s, e, hostUrl, fetcher, ctx)),
       subcatTitle
-        ? fetchSubtitleCatSubs({ title: subcatTitle, year: subcatYear, tv, season: s, episode: e, fetcher, ctx, hostUrl })
+        ? withRetryOnEmpty(() => fetchSubtitleCatSubs({ title: subcatTitle, year: subcatYear, tv, season: s, episode: e, fetcher, ctx, hostUrl }))
         : Promise.resolve([]),
     ]);
     const merged = mergeSubs(granite, natsuki, subtitlecat);

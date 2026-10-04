@@ -132,7 +132,16 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 
 async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
   const cached = cleanCache.get(url);
-  if (cached && Date.now() - cached.ts < CLEAN_CACHE_TTL) return cached;
+  // Task 178 CRITICAL: the cache hit used to return the raw { ts, ct, body }
+  // entry — NO status field — so the /subfix route called res.status(undefined)
+  // and Node threw "Invalid status code: undefined" → 502 "subfix failed".
+  // MEASURED: /subfix only ever worked ONCE per track per 6h (the first,
+  // cache-miss fetch); every player re-open, retry, guard re-validation and
+  // second user got 502. This was the dominant production cause of dead/missing
+  // subtitle tracks ("only 2-3 subtitles"). Shape it like a fresh 200.
+  if (cached && Date.now() - cached.ts < CLEAN_CACHE_TTL) {
+    return { status: 200, ct: cached.ct, body: cached.body };
+  }
 
   const running = cleanInflight.get(url);
   if (running) return running;
@@ -149,17 +158,36 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
         if (r.status >= 200 && r.status < 300 && r.data) body = r.data;
       } catch { /* fall through */ }
     }
+    // Task 178: got-scraping step — the Chrome-TLS transport /proxy uses.
+    // MEASURED 502 root cause on prod: the guard's track validation bursts
+    // ~32 /subfix fetches per title; Cloudflare answers the datacenter IP
+    // with challenges, the repeated evidence poisons cfProtectedDomains for
+    // 60min (Task 166 cache), the Fetcher then fast-fails BlockedError AND
+    // bare undici fetch is challenged too → /subfix 502s → every guarded
+    // granite/subtitlecat track dropped → user sees 2-3 subtitles. The same
+    // host through /proxy (got-scraping) measured 200 in the very same
+    // window — so that transport belongs in this ladder.
+    if (body == null) {
+      try {
+        const { gotScraping } = await import('got-scraping');
+        const resp = await gotScraping.get(url, {
+          headers,
+          timeout: { request: SUBS_FETCH_TIMEOUT_MS },
+          throwHttpErrors: false,
+        });
+        if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.body) body = resp.body;
+      } catch { /* fall through to bare fetch */ }
+    }
     if (body == null) {
       try {
         const res = await fetch(url, { headers, signal: AbortSignal.timeout(SUBS_FETCH_TIMEOUT_MS) });
-        if (res.ok) {
-          body = await res.text();
-          const rawCt = (res.headers.get('content-type') || '').toLowerCase();
-          if (rawCt.includes('srt') || /\.srt(\?|$)/i.test(url)) ct = 'application/x-subrip; charset=utf-8';
-        }
-      } catch { /* both transports failed */ }
+        if (res.ok) body = await res.text();
+      } catch { /* all transports failed */ }
     }
     if (body == null) return { status: 502, ct, body: 'Upstream subtitle fetch failed' };
+
+    // content-type is URL-derived for every transport (srt vs vtt)
+    if (/\.srt(\?|$)/i.test(url)) ct = 'application/x-subrip; charset=utf-8';
 
     const { body: clean } = sanitizeSubtitle(body, url);
     const entry = { ts: Date.now(), ct, body: clean };

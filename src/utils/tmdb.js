@@ -104,7 +104,16 @@ export const getTmdbIdFromImdbId = async (fetcher, ctx, imdbId) => {
   if (!p) {
     p = (async () => {
       const response = await tmdbFetch(fetcher, ctx, `/find/${imdbId.id}`, { external_source: 'imdb_id' });
-      const id = (imdbId.season ? response.tv_results?.[0] : response.movie_results?.[0])?.id;
+      // Task 178: an IMDb id maps to exactly ONE TMDB entry, but the legacy
+      // pick was type-gated on `season` — season-less callers (the /debug/subs
+      // route, getTmdbId with a bare tt) read movie_results for a SERIES,
+      // got NotFound and wrote the shared 10-min notFoundCache entry, which
+      // then poisoned EVERY later season-ful request for that title
+      // (measured: one tt22248376 debug probe → 0 streams for Frieren for
+      // 10 minutes). tv_results is empty for movies and movie_results is
+      // empty for series, so "tv first, then movie" is correct for all three
+      // shapes (movie / series+season / bare series) with zero ambiguity.
+      const id = response.tv_results?.[0]?.id ?? response.movie_results?.[0]?.id;
       if (!id) {
         mapSetCapped(notFoundCache, nfKey, Date.now());
         throw new NotFoundError(`Could not get TMDB ID of IMDb ID "${imdbId.id}"`);

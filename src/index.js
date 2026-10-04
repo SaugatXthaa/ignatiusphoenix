@@ -55,7 +55,7 @@ const __dirname = dirname(__filename);
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.4.13';
+const VERSION = '1.4.14';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -76,6 +76,16 @@ let lastRootHitAt = null;
 const logger = console;
 
 const fetcher = new Fetcher(logger);
+
+// Task 178: protocol-aware self-URL builder. Every route used to hardcode
+// `https://${req.headers.host}` — correct on Render (TLS terminates at the
+// proxy, host = the https domain), but any plain-HTTP hop (local verification
+// and every past local subtitle test session) produced https://self URLs that
+// TLS-handshake-fail against the addon's own http port (EPROTO wrong version
+// number) — sabotaging /subfix validation, natsuki probes and guard tracks.
+// Render's proxy sends x-forwarded-proto: https, so prod behavior is
+// byte-identical; local testers pass x-forwarded-proto: http.
+const hostUrlFromReq = (req) => new URL(`${req.headers['x-forwarded-proto'] || 'https'}://${req.headers.host}`);
 const sources = createSources(fetcher);
 const extractors = createExtractors(fetcher, logger);
 const extractorRegistry = new ExtractorRegistry(logger, extractors);
@@ -220,7 +230,7 @@ app.use(segmentConfigMiddleware);
 
 // ============== MANIFEST ==============
 app.get('/manifest.json', (req, res) => {
-  const hostUrl = `https://${req.headers.host}`;
+  const hostUrl = hostUrlFromReq(req).href;
   // Task 130: STABLE MANIFEST (pengu-style auto sync). The manifest used to
   // vary per config — the description carried a live config fingerprint and
   // the subtitles resource was toggled by subtitles_disabled. Every setting
@@ -287,7 +297,7 @@ app.get('/stream/:type/:id.json', async (req, res) => {
   }
 
   const ctx = {
-    hostUrl: new URL(`https://${req.headers.host}`),
+    hostUrl: hostUrlFromReq(req),
     id: req.headers['x-request-id'] || '',
     ip: req.ip,
     config: { multi: 'on', en: 'on' },
@@ -443,7 +453,7 @@ app.get('/extract', async (req, res) => {
   }
 
   const ctx = {
-    hostUrl: new URL(`https://${req.headers.host}`),
+    hostUrl: hostUrlFromReq(req),
     id: req.headers['x-request-id'] || '',
     ip: req.ip,
     config: {},
@@ -1264,7 +1274,7 @@ app.get('/subfix', async (req, res) => {
       referer: req.query.referer || undefined,
       origin: req.query.origin || undefined,
       fetcher,
-      ctx: { hostUrl: new URL(`https://${req.headers.host}`), id: req.headers['x-request-id'] || '', ip: req.ip },
+      ctx: { hostUrl: hostUrlFromReq(req), id: req.headers['x-request-id'] || '', ip: req.ip },
     });
     res.setHeader('Content-Type', out.ct);
     // Clean subtitle bodies are stable for hours — long public cache like the
@@ -1277,7 +1287,10 @@ app.get('/subfix', async (req, res) => {
     else res.setHeader('Cache-Control', 'no-store');
     res.status(out.status).send(out.body);
   } catch (e) {
-    logger.error(`[${ADDON_NAME}] subfix error: ${e?.message || e}`);
+    // Task 178: message-only logging hid a "Invalid status code: undefined"
+    // class (Node http ServerResponse) — keep the top stack frames so the
+    // throwing line is visible in prod logs.
+    logger.error(`[${ADDON_NAME}] subfix error: ${e?.message || e} :: ${String(e?.stack || '').split('\n').slice(1, 4).join(' | ')}`);
     res.status(502).send('subfix failed');
   }
 });
@@ -2148,36 +2161,54 @@ app.get('/debug/subs', async (req, res) => {
     // digit-extract mangled tt0944947:1:1 into tmdb 944947 (diagnostics lied
     // about "no subs" for tt probes). Convert via the same module the resolver
     // uses so tt and tmdb probes return identical sets.
-    let tmdbId = 1396, season, episode;
+    // Task 178: (a) pass season/episode INTO the converter exactly like the
+    // resolver does — the old season-less call read movie_results for series;
+    // combined with the hard default 1396 below, a failed conversion silently
+    // probed BREAKING BAD's subtitle set for any other title (and its NotFound
+    // wrote the shared 10-min notFoundCache entry, zeroing real Frieren-class
+    // requests for 10 minutes). (b) conversion failure is now REPORTED, never
+    // silently substituted with an unrelated title. (c) imdbId is passed to
+    // fetchUnifiedSubs so the natsuki wrong-content guard engages for tt
+    // probes too (Task 62's own warning: unguarded debug calls can't check).
+    let tmdbId = null, season, episode, imdbIdOut = null, conversionError = null;
     if (/^tt\d+/i.test(rawId)) {
       const parts = rawId.split(':');
-      try {
-        const { getTmdbIdFromImdbId } = await import('./utils/tmdb.js');
-        const converted = await getTmdbIdFromImdbId(fetcher, { hostUrl: new URL(`https://${req.headers.host}`) }, { id: parts[0] });
-        if (converted?.id) tmdbId = converted.id;
-      } catch { /* keep default */ }
+      imdbIdOut = parts[0];
       season = parts[1] ? Number(parts[1]) : undefined;
       episode = parts[2] ? Number(parts[2]) : undefined;
+      try {
+        const { getTmdbIdFromImdbId } = await import('./utils/tmdb.js');
+        const converted = await getTmdbIdFromImdbId(fetcher, { hostUrl: hostUrlFromReq(req) }, { id: parts[0], season, episode });
+        if (converted?.id) tmdbId = converted.id;
+        else conversionError = 'converter returned no id';
+      } catch (e) {
+        conversionError = e?.message || String(e);
+      }
     } else {
       const m = rawId.match(/(\d+)(?::(\d+))?(?::(\d+))?/);
-      tmdbId = m ? Number(m[1]) : 1396;
+      tmdbId = m ? Number(m[1]) : null;
+      if (!tmdbId) conversionError = `unparseable id "${rawId}"`;
       season = m && m[2] ? Number(m[2]) : undefined;
       episode = m && m[3] ? Number(m[3]) : undefined;
     }
+    if (!tmdbId) {
+      return res.json({ id: rawId, type, season, episode, error: 'tmdb-conversion-failed', conversionError, hint: 'cannot probe granite/natsuki without the numeric TMDB id' });
+    }
     const t0 = Date.now();
     const subs = await Promise.race([
-      fetchUnifiedSubs({ tmdbId, type, season, episode, hostUrl: new URL(`https://${req.headers.host}`), fetcher, ctx: { hostUrl: new URL(`https://${req.headers.host}`) } }),
+      fetchUnifiedSubs({ tmdbId, imdbId: imdbIdOut, type, season, episode, hostUrl: hostUrlFromReq(req), fetcher, ctx: { hostUrl: hostUrlFromReq(req) } }),
       new Promise(r => setTimeout(() => r(null), 20000)),
     ]);
     const dt = Date.now() - t0;
     res.json({
-      tmdbId, type, season, episode,
+      tmdbId, imdbId: imdbIdOut, type, season, episode,
       durationMs: dt,
       timedOut: subs === null,
       count: Array.isArray(subs) ? subs.length : 0,
       byProvider: {
         granite: Array.isArray(subs) ? subs.filter(s => String(s.id).startsWith('gr-')).length : 0,
         natsuki: Array.isArray(subs) ? subs.filter(s => String(s.id).startsWith('nk-')).length : 0,
+        subtitlecat: Array.isArray(subs) ? subs.filter(s => String(s.id).startsWith('sc-')).length : 0,
       },
       sample: Array.isArray(subs) ? subs.slice(0, 6).map(s => ({ lang: s.lang, url: String(s.url).slice(0, 90) })) : [],
     });
@@ -2208,7 +2239,7 @@ app.get('/debug/stream', async (req, res) => {
   }
 
   const ctx = {
-    hostUrl: new URL(`https://${req.headers.host}`),
+    hostUrl: hostUrlFromReq(req),
     id: req.headers['x-request-id'] || '',
     ip: req.ip,
     config: { multi: 'on', en: 'on' },
@@ -2304,7 +2335,7 @@ app.get('/debug/source/:sourceId', async (req, res) => {
   }
 
   const ctx = {
-    hostUrl: new URL(`https://${req.headers.host}`),
+    hostUrl: hostUrlFromReq(req),
     id: req.headers['x-request-id'] || '',
     ip: req.ip,
     config: { multi: 'on', en: 'on' },
@@ -2462,7 +2493,7 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         type,
         season: parsedId.season,
         episode: parsedId.episode,
-        hostUrl: new URL(`https://${req.headers.host}`),
+        hostUrl: hostUrlFromReq(req),
         fetcher,
         ctx: { id: 'subs-route' },
       }),
@@ -2954,7 +2985,7 @@ app.post('/api/upload', express.raw({ type: '*/*', limit: '25mb' }), (req, res) 
   } catch (err) {
     return res.status(500).json({ ok: false, error: `write failed: ${err.message}` });
   }
-  const hostUrl = `https://${req.headers.host}`;
+  const hostUrl = hostUrlFromReq(req).href;
   res.json({ ok: true, url: `${hostUrl}/public/uploads/${name}`, bytes: buf.length, type: mime });
 });
 app.get('/upload', (req, res) => {

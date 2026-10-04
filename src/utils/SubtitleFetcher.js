@@ -558,12 +558,31 @@ export const SubtitleFetcher = {
    */
   async fetchByTmdbId(fetcher, ctx, tmdbIdOrObj, type, season, episode, releaseName) {
     if (!tmdbIdOrObj) return [];
-    const mediaType = type === 'tv' || type === 'series' ? 'tv' : 'movie';
-
-    // Normalize to TmdbId object
-    const tmdbIdObj = typeof tmdbIdOrObj === 'object'
+    // Task 178: tt ids arrive as STRING ('tt1375666') or as an ImdbId object
+    // ({ id: 'tt1375666' }). The old parseInt(String('tt1375666')) → NaN →
+    // TMDB /movie/NaN/external_ids → NotFound → [] — OpenSubtitles NEVER
+    // attached on tt-keyed requests (the common Stremio shape) and the whole
+    // OS base/attach layer silently no-op'd. Resolve tt → numeric TMDB first.
+    let tmdbIdObj = typeof tmdbIdOrObj === 'object'
       ? tmdbIdOrObj
       : { id: parseInt(String(tmdbIdOrObj), 10), season, episode };
+    {
+      const rawId = String(tmdbIdObj?.id ?? '');
+      if (/^tt\d+$/i.test(rawId)) {
+        try {
+          const { getTmdbIdFromImdbId } = await import('./tmdb.js');
+          const converted = await getTmdbIdFromImdbId(fetcher, ctx, {
+            id: rawId,
+            season: tmdbIdObj.season ?? season,
+            episode: tmdbIdObj.episode ?? episode,
+          });
+          if (converted?.id) tmdbIdObj = converted;
+          else return [];
+        } catch { return []; }
+      }
+    }
+    const mediaType = type === 'tv' || type === 'series' ? 'tv' : 'movie';
+
     const tmdbIdNum = tmdbIdObj.id;
     const s = tmdbIdObj.season || season;
     const e = tmdbIdObj.episode || episode;
@@ -634,26 +653,49 @@ export const SubtitleFetcher = {
       }
 
       // If release-name matching returned nothing (or no release name was
-      // provided), fall back to per-language IMDB-only queries.
+      // provided), fall back to IMDB-only matching.
+      //
+      // Task 178: ONE combined all-languages query instead of the old
+      // per-language storm. The old path fired len(ALL_LANGUAGES)=33
+      // SearchSubtitles calls throttled to 4-concurrent → 15-40s — it could
+      // not settle inside the resolve window, so the Task 178 early OS base
+      // attach (StreamResolver osBaseState) shipped nothing on cold/partial
+      // responses and cards carried zero OpenSubtitles tracks. One query with
+      // the full comma-separated language list returns the same candidate
+      // pool (parseSubtitles groups by language anyway) in a single round
+      // trip; the per-language storm remains as the failure fallback.
       if (validItems.length === 0) {
-        const langList = ALL_LANGUAGES.split(',');
-        const results = await Promise.all(langList.map(async (lang3) => {
-          try {
-            const r = await xmlRpcCall('SearchSubtitles', [
-              token,
-              [{ imdbid: imdbNum, sublanguageid: lang3 }],
-              { limit: 5 },
-            ]);
-            const data = r?.data;
-            if (Array.isArray(data) && data.length > 0) {
-              return data; // return ALL items (not just data[0]) so we can score them
-            }
-          } catch { /* best-effort */ }
-          return [];
-        }));
-        validItems = results.flat();
+        try {
+          const r = await xmlRpcCall('SearchSubtitles', [
+            token,
+            [{ imdbid: imdbNum, sublanguageid: ALL_LANGUAGES }],
+            { limit: 200 },
+          ]);
+          const data = r?.data;
+          if (Array.isArray(data)) validItems = data;
+        } catch { /* best-effort */ }
+        if (validItems.length === 0) {
+          // Fallback: per-language queries (old behavior) — only when the
+          // combined query errored/returned nothing.
+          const langList = ALL_LANGUAGES.split(',');
+          const results = await Promise.all(langList.map(async (lang3) => {
+            try {
+              const r = await xmlRpcCall('SearchSubtitles', [
+                token,
+                [{ imdbid: imdbNum, sublanguageid: lang3 }],
+                { limit: 5 },
+              ]);
+              const data = r?.data;
+              if (Array.isArray(data) && data.length > 0) {
+                return data; // return ALL items (not just data[0]) so we can score them
+              }
+            } catch { /* best-effort */ }
+            return [];
+          }));
+          validItems = results.flat();
+        }
         if (process.env.DEBUG_SUBTITLES) {
-          console.error(`[subtitles] IMDB-only fallback got ${validItems.length} items from ${langList.length} lang queries`);
+          console.error(`[subtitles] IMDB-only fallback got ${validItems.length} items`);
         }
       }
 
