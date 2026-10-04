@@ -12,7 +12,7 @@ const { createSources } = await import('/home/z/my-project/phoenix-analysis/src/
 // Minimal fetcher stand-in (sources don't fetch at boot)
 const fetcher = {};
 const sources = createSources(fetcher);
-console.log('boot sources:', sources.length, '(expect 68 — Task 148 removed vidking/animezey/raflix (70→67), Task 150 adds multishows (67→68))');
+console.log('boot sources:', sources.length, '(expect 69 — post-Task-148 roster 67 + Task 166 dexter + Task 173 multishows)');
 
 const ids = new Set(sources.map(s => s.id));
 let bad = 0;
@@ -66,7 +66,7 @@ await import('/home/z/my-project/phoenix-analysis/src/index.js');
 await new Promise(r => setTimeout(r, 3500));
 
 const src = await (await fetch('http://127.0.0.1:7155/sources.json')).json();
-console.log('/sources.json count:', src.length, '(expect 68 — Task 148 removals + Task 150 multishows)');
+console.log('/sources.json count:', src.length, '(expect 69 — post-Task-148 roster 67 + dexter + multishows)');
 const c = src.find(s => s.id === 'castle');
 const p = src.find(s => s.id === 'purstream');
 const d = src.find(s => s.id === 'dahmermovies4k');
@@ -77,7 +77,7 @@ console.log('purstream (expect undefined):', JSON.stringify(p));
 console.log('dahmer (expect undefined):', JSON.stringify(d));
 console.log('nxsha (re-added Task 112 — expect a row):', JSON.stringify(n));
 console.log('anisnatch (Task 120 — expect a row):', JSON.stringify(ani));
-if (src.length !== 68 || p || d || !n || !ani) bad++;
+if (src.length !== 69 || p || d || !n || !ani) bad++;
 const man = await (await fetch('http://127.0.0.1:7155/manifest.json')).json();
 console.log('manifest:', man.name, '| resources:', (man.resources || []).map(r => r.name).join(','));
 

@@ -30,6 +30,7 @@
 
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { multiShowsFallbackCards } from './multishowsAzona.js';
 import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
@@ -87,6 +88,19 @@ export class MultiShows extends Source {
     ]);
 
     if (!Array.isArray(streams) || streams.length === 0) {
+      // Task 150 integration: the Task 173 AES chain covers gdmirrorbot-family
+      // hosts; the site's current "Multi Server • MultiShows" rows mostly
+      // route through short.azonahub.biz → cloud.azonahub.biz → TOXcloud →
+      // Earnvids (measured: doing-life provider 0 streams, fallback 1
+      // validated 1080p multi-audio card). Run the measured azona/earnvids
+      // fallback before honestly reporting zero.
+      try {
+        const fb = await multiShowsFallbackCards(ctx, this.fetcher, tmdbId, name, year, Boolean(tmdbId.season));
+        if (fb.length) {
+          console.log(`[multishows] ${type} ${title} → ${fb.length} card(s) (azona/earnvids fallback)`);
+          return fb;
+        }
+      } catch { /* fallback must never mask the honest zero */ }
       console.log(`[multishows] ${type} ${title} → 0 card(s)`);
       return [];
     }

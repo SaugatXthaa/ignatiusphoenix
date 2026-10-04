@@ -56,12 +56,6 @@ import { AniKage } from './AniKage.js';
 //   (#EXTM3U), multi-language subtitle tracks, all routed through /proxy
 //   (cdn.4animo.xyz is Referer-gated; measured live)
 import { Animo } from './Animo.js';
-// multishows.top — multi-server movies/series/anime portal (Task 150):
-//   wsidchk challenge solver + Livewire search; per-server chains —
-//   hls-type direct <source> (pixeldrain family), filesforever→
-//   iqsmartgames→Earnvids signed multi-audio HLS, azonahub→TOXcloud→
-//   streamtape MP4; every card ship-time validated (fail-honest)
-import { MultiShows } from './MultiShows.js';
 import { AniBD } from './AniBD.js';
 import { TwoDhive } from './TwoDhive.js';
 import { AniDoor } from './AniDoor.js';
@@ -242,10 +236,6 @@ export const createSources = (fetcher) => {
     // 4animo.xyz — anime movies+series via kryzox API (Task 140): 4 servers ×
     // sub+dub, per-card-validated /p?t= HLS through /proxy (hls=1), subs
     new Animo(fetcher),
-    // multishows.top — multi-server portal (Task 150): wsidchk+Imunify360
-    // client, Livewire search, hls/embed server chains (pixeldrain direct,
-    // Earnvids multi-audio HLS, azonahub→streamtape), ship-time validation
-    new MultiShows(fetcher),
     // anibd.app — anime BD with animeapps.top API → playeng.animeapps.top HLS (SUB-only)
     new AniBD(fetcher),
     // 2dhive.com — MAL-ID-keyed anime archive via megaplay.buzz (sub/dub)

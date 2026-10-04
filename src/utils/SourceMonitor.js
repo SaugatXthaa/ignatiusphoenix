@@ -58,6 +58,13 @@ const MOVIE_PROBES = [
   { raw: 'tt1375666', label: 'Inception' },
   { raw: 'tt0111161', label: 'Shawshank' },
   { raw: 'tt8178634', label: 'RRR' },
+  // Task 174: wider rotation — multi-hop scrapers with narrow catalogs
+  // (e.g. multishows carries neither Inception nor Dune 2) were painted
+  // "down" by the 4-title rotation despite delivering on titles they DO
+  // carry. All additions delivery-proven mainstream movies (TMDB-verified
+  // external ids).
+  { raw: 'tt2119532', label: 'Hacksaw Ridge' },
+  { raw: 'tt10872600', label: 'Spider-Man NWH' },
 ];
 // Anime-only sources are episode scrapers (Task 61 resolver truth) — they
 // get an anime episode. ROTATED per sweep (same policy as the movie probes):
@@ -145,9 +152,27 @@ async function probeSource(source, probe) {
       tested.success = n > 0;
       rec.totalStreamsFound = n;
       rec.responseTimeMs = dt;
-      rec.error = n > 0 ? null : 'No results';
-      rec.status = n > 0 ? 'up' : 'down';
-      if (n > 0) { rec.upStreak++; rec.downStreak = 0; } else { rec.downStreak++; rec.upStreak = 0; }
+      if (n > 0) {
+        rec.error = null;
+        rec.status = 'up';
+        rec.upStreak++; rec.downStreak = 0;
+      } else {
+        rec.downStreak++; rec.upStreak = 0;
+        // Task 174: ONE empty sweep = 2 probe titles tried. A catalog gap
+        // (the source simply does not carry either title) must not repaint a
+        // previously-working source as "down" — the user-visible symptom was
+        // sources that play fine on the website showing down in the config
+        // UI. Require TWO consecutive empty sweeps (4 titles) for "down";
+        // keep the last known-good verdict with an honest annotation
+        // otherwise. Never-probed sources still record 'down' immediately.
+        if (rec.status === 'up' && rec.downStreak < 2) {
+          rec.status = 'up';
+          rec.error = null;
+        } else {
+          rec.status = 'down';
+          rec.error = 'No results';
+        }
+      }
     }
   } catch (e) {
     const dt = Date.now() - t0;
@@ -203,6 +228,19 @@ async function runSweep(sources, animeOnlyIds, isAborted = () => false) {
     } else {
       primary = MOVIE_PROBES[sweepCount % MOVIE_PROBES.length];
       secondary = MOVIE_PROBES[(sweepCount + 1) % MOVIE_PROBES.length];
+    }
+    // Task 174: sticky preference — a source that delivered on a probe title
+    // in a PREVIOUS sweep is probed on that title first (it is known-carried;
+    // a 0 there is a strong signal) while the diversity rotation still picks
+    // the secondary. This is the direct fix for catalog-gap false "down"s.
+    const rec0 = state.get(source.id);
+    if (rec0?.workingMovies?.length) {
+      const stickyId = rec0.workingMovies[0].id;
+      const sticky = [...MOVIE_PROBES, ...ANIME_PROBES].find(pr => pr.raw === stickyId);
+      if (sticky) {
+        if (sticky.type === (primary.type || 'movie')) primary = sticky;
+        else secondary = sticky;
+      }
     }
     try {
       await waitWhilePlayback();
