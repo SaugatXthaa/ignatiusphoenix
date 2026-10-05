@@ -164,10 +164,13 @@ export const createExtractors = (fetcher, logger) => {
     // the generic fallback; direct veevcdn MP4 via /proxy (TLS-fingerprint
     // gate, measured 206 end-to-end).
     new Veev(fetcher, logger),
-    // Wishonly — Task 181 wave 3 (full RE) → Task 184 REVIVAL: registered
-    // after the datacenter tarpit lifted (rawfetch /d/ 580ms, /e/ 249ms from
-    // prod). Claims BEFORE the generic fallback; card rides /proxy
-    // same-egress because the hls4 token is IP-bound to the extractor.
+    // Wishonly — Task 181 wave 3 (full RE) → Task 184 REVIVAL → Task 186
+    // SAME-EGRESS TOKEN GATE: the 184 re-check measured only the PAGE tier
+    // (/d/ /e/ fast from prod) — the /stream/<token> tier STILL tarpits
+    // Render's egress (Task 186: hang >60s ×3 same-egress; cross-IP fast-403
+    // unchanged). The extractor now self-gates: tokens are probed from the
+    // serving egress before any card ships (6s cap) — honest zero while the
+    // tarpit persists, automatic revival when it lifts. No manual dormancy.
     new Wishonly(fetcher, logger),
     // Coflix — Task 181 (wave 3): coflix fragment-hash embeds (Movix
     // delivery). AES-CBC envelope decrypt; upstream-dead ids ship honest

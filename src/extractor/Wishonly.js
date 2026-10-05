@@ -42,6 +42,74 @@ const WISHONLY_HOST_RE = /(^|\.)(wishonly\.site|streamhg\.[a-z]{2,3}(\.[a-z]{2,3
 const PAGE_REFERER = 'https://lecteurvideo.com/';
 const PAGE_TTL = 30 * 60 * 1000;
 
+// ---------------------------------------------------------------------------
+// Task 186 — SAME-EGRESS TOKEN GATE (auto-dormancy, replaces manual toggling).
+//
+// History: Task 181 measured the /stream/<token> tier DATACENTER-HOSTILE —
+// hls4 answers 200 to the extracting egress, fast-403 cross-IP, and TARPITS
+// Render's IP (hang >90s ×4 same-egress via /proxy) → extractor went dormant
+// ("cards would hang players"). Task 184 re-registered after the PAGE tier
+// (/d/ 580ms, /e/ 249ms from prod) answered fast — but the /stream tier was
+// never re-measured. Task 186 re-check (2026-10-06): /stream STILL tarpits
+// Render's egress (hang >60s ×3 same-egress via /proxy) while /d/ /e/ stay
+// fast and cross-IP stays fast-403. Task 184's revival was premature —
+// shipped cards hang players again.
+//
+// FIX: before shipping ANY card, probe the token from THIS egress (the same
+// egress /proxy will use — the extractor and the proxy share the instance).
+//   pass (200/206 + playlist/video bytes) → ship the card (contract holds)
+//   fail (403/404/HTML) or tarpit (timeout) → NotFoundError → honest zero.
+// This is self-maintaining: zero cards while the tarpit persists, automatic
+// revival the moment the token tier answers — no manual dormancy toggling.
+// Verdict cache keeps repeat extractions free (bounded map, Task 41 hygiene).
+// ---------------------------------------------------------------------------
+const GATE_TIMEOUT_MS = 6000;      // tarpit detection cap — keeps extraction inside the 35s source budget
+const GATE_MAX_PROBES = 2;         // at most 2 candidates per extraction (worst case 12s)
+const GATE_NEG_TTL = 10 * 60 * 1000;  // dead/tarpitted token — retry in 10min
+const GATE_POS_TTL = 30 * 60 * 1000;  // verified-playable token — trust 30min
+const GATE_MAX_MAP = 200;
+const tokenGateCache = new Map(); // finalUrl.href → { ok, ts }
+
+function gateVerdictCached(href) {
+  const v = tokenGateCache.get(href);
+  if (!v) return undefined;
+  const ttl = v.ok ? GATE_POS_TTL : GATE_NEG_TTL;
+  if (Date.now() - v.ts > ttl) {
+    tokenGateCache.delete(href);
+    return undefined;
+  }
+  return v.ok;
+}
+
+async function probeTokenSameEgress(finalUrl) {
+  const cached = gateVerdictCached(finalUrl.href);
+  if (cached !== undefined) return cached;
+  const t0 = Date.now();
+  let ok = false;
+  try {
+    const { gotScraping } = await import('got-scraping');
+    const res = await gotScraping.get(finalUrl.href, {
+      headers: { 'User-Agent': BROWSER_UA, Referer: PAGE_REFERER, Accept: '*/*', Range: 'bytes=0-1023' },
+      timeout: { request: GATE_TIMEOUT_MS },
+      throwHttpErrors: false,
+      http2: false,
+      followRedirect: false,
+    });
+    const ct = String(res.headers['content-type'] || '').toLowerCase();
+    const body = typeof res.body === 'string' ? res.body : '';
+    const isPlaylist = /#EXTM3U/.test(body);
+    // 200/206 with a real m3u8 body, or any non-HTML video content-type
+    ok = [200, 206].includes(res.statusCode) && (isPlaylist || (!/text\/html/.test(ct) && !!ct));
+  } catch (e) {
+    ok = false; // timeout (tarpit) or connect failure → dead for this egress
+    console.log(`[wishonly] token gate error: ${String(e?.message || e).slice(0, 120)}`);
+  }
+  if (tokenGateCache.size >= GATE_MAX_MAP) tokenGateCache.delete(tokenGateCache.keys().next().value);
+  tokenGateCache.set(finalUrl.href, { ok, ts: Date.now() });
+  console.log(`[wishonly] token gate ${ok ? 'PASS' : 'FAIL'} ${finalUrl.pathname.slice(0, 48)} ${Date.now() - t0}ms`);
+  return ok;
+}
+
 export class Wishonly extends Extractor {
   constructor(fetcher, logger) {
     super(fetcher, logger);
@@ -109,13 +177,19 @@ export class Wishonly extends Extractor {
     // relative — resolve against the page origin. Ship through /proxy: the
     // token path is IP-bound to the extracting egress (measured — see file
     // header), and hls=1 keeps the whole playlist tree authenticating there.
-    const pick = links.hls4 || links.hls3 || links.hls2;
-    const finalUrl = new URL(pick, url.origin);
-    const format = /\.m3u8|master\.txt/i.test(finalUrl.pathname) ? Format.hls : Format.mp4;
-    const proxyUrl = new URL('/proxy', ctx.hostUrl);
-    proxyUrl.searchParams.set('url', finalUrl.href);
-    proxyUrl.searchParams.set('referer', PAGE_REFERER);
-    if (format === Format.hls) proxyUrl.searchParams.set('hls', '1');
-    return [{ url: proxyUrl, format, meta: { ...meta } }];
+    // Task 186: EACH candidate must first pass the same-egress token gate —
+    // an unverified token tarpits the player (>60s hang from Render egress).
+    const candidates = [links.hls4, links.hls3, links.hls2].filter(Boolean).slice(0, GATE_MAX_PROBES);
+    for (const pick of candidates) {
+      const finalUrl = new URL(pick, url.origin);
+      if (!(await probeTokenSameEgress(finalUrl))) continue;
+      const format = /\.m3u8|master\.txt/i.test(finalUrl.pathname) ? Format.hls : Format.mp4;
+      const proxyUrl = new URL('/proxy', ctx.hostUrl);
+      proxyUrl.searchParams.set('url', finalUrl.href);
+      proxyUrl.searchParams.set('referer', PAGE_REFERER);
+      if (format === Format.hls) proxyUrl.searchParams.set('hls', '1');
+      return [{ url: proxyUrl, format, meta: { ...meta } }];
+    }
+    throw new NotFoundError('wishonly: token dead/tarpitted for this egress (gate)');
   }
 }

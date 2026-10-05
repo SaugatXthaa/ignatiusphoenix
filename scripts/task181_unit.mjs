@@ -100,16 +100,17 @@ await tAsync('Coflix drops honestly on upstream-dead hash', async () => {
   );
 });
 
-// 5. format contract: wishonly hls4 → hls (dormant-by-design but code stays correct)
-t('wishonly link priority is hls4 before hls3 before hls2', () => {
+// 5. format contract: wishonly hls4 → hls (Task 186: gated candidate chain)
+t('wishonly link priority is hls4 before hls3 before hls2 (gated candidates)', () => {
   const src = readFileSync(new URL('../src/extractor/Wishonly.js', import.meta.url), 'utf8');
-  assert.ok(/links\.hls4 \|\| links\.hls3 \|\| links\.hls2/.test(src), 'priority chain missing');
+  assert.ok(/\[links\.hls4, links\.hls3, links\.hls2\]/.test(src), 'priority candidate chain missing');
+  assert.ok(/probeTokenSameEgress/.test(src), 'same-egress token gate missing (Task 186)');
   assert.ok(/Format\.hls/.test(src));
 });
-t('Wishonly is dormant-by-design (not registered, rationale documented)', () => {
+t('Wishonly is registered with the same-egress token gate (Task 184 revival + Task 186 gate)', () => {
   const src = readFileSync(new URL('../src/extractor/index.js', import.meta.url), 'utf8');
-  assert.ok(!/new Wishonly\(/.test(src), 'Wishonly must not be registered (datacenter-tarpit class)');
-  assert.ok(/DATACENTER-HOSTILE at the stream tier/.test(src), 'dormancy rationale missing');
+  assert.ok(/new Wishonly\(/.test(src), 'Wishonly must stay registered (Task 184 revival)');
+  assert.ok(/SAME-EGRESS TOKEN GATE/.test(src), 'gate rationale missing');
   assert.ok(/Wishonly\.js/.test(src), 'file-kept pointer missing');
 });
 
