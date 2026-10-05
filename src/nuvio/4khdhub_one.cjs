@@ -112,10 +112,25 @@ async function getTMDBInfo(tmdbId, mediaType, fetcher, ctx) {
 }
 
 function normalize(s) {
+  // Task 184: non-alphanumerics must become SEPARATORS, not vanish — the old
+  // delete-replace collapsed "Spider-Man: Brand New Day" to "spiderman brand
+  // new day" while site slugs expand hyphens to spaces ("spider man brand new
+  // day"), so word-matching scored 3/4 = 45 < 60 and EVERY hyphenated TMDB
+  // title (Spider-Man, Ant-Man, …) zeroed on 4khdhub/fourkhdhubone.
+  // Space-replace matches the hdhub4u/hdhub4u_v2/bollyflix normalize shape.
   return String(s || '').toLowerCase()
     .replace(/&#0*38;/g, '&').replace(/&amp;/g, '&')
-    .replace(/[^a-z0-9\s]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ').trim();
+}
+
+// Task 184: join-form comparator — site slugs sometimes DROP the separator
+// entirely ("spiderman") where TMDB uses a hyphen ("spider man" after
+// normalize). Squash equality (spaces removed) means the same title under a
+// different separator convention; used as a 90-score tier so it ranks below
+// an exact 100 but above the 80 containment tier.
+function squash(s) {
+  return String(s || '').replace(/\s+/g, '');
 }
 
 // Search 4khdhub.one via HTML search page
@@ -139,8 +154,15 @@ async function search(title, fetcher, ctx) {
     const slugNorm = normalize(slug.replace(/-(?:movie|series)-\d+$/, '').replace(/-/g, ' '));
 
     // Match if slug contains any word from the title
+    // Task 184: join-form tolerance — also accept when the word appears in
+    // the slug's SQUASHED form ("spiderman" slug vs "spider man" title and
+    // the reverse), or when both squashes are equal.
     const titleWords = nameNorm.split(' ').filter(w => w.length > 2);
-    const matched = titleWords.some(w => slugNorm.includes(w));
+    const slugSquashSearch = squash(slugNorm);
+    const nameSquashSearch = squash(nameNorm);
+    const matched = titleWords.some(w => slugNorm.includes(w)) ||
+      titleWords.some(w => slugSquashSearch.includes(w)) ||
+      nameSquashSearch === slugSquashSearch;
     if (matched) {
       // Extract type (movie or series)
       const isMovie = href.includes('-movie-');
@@ -221,6 +243,7 @@ async function findBestMatch(results, tmdbTitle, tmdbYear, isMovie, fetcher, ctx
       const slugNorm = normalize(r.slug.replace(/-(?:movie|series)-\d+$/, '').replace(/-/g, ' '));
       let score = 0;
       if (slugNorm === nameNorm) score = 100;
+      else if (squash(slugNorm) === squash(nameNorm)) score = 90; // Task 184 join-form
       else if (slugNorm.includes(nameNorm) || nameNorm.includes(slugNorm)) score = 80;
       else {
         const words = nameNorm.split(' ').filter(w => w.length > 2);
@@ -249,6 +272,7 @@ async function findBestMatch(results, tmdbTitle, tmdbYear, isMovie, fetcher, ctx
     const slugNorm = normalize(r.slug.replace(/-(?:movie|series)-\d+$/, '').replace(/-/g, ' '));
     let score = 0;
     if (slugNorm === nameNorm) score = 100;
+    else if (squash(slugNorm) === squash(nameNorm)) score = 90; // Task 184 join-form
     else if (slugNorm.includes(nameNorm) || nameNorm.includes(slugNorm)) score = 80;
     else {
       const words = nameNorm.split(' ').filter(w => w.length > 2);

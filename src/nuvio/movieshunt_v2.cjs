@@ -117,7 +117,10 @@ async function searchSite(title) {
     const seen = new Set();
     // Match first word of title (strip non-alphanumeric chars like colons,
     // apostrophes, etc. — e.g. "Dune: Part Two" → firstWord "dune:" → "dune")
-    const firstWord = title.toLowerCase().split(' ')[0].replace(/[^a-z0-9]/g, '');
+    // Task 184: HYPHENS MUST SURVIVE — the old strip turned "Spider-Man:"
+    // into "spiderman" while site slugs keep "spider-man-…", so every
+    // hyphenated title filtered out all hits → honest zero.
+    const firstWord = title.toLowerCase().split(' ')[0].replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '');
     for (const hit of hits) {
       const permalink = typeof (hit && hit.permalink) === 'string' ? hit.permalink : '';
       if (!permalink) continue;
@@ -142,7 +145,8 @@ async function searchSite(title) {
       seen.add(slug);
       // Match first word of title (strip non-alphanumeric chars like colons,
       // apostrophes, etc. — e.g. "Dune: Part Two" → firstWord "dune:" → "dune")
-      const firstWord = title.toLowerCase().split(' ')[0].replace(/[^a-z0-9]/g, '');
+      // Task 184: hyphen-preserving strip (see lookup-path comment above).
+      const firstWord = title.toLowerCase().split(' ')[0].replace(/[^a-z0-9-]/g, '').replace(/^-+|-+$/g, '');
       if (firstWord && slug.toLowerCase().includes(firstWord)) {
         results.push({ url: m[1], slug });
       }

@@ -736,6 +736,25 @@ async function headOk(url) {
   } catch (e) { return false; }
 }
 
+// Task 184: R2 presigned URLs are GET-only (HEAD → 403 signature mismatch)
+// but serve real 206s to GET+Range — probe with a 2-byte range GET and cancel
+// the body as soon as the status lands so a 500MB+ file never downloads.
+async function rangeOk(url) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const res = await fetch(url, {
+      headers: { 'User-Agent': UA, Range: 'bytes=0-1' },
+      signal: ctrl.signal,
+      redirect: 'follow',
+    });
+    const ok = res.status === 206 || res.status === 200;
+    try { if (res.body) await res.body.cancel(); } catch (_) { /* already closed */ }
+    clearTimeout(timer);
+    return ok;
+  } catch (e) { return false; }
+}
+
 // Task 41: cached pixeldrain liveness. The user wants WORKING pixeldrain
 // cards shipped from supporting sources — but every request re-HEADing the
 // same IDs would burn the resolve deadline (each probe ≤6s). A file's decoy
@@ -900,6 +919,18 @@ async function resolveFileUrl(fileId, fileName) {
       if (!result.pixeldrainIds) {
         const pdMatches = [...gamerHtml.matchAll(/https:\/\/pixeldrain\.[a-z]+\/u\/([A-Za-z0-9]+)/gi)];
         result.pixeldrainIds = [...new Set(pdMatches.map(m => m[1]))];
+      }
+
+      // Task 184: NEW bridge layout (measured on 2026-10 Spidey post) — the
+      // pixel.hubcloud hop is GONE from the page; the primary deliverable is
+      // now a presigned Cloudflare R2 URL (8h TTL, response-content-disposition
+      // carries the real filename) plus the pixeldrain mirror and an hbplay
+      // player wrapper. The R2 bucket answers real 206s to GET+Range (measured:
+      // 206, content-range 0-1023/544233933) — a SEEKABLE direct card. HEAD
+      // 403s on presigned GET-only URLs, so liveness must use the range probe.
+      if (!result.r2Url) {
+        const r2Match = gamerHtml.match(/https:\/\/[a-z0-9-]+\.r2\.cloudflarestorage\.com\/[^"'\s<>]+/i);
+        if (r2Match) result.r2Url = r2Match[0].replace(/&amp;/g, '&');
       }
 
       // GPDL URL (10Gbps server)
@@ -1265,7 +1296,7 @@ async function getStreams(tmdbId, type, season, episode) {
 
       // Step 4c: Resolve the file URL to direct download URLs
       const resolved = await resolveFileUrl(fileId, fileName);
-      if (!resolved.pixelUrl && !resolved.gpdlUrl && !resolved.workerUrl && !resolved.pixeldrainUrl) {
+      if (!resolved.pixelUrl && !resolved.gpdlUrl && !resolved.workerUrl && !resolved.pixeldrainUrl && !resolved.r2Url) {
         console.log(`[MoviesDrive]   ✗ No playable URL found on file page`);
         return null;
       }
@@ -1303,6 +1334,17 @@ async function getStreams(tmdbId, type, season, episode) {
         gpdlTarget = await resolveGpdlTarget(resolved.gpdlUrl);
         if (!gpdlTarget) console.log(`[MoviesDrive]   ✗ GPDL dead/unusable, trying PixelDrain mirrors`);
       }
+      // Task 184: NEW-bridge primary — the presigned R2 bucket URL. The
+      // bridge page no longer carries the pixel.hubcloud hop, so without
+      // this the whole chain dead-ends ("No playable URL found"). R2 is the
+      // hubcloud-hosted file itself, range-native (206 measured) and
+      // seekable — it slots into the Task 172 SEEKABLE-FIRST ladder right
+      // after a live pixeldrain mirror and ahead of range workers.
+      let r2AliveUrl = null;
+      if (resolved.r2Url) {
+        if (await rangeOk(resolved.r2Url)) r2AliveUrl = resolved.r2Url;
+        else console.log(`[MoviesDrive]   ✗ R2 mirror dead/expired, skipping`);
+      }
       // Task 172: liveness-verified PixelDrain mirrors — probed ONCE here and
       // reused for BOTH the seekable-primary preference and the extra card.
       let pdAliveUrl = null;
@@ -1329,6 +1371,9 @@ async function getStreams(tmdbId, type, season, episode) {
       if (pdAliveUrl) {
         playUrl = pdAliveUrl;
         source = 'PixelDrain';
+      } else if (r2AliveUrl) {
+        playUrl = r2AliveUrl;
+        source = 'R2-Direct';
       } else if (workerAliveUrl) {
         playUrl = workerAliveUrl;
         source = 'Cloudflare-Worker';

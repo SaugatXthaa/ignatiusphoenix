@@ -72,13 +72,12 @@ import { Veev } from './Veev.js';
 // Coflix — Task 181 (wave 3): coflix.upn.one/#<hash> (Movix delivery) —
 // AES-CBC envelope (derived KEY/IV) over /api/v1/video; currently
 // upstream-dead ids (3/3 not-found) — honest zero until revival.
-// extractor FILE KEPT: src/extractor/Wishonly.js (full RE + measured gates):
-// wishonly.site / StreamHG is DATACENTER-HOSTILE at the stream tier — the
-// embed page serves any IP, but ALL THREE player variants bind to the
-// extracting egress AND the site /stream path TARPITS Render's IP
-// (measured Task 181: hls4 200 from sandbox, 403 cross-IP, hang >90s×4
-// same-egress via /proxy; hls2 ASN-bound 403 fast; hls3 404). Registered
-// cards would hang players — honest zero until the host changes behavior.
+// Wishonly — Task 181 (wave 3) → Task 184 REVIVAL: wishonly.site / StreamHG.
+// The Task 181 dormancy (datacenter tarpit: /stream hung 4/4 >90s from
+// Render's IP) LIFTED on the 2026-10-05 re-check — /d/ 580ms and /e/ 249ms
+// from prod egress (rawfetch measured). The hls4 token stays IP-bound to the
+// extracting egress, so cards ride /proxy same-egress (f60c639 contract).
+import { Wishonly } from './Wishonly.js';
 import { Coflix } from './Coflix.js';
 
 export { Extractor } from './Extractor.js';
@@ -165,8 +164,11 @@ export const createExtractors = (fetcher, logger) => {
     // the generic fallback; direct veevcdn MP4 via /proxy (TLS-fingerprint
     // gate, measured 206 end-to-end).
     new Veev(fetcher, logger),
-    // Wishonly — Task 181 (wave 3): NOT registered — see the dormancy note at
-    // the imports above (datacenter-tarpit class, cards would hang players).
+    // Wishonly — Task 181 wave 3 (full RE) → Task 184 REVIVAL: registered
+    // after the datacenter tarpit lifted (rawfetch /d/ 580ms, /e/ 249ms from
+    // prod). Claims BEFORE the generic fallback; card rides /proxy
+    // same-egress because the hls4 token is IP-bound to the extractor.
+    new Wishonly(fetcher, logger),
     // Coflix — Task 181 (wave 3): coflix fragment-hash embeds (Movix
     // delivery). AES-CBC envelope decrypt; upstream-dead ids ship honest
     // zero (see file header).

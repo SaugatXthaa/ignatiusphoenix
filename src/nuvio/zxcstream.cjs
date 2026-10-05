@@ -470,16 +470,41 @@ async function resolveByseSources(embedUrl, attest) {
   if (vd.status !== "ok" || !vd.token) { console.log("[ZXCStream] verify status " + (vd.status || "?")); return null; }
 
   // 7. playback (attestation body is snake_case — verified 200)
+  // Task 184: the playback edge answers 200 {"cache_status":"miss"} when its
+  // own cache hasn't warmed the title's playback envelope yet (measured live:
+  // Spider-Man BND 969681 returned {cache_status:miss} on every cold hit while
+  // warmed titles answered instantly). Treat the miss-envelope as RETRYABLE:
+  // one bounded 5s-backoff re-POST per captcha token, then honest zero — the
+  // next refresh re-rolls the whole captcha cycle anyway.
   var pbHeaders = Object.assign({}, CHROME_HEADERS, { "X-Captcha-Token": vd.token });
   var pbBody = { fingerprint: { viewer_id: attest.viewer_id, device_id: attest.device_id, confidence: attest.confidence } };
-  var pbRes = await fetchRaw("https://mfw09.org/api/videos/" + code + "/embed/playback", {
-    method: "POST", headers: pbHeaders, body: JSON.stringify(pbBody), timeout: 15000,
-  });
-  if (pbRes.status !== 200) { console.log("[ZXCStream] playback " + pbRes.status + " (upstream gate — honest zero until it relents)"); return null; }
-  var pbd = JSON.parse(pbRes.body);
-  var pl = pbd && pbd.playback;
+  var pbd = null;
+  var pl = null;
+  for (var pbAttempt = 0; pbAttempt < 2; pbAttempt++) {
+    if (pbAttempt > 0) await new Promise(r => setTimeout(r, 5000));
+    var pbRes = await fetchRaw("https://mfw09.org/api/videos/" + code + "/embed/playback", {
+      method: "POST", headers: pbHeaders, body: JSON.stringify(pbBody), timeout: 15000,
+    });
+    if (pbRes.status !== 200) { console.log("[ZXCStream] playback " + pbRes.status + " (upstream gate — honest zero until it relents)"); return null; }
+    pbd = JSON.parse(pbRes.body);
+    pl = pbd && pbd.playback;
+    if (pl && Array.isArray(pl.key_parts) && pl.iv && pl.payload) break;
+    if (pbd && pbd.playback === undefined && pbd.cache_status === "miss") {
+      console.log("[ZXCStream] playback cache_status=miss (upstream edge cache cold) — retry " + (pbAttempt + 1) + "/2");
+      continue;
+    }
+    break;
+  }
   if (!pl || !Array.isArray(pl.key_parts) || !pl.iv || !pl.payload) {
     console.log("[ZXCStream] playback payload missing");
+    // Task 184: response-shape telemetry — upstream gates answered 200 with an
+    // altered/empty playback envelope before (12th-rotation class); a bounded
+    // key dump makes the shift diagnosable from prod logs without a repo run.
+    try {
+      var __keys = pbd && typeof pbd === "object" ? Object.keys(pbd) : [];
+      console.log("[ZXCStream] playback envelope keys=" + JSON.stringify(__keys) +
+        (pl ? " playbackKeys=" + JSON.stringify(Object.keys(pl)) : " body=" + JSON.stringify(pbd).slice(0, 160)));
+    } catch (_) {}
     return null;
   }
 
