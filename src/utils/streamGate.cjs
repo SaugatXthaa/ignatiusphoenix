@@ -200,6 +200,38 @@ async function fetchWithTimeout(url, opts) {
 //   non-video  → 200/206 + Content-Disposition filename.zip/.rar
 //   video      → 200/206 + ct video/x-matroska|video/mp4 (or octet-stream)
 //                + Content-Disposition filename.mkv/.mp4
+// Task 181: pixeldrain METADATA endpoint — /api/file/<id>/info is NOT download-
+// gated (measured live: 200 JSON from a datacenter IP while /api/file GET 403s
+// for the same id class on other files) and cleanly separates live videos from
+// deleted files ({"success":false,"value":"not_found"}). Used to upgrade the
+// plain-403 (datacenter-gate) verdict from 'unknown' to 'alive' when the file
+// is provably a playable video, and to catch video/zip mime on ambiguous
+// octet-stream responses. NEVER overrides the captcha-403 'dead' verdict — a
+// bandwidth-captcha'd file still has live info metadata but is unplayable.
+async function pixeldrainInfoVerdict(fileUrl) {
+  try {
+    const u = new URL(fileUrl);
+    const m = u.pathname.match(/\/api\/file\/([^/?#]+)/);
+    if (!m) return null;
+    const infoUrl = `${u.protocol}//${u.hostname}/api/file/${m[1]}/info`;
+    const res = await fetchWithTimeout(infoUrl, { headers: { 'user-agent': UA } });
+    let body = '';
+    try { body = await res.text(); } catch (_) { /* consumed or errored */ }
+    if (res.status === 404 || /not_found/.test(body)) return 'dead';
+    if (res.status !== 200) return null;
+    let json;
+    try { json = JSON.parse(body); } catch (_) { return null; }
+    const mime = String(json?.mime_type || '').toLowerCase();
+    const name = String(json?.name || '');
+    if (/^video\//.test(mime) || mime.includes('x-matroska')) return 'alive';
+    if (/\bzip\b/.test(mime) || ARCHIVE_EXT_RE.test(name)) return 'dead';
+    if (name && VIDEO_EXT_RE.test(name)) return 'alive';
+    return null;
+  } catch {
+    return null; // metadata flake — leave the verdict untouched
+  }
+}
+
 async function probePixeldrain(url) {
   let res;
   try {
@@ -232,6 +264,12 @@ async function probePixeldrain(url) {
       try { await bodyRes.body.cancel(); } catch (_) { /* already consumed or errored */ }
       if (body.includes('file_rate_limited') || body.includes('captcha_required')) return 'dead';
     } catch { /* body fetch failed — inconclusive */ }
+    // Task 181: plain 403 = datacenter-gate class (residential passes). The
+    // /info metadata endpoint is not download-gated — use it to prove the
+    // file is a live playable video ('alive') or a deleted id ('dead');
+    // inconclusive metadata stays 'unknown' exactly as before.
+    const infoVerdict = await pixeldrainInfoVerdict(url);
+    if (infoVerdict) return infoVerdict;
     return 'unknown'; // plain 403 without the captcha body → IP-gate class
   }
   if (res.status < 200 || res.status >= 400) return 'unknown';
@@ -247,7 +285,12 @@ async function probePixeldrain(url) {
   if (/\bzip\b|\brar\b|x-7z|x-tar|gzip/.test(ct)) return 'dead';
   if (filename && VIDEO_EXT_RE.test(filename)) return 'alive';
   if (ct.startsWith('video/') || ct.includes('x-matroska')) return 'alive';
-  if (ct.includes('octet-stream') && !filename) return 'unknown'; // can't tell — ship
+  if (ct.includes('octet-stream') && !filename) {
+    // can't tell from headers — ask the ungated metadata endpoint
+    const infoVerdict = await pixeldrainInfoVerdict(url);
+    if (infoVerdict) return infoVerdict;
+    return 'unknown'; // ship when inconclusive
+  }
   if (ct.includes('octet-stream') && filename && !ARCHIVE_EXT_RE.test(filename)) return 'alive';
   return 'unknown';
 }

@@ -66,6 +66,17 @@ import { Waaw } from './Waaw.js';
 // measured manual redirect-map walk (auto-follow strips the id); currently
 // upstream-dead ids (10/10 titles not-found) — honest zero until revival.
 import { Vidmoly } from './Vidmoly.js';
+// Veev — Task 181 (wave 3): veev.to /e|f/<id> (Movix delivery) — gi API +
+// LZW decode chain fully RE'd → direct veevcdn MP4 (UA-gated, native Range).
+import { Veev } from './Veev.js';
+// Wishonly — Task 181 (wave 3): wishonly.site /e|d/<id> = StreamHG (Movix
+// delivery) — lecteurvideo-only referer gate + packed jwplayer links →
+// same-origin hls4 master (no gates, 36h token).
+import { Wishonly } from './Wishonly.js';
+// Coflix — Task 181 (wave 3): coflix.upn.one/#<hash> (Movix delivery) —
+// AES-CBC envelope (derived KEY/IV) over /api/v1/video; currently
+// upstream-dead ids (3/3 not-found) — honest zero until revival.
+import { Coflix } from './Coflix.js';
 
 export { Extractor } from './Extractor.js';
 export { ExtractorRegistry } from './ExtractorRegistry.js';
@@ -147,6 +158,16 @@ export const createExtractors = (fetcher, logger) => {
     // redirect-map walk (auto-follow strips the id); upstream-dead ids ship
     // honest zero (see file header).
     new Vidmoly(fetcher, logger),
+    // Veev — Task 181 (wave 3): veev embeds (Movix delivery). Claims before
+    // the generic fallback; direct veevcdn MP4 + requestHeaders (UA gate).
+    new Veev(fetcher, logger),
+    // Wishonly — Task 181 (wave 3): StreamHG embeds (Movix delivery).
+    // lecteurvideo-only referer gate; same-origin hls4 ships direct.
+    new Wishonly(fetcher, logger),
+    // Coflix — Task 181 (wave 3): coflix fragment-hash embeds (Movix
+    // delivery). AES-CBC envelope decrypt; upstream-dead ids ship honest
+    // zero (see file header).
+    new Coflix(fetcher, logger),
     // EmbedResolver — generic fallback for embed pages (vidsrc.to, vidzee, voe, etc.)
     new EmbedResolver(fetcher, logger),
 
