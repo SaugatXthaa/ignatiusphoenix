@@ -20,11 +20,16 @@
 //       hls2: https://<pod>.premilkyway.com/hls2/…/master.m3u8?t=…&e=129600…
 //       hls3: https://<pod>.vendorservices.shop/…/master.txt
 //       hls4: /stream/<token>/<ts>/<fileId>/master.m3u8   (SAME-ORIGIN)
-//   - PLAYBACK (measured): hls4 resolved against the site origin answers
-//     200 application/vnd.apple.mpegurl + #EXTM3U with NO referer, NO UA,
-//     bare curl — no proxy needed. Token validity e=129600 (36h). hls2/hls3
-//     time out from the sandbox egress (geo-class) — hls4 is the primary
-//     and always tried first by the player itself.
+//   - PLAYBACK (measured): hls4 is a PER-EXTRACTION token path — answering
+//     200 m3u8 from the SAME egress that fetched the embed page (verified
+//     twice during RE + local e2e), but 403 nginx when probed from a
+//     DIFFERENT IP (Task 181 prod verify: Render-extracted token probed from
+//     the sandbox → 403 across header sets). IP-BOUND → the card MUST ride
+//     the addon's /proxy (same-egress contract, uqload/veev pattern): the
+//     proxy fetches from the SAME egress that extracted, with hls=1 so the
+//     whole variant/segment tree authenticates.
+//   - hls2/hls3 time out from the sandbox egress (geo-class) — hls4 is the
+//     primary and always tried first by the player itself.
 
 import { Extractor } from './Extractor.js';
 import { NotFoundError } from '../error/index.js';
@@ -101,15 +106,16 @@ export class Wishonly extends Extractor {
     }
 
     // Priority hls4||hls3||hls2 (the player's own order). hls4 is same-origin
-    // relative — resolve against the page origin; ships DIRECT (measured:
-    // no referer/UA gate, native Range, 36h token).
+    // relative — resolve against the page origin. Ship through /proxy: the
+    // token path is IP-bound to the extracting egress (measured — see file
+    // header), and hls=1 keeps the whole playlist tree authenticating there.
     const pick = links.hls4 || links.hls3 || links.hls2;
     const finalUrl = new URL(pick, url.origin);
     const format = /\.m3u8|master\.txt/i.test(finalUrl.pathname) ? Format.hls : Format.mp4;
-    return [{
-      url: finalUrl,
-      format,
-      meta: { ...meta },
-    }];
+    const proxyUrl = new URL('/proxy', ctx.hostUrl);
+    proxyUrl.searchParams.set('url', finalUrl.href);
+    proxyUrl.searchParams.set('referer', PAGE_REFERER);
+    if (format === Format.hls) proxyUrl.searchParams.set('hls', '1');
+    return [{ url: proxyUrl, format, meta: { ...meta } }];
   }
 }
