@@ -41,10 +41,10 @@ const MOVIE = 'tt1375666';
 const SERIES = 'tt0903747:1:1';
 const COMBOS = [
   { id: 'videasyto', sources: ['videasyto'], type: 'movie', title: MOVIE },
-  { id: '4khdhub', sources: ['4khdhub'], type: 'movie', title: MOVIE },
+  { id: '4khdhub', sources: ['fourkhdhubone'], type: 'movie', title: MOVIE }, // Task 185: 4khdhub registration removed (same scraper as fourkhdhubone)
   { id: 'uhdmovies', sources: ['uhdmovies'], type: 'movie', title: MOVIE },
   { id: 'antarctica', sources: ['antarctica'], type: 'movie', title: MOVIE },
-  { id: 'merged4', sources: ['videasyto', 'stellar', '4khdhub', 'uhdmovies'], type: 'movie', title: MOVIE },
+  { id: 'merged4', sources: ['videasyto', 'stellar', 'fourkhdhubone', 'uhdmovies'], type: 'movie', title: MOVIE },
   { id: 'videasyto-series', sources: ['videasyto'], type: 'series', title: SERIES },
 ];
 

@@ -19,7 +19,7 @@ const TORRENTIO = {
   description: '{stream.size::>0["💾{stream.size::bytes2} "||""]}{stream.releaseGroup::exists["🏷️ {stream.releaseGroup} "||""]}{?📡 {stream.source} ?}',
 };
 const CONFIG = {
-  source_4khdhub: 'on', source_hdhub4uv2: 'on', source_moviebox: 'on',
+  source_fourkhdhubone: 'on', source_hdhub4uv2: 'on', source_moviebox: 'on', // Task 185: 4khdhub → fourkhdhubone (registration removed, same scraper)
   res_2160: 'on', res_1440: 'on', res_1080: 'on', res_720: 'on', res_480: 'on', res_360: 'on',
   min_size_gb: 0.1, max_size_gb: 200,
   group_by: 'quality', sort_by: 'size', max_timeout: 20,
@@ -43,7 +43,7 @@ const out = await get('/stream/movie/tt1375666.json');
 const cards = out.streams || [];
 ok(cards.length > 0, 'configured stream returns cards', `${cards.length} in ${(Date.now() - t0) / 1000}s`);
 
-const allowed = new Set(['phoenix-4khdhub', 'phoenix-hdhub4uv2', 'phoenix-moviebox']);
+const allowed = new Set(['phoenix-fourkhdhubone', 'phoenix-hdhub4uv2', 'phoenix-moviebox']);
 const foreign = cards.filter((c) => { const bg = c.behaviorHints?.bingeGroup || ''; return bg && !allowed.has(bg.split('-').slice(0, 2).join('-')); });
 ok(foreign.length === 0, 'source whitelist honored', JSON.stringify([...new Set(foreign.map((c) => c.behaviorHints?.bingeGroup))].slice(0, 4)));
 
@@ -58,7 +58,7 @@ const LE = /^0|[2-9]/;
 const { normalizeConfig } = await import('../src/utils/addonConfig.cjs').then((m) => m.default ?? m);
 const raw = JSON.parse(zlib.inflateRawSync(Buffer.from(seg(CONFIG).slice(1), 'base64url')).toString());
 const cfg = normalizeConfig(raw);
-ok(JSON.stringify(cfg.sourceIds) === JSON.stringify(['4khdhub', 'hdhub4uv2', 'moviebox']), 'sourceIds parsed');
+ok(JSON.stringify(cfg.sourceIds) === JSON.stringify(['fourkhdhubone', 'hdhub4uv2', 'moviebox']), 'sourceIds parsed');
 ok(JSON.stringify(cfg.heights) === JSON.stringify([2160, 1440, 1080, 720, 480, 360]), 'all six tiers parsed');
 ok(cfg.minBytes === Math.round(0.1 * 1024 ** 3) && cfg.maxBytes === Math.round(200 * 1024 ** 3), 'size bounds parsed');
 ok(cfg.groupBy === 'quality' && cfg.sortBy === 'size' && cfg.maxTimeoutSec === 20, 'group/sort/timeout parsed');

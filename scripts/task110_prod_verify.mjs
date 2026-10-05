@@ -48,7 +48,8 @@ ok('castle tags = instance tags', JSON.stringify((src.body || []).find(x => x.id
 ok('nxsha absent from live registry (deletion synced)', !(src.body || []).some(x => x.id === 'nxsha'));
 ok('purstream absent from live registry (deletion synced)', !(src.body || []).some(x => x.id === 'purstream'));
 ok('dahmermovies4k absent from live registry (deletion synced)', !(src.body || []).some(x => x.id === 'dahmermovies4k'));
-ok('legacy source intact (4khdhub curated tags survive)', JSON.stringify((src.body || []).find(x => x.id === '4khdhub')?.tags) === JSON.stringify(['4K', '1080p', 'Mainstream', 'Classics', 'Series', 'Direct']));
+ok('removed duplicate source absent (4khdhub deleted Task 185 — same scraper as fourkhdhubone)', !(src.body || []).some(x => x.id === '4khdhub'));
+ok('successor source intact (fourkhdhubone curated tags survive)', JSON.stringify((src.body || []).find(x => x.id === 'fourkhdhubone')?.tags) === JSON.stringify(['4K', '1080p', 'Mainstream', 'Series', 'Direct']));
 
 console.log('── live /status/data (kind classification) ──');
 const st = await get('/status/data', true);

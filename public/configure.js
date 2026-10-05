@@ -110,7 +110,9 @@ const providerKey = (id) => `source_${id}`;
 // grows. `extraIds` preserves legacy curated members the tag predicate
 // doesn't match (kept until the audits tag them).
 const PRESETS_BY_ID = {
-  dev: { id: "dev", label: "Developer's Choice", ids: ["4khdhub", "moviebox", "cinebyrocks", "hdhub4uv2", "cinewave"] },
+  // Task 185: "4khdhub" removed from dev ids — duplicate registration of
+  // fourkhdhubone (same scraper); fourkhdhubone joins via its tags.
+  dev: { id: "dev", label: "Developer's Choice", ids: ["fourkhdhubone", "moviebox", "cinebyrocks", "hdhub4uv2", "cinewave"] },
   "4k": { id: "4k", label: "4K Cinema", match: (p) => p.tags.includes("4K") },
   fast: { id: "fast", label: "Fast & Light", match: (p) => p.tags.includes("Fast") },
   regional: { id: "regional", label: "Regional / South Asian", match: (p) => p.tags.includes("Regional") || p.tags.includes("Hindi") || p.tags.includes("Persian") },
@@ -120,7 +122,7 @@ const PRESETS_BY_ID = {
     // (both carry the "Anime" tag; animeOnly/contentTypes is belt-and-braces
     // for a future source the audits haven't tagged yet).
     match: (p) => p.tags.includes("Anime") || p.animeOnly === true || (Array.isArray(p.contentTypes) && p.contentTypes.includes("anime")),
-    extraIds: ["4khdhub"],
+    // Task 185: legacy extraIds ["4khdhub"] removed with the duplicate source.
   },
 };
 // Resolve a preset's source ids against the CURRENT registry at render time.

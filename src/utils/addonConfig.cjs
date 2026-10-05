@@ -31,7 +31,7 @@ const OLD_DEFAULT_TEMPLATES = Object.freeze({
 // tags: [quality lead first, then speed/coverage tags]. Anime/movie-only
 // classification comes from the registry + ANIME_ONLY_SOURCE_IDS.
 const SOURCE_TAGS = {
-  '4khdhub':        ['4K', '1080p', 'Mainstream', 'Classics', 'Series', 'Direct'],
+  // ('4khdhub' REMOVED Task 185 — duplicate registration of fourkhdhubone)
   'fourkhdhubone':  ['4K', '1080p', 'Mainstream', 'Series', 'Direct'],
   'hdhub4uv2':      ['4K', '1080p', 'Hindi', 'Dual Audio', 'WEB-DL', 'Series'],
   'moviesdrivev2':  ['4K', '1080p', 'Direct', 'Series', 'Dual Audio', 'Anime'],

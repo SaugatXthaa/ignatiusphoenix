@@ -34,7 +34,8 @@ import { MoviesDriveV2 } from './MoviesDriveV2.js';
 // until their extractors land (veev/waaw/vidmoly/emmmmbed/wishonly/coflix —
 // see src/extractor/UqLoad.js header for the measured state).
 import { Movix } from './Movix.js';
-import { FourKHDHub } from './FourKHDHub.js';
+// ('FourKHDHub' source REMOVED Task 185 — duplicate registration of the SAME
+// shared scraper as FourKHDHubOne; see StreamResolver wave-0 comment.)
 import { CineFreak } from './CineFreak.js';
 import { MovieBox } from './MovieBox.js';
 import { Necro } from './Necro.js';
@@ -192,7 +193,6 @@ export const createSources = (fetcher) => {
     // multishows.top — movies/TV/anime, multi-audio HLS up to 4K + VTT subs
     //   (Task 173: WAF sandbox solver + gdmirrorbot UpnShare/StreamP2P chain)
     new MultiShows(fetcher),
-    new FourKHDHub(fetcher),
     // cinefreak.net — movies/series with direct googleusercontent MKV
     // (revived Task 38: search-api.php JSON + cinecloud /w/ direct URL)
     new CineFreak(fetcher),

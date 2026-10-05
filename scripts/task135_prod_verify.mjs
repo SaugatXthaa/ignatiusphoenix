@@ -118,7 +118,7 @@ try {
   }
 
   // ── 2. Provider order flip inside the 4K tier ──
-  const PA = 'uhdmovies', PB = '4khdhub';
+  const PA = 'uhdmovies', PB = 'fourkhdhubone'; // Task 185: 4khdhub → fourkhdhubone (registration removed, same scraper)
   const qBase = { ...bootstrap, group_by: 'quality' };
   t('P1a store round-trip: provider_order verbatim',
     (await postSnapshot({ ...qBase, provider_order: `${PA},${PB}` })) === 200 && (await stored())?.provider_order === `${PA},${PB}`,

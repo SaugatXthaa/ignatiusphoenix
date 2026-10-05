@@ -413,10 +413,20 @@ export function enrichMeta(urlResult) {
   // Skip googleusercontent download hashes
   if (!meta.serverName && !meta.subSource) {
     try {
-      const hostname = new URL(url).hostname;
-      // Skip localhost/proxy URLs — they don't indicate the actual provider
-      if (hostname !== 'localhost' && !hostname.includes('127.0.0.1') &&
-          !urlLower.includes('/proxy?')) {
+      const parsedUrl = new URL(url);
+      const hostname = parsedUrl.hostname;
+      // Skip self-routed cards — the addon's own /proxy and /range-proxy
+      // wrappers. Task 185: the old substring guard (`/proxy?`) never matched
+      // `/range-proxy?`, so every card routed through the range-proxy wrapper
+      // derived its subSource from the ADDON'S OWN HOST (e.g.
+      // "Ignatiusphoenix-5zrn" from the Render subdomain) — user-facing
+      // Source lines rendered "MoviesDrive Ignatiusphoenix-5zrn" and
+      // "4KHDHub.one Ignatiusphoenix-5zrn" on the range-proxy fallback cards,
+      // making the SAME source look like a different provider with identical
+      // size/quality. Same pathname predicate as isAlreadyProxied below;
+      // host-agnostic (covers localhost, the Render host, custom domains).
+      const selfRouted = parsedUrl.pathname === '/proxy' || parsedUrl.pathname === '/range-proxy';
+      if (hostname !== 'localhost' && !hostname.includes('127.0.0.1') && !selfRouted) {
         const shortName = hostname.replace(/^www\./, '').split('.')[0];
         // Only use shortName if it's a meaningful provider name:
         // - Not a hash (hex strings longer than 12 chars)
@@ -562,7 +572,12 @@ const WAVE1_SOURCE_ORDER = [
   'vixsrc',
   'peckle',
   // proven cold landers in production 15s races (must not regress)
-  '4khdhub',       // 6 @3.1s local fresh
+  // ('4khdhub' REMOVED Task 185 — it was the SAME shared scraper
+  // (src/nuvio/4khdhub_one.cjs) as fourkhdhubone since 4khdhub.link 301'd to
+  // 4khdhub.one: measured tt22084616 prod response = 15/15 IDENTICAL resource
+  // URLs from both registrations → user-facing duplicate cards
+  // "4KHDHub" + "4KHDHub.one" with same size/quality. fourkhdhubone — the
+  // scraper's owner — keeps delivering everything.)
   'fourkhdhubone', // 6
   'playimdb',      // 3 @1.6s local fresh
   'cineby',        // 11 @7.2s local fresh
@@ -2024,7 +2039,7 @@ export class StreamResolver {
     }
 
     // Download indicator for file-hosting sources
-    if (['4khdhub', 'moviesdrivev2'].includes(meta.sourceId)) {
+    if (['fourkhdhubone', 'moviesdrivev2'].includes(meta.sourceId)) {
       parts.push('📥');
     }
 

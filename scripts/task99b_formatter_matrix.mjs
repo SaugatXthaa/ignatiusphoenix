@@ -115,7 +115,7 @@ const COMBOS = [
   { id: 'videasyto', sources: ['videasyto'], type: 'movie', title: MOVIE, note: 'QHD·HLS single' },
   { id: 'stellar', sources: ['stellar'], type: 'movie', title: MOVIE, note: 'QHD single' },
   { id: 'vidlink2', sources: ['vidlink2'], type: 'movie', title: MOVIE, note: 'QHD single' },
-  { id: '4khdhub', sources: ['4khdhub'], type: 'movie', title: MOVIE, note: 'direct MKV big files' },
+  { id: '4khdhub', sources: ['fourkhdhubone'], type: 'movie', title: MOVIE, note: 'direct MKV big files' }, // Task 185: probe id kept, source swapped — 4khdhub registration removed (same scraper)
   { id: 'uhdmovies', sources: ['uhdmovies'], type: 'movie', title: MOVIE, note: 'huge sizes' },
   // (antarctica combo REMOVED Task 127 — source deleted 2026-09 by user request;
   //   source_<id>=on for an absent id falls back to the DEFAULT source set, so
@@ -123,9 +123,9 @@ const COMBOS = [
   //   expectations and flaked on every card without a filename. Registry guard
   //   below now skips any combo whose source ids are absent from the live
   //   registry, per the user's add/delete auto-sync rule.)
-  { id: 'merged4', sources: ['videasyto', 'stellar', '4khdhub', 'uhdmovies'], type: 'movie', title: MOVIE, note: 'merged multi' },
+  { id: 'merged4', sources: ['videasyto', 'stellar', 'fourkhdhubone', 'uhdmovies'], type: 'movie', title: MOVIE, note: 'merged multi' },
   { id: 'videasyto-series', sources: ['videasyto'], type: 'series', title: SERIES, note: 'episode cards' },
-  { id: 'merged3-series', sources: ['videasyto', 'stellar', '4khdhub'], type: 'series', title: SERIES, note: 'merged episodes' },
+  { id: 'merged3-series', sources: ['videasyto', 'stellar', 'fourkhdhubone'], type: 'series', title: SERIES, note: 'merged episodes' },
 ];
 const caseId = (c, p) => `${c.id}×${p}`;
 const want = (id) => !ONLY || ONLY.split(',').includes(id);

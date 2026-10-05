@@ -16,7 +16,8 @@ const SUBJECTS = {
 
 // 70 sources with contentTypes (from createSources())
 const SOURCES = [
-  ['4khdhub','mv,sr'],['cinefreak','mv,sr'],['moviebox','mv,sr'],['cinewave','mv,sr'],
+  // (['4khdhub','mv,sr'] REMOVED Task 185 — duplicate of fourkhdhubone, which is probed below)
+  ['cinefreak','mv,sr'],['moviebox','mv,sr'],['cinewave','mv,sr'],
   ['watchseries','mv,sr'],['necro','mv,sr'],['vidsrcsbs','mv,sr'],['vidlink2','mv,sr'],
   ['vidking','mv,sr'],['vidfast','mv,sr'],['vegamovies','mv,sr'],['primeshows','mv,sr'],
   ['animeflix','mv,sr'],['verhdlink','mv'],['acermovies','mv'],['streamxtv','mv,sr'],

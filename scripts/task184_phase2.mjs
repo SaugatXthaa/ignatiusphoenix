@@ -38,7 +38,7 @@ for (const n of [2, 3]) await mergedRound(n);
 await sleep(4000);
 
 console.log('\n=== DEEP RE-PROBES ===');
-for (const src of ['4khdhub', 'vegamovies2', 'movieshuntv2', 'moviesdrivev2', 'zxcstream']) {
+for (const src of ['fourkhdhubone', 'vegamovies2', 'movieshuntv2', 'moviesdrivev2', 'zxcstream']) { // Task 185: 4khdhub → fourkhdhubone (registration removed, same scraper)
   await deepProbe(src);
   await sleep(3000);
 }
