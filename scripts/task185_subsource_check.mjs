@@ -6,7 +6,7 @@
 //   card routed through the addon's own range-proxy wrapper derived its
 //   subSource from the ADDON'S OWN HOST — on production the Render subdomain
 //   ("Ignatiusphoenix-5zrn"), which the custom formatter's Source line
-//   rendered as "MoviesDrive Ignatiusphoenix-5zrn" / "4KHDHub.one
+//   rendered as "MoviesDrive Ignatiusphoenix-5zrn" / "4KHDHub
 //   Ignatiusphoenix-5zrn" — the exact user complaint (same source looking
 //   like a different provider with identical size/quality).
 //   The fix uses the same pathname predicate as the resolver's own
@@ -48,7 +48,7 @@ const rangeProxyProd = 'https://ignatiusphoenix-5zrn.onrender.com/range-proxy?ur
 }
 {
   // Regression guard: plain /proxy skip still works (old behavior)
-  const r = { url: new URL('https://ignatiusphoenix-5zrn.onrender.com/proxy?url=' + encodeURIComponent('https://cdn.valentine.guru/f.mkv')), meta: { sourceLabel: '4KHDHub.one', title: 'x 1080p' } };
+  const r = { url: new URL('https://ignatiusphoenix-5zrn.onrender.com/proxy?url=' + encodeURIComponent('https://cdn.valentine.guru/f.mkv')), meta: { sourceLabel: '4KHDHub', title: 'x 1080p' } };
   enrichMeta(r);
   ok(!r.meta.subSource, 'plain /proxy wrapper → no subSource (old behavior kept)', `got ${JSON.stringify(r.meta.subSource)}`);
 }
@@ -60,7 +60,7 @@ const rangeProxyProd = 'https://ignatiusphoenix-5zrn.onrender.com/range-proxy?ur
 }
 {
   // Hash-class R2 bucket host stays skipped
-  const r = { url: new URL('https://4dad9ad3e94138b7447532d7884e3068.r2.cloudflarestorage.com/hub/a734996e14e9f1519d53'), meta: { sourceLabel: '4KHDHub.one', title: 'x 2160p' } };
+  const r = { url: new URL('https://4dad9ad3e94138b7447532d7884e3068.r2.cloudflarestorage.com/hub/a734996e14e9f1519d53'), meta: { sourceLabel: '4KHDHub', title: 'x 2160p' } };
   enrichMeta(r);
   ok(!r.meta.subSource, 'R2 hash bucket host → no subSource', `got ${JSON.stringify(r.meta.subSource)}`);
 }

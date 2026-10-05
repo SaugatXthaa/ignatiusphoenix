@@ -121,7 +121,7 @@ async function runPassB() {
     console.log(`\n=== PASS B ${key} ${sub.id}: ${streams.length} cards in ${((Date.now() - t0) / 1000).toFixed(0)}s ===`);
     // attribute by source label (longest match first)
     const labels = [
-      ['VegaMovies Direct', 'vegamovies2'], ['4KHDHub.one', 'fourkhdhubone'], ['Videasy.to', 'videasyto'],
+      ['VegaMovies Direct', 'vegamovies2'], ['4KHDHub', 'fourkhdhubone'], ['Videasy.to', 'videasyto'],
       ['VegaMovies', 'vegamovies'], ['HDHub4u', 'hdhub4uv2'], ['MoviesHunt', 'movieshuntv2'],
       ['MoviesDrive', 'moviesdrivev2'], ['AniMoTV', 'animotvslash'], ['2Peckle', 'peckle'],
       ['CinebyRocks', 'cinebyrocks'], ['CineHDPlus', 'cinehdplus'], ['VidSrcSbs', 'vidsrcsbs'],

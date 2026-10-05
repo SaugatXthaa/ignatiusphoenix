@@ -1,7 +1,7 @@
 // Task 185 — prod verification with an explicit {subSource}-rendering template.
 // Reproduces the user's custom-template Source line: their template renders
 // "Source: {source.name}{subSource}" — pre-fix, every /range-proxy card showed
-// "MoviesDrive Ignatiusphoenix-5zrn" / "4KHDHub.one Ignatiusphoenix-5zrn".
+// "MoviesDrive Ignatiusphoenix-5zrn" / "4KHDHub Ignatiusphoenix-5zrn".
 // Post-fix, subSource must be EMPTY on self-routed cards and still show real
 // upstream hosts where meaningful (positive control).
 import zlib from 'zlib';

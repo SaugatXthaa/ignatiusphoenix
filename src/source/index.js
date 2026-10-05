@@ -76,7 +76,8 @@ import { AnimeSuge } from './AnimeSuge.js';
 import { AniMoTVSlash } from './AniMoTVSlash.js';
 // BollyFlix — movies/TV download links via bollyflix.free (up to 4K)
 import { BollyFlix } from './BollyFlix.js';
-// 4KHDHub.one — movies/TV via 4khdhub.one (separate from existing 4KHDHub.link)
+// 4KHDHub — movies/TV via 4khdhub.one (Task 186: label renamed from '4KHDHub.one'
+// after Task 185 removed the duplicate '4khdhub' registration — same scraper/site)
 import { FourKHDHubOne } from './FourKHDHubOne.js';
 // Nuvio provider sources (additive — each has its own dedicated source file)
 import { Cineby } from './Cineby.js';
@@ -317,7 +318,8 @@ export const createSources = (fetcher) => {
     new AniMoTVSlash(fetcher),
     // bollyflix.free — movies/TV download links (up to 4K, Hindi-English)
     new BollyFlix(fetcher),
-    // 4khdhub.one — movies/TV via HubCloud/HubDrive (up to 4K, separate from 4KHDHub.link)
+    // 4khdhub (id fourkhdhubone) — movies/TV via HubCloud/HubDrive up to 4K
+    // (Task 186: label '4KHDHub.one'→'4KHDHub'; sole registration of the site)
     new FourKHDHubOne(fetcher),
     // framextv.tech — movies/TV/anime (sub+dub) via FrameX API (up to 4K HLS)
     new FrameX(fetcher),

@@ -7,7 +7,7 @@ const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix.onrender.com';
 
 // id → expected label (extracted from src/source/*.js this.label assignments)
 const LABELS = {
-  '4khdhub': '4KHDHub', fourkhdhubone: '4KHDHub.one', cinefreak: 'CineFreak',
+  '4khdhub': '4KHDHub', fourkhdhubone: '4KHDHub', cinefreak: 'CineFreak',
   moviebox: 'MovieBox', cinewave: 'CineWave', watchseries: 'WatchSeries',
   necro: 'Necro', vidsrcsbs: 'VidSrcSbs', vidlink2: 'VidLink', vidking: 'VidKing',
   vidfast: 'VidFast', vegamovies: 'VegaMovies', vegamovies2: 'VegaMovies Direct',

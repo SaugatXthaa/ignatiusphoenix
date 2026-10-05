@@ -577,7 +577,9 @@ const WAVE1_SOURCE_ORDER = [
   // 4khdhub.one: measured tt22084616 prod response = 15/15 IDENTICAL resource
   // URLs from both registrations → user-facing duplicate cards
   // "4KHDHub" + "4KHDHub.one" with same size/quality. fourkhdhubone — the
-  // scraper's owner — keeps delivering everything.)
+  // scraper's owner — keeps delivering everything. Task 186: its label was
+  // renamed '4KHDHub.one' → '4KHDHub' per user request — A/B probe confirmed
+  // the removed and surviving registrations served IDENTICAL URL sets.)
   'fourkhdhubone', // 6
   'playimdb',      // 3 @1.6s local fresh
   'cineby',        // 11 @7.2s local fresh
