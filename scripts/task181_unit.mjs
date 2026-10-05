@@ -100,22 +100,27 @@ await tAsync('Coflix drops honestly on upstream-dead hash', async () => {
   );
 });
 
-// 5. format contract: wishonly hls4 → hls
+// 5. format contract: wishonly hls4 → hls (dormant-by-design but code stays correct)
 t('wishonly link priority is hls4 before hls3 before hls2', () => {
   const src = readFileSync(new URL('../src/extractor/Wishonly.js', import.meta.url), 'utf8');
   assert.ok(/links\.hls4 \|\| links\.hls3 \|\| links\.hls2/.test(src), 'priority chain missing');
   assert.ok(/Format\.hls/.test(src));
 });
+t('Wishonly is dormant-by-design (not registered, rationale documented)', () => {
+  const src = readFileSync(new URL('../src/extractor/index.js', import.meta.url), 'utf8');
+  assert.ok(!/new Wishonly\(/.test(src), 'Wishonly must not be registered (datacenter-tarpit class)');
+  assert.ok(/DATACENTER-HOSTILE at the stream tier/.test(src), 'dormancy rationale missing');
+  assert.ok(/Wishonly\.js/.test(src), 'file-kept pointer missing');
+});
 
 // 6. extractor registration
-t('all three extractors are registered before EmbedResolver', () => {
+t('veev + coflix registered before EmbedResolver', () => {
   const src = readFileSync(new URL('../src/extractor/index.js', import.meta.url), 'utf8');
   const veevPos = src.indexOf('new Veev(');
-  const wishPos = src.indexOf('new Wishonly(');
   const cofPos = src.indexOf('new Coflix(');
   const embedPos = src.indexOf('new EmbedResolver(');
-  assert.ok(veevPos > 0 && wishPos > 0 && cofPos > 0, 'registrations missing');
-  assert.ok(veevPos < embedPos && wishPos < embedPos && cofPos < embedPos, 'must claim before EmbedResolver');
+  assert.ok(veevPos > 0 && cofPos > 0, 'registrations missing');
+  assert.ok(veevPos < embedPos && cofPos < embedPos, 'must claim before EmbedResolver');
 });
 
 console.log(`\n${pass} pass, ${fail} fail`);
