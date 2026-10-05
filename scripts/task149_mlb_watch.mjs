@@ -40,6 +40,7 @@ const CANDIDATES = [
   { base: 'https://w23gdv.movielinkbd.pw', cf: false },
   { base: 'https://vpha33.movielinkbd.pw', cf: false },
   { base: 'https://7wjhad.movielinkbd.pw', cf: false },
+  { base: 'https://4njk4c.movielinkbd.pw', cf: false }, // Task 182: current rotation target (search 200 + real rows)
   { base: 'https://ssged4.movielinkbd.li', cf: true },
   { base: 'https://movielinkbd.one', cf: true },
 ];

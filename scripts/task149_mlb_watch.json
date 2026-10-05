@@ -484,6 +484,53 @@
         "error": null,
         "log": "[err] [MovieLinkBD] search error: status 503 Service Unavailable"
       }
+    },
+    {
+      "at": "2026-10-05T12:10:16.141Z",
+      "verdict": "STILL_DOWN",
+      "direct": [
+        {
+          "base": "https://w23gdv.movielinkbd.pw",
+          "cf": false,
+          "status": 302,
+          "redirect": "https://4njk4c.movielinkbd.pw/search?q=Inception",
+          "ms": 728
+        },
+        {
+          "base": "https://vpha33.movielinkbd.pw",
+          "cf": false,
+          "status": 302,
+          "redirect": "https://4njk4c.movielinkbd.pw/search?q=Inception",
+          "ms": 719
+        },
+        {
+          "base": "https://7wjhad.movielinkbd.pw",
+          "cf": false,
+          "status": 302,
+          "redirect": "https://4njk4c.movielinkbd.pw/search?q=Inception",
+          "ms": 728
+        },
+        {
+          "base": "https://ssged4.movielinkbd.li",
+          "cf": true,
+          "status": null,
+          "ms": 233,
+          "rows": false
+        },
+        {
+          "base": "https://movielinkbd.one",
+          "cf": true,
+          "status": null,
+          "ms": 81,
+          "rows": false
+        }
+      ],
+      "addon": {
+        "count": 0,
+        "ms": 2742,
+        "error": null,
+        "log": ""
+      }
     }
   ],
   "firstRecoveryAt": null

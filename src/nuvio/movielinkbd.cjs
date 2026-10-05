@@ -12,7 +12,10 @@
 //                 readable JSON blob: <script id="mlbdInlinePlayerData"
 //                 type="application/json"> with title, poster (TMDB/IMDb),
 //                 content_type, episodes[{number, label, season, kind,
-//                 sources[...]}]
+//                 sources[...]}]. Task 182: the blob is now XOR-OBFUSCATED
+//                 (base64 ciphertext + data-s hex LCG seed + data-r warmup
+//                 rounds — see parseContentPage for the exact algorithm);
+//                 plain-JSON pages still parse (backward compatible).
 //   - Sources[] : name  = REAL filename (e.g. "MovieLinkBD.com -
 //                 Kattalan.2026.2160p.Hindi.AAC.WEB-DL.HEVC.h265.ESub.mkv",
 //                 "Flex.x.Cop.S02E01.720p.Korean.AAC.WEB-DL.h264.ESub.mkv")
@@ -20,11 +23,14 @@
 //                 url      = https://cdn.dramalinkbd.tv/p/<token> (player)
 //                 download_url = https://cdn.dramalinkbd.tv/d/<token>
 //                 external_subtitles[] = {language, label, url} → WEBVTT
-//   - CDN       : cdn.dramalinkbd.tv serves video/x-matroska with
-//                 accept-ranges: bytes (206 mid-file verified), CORS *,
-//                 access-control-allow-origin * — DIRECT playable, native
-//                 seeking, no proxy needed. Tokens are time-limited (the
-//                 health_token exp ≈ 8 days; a refresh regenerates anyway).
+//   - CDN       : Task 182: sources[] URLs now point at fsldownload.com/p/<token>
+//                 (Cloudflare-fronted; measured 206 video/x-matroska mid-file,
+//                 accept-ranges: bytes, CORS * — DIRECT playable, native
+//                 seeking, no proxy needed; inline content-disposition with
+//                 the real filename). The older cdn.dramalinkbd.tv class
+//                 remains accepted for mirror caches that still serve it.
+//                 Tokens are time-limited (health_token exp ≈ 8 days; a
+//                 refresh regenerates anyway).
 //
 // QUALITY TRUTH: the `quality` field LIES for 4K (measured: the 2160p file
 // carries quality:720 + is_best:true + quality_label:"Best Quality"). The
@@ -49,6 +55,9 @@
 // (403 from datacenter IPs — kept as last-resort candidates; the probe
 // drops them when challenged). movielinkbd.NET is a DIFFERENT (older,
 // BD-only, no-4K) site — deliberately NOT used (user instruction).
+// Task 182: search RECOVERED on the rotation target 4njk4c.movielinkbd.pw
+// (family-wide search 503 of Task 148/149 is over; roots now 302 the ROOT
+// and /search paths to 4njk4c, which serves 200 with real mKs_ rows).
 //
 // Task 57 pattern: ALL upstream GETs route through the addon Fetcher
 // (preloaded {fetcher, ctx}) — family:4, node-level timeout, got-scraping
@@ -59,11 +68,14 @@
 const TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
 const BASE_CANDIDATES = [
   'https://w23gdv.movielinkbd.pw',   // rotating redirector — 302s the root to the
-                                     // CURRENT subdomain (measured 2026-09-30:
-                                     // → 7wjhad.movielinkbd.pw); getBase follows
+                                     // CURRENT subdomain (measured 2026-10-05:
+                                     // → 4njk4c.movielinkbd.pw); getBase follows
   'https://vpha33.movielinkbd.pw',   // second redirector (same 302 behavior)
-  'https://7wjhad.movielinkbd.pw',   // Task 148: current rotating subdomain
-                                     // (root 200, MovieLinkBD marker ×25, live)
+  'https://4njk4c.movielinkbd.pw',   // Task 182: current rotating subdomain
+                                     // (root 200 + search 200 with mKs_ rows,
+                                     // XOR manifest, fsldownload CDN — live)
+  'https://7wjhad.movielinkbd.pw',   // Task 148: prior rotating subdomain
+                                     // (now 302s to 4njk4c — kept as fallback)
   'https://movielinkbd.pw',          // apex (wildcard-serves "Unknown Host" for
                                      // unregistered subdomains — probe drops it)
   'https://ssged4.movielinkbd.li',   // CF-gated (user-provided URL)
@@ -395,12 +407,39 @@ function rankCandidates(posts, info) {
   return scored;
 }
 
-// Content page → mlbdInlinePlayerData JSON
+// Content page → mlbdInlinePlayerData JSON.
+// Task 182 (2026-10-05): the site now XOR-OBFUSCATES the manifest. The script
+// tag carries data-s (hex LCG seed, e.g. "69fea22f") + data-r (warmup rounds,
+// e.g. 600) and the body is base64 ciphertext. Their mlbd-details-player.js
+// (recovered byte-exact): seed x = hex(data-s) >>> 0; warm data-r rounds of
+// x = imul(x, 1103515245) + 12345 (mod 2^32); then PER BYTE one more LCG step
+// and keystream byte = (x >>> 16) & 255 XORed over the base64-decoded bytes;
+// result is UTF-8 JSON. Their own comment: "The manifest is XOR-obfuscated in
+// the page HTML (see app/pages/download.php) so the media/download URLs are
+// not plaintext-harvestable by static scrapers." Plain-JSON pages (older
+// mirrors / fallback when data-s is absent) keep parsing unchanged.
 function parseContentPage(html) {
-  const m = html.match(/<script id="mlbdInlinePlayerData" type="application\/json">([\s\S]*?)<\/script>/);
+  const m = html.match(/<script id="mlbdInlinePlayerData" type="application\/json"([^>]*)>([\s\S]*?)<\/script>/);
   if (!m) return null;
+  let payload = m[2].trim();
+  const attrs = m[1] || '';
+  const ds = (attrs.match(/data-s="([^"]+)"/) || [])[1];
+  if (ds && payload) {
+    try {
+      let x = parseInt(ds, 16) >>> 0;
+      const rounds = parseInt((attrs.match(/data-r="([^"]+)"/) || [])[1] || '0', 10) || 0;
+      for (let i = 0; i < rounds; i++) x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+      const buf = Buffer.from(payload, 'base64');
+      const out = Buffer.alloc(buf.length);
+      for (let i = 0; i < buf.length; i++) {
+        x = (Math.imul(x, 1103515245) + 12345) >>> 0;
+        out[i] = buf[i] ^ ((x >>> 16) & 255);
+      }
+      payload = out.toString('utf8');
+    } catch { return null; }
+  }
   let d;
-  try { d = JSON.parse(m[1]); } catch { return null; }
+  try { d = JSON.parse(payload); } catch { return null; }
   const episodes = [];
   for (const e of (Array.isArray(d.episodes) ? d.episodes : [])) {
     const sources = [];

@@ -8,9 +8,11 @@
 //
 // Flow (see src/nuvio/movielinkbd.cjs for the full site map):
 //   1. /search?q= HTML → /movie|series|anime|drama/mKs_* result links
-//   2. Content page → embedded mlbdInlinePlayerData JSON → episodes →
-//      sources with the REAL filename, direct cdn.dramalinkbd.tv/p/ URLs
-//      (video/x-matroska, accept-ranges → native 206 seeking, CORS *),
+//   2. Content page → embedded mlbdInlinePlayerData manifest (Task 182:
+//      XOR-obfuscated — data-s seed + data-r warmup + LCG keystream; the
+//      scraper reverses it) → episodes → sources with the REAL filename,
+//      direct fsldownload.com/p/ URLs (video/x-matroska, accept-ranges →
+//      native 206 seeking, CORS *; cdn.dramalinkbd.tv still accepted),
 //      audio_languages (sub+dub multi-audio) and external_subtitles
 //      (site-served WEBVTT tracks)
 //   3. DIRECT playback — no proxy hop; tokens are time-limited but a
@@ -109,9 +111,13 @@ export class MovieLinkBD extends Source {
       let url;
       try { url = new URL(s.url); } catch { continue; }
 
-      // Only ship the site's own CDN class (cdn.dramalinkbd.tv — direct
-      // files with native Range support; verified 206 mid-file).
-      if (!/(^|\.)dramalinkbd\.tv$/i.test(url.hostname)) {
+      // Only ship the site's own direct CDN classes — native Range support
+      // verified 206 mid-file on both. Task 182: the site's manifest now
+      // serves fsldownload.com/p/<token> URLs (Cloudflare-fronted, 206
+      // video/x-matroska, CORS *); cdn.dramalinkbd.tv remains accepted for
+      // mirror caches that still serve the older class.
+      if (!/(^|\.)dramalinkbd\.tv$/i.test(url.hostname) &&
+          !/(^|\.)fsldownload\.com$/i.test(url.hostname)) {
         console.error(`[movielinkbd] unexpected non-CDN host skipped: ${url.hostname}`);
         continue;
       }

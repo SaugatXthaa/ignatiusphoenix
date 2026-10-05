@@ -98,15 +98,28 @@ var PLAYER_BASES = ["https://player.zxcprime.xyz", "https://player.zxcstream.xyz
 // Task 93: the site's own 3-field body answers 400 "Invalid request" — the
 // 5-field body (path + mediaType) is still REQUIRED (measured: 3-field 400,
 // 5-field 200 {token,ts}). Sentinel route /backend_/embed/sentinel unchanged.
+// Task 182 (2026-10-05): 11TH ROTATION — the live build (chunk
+// 13y81xg__32n8.js, module 90964) POSTs /imalwaywatching/noscrapingpls (the
+// /backend prefix is GONE). Module 55790 (106j4ek7d3v5x.js) re-extracted:
+// SECRET "23423653" + all FIELD_MAP hashes byte-identical;
+// generateFrontendToken renamed its response keys to {xt, rt} but the hash
+// is the same sha512(ts:SECRET:tmdbId).slice(0,64). MEASURED LIVE: 5-field
+// body (path+mediaType) → 200 {token,ts} in 281ms; the bundle's own 3-field
+// body → 400 "Invalid request" (their frontend lags their backend AGAIN —
+// Task 55/93/147 class); old /backend/gago → 405. Sentinel route
+// /backend_/embed/sentinel unchanged (bundle re-confirmed, literal "b" =
+// media_type param). Protocol otherwise unchanged.
 var TOKEN_ROUTES = [
-  "/backend/ohellnahhhh", // Task 160: current (10th rotation) — RE'd live 2026-10-02 from
-                   // the deployed Next.js bundle (chunk 0ajn4q6vaw629.js calls
-                   // post("/backend/ohellnahhhh"); module 55790 in 106j4ek7d3v5x.js
-                   // re-confirmed SECRET "23423653" + ALL 9 used FIELD_MAP values
-                   // byte-identical — only the route name rotated). Measured live:
-                   // 5-field body POST → 200 {token,ts} in 276ms (zxcprime direct).
-                   // The 9th route /backend/gago answers 405 since ~2026-10-02.
-  "/backend/gago", // Task 148: 9th rotation (405 now — ladder history)
+  "/imalwaywatching/noscrapingpls", // Task 182: current (11th rotation) — RE'd live
+                                    // 2026-10-05 from the deployed bundle (chunk
+                                    // 13y81xg__32n8.js module 90964, /backend prefix
+                                    // GONE); 5-field body → 200 {token,ts} (281ms);
+                                    // the bundle's own 3-field body → 400 (frontend
+                                    // lags backend AGAIN — Task 55/93/147 class)
+  "/backend/ohellnahhhh", // Task 160: 10th rotation (RE'd 2026-10-02, chunk
+                   // 0ajn4q6vaw629.js; 5-field → 200 in 276ms). DEAD 2026-10-05:
+                   // measured 404 — re-probed during the Task 182 rotation check.
+  "/backend/gago", // Task 148: 9th rotation (405 since ~2026-10-02 — ladder history)
   "/backend_/tigasmukha", // Task 147: 7th rotation (dead — ladder history)
   "/backend_/tanginamogagotarantado", // Task 93: 6th rotation
   "/backend/ololmo", "/backend/burat", "/backend/bugok", "/backend/abaygagoka",
