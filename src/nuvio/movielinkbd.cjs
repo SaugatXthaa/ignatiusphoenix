@@ -112,6 +112,14 @@ function errBrief(e) {
   return (parts.join(' ') || 'unknown error').slice(0, 80);
 }
 
+// Task 182: got's request timer can STALL FOREVER under merged-round load —
+// measured live (2026-10-05): in a 70-source merged round the /movie page
+// fetch stayed pending >3 minutes and its timeout: {request: 12000} never
+// fired (got-scraping 4.2.1 / got 14.6.6 h2 agent), wedging the source out
+// of the round (isolated resolves: 1.2s, 5/5 stable). Hard wall every
+// transport with a real AbortSignal / race — on loss fall through to the
+// next transport and finally return '' (honest zero). A wedged transport
+// must never cost the source its round.
 async function fetchText(url, options = {}) {
   const { fetcher, ctx, timeout = 15000, headers = {} } = options;
   // PRIMARY: got-scraping (HTTP/2 + browser TLS fingerprint). The site arms/
@@ -128,6 +136,7 @@ async function fetchText(url, options = {}) {
       const resp = await gotScraping.get(url, {
         headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', ...headers },
         timeout: { request: timeout },
+        signal: AbortSignal.timeout(timeout + 3000), // Task 182 hard wall
         throwHttpErrors: false,
         followRedirect: true,
       });
@@ -141,11 +150,24 @@ async function fetchText(url, options = {}) {
     } catch { /* fall through to Fetcher */ }
   }
   if (fetcher && ctx) {
+    // Task 182: hard race wall around the Fetcher too — stop WAITING at
+    // timeout+5s even if its socket-level timeout also fails to fire; the
+    // losing promise gets a no-op catch (never an unhandled rejection).
     try {
-      return await fetcher.text(ctx, new URL(url), {
-        headers: { 'User-Agent': UA, 'Accept': 'text/html,application/json,*/*', ...headers },
-        timeout,
+      const hardWall = new Promise((resolve) => {
+        const t = setTimeout(() => resolve(null), timeout + 5000);
+        if (typeof t.unref === 'function') t.unref();
       });
+      hardWall.catch(() => {});
+      const raced = await Promise.race([
+        fetcher.text(ctx, new URL(url), {
+          headers: { 'User-Agent': UA, 'Accept': 'text/html,application/json,*/*', ...headers },
+          timeout,
+        }),
+        hardWall,
+      ]);
+      if (raced === null) return ''; // wall lost — honest zero for this fetch
+      return raced;
     } catch (e) {
       const status = e?.status || e?.statusCode || 0;
       if (status === 404) return '';

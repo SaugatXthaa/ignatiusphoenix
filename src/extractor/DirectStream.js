@@ -79,6 +79,13 @@ const DIRECT_CDN_HOSTS = [
   // accept-ranges: bytes verified 206 mid-file, CORS *). Native Range support
   // → passthrough as-is, NO range-proxy hop needed.
   'cdn.dramalinkbd.tv',
+  // Task 182: the site's manifest now serves fsldownload.com/p/<token> URLs
+  // (Cloudflare-fronted direct MKV — 206 video/x-matroska mid-file,
+  // accept-ranges: bytes, CORS * measured live). Without this entry the
+  // registry returned [] for EVERY movielinkbd card in merged rounds while
+  // isolated /debug/source (which bypasses the registry) kept showing cards
+  // — the merged-vs-isolated discrepancy reported this gap.
+  'fsldownload.com',
   // Task 150: multishows — acek-cdn.com signed Earnvids HLS masters
   // (morencius.com player family). Validated 200 #EXTM3U from this egress
   // with the card's Referer; ship DIRECT + requestHeaders so the player
