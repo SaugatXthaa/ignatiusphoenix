@@ -19,7 +19,7 @@
 'use strict';
 
 const PROVIDER_NAME = 'MoviesHunt';
-const ORIGIN = 'https://movieshunt.casa';
+const ORIGIN = 'https://movieshunt.beer'; // Task 184: .casa 301-chains → .monster (DNS flapped ENOTFOUND from Render mid-migration) → .beer — the working landing domain, verified 200 lookup JSON from BOTH egresses. Skip the dead hops.
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // Task 42: pixeldrain hosts ANY file type — a status-only HEAD ships 7GB
@@ -135,7 +135,9 @@ async function searchSite(title) {
   } catch (e) { /* fall through to legacy search */ }
   try {
     const html = await fetchText(ORIGIN + '/?s=' + encodeURIComponent(title));
-    const links = [...html.matchAll(/href="(https:\/\/movieshunt\.casa\/([a-z0-9-]+)\/)"/g)];
+    // Task 184: accept the whole domain family (beer/monster/casa) — the site
+    // rotates TLDs during migrations; mixed legacy anchors still occur.
+    const links = [...html.matchAll(/href="(https:\/\/movieshunt\.(?:beer|monster|casa)\/([a-z0-9-]+)\/)"/g)];
     const results = [];
     const seen = new Set();
     for (const m of links) {
