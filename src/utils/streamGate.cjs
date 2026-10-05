@@ -67,6 +67,10 @@ const VERDICT_TTL_DEAD_MS = 5 * 60 * 1000;
 const PROBE_TIMEOUT_MS = 4000;
 const MAX_HLS_FETCHES = 3;      // master + up to 2 playlist levels
 const MAX_CONCURRENT = 6;       // probe chains in flight (fire-and-forget CPU guard)
+// Task 183: bounded queue depth for file-level (pixeldrain) probes waiting on
+// a concurrency slot. Beyond this, probes fall back to insta-'unknown' so a
+// pathological kick storm can never grow the waiter list unbounded.
+const MAX_PD_QUEUE = 64;
 
 // Gated host families (regex on the effective hostname — INNER host for
 // /proxy-wrapped cards):
@@ -208,6 +212,19 @@ async function fetchWithTimeout(url, opts) {
 // is provably a playable video, and to catch video/zip mime on ambiguous
 // octet-stream responses. NEVER overrides the captcha-403 'dead' verdict — a
 // bandwidth-captcha'd file still has live info metadata but is unplayable.
+// Task 183: the info JSON's `availability` field IS the download-state oracle
+// (egress-independent — metadata is served identically to every IP):
+//   ""                                     → downloadable (healthy)
+//   "file_rate_limited_captcha_required"   → bandwidth captcha (Endgame
+//                                            r1wpHyg5 live-verified: /info
+//                                            200 + video/matroska + this
+//                                            availability while every IP's
+//                                            download 403s)
+// Any non-empty availability means the file is NOT downloadable right now
+// (captcha, abuse/DMCA hold, …) — 'dead' regardless of mime. Without this
+// check the Task 181 mime upgrade flipped captcha'd files to 'alive' whenever
+// the 403 body itself lacked the captcha marker, and the player then hit the
+// 403 the probe never saw.
 async function pixeldrainInfoVerdict(fileUrl) {
   try {
     const u = new URL(fileUrl);
@@ -221,6 +238,7 @@ async function pixeldrainInfoVerdict(fileUrl) {
     if (res.status !== 200) return null;
     let json;
     try { json = JSON.parse(body); } catch (_) { return null; }
+    if (String(json?.availability || '')) return 'dead'; // Task 183 oracle
     const mime = String(json?.mime_type || '').toLowerCase();
     const name = String(json?.name || '');
     if (/^video\//.test(mime) || mime.includes('x-matroska')) return 'alive';
@@ -477,7 +495,24 @@ async function probe(url) {
   // Circuit open → host is conclusively dead recently; skip the fetch queue.
   const circ = circuits.get(host);
   if (circ && circ.openUntil > Date.now()) return 'dead';
-  if (activeProbes >= MAX_CONCURRENT) return 'unknown'; // busy — never queue-drop cards on latency
+  // Task 183: FILE-LEVEL hosts (pixeldrain) QUEUE instead of insta-'unknown'.
+  // Measured leak: probe() used to return 'unknown' whenever MAX_CONCURRENT
+  // (6) probes were busy — and 'unknown' is never cached, so the card shipped
+  // fail-open. Sources that resolve LATE in a merged round (CineWave, on the
+  // big 44-card batches) kick their pixeldrain probes exactly when the 6
+  // slots are held by earlier sources' HLS chains — deterministic starvation:
+  // a bandwidth-captcha'd file (Endgame r1wpHyg5, live-verified 2026-10-05:
+  // 403 file_rate_limited_captcha_required from BOTH sandbox and Render
+  // egress) shipped on every round and 403'd every player. pixeldrain probes
+  // are CHEAP (one HEAD + at most one 2KB ranged GET) — queue them (bounded,
+  // FIFO via the existing acquire() waiters) so late kicks still land a
+  // verdict within the resolver's 3s settle window or right after it (the
+  // verdict caches for the next request). Expensive HLS chains keep the
+  // insta-'unknown' busy path (their latency contract is unchanged).
+  const fileLevel = FILE_LEVEL_HOST_RE.test(host);
+  if (activeProbes >= MAX_CONCURRENT) {
+    if (!fileLevel || waiters.length >= MAX_PD_QUEUE) return 'unknown';
+  }
   await acquire();
   try {
     const un = unwrapProxy(url);

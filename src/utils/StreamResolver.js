@@ -1773,6 +1773,25 @@ export class StreamResolver {
         }
       }
 
+      // Task 183: honest seekability label for the LINEAR google class.
+      // Re-measured 2026-10-05: video-downloads.googleusercontent.com (the
+      // moviesdrive/hubcloud GDrive final) still answers 200 + FULL body to
+      // every Range form (header, &range= param) — the player cannot seek
+      // inside those cards, and no proxy translation is possible from Render
+      // (google stalls datacenter bodies, Task 62). When the cached verdict
+      // says 'linear', flag meta.noSeek so buildTitle renders the existing
+      // '⚠️ no seek' tag (the HubCloud non-seekable convention) and formatter
+      // templates can read the same field. PURELY a label: nothing is dropped
+      // (the Task 175 disable_direct toggle owns dropping via the same
+      // verdict), the pixeldrain seekable siblings keep shipping alongside,
+      // and a future google behavior change flips the verdict to 'seekable'
+      // → the upgrade branch above rewrites the card and the tag disappears
+      // on its own. No verdict yet (cold probe) → no tag (fail-open, same
+      // contract as the Task 175 filter).
+      else if (isAlreadyProxied && finalUrl.pathname === '/range-proxy' && seekGate.verdictSync(finalUrl.href) === 'linear') {
+        urlResult.meta = { ...(urlResult.meta || {}), noSeek: true };
+      }
+
 
       // Task 49: workers.dev file hosts (hubcloud final links, 4khdhub /
       // 4khdhub.one / hdhub4u family) now IP-GATE datacenter IPs — live-
