@@ -67,7 +67,13 @@ export class VidSrc extends Extractor {
           if (!fileMatch) throw new NotFoundError();
 
           const fileUrl = fileMatch[1];
-          const m3u8Url = new URL(fileUrl.replace(/{v\d}/, iframeUrl.host));
+          // task180: garbage in the scraped file token degrades honestly.
+          let m3u8Url;
+          try {
+            m3u8Url = new URL(fileUrl.replace(/{v\d}/, iframeUrl.host));
+          } catch {
+            throw new NotFoundError('vidsrc: unparseable file url');
+          }
 
           return {
             url: m3u8Url,

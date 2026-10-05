@@ -112,7 +112,13 @@ async function resolveFastDlServer(url) {
 
     // Step 4: Extract the 'url' query parameter from the Location header.
     // Location format: https://fastdl-one.pages.dev/?url={encoded googleusercontent URL}
-    const locUrl = new URL(res2.headers.location);
+    // task180: malformed Location degrades honestly (return null, not throw).
+    let locUrl;
+    try {
+      locUrl = new URL(res2.headers.location);
+    } catch {
+      return null;
+    }
     const downloadUrl = locUrl.searchParams.get('url');
     if (!downloadUrl || !downloadUrl.startsWith('http')) {
       return null;

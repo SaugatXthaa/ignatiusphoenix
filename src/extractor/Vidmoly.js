@@ -62,7 +62,13 @@ export class Vidmoly extends Extractor {
         throw new NotFoundError('vidmoly: embed unreachable');
       }
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        current = new URL(res.headers.location, current).href;
+        // task180: malformed Location must degrade honestly, not throw past
+        // NotFoundError into an external error card.
+        try {
+          current = new URL(res.headers.location, current).href;
+        } catch {
+          throw new NotFoundError('vidmoly: malformed redirect location');
+        }
         continue;
       }
       if (res.statusCode >= 200 && res.statusCode < 300) body = res.body || '';

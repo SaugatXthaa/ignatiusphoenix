@@ -109,9 +109,17 @@ function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 9000 } = {}) {
     }, (res) => {
       // Follow redirects manually (up to 5)
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-        const nextUrl = res.headers.location.startsWith('http')
-          ? res.headers.location
-          : new URL(res.headers.location, url).toString();
+        // task180: malformed Location rejects this fetch honestly; the
+        // caller's catch treats it as a failed probe (no throw past the
+        // promise boundary).
+        let nextUrl;
+        try {
+          nextUrl = res.headers.location.startsWith('http')
+            ? res.headers.location
+            : new URL(res.headers.location, url).toString();
+        } catch (e) {
+          return reject(e);
+        }
         return resolve(fetchJsonOnce(nextUrl, { ua, timeout }));
       }
       if (res.statusCode !== 200) {

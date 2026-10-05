@@ -205,9 +205,15 @@ async function fetchRedirectChain(url, maxHops) {
     }
     // If redirect, follow
     if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-      const next = res.headers.location.startsWith('http')
-        ? res.headers.location
-        : new URL(res.headers.location, currentUrl).toString();
+      // task180: malformed Location degrades honestly (null → honest zero).
+      let next;
+      try {
+        next = res.headers.location.startsWith('http')
+          ? res.headers.location
+          : new URL(res.headers.location, currentUrl).toString();
+      } catch {
+        return null;
+      }
       currentUrl = next;
       continue;
     }

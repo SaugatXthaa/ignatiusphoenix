@@ -262,7 +262,11 @@ export class PrimeShows extends Source {
     if (!servers.length) {
       const m = html.match(/<iframe[^>]*id="playerFrame"[^>]*src="([^"]+)"/i);
       if (m?.[1]) {
-        servers.push({ key: 'vidsrcto', label: SERVER_LABELS.vidsrcto, url: new URL(m[1].replace(/&amp;/g, '&')) });
+        // task180: malformed iframe src degrades honestly instead of failing
+        // the whole source resolve.
+        try {
+          servers.push({ key: 'vidsrcto', label: SERVER_LABELS.vidsrcto, url: new URL(m[1].replace(/&amp;/g, '&')) });
+        } catch { /* skip malformed src */ }
       }
     }
 

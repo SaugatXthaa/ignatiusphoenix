@@ -152,7 +152,15 @@ export class Waaw extends Extractor {
 
     const decoded = unObfLink(data.obf_link);
     const fileUrl = decoded && /^https?:/.test(decoded) ? decoded : `https:${decoded}`;
-    if (!/^https?:\/\//i.test(fileUrl) || /waaw\.to\/?$/.test(new URL(fileUrl, 'https://waaw.to').hostname)) {
+    // Malformed decoded strings must degrade honestly (task180: unguarded
+    // new URL() here escaped NotFoundError and shipped an error card).
+    let parsed;
+    try {
+      parsed = new URL(fileUrl, 'https://waaw.to');
+    } catch {
+      throw new NotFoundError('waaw: decoded link unparseable');
+    }
+    if (!/^https?:$/i.test(parsed.protocol) || /(^|\.)waaw\.[a-z]{2,3}$/i.test(parsed.hostname)) {
       throw new NotFoundError('waaw: decoded link unusable');
     }
     // Measured: the page appends '.mp4.m3u8' when the link lacks an extension.
