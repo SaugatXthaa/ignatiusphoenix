@@ -25,6 +25,7 @@
 //   JS-rendered /d/ page), coflix.upn.one.
 
 import { Extractor } from './Extractor.js';
+import { NotFoundError } from '../error/index.js';
 import { Format } from '../types.js';
 import { unpackEval } from '../utils/embed.js';
 

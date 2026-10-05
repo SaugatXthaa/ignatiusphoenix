@@ -59,6 +59,13 @@ import { UnlimPlay } from './UnlimPlay.js';
 // jwplayer setup → signed HLS master; playback rides /proxy with the
 // measured site-level referer (embed-style referers are CDN-blocked).
 import { UqLoad } from './UqLoad.js';
+// Waaw — Task 179 (wave 2): waaw.to /e|f/<id> embeds (Movix delivery) —
+// full get_md5.php protocol RE'd (see file header); bounded honest resolve.
+import { Waaw } from './Waaw.js';
+// Vidmoly — Task 179 (wave 2): vidmoly.<tld> embed-*.html (Movix delivery) —
+// measured manual redirect-map walk (auto-follow strips the id); currently
+// upstream-dead ids (10/10 titles not-found) — honest zero until revival.
+import { Vidmoly } from './Vidmoly.js';
 
 export { Extractor } from './Extractor.js';
 export { ExtractorRegistry } from './ExtractorRegistry.js';
@@ -132,6 +139,14 @@ export const createExtractors = (fetcher, logger) => {
     // UqLoad — Task 178: uqload embeds (Movix delivery). Claims before the
     // generic EmbedResolver fallback, which cannot unpack the jwplayer setup.
     new UqLoad(fetcher, logger),
+    // Waaw — Task 179 (wave 2): waaw.to embeds (Movix delivery). Claims
+    // before the generic fallback; the get_md5 gate is browser-integrity
+    // bound — bounded honest resolve, no retry spirals (see file header).
+    new Waaw(fetcher, logger),
+    // Vidmoly — Task 179 (wave 2): vidmoly embeds (Movix delivery). Manual
+    // redirect-map walk (auto-follow strips the id); upstream-dead ids ship
+    // honest zero (see file header).
+    new Vidmoly(fetcher, logger),
     // EmbedResolver — generic fallback for embed pages (vidsrc.to, vidzee, voe, etc.)
     new EmbedResolver(fetcher, logger),
 
