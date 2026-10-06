@@ -9,8 +9,13 @@
 //   ③ the gear deep-link (/stremio/<uuid>/configure — the exact page the
 //      installed addon's Configure button opens, user img 5050) now renders
 //      the sidebar logo (absolute ICON path) instead of the "?" placeholder.
+// Task 198 updates: the LIBRARIES are server-side now — a poisoned legacy
+// phoenix-versions / phoenix-formatter-templates must be PURGED on boot
+// (user img 5051: a previous UUID's saved formats showed in the Saved tab
+// of a brand-new page), the version list on the Account tab boots EMPTY,
+// and the sidebar chip is the Save Configuration shortcut (img 5052).
 // Local run has NO DATABASE_URL: account APIs 503 — save/login flows are
-// asserted on prod by task196_prod_verify.mjs.
+// asserted on prod by task196_prod_verify.mjs / task198_prod_verify.mjs.
 import { chromium } from 'playwright';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:7161';
@@ -57,6 +62,10 @@ async function freshPage({ poisoned = false, versions = false } = {}) {
       localStorage.setItem('phoenix-versions', JSON.stringify([
         { id: 'v1', label: 'Old UUID profile', config: JSON.parse(cfg), at: 1700000000000 },
       ]));
+      // Task 198: also poison the template library — the img 5051 leak.
+      localStorage.setItem('phoenix-formatter-templates', JSON.stringify([
+        { id: 'tpl9', label: 'Old UUID format', name: 'GhostFormat', description: 'leaked from a previous uuid' },
+      ]));
     }, JSON.stringify(poisonedConfig));
   }
   return { ctx, page, errs, posts };
@@ -93,20 +102,49 @@ async function sidebarLogo(page) {
   ok(!/Prism/i.test(nameVal + descVal), 'T1 formatter editor free of the poisoned Prism pair');
   // Sidebar chip: honest "not saved" state.
   ok(text.includes('Default configuration') && text.includes('Not saved'), 'T1 sidebar chip = Default configuration / Not saved');
-  // Legacy mirrors purged from localStorage.
+  // Legacy mirrors purged from localStorage — INCLUDING the library keys
+  // (Task 198: libraries are server-side only now).
   const ls = await page.evaluate(() => ({
     cfg: localStorage.getItem('phoenix-config'),
     draft: localStorage.getItem('phoenix-formatter-draft'),
     editing: localStorage.getItem('phoenix-editing-template'),
     active: localStorage.getItem('phoenix-active-version'),
+    versions: localStorage.getItem('phoenix-versions'),
+    templates: localStorage.getItem('phoenix-formatter-templates'),
   }));
   ok(ls.cfg === null && ls.draft === null && ls.editing === null && ls.active === null, 'T1 legacy config/draft/editing/active-version keys purged on load');
-  // The version LIBRARY survives (explicit user data, never auto-applied).
+  ok(ls.versions === null && ls.templates === null, 'T1 library keys (versions + formatter templates) purged on load too');
+  // The LIBRARIES are server-side data now — a fresh page boots them EMPTY
+  // (Task 198 flip of the old "library survives" assert).
   await page.click('button.nav-item:has-text("Account")');
   await page.waitForTimeout(400);
   const acctText = await page.evaluate(() => document.body.innerText);
-  ok(acctText.includes('Old UUID profile'), 'T1 local versions library still listed on the Account tab');
+  ok(!acctText.includes('Old UUID profile'), 'T1 poisoned version list NOT listed on the Account tab (server-side library only)');
   ok(!/Activated ✓/.test(acctText), 'T1 no version carries the Activated marker after a fresh boot');
+  await page.click('button.nav-item:has-text("Formatter")');
+  // NOTE: the segmented-btn class is required — :has-text("Saved") alone now
+  // also matches the sidebar chip BUTTON ("Not saved — tap to save it"),
+  // which opens the Create Password dialog instead of switching tabs.
+  await page.waitForSelector('button.segmented-btn:has-text("Saved")', { timeout: 15000 });
+  await page.click('button.segmented-btn:has-text("Saved")');
+  await page.waitForTimeout(400);
+  const savedText = await page.evaluate(() => document.body.innerText);
+  ok(!savedText.includes('GhostFormat'), 'T1 poisoned saved format NOT in the formatter Saved tab (img 5051 fixed)');
+  ok(!savedText.includes('Old UUID format'), 'T1 poisoned template label nowhere in the Saved tab');
+  // Task 198 (img 5052): the corner chip is a real button wired to the Save
+  // Configuration flow.
+  const chipIsButton = await page.evaluate(() => document.querySelector('.sidebar-foot .account-chip')?.tagName === 'BUTTON');
+  ok(chipIsButton, 'T1 sidebar corner chip renders as a <button>');
+  const chipOpensDialog = await (async () => {
+    await page.click('.sidebar-foot .account-chip');
+    await page.waitForTimeout(350);
+    const t = await page.evaluate(() => document.body.innerText);
+    const opened = /create password/i.test(t) || /choose a password/i.test(t) || /password/i.test(t);
+    // close it again so the pageerror tally stays clean
+    await page.keyboard.press('Escape');
+    return opened;
+  })();
+  ok(chipOpensDialog, 'T1 tapping the Default configuration chip opens the save/create-password dialog (img 5052)');
   ok(errs.filter((e) => e.startsWith('[pageerror]')).length === 0, 'T1 no page errors with poisoned storage');
   await ctx.close();
 }

@@ -77,7 +77,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.7.2';
+const VERSION = '1.7.3';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -115,7 +115,11 @@ const streamResolver = new StreamResolver(logger, extractorRegistry, fetcher);
 
 const app = express();
 app.use(cors());
-app.use(express.json());
+// Task 198: the saved config now carries the LIBRARY fields (formatter
+// templates + up to 20 full config-version snapshots), which pushes real
+// payloads past express.json()'s 100kb default — saves would 413 and the
+// UI would show "Save failed (413)". 2mb leaves ~40x headroom.
+app.use(express.json({ limit: "2mb" }));
 // Task 195: heal double leading slashes (legacy manifest URLs pointed players
 // at https://host//public/... — Express never matched those; see the durable
 // uploads block below the static mount for the full story).

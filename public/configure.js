@@ -10,9 +10,11 @@
 // PhoeniX-specific deltas (all deliberate, all functional):
 //   - No donations anywhere (button, banner, donor tokens — removed).
 //   - No external community links, no third-party service references.
-//   - No account server: config autosaves to THIS browser (localStorage);
-//     the Account tab's "Config versions" snapshots are local and every
-//     button on them works (copy link / install / activate / delete).
+//   - Task 192+: UUID credential accounts (Neon-backed). Task 198: the
+//     browser keeps NO configuration data at all — settings AND libraries
+//     (formatter templates, config versions) live server-side under the
+//     account UUID and ride the saved config; localStorage is purged on
+//     every load and the only restore path is a UUID+password login.
 //   - No Jellyfin tab: this addon is a Stremio stream addon, not a Jellyfin
 //     server — a dead tab would be fake functionality.
 //   - Real-time status for every source from /api/status (background
@@ -88,23 +90,80 @@ const LS = {
   savedAccounts: "phoenix-saved-accounts",
 };
 
-// ── Task 196: the browser is NO LONGER a configuration store ──
+// ── Task 196 (Task 198: strictened) — the browser is NO LONGER a
+// configuration store ──
 // The live configuration boots to DEFAULTS on every fresh page load; the
 // only restore path is an explicit UUID+password login, which applies the
 // server (Neon) copy. Purge the legacy local mirrors on every load so an
 // old browser can never leak a previous configuration — even a logged-out
 // one, even another UUID's — into a new session (the reported bug: a Prism
 // formatter saved under one UUID kept appearing on brand-new configs opened
-// in the same browser, without ever logging in). What deliberately stays:
-// the formatter template LIBRARY, the config-version LIBRARY, the saved-
-// accounts login registry, theme/sidebar/preview scratch — libraries and
-// UI prefs, none of them auto-apply settings.
+// in the same browser, without ever logging in).
+// Task 198 (user: "no more local browser sync — only server side sync"):
+// the formatter-template LIBRARY and the config-version LIBRARY are no
+// longer localStorage survivors either — they previously leaked a previous
+// UUID's saved formats into a brand-new page's Saved tab (img 5051). Both
+// libraries now ride the SAVED CONFIG (config.formatter_templates /
+// config.local_versions / config.activated_version_id) and are restored
+// ONLY by that UUID's login. What deliberately stays: the saved-accounts
+// login registry (uuid+timestamp pairs — a convenience list, applies
+// nothing) and theme/sidebar/preview UI scratch prefs.
 try {
   localStorage.removeItem(LS.config);
   localStorage.removeItem(LS.formatterDraft);
   localStorage.removeItem(LS.editingTemplate);
   localStorage.removeItem(LS.activeVersion);
+  localStorage.removeItem(LS.savedTemplates);
+  localStorage.removeItem(LS.versions);
 } catch {}
+
+// ── Task 198: library transport helpers ──
+// LIB_KEYS are the library fields embedded in the SAVED config payload.
+// They must NEVER appear in: URL-embedded install segments (manifestPath
+// strips them — a version list would balloon the URL past browser limits),
+// version snapshots (stripLibraries — nesting versions inside versions
+// would grow the payload exponentially), or URL store POSTs.
+const LIB_KEYS = ["formatter_templates", "local_versions", "activated_version_id"];
+const LIB_VERSION_CAP = 20;
+const LIB_TEMPLATE_CAP = 100;
+function stripLibraries(config) {
+  if (!config || typeof config !== "object") return {};
+  const out = { ...config };
+  for (const k of LIB_KEYS) delete out[k];
+  return out;
+}
+// Harden server-restored library shapes. Caps mirror buildConfig() so a
+// sanitized restore and a fresh build always compare equal.
+function sanitizeLibraries(config) {
+  const rawT = Array.isArray(config?.formatter_templates) ? config.formatter_templates : [];
+  const templates = rawT
+    .filter((t) => t && typeof t === "object" && typeof t.name === "string" && typeof t.description === "string")
+    .slice(-LIB_TEMPLATE_CAP)
+    .map((t, i) => {
+      const entry = {
+        id: typeof t.id === "string" && t.id ? String(t.id).slice(0, 48) : `t${Date.now().toString(36)}${i}${Math.random().toString(36).slice(2, 6)}`,
+        label: typeof t.label === "string" ? t.label.slice(0, 120) : "",
+        name: String(t.name).slice(0, 400),
+        description: String(t.description).slice(0, 8000),
+      };
+      if (typeof t.savedAt === "string") entry.savedAt = t.savedAt;
+      return entry;
+    });
+  const rawV = Array.isArray(config?.local_versions) ? config.local_versions : [];
+  const versions = rawV
+    .filter((v) => v && typeof v === "object" && typeof v.id === "string" && v.config && typeof v.config === "object")
+    .slice(-LIB_VERSION_CAP)
+    .map((v) => ({
+      id: String(v.id).slice(0, 48),
+      label: typeof v.label === "string" ? v.label.slice(0, 120) : "",
+      createdAt: typeof v.createdAt === "string" ? v.createdAt : new Date(0).toISOString(),
+      config: stripLibraries(v.config), // defensive: never nest libraries
+    }));
+  const active = typeof config?.activated_version_id === "string" && versions.some((v) => v.id === config.activated_version_id)
+    ? config.activated_version_id
+    : null;
+  return { templates, versions, activeVersionId: active };
+}
 
 // Task 196: canonical comparison form for "did the live settings change
 // since the last save/load". Strips the transport- and server-owned keys —
@@ -114,12 +173,43 @@ try {
 // freshly built client config compare equal when the settings match.
 // Missing any of these strips would light "Unsaved changes" right after a
 // clean login/save.
+// Task 198: two hardening passes the library payload demands.
+//   ① canonJson sorts object keys at EVERY depth — Neon stores config_data
+//     as JSONB, which does not preserve nested key order, so a restored
+//     library's nested objects would stringify in a different key order
+//     than the live build and light a false "Unsaved changes" after login.
+//   ② EMPTY library fields canonicalize to ABSENT — configs saved before
+//     Task 198 carry no library keys at all; a client with empty libraries
+//     must compare CLEAN against them (and stay dirty when its libraries
+//     actually hold data, which is the honest unsaved state).
+function canonJson(value) {
+  if (Array.isArray(value)) return value.map(canonJson);
+  if (value && typeof value === "object") {
+    const out = {};
+    for (const k of Object.keys(value).sort()) {
+      const v = value[k];
+      if (v === undefined) continue;
+      out[k] = canonJson(v);
+    }
+    return out;
+  }
+  return value;
+}
 function stableConfigJson(cfg) {
   try {
-    const keys = Object.keys(cfg || {})
-      .filter((k) => k !== "sync_id" && k !== "lastModified" && k !== "configVersion" && k !== "configHash")
-      .sort();
-    return JSON.stringify(keys.map((k) => [k, cfg[k]]));
+    const out = {};
+    for (const k of Object.keys(cfg || {}).sort()) {
+      if (k === "sync_id" || k === "lastModified" || k === "configVersion" || k === "configHash") continue;
+      const v = cfg[k];
+      if (LIB_KEYS.includes(k)) {
+        // empty library field ≡ absent (pre-Task-198 configs)
+        if (k === "activated_version_id") { if (v == null || v === "") continue; }
+        else if (Array.isArray(v) && v.length === 0) continue;
+      }
+      if (v === undefined) continue;
+      out[k] = v;
+    }
+    return JSON.stringify(canonJson(out));
   } catch { return ""; }
 }
 
@@ -847,7 +937,11 @@ async function compactConfigSegment(json) {
 }
 
 async function manifestPath(config) {
-  const json = JSON.stringify(config);
+  // Task 198: install URLs embed the config segment — strip the LIBRARY
+  // fields first or a saved-versions list would balloon the URL past
+  // browser/server limits. Libraries sync through /api/config/{save,update}
+  // payloads only, never through URLs.
+  const json = JSON.stringify(stripLibraries(config));
   const plain = encodeURIComponent(json);
   const compact = await compactConfigSegment(json);
   const segment = compact && compact.length < plain.length ? compact : plain;
@@ -1035,8 +1129,12 @@ function App() {
   // future "discard changes" affordance.
   const [editorBaseline, setEditorBaseline] = useState(null);
   const formatterImportRef = useRef(null);
-  // Task 100: saved-template library — unlimited entries in localStorage,
-  // with file export/import so setups can move between browsers/devices.
+  // Task 100: saved-template library. Task 198: SERVER-SIDE ONLY — the
+  // library boots EMPTY on every fresh page, exists in memory for the
+  // session, rides the saved config (config.formatter_templates) on save,
+  // and is restored ONLY by that UUID's login. The old localStorage mirror
+  // is purged at module top — it was leaking a previous UUID's saved
+  // formats into brand-new pages (user img 5051).
   const [savedTemplates, setSavedTemplates] = useState([]);
   const [templateLibraryMsg, setTemplateLibraryMsg] = useState("");
   const importFileRef = useRef(null);
@@ -1075,8 +1173,9 @@ function App() {
   // same persistence model as the activated config version marker.
   const [editingSavedId, setEditingSavedId] = useState(null);
   function rememberEditingSaved(id) {
+    // Task 198: memory-only provenance (the localStorage mirror is gone —
+    // it was config-derived data living in the browser).
     setEditingSavedId(id);
-    try { if (id) localStorage.setItem(LS.editingTemplate, id); else localStorage.removeItem(LS.editingTemplate); } catch {}
   }
   // Task 108: the SAME naming dialog doubles as Rename — when renameDialogId
   // is set, confirm renames that saved format instead of saving a new one.
@@ -1122,14 +1221,12 @@ function App() {
   const [sweepRunning, setSweepRunning] = useState(false);
   const statusPollRef = useRef(null);
 
-  // Local config versions (Account tab) — real snapshots, real links.
-  const [localVersions, setLocalVersions] = useState(() => {
-    try {
-      const raw = localStorage.getItem(LS.versions);
-      const arr = raw ? JSON.parse(raw) : [];
-      return Array.isArray(arr) ? arr : [];
-    } catch { return []; }
-  });
+  // Local config versions (Account tab) — Task 198: SERVER-SIDE ONLY, same
+  // model as the formatter library: boots EMPTY, rides the saved config
+  // (config.local_versions), restored ONLY by that UUID's login. The old
+  // localStorage boot leaked a previous UUID's version snapshots (each one
+  // a FULL config) into brand-new pages.
+  const [localVersions, setLocalVersions] = useState([]);
   const [copiedVersion, setCopiedVersion] = useState(null);
   const [versionError, setVersionError] = useState("");
   // Task 130: versions get the formatter section's save UX — a NAMING dialog
@@ -1141,20 +1238,14 @@ function App() {
   const [versionRenameId, setVersionRenameId] = useState(null);
   const versionDialogInputRef = useRef(null);
   const [versionDeleteConfirm, setVersionDeleteConfirm] = useState(null);
-  // Task 131: the Activated marker is REAL state, not a 2.5s flash — it is
-  // persisted (survives reloads) and stays on the version the user activated
-  // LAST. Task 132: editing settings does NOT clear it anymore (the old
-  // divergence auto-clear is what kept unselecting it) — instead the
-  // activated card grows a "Save this change" action while the live settings
-  // differ from its snapshot. The marker only moves when another version is
-  // activated and disappears when its own version is deleted.
-  const [activatedVersionId, setActivatedVersionId] = useState(() => {
-    try { return localStorage.getItem(LS.activeVersion) || null; } catch { return null; }
-  });
+  // Task 131: the Activated marker is REAL state, not a 2.5s flash — it
+  // stays on the version the user activated LAST. Task 198: memory-only
+  // within the session (and restored from the saved config on login via
+  // config.activated_version_id) — the localStorage mirror is gone.
+  const [activatedVersionId, setActivatedVersionId] = useState(null);
   const [savedVersionFlash, setSavedVersionFlash] = useState(null);
   function clearActivatedVersion() {
     setActivatedVersionId(null);
-    try { localStorage.removeItem(LS.activeVersion); } catch {}
   }
   // Keep the marker honest about EXISTENCE only: if the activated version is
   // gone from the list (deleted), the marker goes with it.
@@ -1204,6 +1295,15 @@ function App() {
   const [savingCfg, setSavingCfg] = useState(false);
   const [loadingCfg, setLoadingCfg] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
+  // Task 198: transient feedback for the sidebar chip's save action (img
+  // 5052) — the chip is visible from every tab, while accountMsg only
+  // renders inside Overview/Account cards. Auto-clears.
+  const [chipNote, setChipNote] = useState(null);
+  useEffect(() => {
+    if (!chipNote) return;
+    const t = window.setTimeout(() => setChipNote((cur) => (cur === chipNote ? null : cur)), 3000);
+    return () => window.clearTimeout(t);
+  }, [chipNote]);
   // ── Task 195: Configure (gear) deep link from an INSTALLED account addon ──
   // Stremio opens <install-url minus manifest.json>/configure — for account
   // installs that is /stremio/<uuid>/configure (or /<uuid>/configure). Parse
@@ -1226,16 +1326,18 @@ function App() {
   }, []);
   // Task 132: is the live config different from the activated version's
   // saved snapshot? Drives the "Save this change" button (activated card
-  // only). Order-independent value compare, sync_id excluded.
+  // only). Order-independent value compare, sync_id excluded. Task 198:
+  // library fields are stripped on the live side too — version snapshots
+  // never contain them, so library state must not fake a settings diff.
   const activatedVersionDirty = useMemo(() => {
     if (!activatedVersionId || !sourcesReady || !selectedSources) return false;
     const version = localVersions.find((v) => v.id === activatedVersionId);
     if (!version || !version.config) return false;
-    const stableString = (cfg) => JSON.stringify(Object.keys(cfg).sort().map((k) => [k, cfg[k]]));
-    const live = buildConfig(); delete live.sync_id;
-    const saved = { ...version.config }; delete saved.sync_id;
+    const stableString = (cfg) => JSON.stringify(canonJson(cfg));
+    const live = stripLibraries(buildConfig()); delete live.sync_id;
+    const saved = stripLibraries({ ...version.config }); delete saved.sync_id;
     return stableString(live) !== stableString(saved);
-  }, [activatedVersionId, localVersions, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
   // Task 196: do the live settings differ from what was last saved/loaded
   // for this session? Drives the Overview Sync card ("Unsaved changes" vs
   // "All changes saved"). Same stable-compare shape as activatedVersionDirty;
@@ -1247,7 +1349,7 @@ function App() {
     if (!selectedSources) return false;
     if (!savedBaseline) return true;
     return stableConfigJson(buildConfig()) !== savedBaseline;
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -1517,29 +1619,17 @@ function App() {
   }
 
   // ── Task 100: saved-template library (no limit) ──
+  // Task 198: no localStorage boot — the library starts EMPTY every page.
+  // Only the editor's applied-baseline initialization remains.
   useEffect(() => {
-    let list = [];
-    try {
-      const raw = localStorage.getItem(LS.savedTemplates);
-      list = raw ? JSON.parse(raw) : [];
-      list = Array.isArray(list) ? list.filter((t) => t && typeof t.name === "string" && typeof t.description === "string") : [];
-    } catch { list = []; }
-    setSavedTemplates(list);
-    // Task 107: if a saved format exactly matches the boot pair (the DEFAULT
-    // pair since Task 196), that format starts out as the applied/selected
-    // one.
-    const hit = list.find((t) => t.name === formatterName && t.description === formatterDescription);
-    if (hit) setActiveTemplateId(hit.id);
-    // Task 196: the editing-provenance restore is gone with the draft — a
-    // fresh page owns no saved format; provenance rebuilds from real apply
-    // paths within the session.
-    // Task 149: the boot pair is the initial "applied" baseline —
-    // the Modified pill only lights up once the user actually diverges.
+    // Task 107: the boot pair is the initial "applied" baseline — the
+    // Modified pill only lights up once the user actually diverges.
     setEditorBaseline({ name: formatterName, description: formatterDescription });
   }, []);
   function persistTemplates(list) {
+    // Task 198: memory-only — the library reaches the server through the
+    // saved config (buildConfig embeds it) on the next Save press.
     setSavedTemplates(list);
-    try { localStorage.setItem(LS.savedTemplates, JSON.stringify(list)); } catch {}
   }
   // Task 109: the Saved tab no longer carries its own inline save controls
   // (the old label input + quick-save button are gone) — the ONE saving flow
@@ -1962,6 +2052,24 @@ function App() {
     for (const [limitKey, limit] of Object.entries(qualityLimits)) {
       if (limit > 0 || limit === 0) config[`quality_limit_${limitKey}`] = String(limit);
     }
+    // Task 198: the LIBRARIES ride the saved config — server-side sync only.
+    // They reach Neon through /api/config/{save,update} payloads; every URL
+    // path strips them (manifestPath) and every version snapshot strips them
+    // (no recursive nesting). Empty libraries emit empty arrays — which
+    // stableConfigJson canonicalizes to absent so pre-198 configs compare
+    // clean.
+    config.formatter_templates = savedTemplates.slice(-LIB_TEMPLATE_CAP).map((t) => {
+      const entry = { id: t.id, label: t.label || "", name: t.name, description: t.description };
+      if (t.savedAt) entry.savedAt = t.savedAt;
+      return entry;
+    });
+    config.local_versions = localVersions.slice(-LIB_VERSION_CAP).map((v) => ({
+      id: v.id,
+      label: v.label || "",
+      createdAt: v.createdAt,
+      config: stripLibraries(v.config || {}),
+    }));
+    if (activatedVersionId) config.activated_version_id = activatedVersionId;
     return config;
   }
 
@@ -2020,7 +2128,11 @@ function App() {
   // Task 194: requestSave — same-to-same with the reference SaveContext:
   // an open session saves straight to ITS uuid (update-in-place); otherwise
   // the Create Password dialog opens and the server mints a BRAND-NEW uuid
-  // for this configuration (never reused).
+  // for this configuration (never reused). Task 198: the sidebar chip is
+  // wired to this exact flow (user img 5052) — tapping "Default
+  // configuration" opens the same create-password Save dialog a fresh
+  // configuration gets from the Overview button, and tapping "Saved
+  // configuration" saves in place to that uuid.
   function requestSave() {
     if (!canGenerate || savingCfg) return;
     setAccountMsg(null);
@@ -2029,6 +2141,7 @@ function App() {
   }
   async function saveToAccount() {
     setSavingCfg(true); setAccountMsg(null);
+    setChipNote({ kind: "busy", text: "Saving…" }); // Task 198: sidebar chip feedback
     try {
       const config = buildConfig();
       const res = await fetch(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
@@ -2036,15 +2149,16 @@ function App() {
         body: JSON.stringify({ config, password: account.password, baseVersion: accountBaseRef.current || undefined }),
       });
       const j = await res.json().catch(() => ({}));
-      if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setSavingCfg(false); return; }
-      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
+      if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setChipNote({ kind: "err", text: "Changed elsewhere — load it first" }); setSavingCfg(false); return; }
+      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setChipNote({ kind: "err", text: "Save failed" }); setSavingCfg(false); return; }
       accountBaseRef.current = Number(j.configVersion) || accountBaseRef.current;
       // Task 196: the server bridged the saved config into the live store
       // (configSync.setConfig inside the update route) — no client POST.
       // Record the baseline so the Sync card flips to "All changes saved".
       setSavedBaseline(stableConfigJson(config));
       setAccountMsg({ kind: "ok", text: "Configuration saved — every device using this UUID is up to date." });
-    } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
+      setChipNote({ kind: "ok", text: "Saved ✓" });
+    } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); setChipNote({ kind: "err", text: "Save failed" }); }
     setSavingCfg(false);
   }
   async function createConfiguration() {
@@ -2084,7 +2198,10 @@ function App() {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Load failed (${res.status}).` }); setLoadingCfg(false); return; }
-      applyServerConfig(j.config || {});
+      // Task 198: libraries:true — the login is the ONE path that restores
+      // the saved config's formatter templates, versions and activated
+      // marker (server copy only).
+      applyServerConfig(j.config || {}, { libraries: true });
       accountBaseRef.current = Number(j.config?.configVersion) || null;
       accountApplyAuth(j.userUUID || uuid, loginPw);
       // Task 196: baseline from the SERVER copy (transport keys stripped by
@@ -2106,9 +2223,10 @@ function App() {
     // show, and a logged-out (or new-configuration) page must never display
     // another configuration's settings. The saved configuration stays in
     // the database untouched and comes back only when its UUID + password
-    // are entered again. Local libraries (versions, formatter templates,
-    // saved-accounts registry) survive — they are explicit user data, not
-    // applied settings.
+    // are entered again.
+    // Task 198: the LIBRARIES are server-side data now — sign-out empties
+    // them too (they belonged to that UUID's saved config and come back
+    // with its next login). Nothing config-derived survives in the browser.
     setSelectedSources(Object.fromEntries(providers().map((p) => [p.key, true])));
     setSelectedQualities(initialSelectedQualities);
     setSubtitlesDisabled(false);
@@ -2128,6 +2246,8 @@ function App() {
     setActiveTemplateId(null);
     rememberEditingSaved(null);
     setEditorBaseline(defPair);
+    setSavedTemplates([]); // Task 198: library reset — server-side data of the signed-out uuid
+    setLocalVersions([]);  // Task 198: library reset — server-side data of the signed-out uuid
     clearActivatedVersion(); // nothing is activated anymore — settings are defaults
     setSavedBaseline(null);
     setAccountTick((t) => t + 1);
@@ -2305,8 +2425,9 @@ function App() {
 
   // ── local config versions ──
   function persistVersions(list) {
+    // Task 198: memory-only — the list reaches the server through the
+    // saved config (buildConfig embeds it) on the next Save press.
     setLocalVersions(list);
-    try { localStorage.setItem(LS.versions, JSON.stringify(list)); } catch {}
   }
   // Task 130: versions get the formatter section's save UX — the SAME naming
   // dialog handles Save (empty name) and Rename (prefilled).
@@ -2341,15 +2462,17 @@ function App() {
       return;
     }
     const config = buildConfig();
+    // Task 198: the snapshot strips the LIBRARY fields — versions nest
+    // inside versions otherwise, growing the payload on every save.
     const version = {
       id: `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
       label,
       createdAt: new Date().toISOString(),
-      config,
+      config: stripLibraries(config),
     };
     // Task 124 semantics kept: the version's OWN sync id, so its install
     // link live-syncs to that version's config, cross-device.
-    version.config = { ...config, sync_id: version.id };
+    version.config.sync_id = version.id;
     try {
       fetch(`/api/config/${version.id}`, {
         method: "POST",
@@ -2451,7 +2574,6 @@ function App() {
     if (!version || !version.config) { setVersionError("That version is gone."); return; }
     applyServerConfig(version.config);
     setActivatedVersionId(id);
-    try { localStorage.setItem(LS.activeVersion, id); } catch {}
   }
   // Task 132: "Save this change" — offered ONLY on the activated version's
   // card while the live settings differ from its snapshot. Saves the current
@@ -2464,7 +2586,9 @@ function App() {
     if (!version) return;
     if (activatedVersionId !== id) return; // safety: activated card only
     const config = buildConfig();
-    const updated = { ...version, config: { ...config, sync_id: version.id } };
+    // Task 198: snapshots never carry the library fields (no recursive
+    // nesting — see confirmVersionSaveDialog).
+    const updated = { ...version, config: { ...stripLibraries(config), sync_id: version.id } };
     persistVersions(localVersions.map((v) => (v.id === id ? updated : v)));
     try {
       fetch(`/api/config/${version.id}`, {
@@ -2498,7 +2622,12 @@ function App() {
 
   // Apply a flat config map (a saved version) back into UI state — the local
   // equivalent of the reference page's server-config restore.
-  function applyServerConfig(config) {
+  // Task 198: opts.libraries — ONLY the login path (loadConfiguration) passes
+  // it, and when it does the SAVED CONFIG'S libraries (formatter templates,
+  // versions, activated marker) replace the in-memory ones — that is the ONE
+  // restore path. Version activation deliberately omits it: activating a
+  // snapshot restores SETTINGS, never wipes your library.
+  function applyServerConfig(config, opts = {}) {
     if (!config || typeof config !== "object") return;
     const sources = {};
     for (const provider of providers()) {
@@ -2544,6 +2673,21 @@ function App() {
       }
     }
     setQualityLimits(limits);
+    // Task 198: the login path restores THIS uuid's libraries from its saved
+    // config — formatter templates, config versions and the activated marker
+    // all come from the server (Neon), never from localStorage. Legacy
+    // configs without library fields restore EMPTY libraries (the saved
+    // truth owns everything), and a template exactly matching the loaded
+    // formatter pair starts as the applied one (old boot parity).
+    if (opts.libraries) {
+      const libs = sanitizeLibraries(config);
+      setSavedTemplates(libs.templates);
+      setLocalVersions(libs.versions);
+      if (libs.activeVersionId) setActivatedVersionId(libs.activeVersionId);
+      else setActivatedVersionId(null);
+      const hit = libs.templates.find((t) => t.name === fmtName && t.description === fmtDesc);
+      if (hit) setActiveTemplateId(hit.id);
+    }
   }
 
   const statusById = useMemo(() => {
@@ -2605,7 +2749,7 @@ function App() {
     : tabId === "formatter" ? "Templates, saved formats & live preview"
     : tabId === "playback" ? "Subtitles, grouping & timeouts"
     : tabId === "status" ? "Provider health"
-    : "Local versions & session";
+    : "Versions & session";
 
   return h("div", { className: `app-layout${sidebarCollapsed ? " is-collapsed" : ""}` },
     // ── sidebar ──
@@ -2636,19 +2780,35 @@ function App() {
         )),
       ),
       h("div", { className: "sidebar-foot" },
+        // Task 198 (user img 5052): the corner chip is the Save Configuration
+        // shortcut — a NEW configuration opens the exact same create-password
+        // dialog the Overview button opens, an ALREADY CONFIGURED session
+        // saves in place to its uuid (requestSave already branches exactly
+        // that way). Buttons, not divs: keyboard + screen-reader reachable.
         accountRef.current?.uuid
-          ? h("div", { className: "account-chip", style: { borderStyle: "dashed" } },
+          ? h("button", {
+              type: "button", className: "account-chip is-clickable", style: { borderStyle: "dashed", width: "100%" },
+              onClick: requestSave, disabled: savingCfg,
+              title: savingCfg ? "Saving…" : "Save Configuration to this UUID",
+              "aria-label": "Save Configuration to this UUID",
+            },
               h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--success)" } }, h(AccountIcon, { size: 16 })),
               h("div", { className: "account-meta" },
                 h("span", { className: "account-name" }, "Saved configuration"),
-                h("span", { className: "account-sub" }, `${String(accountRef.current.uuid).slice(0, 8)}… · Stored in database`),
+                h("span", { className: "account-sub", style: chipNote ? { color: chipNote.kind === "err" ? "var(--danger, #ef4444)" : chipNote.kind === "ok" ? "var(--success)" : "var(--subtle)" } : undefined },
+                  chipNote ? chipNote.text : `${String(accountRef.current.uuid).slice(0, 8)}… · Stored in database · tap to save`),
               ),
             )
-          : h("div", { className: "account-chip", style: { borderStyle: "dashed" } },
+          : h("button", {
+              type: "button", className: "account-chip is-clickable", style: { borderStyle: "dashed", width: "100%" },
+              onClick: requestSave, disabled: savingCfg,
+              title: "Save Configuration — opens the create-password dialog",
+              "aria-label": "Save Configuration — opens the create-password dialog",
+            },
               h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--subtle)" } }, h(Settings2, { size: 16 })),
               h("div", { className: "account-meta" },
                 h("span", { className: "account-name" }, "Default configuration"),
-                h("span", { className: "account-sub" }, "Not saved — press Save Configuration to keep it"),
+                h("span", { className: "account-sub" }, "Not saved — tap to save it"),
               ),
             ),
       ),
