@@ -36,9 +36,23 @@ const SERVER_CATEGORIES = [
   // dropped entirely ("dead workers 500" era comment) — so every 10Gbps
   // card vanished. resolvePixelChain: true makes the extractor walk the 302
   // chain server-side and emit the FINAL direct URL (range-proxy-wrapped for
-  // google-family per HubExtractor's CDN convention) — the same playable +
-  // seekable form other addons deliver.
-  { buttonIncludes: '10Gbps', buttonExcludes: '', label: 'HubCloud (10Gbps)', extractorId: 'hubcloud_fast', priority: 2, seekable: true, resolvePixelChain: true },
+  // google-family per HubExtractor's CDN convention).
+  // Task 199 (user report: "4khdhub proxied streams show a 502 gateway error
+  // and are not seekable"): the Task 98 assumption that the google final is
+  // "the same playable + seekable form other addons deliver" is WRONG —
+  // re-measured 2026-10-07: video-downloads.googleusercontent.com answers
+  // 200 + FULL body to EVERY Range form (Task 183's 'linear' class — libav
+  // marks the stream non-seekable) and intermittently answers 5xx / 502 on
+  // expired download tickets, which is exactly the user's 502 + no-seek
+  // report on the 4KHDHub 10Gbps cards. Meanwhile the SAME hubcloud page's
+  // FSL/FSLv2 button (same file, same #size bytes — verified on Obsession:
+  // 27.27GB/21.87GB/27.93GB pairs) lands on R2/workers.dev finals that
+  // answer true 206 at shallow AND multi-GB offsets. seekable:false makes
+  // the Task 123 same-bytes dedupe below drop the 10Gbps google card
+  // whenever its seekable sibling exists (identical drop rule as the PDL
+  // class); when 10Gbps is the ONLY server on the page the card still ships
+  // (fail-open, linear playback) with an honest meta.noSeek label.
+  { buttonIncludes: '10Gbps', buttonExcludes: '', label: 'HubCloud (10Gbps)', extractorId: 'hubcloud_fast', priority: 2, seekable: false, resolvePixelChain: true },
   // PixelServer : 2 must come BEFORE PixelServer — otherwise 'PixelServer'
   // matches first and 'PixelServer : 2' (which links to pixeldrain.dev)
   // is never tested.
@@ -168,7 +182,10 @@ export class HubCloud extends Extractor {
     this.label = 'HubCloud';
     // Task 98: cacheVersion 13 → 14 — 10Gbps cards now ship the resolved
     // final direct URL instead of the raw pixel.hubcloud.* page URL.
-    this.cacheVersion = 14;
+    // Task 199: 14 → 15 — 10Gbps google-finals demoted to non-seekable
+    // (200-full linear + 5xx/502-on-expired-ticket class); the same-bytes
+    // dedupe now drops them in favor of their seekable FSL/FSLv2 siblings.
+    this.cacheVersion = 15;
     // Short TTL (30s) — HubCloud workers.dev URLs contain session tokens
     // that expire quickly. With 5min TTL, cached URLs would be stale
     // by the time Stremio plays them, causing 403 "Access Denied".
@@ -365,11 +382,27 @@ export class HubCloud extends Extractor {
             // class) were statically flagged noSeek even when their host
             // actually supports Range — probe it once and flip the card to a
             // fully seekable one when the host answers 206/Accept-Ranges.
+            // Task 199: for resolvePixelChain cards the probe must target the
+            // RESOLVED final, not finalUrl — finalUrl is still the raw
+            // pixel.hubcloud.ist HTML page here, whose answer says nothing
+            // about the final host's Range support. google-family finals skip
+            // the probe entirely (measured 200-full linear, Task 183; a
+            // datacenter probe would hard-stall, Task 62) and are labeled
+            // noSeek honestly; non-google finals (hubcloud may serve other
+            // backends) are probed on the resolved URL and flipped to
+            // dynamicSeekable when the host answers 206 — which also lets the
+            // same-bytes dedupe below treat them as their file's seekable
+            // sibling.
             const entry = classified[classified.length - 1];
             if (!category.seekable && entry) {
-              const canSeek = await this.probeSeekSupport(String(finalUrl), meta.referer ?? url.href);
-              if (canSeek) entry.dynamicSeekable = true;
-              else entry.meta.noSeek = true;
+              if (category.resolvePixelChain && /\/range-proxy\?/.test(emittedUrl)) {
+                entry.meta.noSeek = true;
+              } else {
+                const probeTarget = category.resolvePixelChain ? emittedUrl : String(finalUrl);
+                const canSeek = await this.probeSeekSupport(probeTarget, meta.referer ?? url.href);
+                if (canSeek) entry.dynamicSeekable = true;
+                else entry.meta.noSeek = true;
+              }
             }
           }
         }
