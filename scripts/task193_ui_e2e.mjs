@@ -41,17 +41,24 @@ console.log('STEP2 version UI markers:', versionUI || '(none)');
 
 // the account card lives on the Overview tab (default) — fill it directly
 await page.waitForSelector('input[aria-label="Account password"]', { timeout: 15000 });
-await page.fill('input[aria-label="Account password"]', 'task193pass');
+await page.fill('input[aria-label="Account password"]', 'task193pass' + Math.random().toString(36).slice(2, 6));
 await page.click('button:has-text("Create account")');
-await page.waitForTimeout(5000);
+// Task 193: poll for the authed state instead of a fixed wait — prod latency
+// (free tier + bcrypt cost) made a fixed 5s sleep flaky.
+let authed = false;
+for (let i = 0; i < 15 && !authed; i++) {
+  await page.waitForTimeout(2000);
+  authed = await page.evaluate(() => document.body.innerText.includes('Signed in'));
+}
+await page.waitForTimeout(1000);
 
 const after = await page.evaluate(() => ({
   text: document.body.innerText,
   syncId: localStorage.getItem('phoenix-sync-id'),
 }));
-const authed = after.text.includes('Signed in');
+const authConfirmed = after.text.includes('Signed in');
 const uuidInUrl = (after.text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i) || [])[0];
-console.log('STEP3 authed:', authed, '| uuid:', uuidInUrl || '(none)');
+console.log('STEP3 authed:', authConfirmed, '| uuid:', uuidInUrl || '(none)');
 console.log('STEP4 syncId in LS:', after.syncId);
 
 // install URL should now be the account URL
@@ -65,7 +72,7 @@ const reloaded = await page.evaluate(() => (document.getElementById('root')?.inn
 console.log('STEP6 reload after account create renders, rootLen:', reloaded);
 
 console.log('ERRORS(', errs.length, '):', errs.slice(0, 5).join(' || ') || 'none');
-const pass = errs.length === 0 && authed && !!installUrl && reloaded > 5000;
+const pass = errs.length === 0 && authConfirmed && !!installUrl && reloaded > 5000;
 console.log(pass ? 'UI-E2E PASS' : 'UI-E2E FAIL');
 await browser.close();
 process.exit(pass ? 0 : 1);
