@@ -1,0 +1,48 @@
+{
+ "startedAt": "2026-10-06T07:48:16.649Z",
+ "cycles": [
+  {
+   "at": "2026-10-06T07:48:16.651Z",
+   "cycle": 1,
+   "nxMovie": {
+    "count": 0,
+    "ms": 31637,
+    "status": 200,
+    "logs": [
+     "[warn] [nxsha] curl 403 on /api/subtitles",
+     "[warn] [nxsha] fetch 403 on /api/servers",
+     "[warn] [nxsha] fetch 403 on /api/subtitles"
+    ]
+   },
+   "nxSeries": {
+    "count": 0,
+    "ms": 31583,
+    "status": 200,
+    "logs": [
+     "[warn] [nxsha] curl 403 on /api/subtitles",
+     "[warn] [nxsha] fetch 403 on /api/servers",
+     "[warn] [nxsha] fetch 403 on /api/subtitles"
+    ]
+   },
+   "msMovie": {
+    "count": 0,
+    "ms": 32595,
+    "status": 200,
+    "logs": [
+     "[AnimeKai] got(h2) 200 len=1840 for https://zokoanime.video/stream/mal/52991/1/dub",
+     "[AnimeKai] S1E1 mal=52991 → 2 stream(s) (direct)",
+     "[multishows] movie Spider-Man: Brand New Day (2026) → 0 card(s)"
+    ]
+   },
+   "cors": {
+    "status": 429,
+    "verdict": "HTTP-429",
+    "ms": 693
+   },
+   "verdict": "STILL_BLOCKED"
+  }
+ ],
+ "firstRevivalAt": null,
+ "firstUnblockAt": null,
+ "lastVerdict": "STILL_BLOCKED"
+}

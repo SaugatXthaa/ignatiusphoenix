@@ -9,3 +9,5 @@ skills/
 tool-results/
 __pycache__/
 scripts/task64/
+.neon
+.env.local

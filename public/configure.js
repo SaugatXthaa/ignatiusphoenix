@@ -46,6 +46,8 @@ const Bookmark = (p) => _ic(["m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16
 const Download = (p) => _ic(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M7 10l5 5 5-5", "M12 15V3"], p);
 const Upload = (p) => _ic(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M17 8l-5-5-5 5", "M12 3v12"], p);
 const RotateCcw = (p) => _ic(["M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5"], p);
+// Task 192: account sync section icon
+const AccountIcon = (p) => _ic(["M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"], p);
 
 const ICON = "public/logo.png";
 const LS = {
@@ -1811,7 +1813,11 @@ function App() {
     // Task 124: stamp the stable sync id into EVERY generated config — the
     // segment bootstrap carries it so even a store-less server can see the
     // id, and matching POSTs keep the live config under the same key.
-    config.sync_id = deviceSyncId();
+    // Task 192: while a UUID account is signed in, the ACCOUNT's deterministic
+    // sync id ('u<uuid-without-dashes>') is stamped instead of the browser-local
+    // one — every device signed into the same account pushes AND resolves the
+    // same store entry, so the account install URL live-syncs across devices.
+    config.sync_id = accountRef.current?.sid || deviceSyncId();
     // Task 168: emit source_<id> EXPLICITLY for unselected sources too ("off").
     // Until now only selected sources emitted a key, so an ABSENT key meant
     // either "deliberately off" or "did not exist at save time" — the exact
@@ -1988,11 +1994,93 @@ function App() {
     }
   }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady]);
 
+  // ── Task 192: UUID credential account (AIOMetadata-parity, Neon-backed) ──
+  // Memory-only auth, same as the reference page: the UUID + password live for
+  // the page session; the CONFIG lives server-side (Neon via /api/config/{save,
+  // load,update} + the Task 124 store bridge). While signed in, buildConfig()
+  // stamps the account's deterministic sync id, so every change auto-syncs to
+  // every device installed with the account's /stremio/<uuid>/manifest.json.
+  const accountRef = useRef({ uuid: null, sid: null });
+  const accountBaseRef = useRef(null);
+  const [account, setAccount] = useState({ uuid: "", password: "", authed: false });
+  const [accountMsg, setAccountMsg] = useState(null);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountTick, setAccountTick] = useState(0);
+  const [requiresAddonPassword, setRequiresAddonPassword] = useState(false);
+  const [accountAddonPassword, setAccountAddonPassword] = useState("");
+  useEffect(() => {
+    fetch("/api/config/addon-info").then((r) => r.json()).then((j) => {
+      setRequiresAddonPassword(!!j?.requiresAddonPassword);
+    }).catch(() => {});
+  }, []);
+  function accountApplyAuth(uuid) {
+    accountRef.current = { uuid, sid: "u" + String(uuid).replace(/-/g, "") };
+    setAccount((a) => ({ ...a, uuid, authed: true }));
+    try { localStorage.setItem(LS.syncId, accountRef.current.sid); } catch {}
+    setAccountTick((t) => t + 1);
+  }
+  async function accountSave() {
+    if (accountBusy) return;
+    if (!account.password || account.password.length < 6) { setAccountMsg({ kind: "err", text: "Password must be at least 6 characters." }); return; }
+    setAccountBusy(true); setAccountMsg(null);
+    try {
+      const config = buildConfig();
+      const updating = !!accountRef.current.uuid;
+      const body = updating
+        ? { config, password: account.password, baseVersion: accountBaseRef.current || undefined }
+        : { config, password: account.password, addonPassword: accountAddonPassword || undefined, userUUID: account.uuid.trim() || undefined };
+      const res = await fetch(updating ? `/api/config/update/${encodeURIComponent(accountRef.current.uuid)}` : "/api/config/save", {
+        method: updating ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setAccountBusy(false); return; }
+      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setAccountBusy(false); return; }
+      accountBaseRef.current = Number(j.configVersion) || null;
+      accountApplyAuth(j.userUUID);
+      pushServerSyncNow();
+      setAccountMsg({ kind: "ok", text: updating ? "Saved — every device on this account is up to date." : "Account saved — install with the account URL, or sign in with the same UUID + password on any device." });
+    } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
+    setAccountBusy(false);
+  }
+  async function accountLoad() {
+    if (accountBusy) return;
+    const uuid = account.uuid.trim();
+    if (!uuid) { setAccountMsg({ kind: "err", text: "Enter your account UUID first." }); return; }
+    if (!account.password) { setAccountMsg({ kind: "err", text: "Enter your password." }); return; }
+    setAccountBusy(true); setAccountMsg(null);
+    try {
+      const res = await fetch(`/api/config/load/${encodeURIComponent(uuid)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: account.password, addonPassword: accountAddonPassword || undefined }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Load failed (${res.status}).` }); setAccountBusy(false); return; }
+      applyServerConfig(j.config || {});
+      accountBaseRef.current = Number(j.config?.configVersion) || null;
+      accountApplyAuth(j.userUUID || uuid);
+      setAccountMsg({ kind: "ok", text: "Loaded — this device now syncs with the account. Install the account URL below." });
+    } catch (e) { setAccountMsg({ kind: "err", text: "Load failed: " + (e?.message || e) }); }
+    setAccountBusy(false);
+  }
+  function accountSignOut() {
+    accountRef.current = { uuid: null, sid: null };
+    accountBaseRef.current = null;
+    setAccount((a) => ({ ...a, authed: false, password: "" }));
+    setAccountTick((t) => t + 1);
+    setAccountMsg({ kind: "ok", text: "Signed out on this page (installed addons keep working)." });
+  }
+
   // Task 124: precompute the install URL on every config change so the Copy
   // button never has to await anything inside the click gesture.
   const [installUrl, setInstallUrl] = useState("");
   useEffect(() => {
     if (!sourcesReady) return;
+    // Task 192: an account session installs the ACCOUNT URL — the same UUID
+    // always resolves the same server-side config on every device.
+    if (accountRef.current?.uuid) {
+      setInstallUrl(new URL(`/stremio/${accountRef.current.uuid}/manifest.json`, window.location.origin).href);
+      return;
+    }
     if (installUrlTimerRef.current) window.clearTimeout(installUrlTimerRef.current);
     installUrlTimerRef.current = window.setTimeout(() => {
       installUrlTimerRef.current = null;
@@ -2001,7 +2089,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick]);
 
   // Task 132: keep the Activated marker on the version the user activated
   // LAST — editing settings never unselects it. The old divergence auto-clear
@@ -2543,6 +2631,28 @@ function App() {
                     h("button", { className: "button", type: "button", disabled: !canGenerate, onClick: copyAddonUrl, style: { flex: 1 } }, h(Clipboard, { size: 16 }), copyState),
                     h("button", { className: "button ghost", type: "button", onClick: clearAll, title: "Clear all selections" }, "Clear"),
                   ),
+                ),
+              ),
+              h("section", { className: "section" },
+                h("div", { className: "summary-title" }, h(AccountIcon, { size: 14 }), "Account sync — UUID + password"),
+                h("p", { style: { margin: "0 0 10px", color: "var(--muted)", fontSize: "0.88rem" } },
+                  account.authed
+                    ? "Signed in — every change auto-syncs to this account. Install the account URL on every device: the same UUID + password always resolves the same setup."
+                    : "Save your configuration to a UUID account (password-protected, stored in Neon) and install the account URL on every device. Signed-in edits sync everywhere, exactly like the reference AIO pages."),
+                h("div", { style: { display: "grid", gap: "8px" } },
+                  h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
+                    h("input", { type: "text", placeholder: account.authed ? "UUID — signed in" : "UUID (empty = create new account)", value: account.uuid, onChange: (e) => setAccount((a) => ({ ...a, uuid: e.target.value })), disabled: account.authed, spellCheck: false, "aria-label": "Account UUID" }),
+                    h("input", { type: "password", placeholder: account.authed ? "Password — saved this session" : "Password (min 6 chars)", value: account.password, onChange: (e) => setAccount((a) => ({ ...a, password: e.target.value })), "aria-label": "Account password" }),
+                  ),
+                  requiresAddonPassword && !account.authed ? h("input", { type: "password", placeholder: "Addon password (required by this instance)", value: accountAddonPassword, onChange: (e) => setAccountAddonPassword(e.target.value), "aria-label": "Addon password" }) : null,
+                  h("div", { className: "action-row", style: { flexWrap: "wrap" } },
+                    h("button", { className: "button primary", type: "button", disabled: accountBusy || !canGenerate, onClick: accountSave }, account.authed ? "Save to account" : account.uuid.trim() ? "Save to this UUID" : "Create account"),
+                    h("button", { className: "button", type: "button", disabled: accountBusy || account.authed || !account.uuid.trim(), onClick: accountLoad }, "Load from account"),
+                    account.authed ? h("button", { className: "button ghost", type: "button", onClick: accountSignOut }, "Sign out") : null,
+                  ),
+                  accountMsg ? h("p", { style: { margin: 0, fontSize: "0.86rem", color: accountMsg.kind === "err" ? "var(--danger)" : "var(--success)" } }, accountMsg.text) : null,
+                  account.authed && accountRef.current?.uuid ? h("p", { style: { margin: 0, fontSize: "0.82rem", color: "var(--muted)", wordBreak: "break-all" } },
+                    "Account install URL: ", h("strong", { style: { color: "var(--text)" } }, `${window.location.origin}/stremio/${accountRef.current.uuid}/manifest.json`)) : null,
                 ),
               ),
               h("section", { className: "section" },

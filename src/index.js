@@ -48,14 +48,36 @@ const formatter = createRequire(import.meta.url)('./utils/formatter.cjs');
 // as STORE[sync_id] > embedded segment > query params, so re-configuring on
 // the web site updates every already-installed addon without a re-add.
 const configSync = createRequire(import.meta.url)('./utils/configSync.cjs');
+// Task 192: UUID credential accounts (AIOMetadata-parity) on Neon Postgres —
+// durable per-user configs + bcrypt passwords behind /api/config/{save,load,
+// update,is-trusted,addon-info}, surfaced to installs as /<uuid>/manifest.json.
+const userStore = createRequire(import.meta.url)('./utils/userStore.cjs');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+// Task 192: local-dev convenience — load .env.local (gitignored; produced by
+// `neon link --env-pull`) when present, OVERRIDING inherited values: the file
+// is machine-local to this checkout, and some platforms pre-inject placeholder
+// DATABASE_URL values (e.g. a scaffold sqlite URL) that would otherwise shadow
+// the linked Neon branch. On Render the file does not exist (gitignored), so
+// production keeps using the env Render injects — unchanged.
+try {
+  for (const rawLine of readFileSync(join(__dirname, '..', '.env.local'), 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const mEnv = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!mEnv) continue;
+    let val = mEnv[2].trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
+    if (val) process.env[mEnv[1]] = val;
+  }
+} catch { /* no .env.local — fine */ }
+
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.4.31';
+const VERSION = '1.5.0';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -134,16 +156,20 @@ function manifestConfigArray() {
 // it performs its own single decode. Re-handling via app.handle re-runs the
 // middleware chain, but the rewritten req.url no longer matches the regex,
 // so the second pass is a plain next().
-function segmentConfigMiddleware(req, res, next) {
+async function segmentConfigMiddleware(req, res, next) {
   // Task 117: optional trailing slash — clients/apps that append one to the
   // install URL previously 404'd the whole configured route.
   // Task 134: debug/stream is a recognized resource too, so a configured
   // install can call /<segment>/debug/stream and the debug telemetry
   // (clientBudgetMs, per-source timings) reflects the REAL config — the
   // store snapshot on a sync hit, the segment/query otherwise.
-  const m = /^\/([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+|debug\/stream))\/?$/.exec(req.url.split('?')[0]);
+  const m = /^\/(?:stremio\/)?([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+|debug\/stream))\/?$/.exec(req.url.split('?')[0]);
   if (!m) return next();
   const raw = decodeSegment(m[1]);
+  // Task 192: true when the /stremio/<uuid>/… prefix form was consumed — the
+  // bare 's<id>' check must not fire there (a path like /stremio/solo/stream
+  // would otherwise mint a bogus 'olo' sync id).
+  const underStremio = m[0].startsWith('/stremio/');
   // Task 124: SYNC-ID RESOLUTION. Three segment forms:
   //   • h<hex>/z<b64>/JSON — the classic embedded config. When it carries a
   //     sync_id (stamped by the configure page), the STORE config wins over
@@ -155,7 +181,13 @@ function segmentConfigMiddleware(req, res, next) {
   // embedded bootstrap — an install can never break, it only stops syncing
   // until the configure page saves again.
   let syncId = null;
-  if (!raw && /^s[a-z0-9_-]{3,47}$/i.test(m[1])) syncId = m[1].slice(1);
+  // Task 192: a crypto-UUID segment identifies a durable ACCOUNT install
+  // (/<uuid>/manifest.json or /stremio/<uuid>/manifest.json) — its deterministic
+  // sync id is 'u' + uuid-without-dashes, so every device using the account's
+  // URL resolves the SAME store entry, rehydrated from Neon on a store miss.
+  let uuidSegment = null;
+  if (!raw && !underStremio && /^s[a-z0-9_-]{3,47}$/i.test(m[1])) syncId = m[1].slice(1);
+  else if (!raw && userStore.isUuid(m[1])) { syncId = userStore.sidForUuid(m[1]); uuidSegment = m[1]; }
   else if (raw) syncId = typeof raw.sync_id === 'string' && raw.sync_id.trim() ? raw.sync_id : (typeof raw.syncId === 'string' && raw.syncId.trim() ? raw.syncId : null);
   syncId = configSync.normaliseSid(syncId);
   const rewrite = () => {
@@ -166,9 +198,16 @@ function segmentConfigMiddleware(req, res, next) {
     req.rawConfig = raw || {};
     return app.handle(req, res, next);
   }
-  const stored = configSync.getConfig(syncId);
+  let stored = configSync.getConfig(syncId);
   rewrite();
   req.configSyncId = syncId;
+  if (!stored && uuidSegment) {
+    // Task 192: UUID-account store miss → durable rehydrate from Neon
+    // (budget-capped, single-flight, negative-cached inside userStore —
+    // a slow or missing database degrades to the plain store-miss path).
+    const rehydrated = await userStore.rehydrateIntoSyncStore(uuidSegment).catch(() => null);
+    if (rehydrated && rehydrated.config) stored = rehydrated.config;
+  }
   if (stored && typeof stored === 'object') {
     // Task 133: the store snapshot IS the whole config — it REPLACES the
     // embedded bootstrap and the query echo, it never merges with them.
@@ -2087,8 +2126,17 @@ app.get('/debug/env', (req, res) => {
     HTTP_PROXY: !!process.env.HTTP_PROXY,
     TMDB_API_KEY: !!process.env.TMDB_API_KEY,
     FLARESOLVERR_ENDPOINT: !!process.env.FLARESOLVERR_ENDPOINT,
+    DATABASE_URL: !!process.env.DATABASE_URL,
     NODE_ENV: process.env.NODE_ENV || 'development',
   });
+});
+
+// Task 192: UUID-account store health — proves the Neon integration is wired,
+// connected and serving (endpoint host + database name only, credentials and
+// connection strings are never echoed).
+app.get('/debug/userstore', async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json(await userStore.health());
 });
 
 // Task 168: config-sync STORE introspection — answers "what does the user's
@@ -2946,6 +2994,200 @@ function normalisePreviewSample(raw) {
 // change; already-installed addons resolve the same id on every manifest/
 // stream/subtitles request (store > embedded bootstrap). The id is a random
 // per-browser capability — no auth beyond possessing the id.
+// ──────────── Task 192: UUID credential accounts (AIOMetadata-parity, Neon) ────────────
+// Same-to-same port of AIOMetadata's per-user configuration account endpoints
+// (addon/lib/configApi.js): POST /api/config/save, POST /api/config/load/:userUUID,
+// PUT /api/config/update/:userUUID, GET /api/config/is-trusted/:uuid, GET
+// /api/config/addon-info. Passwords are bcrypt(12) hashes (SHA-256 legacy
+// verify kept, auto-migrated), every write embeds the md5-based configHash,
+// a successful save always trusts the UUID, and stale multi-device saves are
+// rejected with 409 CONFIG_CHANGED via baseVersion. The account's config is
+// bridged into the Task 124 sync-id store under the account's deterministic
+// 'u<uuid-without-dashes>' sid, so every device installed with the account's
+// /stremio/<uuid>/manifest.json URL picks changes up live (Task 130 machinery)
+// and the store rehydrates from Neon after any redeploy. SSO/session flows are
+// out of scope by design — UUID + password only. Registered BEFORE the generic
+// /api/config/:sid sync-store routes so '/save' is never captured as a sid.
+const ACCOUNT_ADDON_PASSWORD_SET = !!(process.env.ADDON_PASSWORD && process.env.ADDON_PASSWORD.length > 0);
+function accountInstallUrl(req, userUUID) {
+  // AIOMetadata installUrl.js buildInstallUrl() — HOST_NAME env wins, else the
+  // request's own host; always https (Render terminates TLS).
+  if (process.env.HOST_NAME) {
+    const base = process.env.HOST_NAME.startsWith('http') ? process.env.HOST_NAME : `https://${process.env.HOST_NAME}`;
+    return `${base}/stremio/${userUUID}/manifest.json`;
+  }
+  return `https://${req.get('host')}/stremio/${userUUID}/manifest.json`;
+}
+function accountNewerThanBase(req, stored) {
+  const base = Number(req.body?.baseVersion);
+  if (!Number.isFinite(base) || req.body?.force === true) return null;
+  const current = Number(stored?.configVersion) || 0;
+  return current > base ? current : null;
+}
+function accountRejectStaleSave(res, newer) {
+  return res.status(409).json({
+    error: 'This configuration was changed in another tab or device after this page loaded.',
+    code: 'CONFIG_CHANGED',
+    configVersion: newer,
+  });
+}
+function accountStoreUnavailable(res) {
+  return res.status(503).json({ error: 'User accounts are unavailable (database not configured).' });
+}
+
+app.post('/api/config/save', async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object') {
+      return res.status(400).json({ error: 'Invalid request body. Expected JSON.' });
+    }
+    const { config, password, userUUID: existingUUID, addonPassword } = req.body;
+    if (!config) return res.status(400).json({ error: 'Configuration data is required' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
+        return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+      }
+    }
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+
+    // Use existing UUID if provided, otherwise generate a new one (AIOMetadata:
+    // saveConfig hashes the given password and upserts without a verify — the
+    // creation/re-save flow; updateConfig below is the verified path).
+    const userUUID = existingUUID || userStore.generateUserUUID();
+    const passwordHash = await userStore.hashPassword(password);
+
+    const configWithTimestamp = { ...config, lastModified: Date.now() };
+    let oldConfig = null;
+    try { oldConfig = await userStore.getUserConfig(userUUID); } catch { /* new config */ }
+    const newerInSave = accountNewerThanBase(req, oldConfig);
+    if (newerInSave) return accountRejectStaleSave(res, newerInSave);
+
+    configWithTimestamp.configVersion = Date.now();
+    const persistedConfig = await userStore.saveUserConfig(userUUID, passwordHash, configWithTimestamp);
+
+    // Bridge into the live sync-id store: devices installed with this account's
+    // URL resolve through configSync and see the change immediately.
+    configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
+
+    // Always trust the UUID after creation (AIOMetadata saveConfig).
+    await userStore.trustUUID(userUUID);
+
+    res.json({
+      success: true,
+      userUUID,
+      installUrl: accountInstallUrl(req, userUUID),
+      configVersion: persistedConfig?.configVersion ?? configWithTimestamp.configVersion,
+      message: existingUUID ? 'Configuration updated successfully' : 'Configuration saved successfully',
+    });
+  } catch (error) {
+    logger.error('Save config error:', error);
+    res.status(500).json({ error: 'Failed to save configuration' });
+  }
+});
+
+app.post('/api/config/load/:userUUID', async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const { password, addonPassword } = req.body || {};
+    if (!userUUID) return res.status(400).json({ error: 'User UUID is required' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+
+    const isTrusted = await userStore.isUUIDTrusted(userUUID);
+    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
+        return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+      }
+    }
+    const config = await userStore.verifyUserAndGetConfig(userUUID, password);
+    if (!config) return res.status(401).json({ error: 'Invalid UUID or password' });
+
+    // If not already trusted and correct addon password was provided, trust this UUID
+    if (!isTrusted && addonPassword && addonPassword === process.env.ADDON_PASSWORD) {
+      await userStore.trustUUID(userUUID);
+    }
+
+    // Bridge: the just-loaded account becomes live on this instance too.
+    configSync.setConfig(userStore.sidForUuid(userUUID), config);
+
+    res.json({
+      success: true,
+      userUUID,
+      installUrl: accountInstallUrl(req, userUUID),
+      config,
+    });
+  } catch (error) {
+    logger.error('Load config error:', error);
+    res.status(500).json({ error: 'Failed to load configuration' });
+  }
+});
+
+app.put('/api/config/update/:userUUID', async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const { config, password, addonPassword } = req.body || {};
+    if (!userUUID) return res.status(400).json({ error: 'User UUID is required' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (!config) return res.status(400).json({ error: 'Configuration data is required' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+
+    const isTrusted = await userStore.isUUIDTrusted(userUUID);
+    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
+        return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+      }
+    }
+
+    const existingConfig = await userStore.verifyUserAndGetConfig(userUUID, password);
+    if (!existingConfig) return res.status(401).json({ error: 'Invalid UUID or password' });
+
+    let oldConfig = null;
+    try { oldConfig = await userStore.getUserConfig(userUUID); } catch { /* fine */ }
+    const newerInUpdate = accountNewerThanBase(req, oldConfig);
+    if (newerInUpdate) return accountRejectStaleSave(res, newerInUpdate);
+
+    // AIOMetadata: update uses a slightly higher timestamp so it is always
+    // distinct from a concurrent save's version.
+    const configWithTimestamp = { ...config, lastModified: Date.now(), configVersion: Date.now() + 1 };
+    const passwordHash = await userStore.hashPassword(password);
+    const persistedConfig = await userStore.saveUserConfig(userUUID, passwordHash, configWithTimestamp);
+
+    configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
+
+    res.json({
+      success: true,
+      userUUID,
+      installUrl: accountInstallUrl(req, userUUID),
+      configVersion: persistedConfig?.configVersion ?? configWithTimestamp.configVersion,
+      message: 'Configuration updated successfully',
+    });
+  } catch (error) {
+    logger.error('Update config error:', error);
+    res.status(500).json({ error: 'Failed to update configuration' });
+  }
+});
+
+app.get('/api/config/is-trusted/:uuid', async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    if (!uuid) return res.status(400).json({ error: 'UUID is required' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    const trusted = await userStore.isUUIDTrusted(uuid);
+    res.json({ trusted, requiresAddonPassword: ACCOUNT_ADDON_PASSWORD_SET });
+  } catch (error) {
+    logger.error('isTrusted error:', error);
+    res.status(500).json({ error: 'Failed to check trust status' });
+  }
+});
+
+app.get('/api/config/addon-info', (req, res) => {
+  res.json({
+    success: true,
+    requiresAddonPassword: ACCOUNT_ADDON_PASSWORD_SET,
+    version: VERSION,
+  });
+});
+
 app.post('/api/config/:sid', (req, res) => {
   const sid = req.params.sid;
   const out = configSync.setConfig(sid, req.body);
