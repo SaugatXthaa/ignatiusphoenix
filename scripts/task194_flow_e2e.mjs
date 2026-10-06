@@ -106,9 +106,14 @@ await page.screenshot({ path: '/tmp/task194_4_login.png' });
 await page.fill('#login-uuid-input', uuid1);
 await page.fill('#login-pw-input', 'wrongpass');
 await page.click('.install-modal button:has-text("Load")');
-await page.waitForTimeout(2500);
-t = await T();
-ok('login: wrong password rejected', /Invalid UUID or password|Load failed/i.test(t));
+// Task 194: poll for the rejection — prod latency + bcrypt compare made a
+// fixed 2.5s wait flaky (the 401 fires, the message just lands later).
+let rejected = false;
+for (let i = 0; i < 15 && !rejected; i++) {
+  await page.waitForTimeout(2000);
+  rejected = /Invalid UUID or password|Load failed/i.test(await T());
+}
+ok('login: wrong password rejected', rejected);
 // correct login
 await page.fill('#login-pw-input', 'task194pass1');
 await page.click('.install-modal button:has-text("Load")');
