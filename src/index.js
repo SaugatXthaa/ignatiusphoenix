@@ -77,7 +77,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.7.4';
+const VERSION = '1.7.5';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -3222,14 +3222,16 @@ app.post('/api/config/save', async (req, res) => {
     // saveConfig hashes the given password and upserts without a verify — the
     // creation/re-save flow; updateConfig below is the verified path).
     const userUUID = existingUUID || userStore.generateUserUUID();
-    const passwordHash = await userStore.hashPassword(password);
-
-    const configWithTimestamp = { ...config, lastModified: Date.now() };
-    let oldConfig = null;
-    try { oldConfig = await userStore.getUserConfig(userUUID); } catch { /* new config */ }
+    // Task 200: hash and the stale-read are independent — run concurrently
+    // (the cost-10 hash is the single biggest chunk of this route's latency).
+    const [passwordHash, oldConfig] = await Promise.all([
+      userStore.hashPassword(password),
+      userStore.getUserConfig(userUUID).catch(() => null), // new config = no row
+    ]);
     const newerInSave = accountNewerThanBase(req, oldConfig);
     if (newerInSave) return accountRejectStaleSave(res, newerInSave);
 
+    const configWithTimestamp = { ...config, lastModified: Date.now() };
     configWithTimestamp.configVersion = Date.now();
     const persistedConfig = await userStore.saveUserConfig(userUUID, passwordHash, configWithTimestamp);
 
@@ -3261,19 +3263,29 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
     if (!password) return res.status(400).json({ error: 'Password is required' });
     if (!userStore.enabled()) return accountStoreUnavailable(res);
 
-    const isTrusted = await userStore.isUUIDTrusted(userUUID);
+    // Task 200: trust check and the password verify are independent reads —
+    // run concurrently instead of paying two sequential Neon round trips.
+    const [isTrusted, verified] = await Promise.all([
+      userStore.isUUIDTrusted(userUUID),
+      userStore.verifyUserGetConfigAndHash(userUUID, password),
+    ]);
     if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
       if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
         return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
       }
     }
-    const config = await userStore.verifyUserAndGetConfig(userUUID, password);
-    if (!config) return res.status(401).json({ error: 'Invalid UUID or password' });
+    if (!verified) return res.status(401).json({ error: 'Invalid UUID or password' });
+    const config = verified.config;
 
     // If not already trusted and correct addon password was provided, trust this UUID
     if (!isTrusted && addonPassword && addonPassword === process.env.ADDON_PASSWORD) {
       await userStore.trustUUID(userUUID);
     }
+
+    // Task 200: transparent one-time cost downgrade for legacy cost-12 hashes
+    // (fire-and-forget — never adds login latency; every account gets
+    // permanently faster after this single login).
+    userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
 
     // Bridge: the just-loaded account becomes live on this instance too.
     configSync.setConfig(userStore.sidForUuid(userUUID), config);
@@ -3299,26 +3311,36 @@ app.put('/api/config/update/:userUUID', async (req, res) => {
     if (!config) return res.status(400).json({ error: 'Configuration data is required' });
     if (!userStore.enabled()) return accountStoreUnavailable(res);
 
-    const isTrusted = await userStore.isUUIDTrusted(userUUID);
+    // Task 200: verify + trust-read run concurrently; the verified hash is
+    // REUSED for the upsert instead of re-hashing the same password from
+    // scratch (measured 12-15s of pure bcrypt on the free tier — the dominant
+    // chunk of the old 18.6s save). Legacy SHA-256 hashes were already
+    // migrated to bcrypt inside the verify, so the reused hash is effective.
+    const [verified, isTrusted] = await Promise.all([
+      userStore.verifyUserGetConfigAndHash(userUUID, password),
+      userStore.isUUIDTrusted(userUUID),
+    ]);
     if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
       if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
         return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
       }
     }
-
-    const existingConfig = await userStore.verifyUserAndGetConfig(userUUID, password);
+    const existingConfig = verified?.config || null;
     if (!existingConfig) return res.status(401).json({ error: 'Invalid UUID or password' });
 
-    let oldConfig = null;
-    try { oldConfig = await userStore.getUserConfig(userUUID); } catch { /* fine */ }
-    const newerInUpdate = accountNewerThanBase(req, oldConfig);
+    // The verify already returned the stored config — reuse it for the
+    // stale-write check instead of a second DB round trip.
+    const newerInUpdate = accountNewerThanBase(req, existingConfig);
     if (newerInUpdate) return accountRejectStaleSave(res, newerInUpdate);
 
     // AIOMetadata: update uses a slightly higher timestamp so it is always
     // distinct from a concurrent save's version.
     const configWithTimestamp = { ...config, lastModified: Date.now(), configVersion: Date.now() + 1 };
-    const passwordHash = await userStore.hashPassword(password);
-    const persistedConfig = await userStore.saveUserConfig(userUUID, passwordHash, configWithTimestamp);
+    const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, configWithTimestamp);
+
+    // Task 200: cost downgrade for legacy cost-12 hashes — fired AFTER the
+    // upsert so the two writes can never race (the downgrade always wins).
+    userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
 
     configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
 

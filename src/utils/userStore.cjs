@@ -151,9 +151,46 @@ async function getQuery(query, params = []) {
 }
 
 // ── password primitives (database.ts:54-75, verbatim semantics) ────────────
+// Task 200 (login speed): bcrypt cost 12 → 10. Measured on the Render free
+// tier (0.1 CPU): cost-12 hash ≈ 12-15s and compare ≈ 2.5-3.5s — the whole
+// "login takes forever" report (img 5056). Cost 10 stays at the OWASP floor
+// while cutting every bcrypt op ~4x. Legacy cost-12 hashes are transparently
+// downgraded by rehashDowngradeAsync() after a successful verify, so every
+// existing account becomes permanently faster after ONE more login.
+const BCRYPT_ROUNDS = 10;
+
 async function hashPassword(password) {
-  const saltRounds = 12;
-  return bcrypt.hash(password, saltRounds);
+  return bcrypt.hash(password, BCRYPT_ROUNDS);
+}
+
+// Task 200: fire-and-forget cost downgrade for legacy bcrypt hashes. Never
+// blocks the caller (login latency must not include the rehash), single-flight
+// per uuid, and silently records failures in state.lastError.
+const rehashInflight = new Set();
+function bcryptCostOf(hash) {
+  const m = /^\$2[aby]\$(\d{2})\$/.exec(String(hash || ''));
+  return m ? parseInt(m[1], 10) : null;
+}
+async function rehashDowngradeAsync(userUUID, password, storedHash) {
+  try {
+    const cost = bcryptCostOf(storedHash);
+    if (!cost || cost <= BCRYPT_ROUNDS || rehashInflight.has(userUUID)) return;
+    rehashInflight.add(userUUID);
+    (async () => {
+      try {
+        const newHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+        if (!(await initialize())) return;
+        await runQuery(
+          'UPDATE user_configs SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE user_uuid = $2',
+          [newHash, userUUID]
+        );
+      } catch (error) {
+        state.lastError = `bcrypt downgrade failed: ${String(error?.message || error).slice(0, 120)}`;
+      } finally {
+        rehashInflight.delete(userUUID);
+      }
+    })();
+  } catch { /* never throw from a fire-and-forget */ }
 }
 
 async function verifyPasswordHash(password, storedHash) {
@@ -249,14 +286,18 @@ async function getUser(userUUID) {
   return getQuery('SELECT user_uuid, password_hash, created_at FROM user_configs WHERE user_uuid = $1', [userUUID]);
 }
 
-// AIOMetadata verifyUserAndGetConfig(): bcrypt compare with the SHA-256 legacy
-// fallback, then a one-time rehash to bcrypt when the stored hash predates it.
-async function verifyUserAndGetConfig(userUUID, password) {
+// Task 200 core: verify + return BOTH the config and the stored hash so the
+// update route can reuse the ALREADY-VERIFIED hash instead of re-hashing the
+// same password from scratch (measured 12-15s on the free tier — the dominant
+// cost of the 18.6s save). The SHA-256 → bcrypt legacy migration stays here;
+// the cost downgrade is the caller's fire-and-forget (rehashDowngradeAsync)
+// so this function never extends the login latency with extra hashing.
+async function verifyUserGetConfigAndHash(userUUID, password) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   const row = await getQuery('SELECT password_hash, config_data FROM user_configs WHERE user_uuid = $1', [userUUID]);
   if (!row) return null;
 
-  const storedHash = row.password_hash;
+  let storedHash = row.password_hash;
   const isValidPassword = await verifyPasswordHash(password, storedHash);
   if (!isValidPassword) return null;
 
@@ -267,16 +308,28 @@ async function verifyUserAndGetConfig(userUUID, password) {
         'UPDATE user_configs SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE user_uuid = $2',
         [newBcryptHash, userUUID]
       );
+      // Task 200 correctness: the caller may persist this hash back (update
+      // route reuses it instead of re-hashing) — it must be the EFFECTIVE
+      // (migrated) hash, or the upsert would resurrect the legacy value.
+      storedHash = newBcryptHash;
     } catch (error) {
       state.lastError = `bcrypt migration failed: ${String(error?.message || error).slice(0, 120)}`;
     }
   }
 
+  let config = null;
   try {
-    return typeof row.config_data === 'string' ? JSON.parse(row.config_data) : row.config_data;
+    config = typeof row.config_data === 'string' ? JSON.parse(row.config_data) : row.config_data;
   } catch {
     return null;
   }
+  return { config, passwordHash: storedHash };
+}
+
+// AIOMetadata verifyUserAndGetConfig() — config-only wrapper for compat.
+async function verifyUserAndGetConfig(userUUID, password) {
+  const out = await verifyUserGetConfigAndHash(userUUID, password);
+  return out ? out.config : null;
 }
 
 async function verifyPassword(userUUID, password) {
@@ -418,7 +471,8 @@ async function health() {
 module.exports = {
   initialize, enabled, health,
   hashPassword, verifyPasswordHash, isBcryptHash, generateUserUUID,
-  saveUserConfig, getUserConfig, getUser, verifyUserAndGetConfig, verifyPassword,
+  verifyUserGetConfigAndHash, verifyUserAndGetConfig, rehashDowngradeAsync, BCRYPT_ROUNDS,
+  saveUserConfig, getUserConfig, getUser, verifyPassword,
   trustUUID, isUUIDTrusted, untrustUUID,
   sidForUuid, isUuid, rehydrateIntoSyncStore,
   saveUpload, getUpload,
