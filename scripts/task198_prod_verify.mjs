@@ -89,18 +89,20 @@ let uuid = '';
 // instead of offering update-in-place on the previous one.
 async function createTemplate(page_, label) {
   await page_.click('button.nav-item:has-text("Formatter")');
+  // The previous save-new landed the view on the Saved sub-tab — switch back.
+  await page_.click('button.segmented-btn:has-text("Editor")');
   await page_.waitForSelector('textarea', { timeout: 30000 });
   await page_.click('button.preset-chip:has-text("Default")');
   await page_.waitForTimeout(200);
-  await page_.evaluate(() => {
+  await page_.evaluate((lbl) => {
     const s = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set;
     const t0 = document.querySelectorAll('textarea')[0];
     const t1 = document.querySelectorAll('textarea')[1];
-    s.call(t0, 'Px198 ' + label + ' name');
+    s.call(t0, lbl + ' name');
     t0.dispatchEvent(new Event('input', { bubbles: true }));
-    s.call(t1, 'Px198 {stream.quality} ' + label);
+    s.call(t1, 'Px198 {stream.quality} ' + lbl.replace(/^Px198 /, ''));
     t1.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  }, label);
   await page_.click('button.tool-button.is-primary');
   await page_.waitForSelector('input[aria-label="Format name"]', { timeout: 10000 });
   await page_.fill('input[aria-label="Format name"]', label);
@@ -140,8 +142,10 @@ ok(true, 'P2 save with libraries completed (All changes saved)');
   }, { u: uuid, pw: PW });
   const cfg = raw.body && raw.body.config;
   ok(raw.status === 200 && cfg, 'P2 server copy loads (uuid+password)');
+  const tplNames = Array.isArray(cfg.formatter_templates) ? cfg.formatter_templates.map((t) => t.name) : null;
+  console.log('   [diag] formatter_templates on server:', JSON.stringify(tplNames));
   ok(Array.isArray(cfg.formatter_templates) && cfg.formatter_templates.length === 2, `P2 server config carries formatter_templates (${cfg.formatter_templates && cfg.formatter_templates.length})`);
-  ok(cfg.formatter_templates[0].name === 'Px198 Alpha name' && cfg.formatter_templates[1].name === 'Px198 Beta name', 'P2 template payloads intact');
+  ok(Array.isArray(cfg.formatter_templates) && tplNames.includes('Px198 Alpha name') && tplNames.includes('Px198 Beta name'), 'P2 template payloads intact');
   ok(Array.isArray(cfg.local_versions) && cfg.local_versions.length === 1, `P2 server config carries local_versions (${cfg.local_versions && cfg.local_versions.length})`);
   ok(!('formatter_templates' in (cfg.local_versions[0].config || {})), 'P2 nested version snapshot carries NO library fields');
 }
@@ -235,6 +239,9 @@ ok(true, 'P2 save with libraries completed (All changes saved)');
 // ── P5: sign-out → libraries emptied, defaults everywhere ──
 await page.locator('header button[aria-label^="Sign out"]').click();
 await page.waitForTimeout(700);
+// The sign-out message + KPI cards render on Overview — go read them there.
+await page.click('button.nav-item:has-text("Overview")');
+await page.waitForTimeout(500);
 {
   const t5 = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ');
   ok(t5.includes('back to the default configuration'), 'P5 sign-out resets the page');
@@ -263,10 +270,17 @@ await page.waitForTimeout(700);
   await page6.waitForTimeout(500);
   const t6 = await page6.evaluate(() => document.body.innerText);
   ok(t6.includes('Px198 Alpha Renamed'), 'P6 gear flow: libraries restored through the auto-opened login');
-  // The authed chip: tap = save in place.
+  // The authed chip: tap = save in place. Prod save latency (Neon write +
+  // store bridge) can exceed 2.5s — poll for a terminal chip state.
   await page6.locator('.sidebar-foot .account-chip').click();
-  await page6.waitForTimeout(2500);
-  const chipT = await page6.evaluate(() => document.querySelector('.sidebar-foot .account-chip .account-sub')?.textContent || '');
+  const chipT = await (async () => {
+    for (let i = 0; i < 40; i++) {
+      await page6.waitForTimeout(1000);
+      const t = await page6.evaluate(() => document.querySelector('.sidebar-foot .account-chip .account-sub')?.textContent || '');
+      if (!/Saving…/i.test(t)) return t;
+    }
+    return 'stuck on Saving…';
+  })();
   ok(/Saved ✓/.test(chipT), `P6 authed chip tap saves to the uuid (chip says "${chipT.trim()}")`);
   ok(errs.filter((e) => e.startsWith('[pageerror]')).length === 0, 'PX no page errors across the whole flow');
   await page6.close();

@@ -1297,7 +1297,11 @@ function App() {
   const [copiedField, setCopiedField] = useState(null);
   // Task 198: transient feedback for the sidebar chip's save action (img
   // 5052) — the chip is visible from every tab, while accountMsg only
-  // renders inside Overview/Account cards. Auto-clears.
+  // renders inside Overview/Account cards. The in-flight "Saving…" state is
+  // derived from savingCfg in the chip render (NOT a timer): the update
+  // route runs bcrypt verify + re-hash and can take many seconds on the
+  // free tier — a fixed auto-clear used to flip the chip back to idle while
+  // the save was still in flight. Only the TERMINAL note auto-clears here.
   const [chipNote, setChipNote] = useState(null);
   useEffect(() => {
     if (!chipNote) return;
@@ -2141,7 +2145,6 @@ function App() {
   }
   async function saveToAccount() {
     setSavingCfg(true); setAccountMsg(null);
-    setChipNote({ kind: "busy", text: "Saving…" }); // Task 198: sidebar chip feedback
     try {
       const config = buildConfig();
       const res = await fetch(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
@@ -2795,8 +2798,8 @@ function App() {
               h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--success)" } }, h(AccountIcon, { size: 16 })),
               h("div", { className: "account-meta" },
                 h("span", { className: "account-name" }, "Saved configuration"),
-                h("span", { className: "account-sub", style: chipNote ? { color: chipNote.kind === "err" ? "var(--danger, #ef4444)" : chipNote.kind === "ok" ? "var(--success)" : "var(--subtle)" } : undefined },
-                  chipNote ? chipNote.text : `${String(accountRef.current.uuid).slice(0, 8)}… · Stored in database · tap to save`),
+                h("span", { className: "account-sub", style: !savingCfg && chipNote ? { color: chipNote.kind === "err" ? "var(--danger, #ef4444)" : chipNote.kind === "ok" ? "var(--success)" : "var(--subtle)" } : undefined },
+                  savingCfg ? "Saving…" : chipNote ? chipNote.text : `${String(accountRef.current.uuid).slice(0, 8)}… · Stored in database · tap to save`),
               ),
             )
           : h("button", {
