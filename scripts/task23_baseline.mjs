@@ -342,16 +342,18 @@ async function runChecks(child, logFile, bootLines) {
   let mdCount = md?.count ?? 0;
   if (mdCount < 3) { await new Promise(r => setTimeout(r, 10000)); const md2 = await getJson(`${base}/debug/source/moviesdrivev2?type=movie&id=tmdb:911430`, 45000); mdCount = Math.max(mdCount, md2?.count ?? 0); }
   check('moviesdrivev2 F1 >= 3 (Task 24 matcher guard)', mdCount >= 3, `count=${mdCount}`);
-  // vegamovies2 standing check (Task 24 → Task 186 outage reclass): the site
-  // migrated its mirror chain mid-flight — fastdl.zip is DNS-dead (NXDOMAIN,
-  // "no usable fastdl mirror" on every title), and the nexdrive bridge's new
-  // mirrors (vcloud.fit / filebee.xyz) are CF-challenge-gated server-side.
-  // Same documented class as cineby/speedracelight (Task 73): honest zero
-  // while upstream is down. When the migration settles (or a mirror becomes
-  // resolvable), this guard MUST flip back to a delivery guard + revival RE.
-  const vg = await getJson(`${base}/debug/source/vegamovies2?type=series&id=tmdb:108978:4:1`, 45000);
+  // vegamovies2 (Task 24 → Task 186 outage → Task 187 REVIVAL): fastdl.zip
+  // went NXDOMAIN (Task 186 outage class) — the site migrated new episodes to
+  // one.vegadrive.app tokens whose /d/<token>/pixeldrain 302 chain (skydrop
+  // referer) resolves to real pixeldrain files (verified 206 EBML). Guard now
+  // anchors on S4E5 — token-bearing episode, full 2160p/1080p/720p ladder.
+  // NOTE (measured): E1-E3 and MOVIE posts have no vegadrive tokens yet
+  // (only fastdl=dead / ZIP complete packs) → those ship honest zero until
+  // the site migrates them; do not "fix" the scraper for that.
+  const vg = await getJson(`${base}/debug/source/vegamovies2?type=series&id=tmdb:108978:4:5`, 45000);
   let vgCount = vg?.count ?? 0;
-  check('vegamovies2 Reacher honest-zero (Task 186: fastdl.zip NXDOMAIN outage class)', vgCount === 0, `count=${vgCount}`);
+  if (vgCount < 3) { await new Promise(r => setTimeout(r, 10000)); const vg2 = await getJson(`${base}/debug/source/vegamovies2?type=series&id=tmdb:108978:4:5`, 45000); vgCount = Math.max(vgCount, vg2?.count ?? 0); }
+  check('vegamovies2 Reacher S4E5 >= 3 incl 4K (Task 187 vegadrive revival guard)', vgCount >= 3, `count=${vgCount}`);
   // Task 38 guards: greenmotors-era 4khdhub sources + revived CineFreak.
   // Each gets one retry to absorb transient upstream windows (negative-cache
   // class) without failing the suite.
