@@ -72,7 +72,23 @@ t('veev LZW decode + flag search recovers the live veevcdn URL', () => {
     }
   }
   assert.ok(found && found.includes('veevcdn.co'), 'adaptive flags must recover the veevcdn URL');
-  assert.ok(/^video\/mp4$/.test(dec(lzw(dv.t), [1, 1]) || ''), 'type decodes with [1,1]');
+  // Task 188: live re-capture showed veev's per-field flag patterns DRIFTED
+  // (src [1,0,0]→[1,1,0], type [1,1]→[0,1,0], size [1,0,0]→[1,0]) — the
+  // extractor's bounded adaptive search absorbs all of them, so the unit
+  // asserts the ADAPTIVE contract (any flags ≤5 validate), never one pattern.
+  const findAdaptive = (str, re) => {
+    for (let n = 1; n <= 5; n++) {
+      for (let m = 0; m < 1 << n; m++) {
+        const flags = Array.from({ length: n }, (_, i) => (m >> i) & 1);
+        try { const out = dec(str, flags); if (re.test(out)) return out; } catch {}
+      }
+    }
+    return null;
+  };
+  const typeOut = findAdaptive(lzw(dv.t), /^video\//);
+  assert.ok(/^video\/mp4$/.test(typeOut || ''), 'type resolves adaptively to video/mp4');
+  const sizeOut = findAdaptive(lzw(dv.sz), /^\d+$/);
+  assert.ok(/^\d+$/.test(sizeOut || ''), 'size resolves adaptively to digits');
 });
 
 // 3. coflix AES envelope against the LIVE captured info hex

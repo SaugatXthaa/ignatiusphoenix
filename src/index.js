@@ -36,7 +36,7 @@ import { ANIME_ONLY_SOURCE_IDS } from './utils/StreamResolver.js';
 // Task 98: same-to-same configure UI — addon config layer (URL-segment
 // decode + query normalization), real-time per-source health monitor
 // (background prober feeding /api/status), and the custom formatter engine.
-import { startSourceMonitor, getMonitorStatus, getMonitorInfo, requestForcedSweep } from './utils/SourceMonitor.js';
+import { startSourceMonitor, getMonitorStatus, getMonitorInfo, requestForcedSweep, getMonitorHistory } from './utils/SourceMonitor.js';
 import addonConfig from './utils/addonConfig.cjs';
 const { decodeSegment, configFromQuery, normalizeConfig, SOURCE_TAGS } = addonConfig;
 // Task 110: capability registry — single source of truth for per-source
@@ -55,7 +55,7 @@ const __dirname = dirname(__filename);
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.4.28';
+const VERSION = '1.4.29';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -2108,6 +2108,18 @@ app.get('/debug/multishows-trace', (req, res) => {
     res.json({ trace: [], error: e?.message || String(e) });
   }
 });
+// Task 188: LONG-WINDOW FLUCTUATION HISTORY — the archiving hook for the
+// Task 188 monitor ring. Full per-source probe history (bounded to ~9-10
+// days at the background cadence) + stability summaries (uptime%, flips).
+// ?id=<sourceId> filters to one source. Read-only; triggers no probes.
+app.get('/debug/monitor-history', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const id = req.query.id ? String(req.query.id) : undefined;
+  const out = getMonitorHistory(id);
+  if (id && !out) return res.status(404).json({ error: `unknown source id: ${id}` });
+  res.json(out);
+});
+
 app.get('/debug/configsync', (req, res) => {
   const stats = configSync.stats();
   const list = configSync.listEntries ? configSync.listEntries() : [];
@@ -2412,6 +2424,7 @@ app.get('/debug/source/:sourceId', async (req, res) => {
 app.get('/status/data', (req, res) => {
   const telemetry = getSourceStatus();
   const watchSummary = getEgressWatchSummary();
+  const monitor = getMonitorStatus(); // Task 188: long-window stability per source
   const rows = sources.map(s => {
     const t = telemetry[s.id];
     const w = watchVerdictFor(s.id, watchSummary);
@@ -2426,6 +2439,8 @@ app.get('/status/data', (req, res) => {
       count: t?.count || 0, ms: t?.ms || 0, agoMs: t?.agoMs || 0,
       lastType: t?.type || '', totals: t?.totals || { ok: 0, zero: 0, err: 0 },
       recentOk: t?.recentOk || 0, recentN: t?.recentN || 0,
+      // Task 188: uptime% + flips over the retained probe-history ring
+      stability: monitor.providers[s.id]?.stability || null,
       note: w ? w.note : '',
     };
     return row;
@@ -2573,6 +2588,9 @@ app.get('/api/status', (req, res) => {
       responseTimeMs,
       monitorError: m?.monitorError || null,
       lastMonitorAttempt: m?.lastMonitorAttempt || null,
+      // Task 188: long-window stability (uptime% + flip count over the
+      // retained probe-history ring). Null until the monitor has samples.
+      stability: m?.stability || null,
     };
   }
   res.setHeader('Cache-Control', 'no-store');

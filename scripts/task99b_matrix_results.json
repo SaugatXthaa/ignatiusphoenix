@@ -3,7 +3,7 @@
     {
       "case": "videasyto×torrentio",
       "cards": 0,
-      "ms": 256,
+      "ms": 255,
       "fails": [
         "no-cards"
       ]
@@ -19,7 +19,7 @@
     {
       "case": "videasyto×gdrive",
       "cards": 0,
-      "ms": 253,
+      "ms": 255,
       "fails": [
         "no-cards"
       ]
@@ -27,7 +27,7 @@
     {
       "case": "videasyto×lightgdrive",
       "cards": 0,
-      "ms": 254,
+      "ms": 253,
       "fails": [
         "no-cards"
       ]
@@ -59,7 +59,7 @@
     {
       "case": "stellar×torrentio",
       "cards": 10,
-      "ms": 276,
+      "ms": 267,
       "fails": []
     },
     {
@@ -95,19 +95,19 @@
     {
       "case": "stellar×tamtaro",
       "cards": 10,
-      "ms": 265,
+      "ms": 270,
       "fails": []
     },
     {
       "case": "vidlink2×torrentio",
       "cards": 3,
-      "ms": 254,
+      "ms": 255,
       "fails": []
     },
     {
       "case": "vidlink2×torbox",
       "cards": 3,
-      "ms": 255,
+      "ms": 254,
       "fails": []
     },
     {
@@ -119,7 +119,7 @@
     {
       "case": "vidlink2×lightgdrive",
       "cards": 3,
-      "ms": 254,
+      "ms": 253,
       "fails": []
     },
     {
@@ -131,7 +131,7 @@
     {
       "case": "vidlink2×prism",
       "cards": 3,
-      "ms": 255,
+      "ms": 257,
       "fails": []
     },
     {
@@ -142,56 +142,56 @@
     },
     {
       "case": "4khdhub×torrentio",
-      "cards": 12,
-      "ms": 261,
+      "cards": 9,
+      "ms": 266,
       "fails": []
     },
     {
       "case": "4khdhub×torbox",
-      "cards": 12,
-      "ms": 263,
+      "cards": 9,
+      "ms": 258,
       "fails": []
     },
     {
       "case": "4khdhub×gdrive",
-      "cards": 12,
+      "cards": 9,
       "ms": 261,
       "fails": []
     },
     {
       "case": "4khdhub×lightgdrive",
-      "cards": 12,
-      "ms": 264,
+      "cards": 9,
+      "ms": 260,
       "fails": []
     },
     {
       "case": "4khdhub×minimalisticgdrive",
-      "cards": 12,
-      "ms": 258,
+      "cards": 9,
+      "ms": 259,
       "fails": []
     },
     {
       "case": "4khdhub×prism",
-      "cards": 12,
-      "ms": 266,
+      "cards": 9,
+      "ms": 260,
       "fails": []
     },
     {
       "case": "4khdhub×tamtaro",
-      "cards": 12,
+      "cards": 9,
       "ms": 269,
       "fails": []
     },
     {
       "case": "uhdmovies×torrentio",
       "cards": 4,
-      "ms": 258,
+      "ms": 256,
       "fails": []
     },
     {
       "case": "uhdmovies×torbox",
       "cards": 4,
-      "ms": 254,
+      "ms": 255,
       "fails": []
     },
     {
@@ -203,19 +203,19 @@
     {
       "case": "uhdmovies×lightgdrive",
       "cards": 4,
-      "ms": 255,
+      "ms": 256,
       "fails": []
     },
     {
       "case": "uhdmovies×minimalisticgdrive",
       "cards": 4,
-      "ms": 256,
+      "ms": 254,
       "fails": []
     },
     {
       "case": "uhdmovies×prism",
       "cards": 4,
-      "ms": 254,
+      "ms": 256,
       "fails": []
     },
     {
@@ -226,50 +226,50 @@
     },
     {
       "case": "merged4×torrentio",
-      "cards": 26,
-      "ms": 263,
-      "fails": []
-    },
-    {
-      "case": "merged4×torbox",
-      "cards": 26,
+      "cards": 23,
       "ms": 262,
       "fails": []
     },
     {
+      "case": "merged4×torbox",
+      "cards": 23,
+      "ms": 263,
+      "fails": []
+    },
+    {
       "case": "merged4×gdrive",
-      "cards": 26,
-      "ms": 268,
+      "cards": 23,
+      "ms": 266,
       "fails": []
     },
     {
       "case": "merged4×lightgdrive",
-      "cards": 26,
-      "ms": 267,
+      "cards": 23,
+      "ms": 266,
       "fails": []
     },
     {
       "case": "merged4×minimalisticgdrive",
-      "cards": 26,
+      "cards": 23,
       "ms": 261,
       "fails": []
     },
     {
       "case": "merged4×prism",
-      "cards": 26,
-      "ms": 266,
+      "cards": 23,
+      "ms": 268,
       "fails": []
     },
     {
       "case": "merged4×tamtaro",
-      "cards": 26,
-      "ms": 289,
+      "cards": 23,
+      "ms": 273,
       "fails": []
     },
     {
       "case": "videasyto-series×torrentio",
       "cards": 0,
-      "ms": 1831,
+      "ms": 1978,
       "fails": [
         "no-cards"
       ]
@@ -285,7 +285,7 @@
     {
       "case": "videasyto-series×gdrive",
       "cards": 0,
-      "ms": 252,
+      "ms": 253,
       "fails": [
         "no-cards"
       ]
@@ -293,7 +293,7 @@
     {
       "case": "videasyto-series×lightgdrive",
       "cards": 0,
-      "ms": 254,
+      "ms": 252,
       "fails": [
         "no-cards"
       ]
@@ -309,7 +309,7 @@
     {
       "case": "videasyto-series×prism",
       "cards": 0,
-      "ms": 253,
+      "ms": 252,
       "fails": [
         "no-cards"
       ]
@@ -317,7 +317,7 @@
     {
       "case": "videasyto-series×tamtaro",
       "cards": 0,
-      "ms": 253,
+      "ms": 252,
       "fails": [
         "no-cards"
       ]
@@ -325,25 +325,25 @@
     {
       "case": "merged3-series×torrentio",
       "cards": 18,
-      "ms": 267,
+      "ms": 268,
       "fails": []
     },
     {
       "case": "merged3-series×torbox",
       "cards": 18,
-      "ms": 263,
+      "ms": 259,
       "fails": []
     },
     {
       "case": "merged3-series×gdrive",
       "cards": 18,
-      "ms": 265,
+      "ms": 262,
       "fails": []
     },
     {
       "case": "merged3-series×lightgdrive",
       "cards": 18,
-      "ms": 265,
+      "ms": 260,
       "fails": []
     },
     {
@@ -355,13 +355,13 @@
     {
       "case": "merged3-series×prism",
       "cards": 18,
-      "ms": 266,
+      "ms": 264,
       "fails": []
     },
     {
       "case": "merged3-series×tamtaro",
       "cards": 18,
-      "ms": 275,
+      "ms": 268,
       "fails": []
     }
   ],

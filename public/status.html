@@ -402,6 +402,23 @@
         font-weight: 700;
       }
 
+      /* Task 188: long-window stability chip — muted by default, warm tone
+         when a source flaps a lot (>= 6 up/down flips in the retained ring). */
+      .provider-stability {
+        color: var(--muted);
+        font-size: 0.74rem;
+        font-weight: 700;
+        padding: 1px 7px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        white-space: nowrap;
+      }
+
+      .provider-stability.flappy {
+        color: var(--warn, #e0a63a);
+        border-color: var(--warn, #e0a63a);
+      }
+
       .footer {
         margin-top: 22px;
         display: flex;
@@ -564,6 +581,20 @@
             "div",
             { className: "provider-stats" },
             h("span", { className: "provider-streams" }, `${provider.totalStreamsFound || 0} streams`),
+            // Task 188: long-window stability — uptime% + up↔down flips over
+            // the retained probe-history ring (null until the monitor has
+            // samples this boot). Hover shows the sample window size.
+            provider.stability && provider.stability.uptimePct != null
+              ? h(
+                  "span",
+                  {
+                    className:
+                      "provider-stability" +
+                      (provider.stability.flips >= 6 ? " flappy" : ""),
+                  },
+                  `${provider.stability.uptimePct}% up · ${provider.stability.flips} flip${provider.stability.flips === 1 ? "" : "s"}`,
+                )
+              : null,
             h(
               "span",
               { className: "provider-timing" },

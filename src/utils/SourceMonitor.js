@@ -50,6 +50,25 @@ const PROBE_TIMEOUT_MS = 35_000;   // same per-probe cap as /debug/source (Task 
 const GAP_BETWEEN_PROBES_MS = 25_000; // one source every ~25s → 67 sources ≈ 28min sweep
 const MAX_ERROR_LEN = 160;
 
+// ── Task 188: LONG-WINDOW FLUCTUATION TRACKING ──
+// The user asked for "longer tracking monitoring for the status fluctuation
+// observer": the Task 98 monitor kept only the LATEST verdict per source
+// (plus streak counters), so availability churn — the pixeldrain-class flip
+// pattern, zxcstream's 502-flap windows, verhdlink's 000/200 flapping — was
+// invisible beyond one sweep. Every probe outcome now appends a fixed-shape
+// entry to a per-source ring; the /status page, /api/status and the new
+// /debug/monitor-history dump expose uptime% + up↔down flip counts over the
+// retained window.
+//
+// Window math: 480 entries at the ~28-min background sweep cadence ≈ 9-10
+// days of continuity per boot (Render free-tier redeploys reset it — honest
+// in-memory telemetry, same trade-off as every counter here; the dump
+// endpoint lets a session archive snapshots externally to bridge redeploys).
+// Forced-sweep probes append too, marked k:'f' so time-compressed runs are
+// distinguishable in the raw dump (they do not inflate the cadence math).
+// Memory bound: 69 sources × 480 × ~80B ≈ 2.6MB worst case, fixed-shape.
+const HISTORY_MAX = 480;
+
 // Probe titles (movie) — rotated every sweep for diversity. These are the
 // same titles the Task 78 audit used, chosen because nearly every source in
 // the registry carries them (mainstream + a regional + a classic).
@@ -103,6 +122,7 @@ function record(id, name) {
       upStreak: 0,
       downStreak: 0,
       sweep: 0,
+      history: [],             // Task 188: [{s,v,n,ms,at,k}] — bounded ring
     };
     state.set(id, r);
   }
@@ -185,6 +205,22 @@ async function probeSource(source, probe) {
   rec.lastCheck = new Date().toISOString();
   rec.sweep = sweepCount;
   rec.monitorError = null;
+  // Task 188: append to the long-window ring BEFORE testedMovies is rebuilt.
+  // SEMANTICS SPLIT (deliberate): the ring records the RAW per-probe outcome
+  // (tested.success = this probe found streams), while rec.status keeps the
+  // Task 174 grace rule (one empty sweep on a working source stays 'up').
+  // Fluctuation tracking needs the raw churn — a source flipping between
+  // empty and delivering IS the pixeldrain/zxcstream-class signal — without
+  // corrupting the user-facing up dot.
+  rec.history.push({
+    s: sweepCount,
+    v: tested.success ? 'up' : 'down',
+    n: tested.streamCount | 0,
+    ms: tested.responseTimeMs | 0,
+    at: rec.lastCheck,
+    k: forcedRunning ? 'f' : 'b',
+  });
+  if (rec.history.length > HISTORY_MAX) rec.history.shift(); // bounded
   rec.testedMovies = [tested];
   rec.workingMovies = tested.success
     ? [{ id: tested.id, label: tested.label, type: tested.type, streams: tested.streamCount, lastWorking: rec.lastCheck }]
@@ -351,6 +387,7 @@ export function getMonitorStatus() {
       lastMonitorAttempt: r.lastMonitorAttempt,
       upStreak: r.upStreak,
       downStreak: r.downStreak,
+      stability: summarizeHistory(r.history),
     };
   }
   return {
@@ -371,5 +408,58 @@ export function getMonitorInfo() {
     tracked: state.size,
     probeTimeoutMs: PROBE_TIMEOUT_MS,
     gapMs: GAP_BETWEEN_PROBES_MS,
+    historyMax: HISTORY_MAX,
   };
 }
+
+// ── Task 188: stability summary over the retained ring ──
+// Pure function (exported for unit tests). uptimePct = share of 'up' samples;
+// flips = up↔down transitions; window = first→last sample timestamps. No
+// history yet → nulls (honest "not enough data", never a guessed 100%).
+export function summarizeHistory(history) {
+  if (!Array.isArray(history) || history.length === 0) {
+    return { uptimePct: null, flips: null, samples: 0, windowFrom: null, windowTo: null };
+  }
+  let up = 0;
+  let flips = 0;
+  for (let i = 0; i < history.length; i++) {
+    if (history[i].v === 'up') up++;
+    if (i > 0 && history[i].v !== history[i - 1].v) flips++;
+  }
+  return {
+    uptimePct: Math.round((1000 * up) / history.length) / 10,
+    flips,
+    samples: history.length,
+    windowFrom: history[0].at,
+    windowTo: history[history.length - 1].at,
+  };
+}
+
+// Task 188: full long-window dump — the external archiving hook. ?id= filters
+// to one source. Used by /debug/monitor-history (index.js) so a session can
+// snapshot days of fluctuation history and bridge Render redeploys.
+export function getMonitorHistory(sourceId) {
+  if (sourceId) {
+    const r = state.get(String(sourceId));
+    if (!r) return null;
+    return { id: r.id, name: r.name, stability: summarizeHistory(r.history), history: r.history };
+  }
+  const providers = {};
+  for (const [id, r] of state) {
+    providers[id] = { id: r.id, name: r.name, stability: summarizeHistory(r.history), history: r.history };
+  }
+  return {
+    generatedAt: new Date().toISOString(),
+    historyMax: HISTORY_MAX,
+    sweepCount,
+    lastSweepStartedAt,
+    lastSweepFinishedAt,
+    providers,
+  };
+}
+
+// Test-only hook: probeSource is the smallest complete probe unit (verdict +
+// history append + streaks) but reads module globals; exporting it lets the
+// unit suite drive real probeSource calls against fake sources instead of
+// re-implementing the bookkeeping.
+export { probeSource };
