@@ -77,7 +77,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -163,8 +163,19 @@ async function segmentConfigMiddleware(req, res, next) {
   // install can call /<segment>/debug/stream and the debug telemetry
   // (clientBudgetMs, per-source timings) reflects the REAL config — the
   // store snapshot on a sync hit, the segment/query otherwise.
-  const m = /^\/(?:stremio\/)?([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+|debug\/stream))\/?$/.exec(req.url.split('?')[0]);
+  // Task 193: `configure` is a recognized resource too — Stremio's Configure
+  // button on an installed addon opens <install-url minus manifest.json>/configure
+  // (e.g. /stremio/<uuid>/configure); without this it was an Express 404 dead end.
+  const m = /^\/(?:stremio\/)?([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+|debug\/stream|configure))\/?$/.exec(req.url.split('?')[0]);
   if (!m) return next();
+  // Task 193: the configure shell is config-agnostic (the page boots from the
+  // registry + browser/account state), so serve it immediately for ANY segment
+  // form — /<seg>/configure and /stremio/<uuid>/configure alike.
+  if (m[2] === '/configure') {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.sendFile(join(__dirname, '..', 'public', 'configure.html'));
+  }
   const raw = decodeSegment(m[1]);
   // Task 192: true when the /stremio/<uuid>/… prefix form was consumed — the
   // bare 's<id>' check must not fire there (a path like /stremio/solo/stream
@@ -310,6 +321,14 @@ app.get('/manifest.json', (req, res) => {
     // builds. Lets Stremio's native addon-configure work too, and marks the
     // addon configurable for configured installs.
     config: manifestConfigArray(),
+    // Task 193: explicit configURL — with configurable:true and no configURL,
+    // Stremio derives the configure location from the install URL itself
+    // (manifest.json → configure), which for account installs
+    // (/stremio/<uuid>/manifest.json) produced an unhandled path. Point it at
+    // the canonical dashboard so the Configure button always opens the real UI.
+    // (hostUrl carries a trailing slash — trimmed here; request-derived exactly
+    // like the logo field, so byte-stability behaves identically.)
+    configURL: `${hostUrl.replace(/\/+$/, '')}/configure`,
     behaviorHints: { configurable: true, configurationRequired: false },
   });
 });

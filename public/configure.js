@@ -1125,6 +1125,33 @@ function App() {
     if (!activatedVersionId) return;
     if (localVersions.length && !localVersions.some((v) => v.id === activatedVersionId)) clearActivatedVersion();
   }, [activatedVersionId, localVersions]);
+  // ── Task 192: UUID credential account (AIOMetadata-parity, Neon-backed) ──
+  // Memory-only auth, same as the reference page: the UUID + password live for
+  // the page session; the CONFIG lives server-side (Neon via /api/config/{save,
+  // load,update} + the Task 124 store bridge). While signed in, buildConfig()
+  // stamps the account's deterministic sync id, so every change auto-syncs to
+  // every device installed with the account's /stremio/<uuid>/manifest.json.
+  // Task 193 (placement): these hooks MUST live ABOVE the activatedVersionDirty
+  // memo — that memo calls buildConfig() during render, and buildConfig() reads
+  // accountRef.current?.sid. Declared below it, any user with an ACTIVATED
+  // saved version hit a TDZ ReferenceError ("Cannot access 'accountRef' before
+  // initialization") the moment the memo ran after the loading gate: React's
+  // tree died mid-render and the page went permanently black. Fresh browsers
+  // (no saved versions) never activated a version, which is why the crash was
+  // invisible to clean-profile tests.
+  const accountRef = useRef({ uuid: null, sid: null });
+  const accountBaseRef = useRef(null);
+  const [account, setAccount] = useState({ uuid: "", password: "", authed: false });
+  const [accountMsg, setAccountMsg] = useState(null);
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountTick, setAccountTick] = useState(0);
+  const [requiresAddonPassword, setRequiresAddonPassword] = useState(false);
+  const [accountAddonPassword, setAccountAddonPassword] = useState("");
+  useEffect(() => {
+    fetch("/api/config/addon-info").then((r) => r.json()).then((j) => {
+      setRequiresAddonPassword(!!j?.requiresAddonPassword);
+    }).catch(() => {});
+  }, []);
   // Task 132: is the live config different from the activated version's
   // saved snapshot? Drives the "Save this change" button (activated card
   // only). Order-independent value compare, sync_id excluded.
@@ -1994,25 +2021,6 @@ function App() {
     }
   }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady]);
 
-  // ── Task 192: UUID credential account (AIOMetadata-parity, Neon-backed) ──
-  // Memory-only auth, same as the reference page: the UUID + password live for
-  // the page session; the CONFIG lives server-side (Neon via /api/config/{save,
-  // load,update} + the Task 124 store bridge). While signed in, buildConfig()
-  // stamps the account's deterministic sync id, so every change auto-syncs to
-  // every device installed with the account's /stremio/<uuid>/manifest.json.
-  const accountRef = useRef({ uuid: null, sid: null });
-  const accountBaseRef = useRef(null);
-  const [account, setAccount] = useState({ uuid: "", password: "", authed: false });
-  const [accountMsg, setAccountMsg] = useState(null);
-  const [accountBusy, setAccountBusy] = useState(false);
-  const [accountTick, setAccountTick] = useState(0);
-  const [requiresAddonPassword, setRequiresAddonPassword] = useState(false);
-  const [accountAddonPassword, setAccountAddonPassword] = useState("");
-  useEffect(() => {
-    fetch("/api/config/addon-info").then((r) => r.json()).then((j) => {
-      setRequiresAddonPassword(!!j?.requiresAddonPassword);
-    }).catch(() => {});
-  }, []);
   function accountApplyAuth(uuid) {
     accountRef.current = { uuid, sid: "u" + String(uuid).replace(/-/g, "") };
     setAccount((a) => ({ ...a, uuid, authed: true }));

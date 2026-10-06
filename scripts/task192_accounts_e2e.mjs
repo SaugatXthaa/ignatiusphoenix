@@ -123,10 +123,14 @@ if (phase === 1) {
     && aliasCards.every(c => String(c.name || '').startsWith('TEST2')), `cards=${aliasCards.length}`);
 
   // per-user manifest (byte-stable Task 130) on both forms
+  // Task 193: version expected = the running build's VERSION (read from the
+  // base manifest) instead of a hardcoded string that goes stale every bump.
+  const baseMan = await j('GET', '/manifest.json');
+  const expectVer = baseMan.json?.version;
   const man1 = await j('GET', `/${uuid}/manifest.json`);
   const man2 = await j('GET', `/stremio/${uuid}/manifest.json`);
-  ok('uuid manifest serves stable 1.5.0', man1.status === 200 && man1.json?.version === '1.5.0'
-    && JSON.stringify(man1.json) === JSON.stringify(man2.json));
+  ok('uuid manifest serves stable running version', man1.status === 200 && man1.json?.version === expectVer
+    && JSON.stringify(man1.json) === JSON.stringify(man2.json), `v=${man1.json?.version}`);
 
   fs.writeFileSync(STATE, JSON.stringify({ uuid, baseVersion: forced.json.configVersion, at: new Date().toISOString() }));
 } else {
