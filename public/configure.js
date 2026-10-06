@@ -57,7 +57,13 @@ const XIcon = (p) => _ic(["M18 6 6 18", "M6 6l12 12"], p);
 const EyeIcon = (p) => _ic(["M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z", "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"], p);
 const EyeOffIcon = (p) => _ic(["M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24", "M1 1l22 22"], p);
 
-const ICON = "public/logo.png";
+// Task 196: ABSOLUTE path. The gear (Configure) deep link serves this shell
+// from /stremio/<uuid>/configure — a relative src there resolved to
+// /stremio/<uuid>/public/logo.png → 404 → "?" placeholder (user img 5050:
+// logo visible on a fresh /configure but missing after the gear login flow,
+// which is exactly the deep-link path). Same byte-class as the Task 195
+// absolute-asset fix for the <script>/<link> tags.
+const ICON = "/public/logo.png";
 const LS = {
   theme: "phoenix-theme",
   savedTemplates: "phoenix-formatter-templates",
@@ -82,13 +88,46 @@ const LS = {
   savedAccounts: "phoenix-saved-accounts",
 };
 
-// ── Task 124: stable SYNC ID for auto-sync ──
-// Every generated install URL embeds this id (config.sync_id) and the page
-// POSTs the live config to /api/config/<id> on every change; the addon
-// resolves STORE[id] on every request, so an already-installed addon picks
-// up re-configurations WITHOUT being re-added. Stable per browser; saved
-// config versions each get their own id (their entry id) so template
-// installs sync independently of the live configuration.
+// ── Task 196: the browser is NO LONGER a configuration store ──
+// The live configuration boots to DEFAULTS on every fresh page load; the
+// only restore path is an explicit UUID+password login, which applies the
+// server (Neon) copy. Purge the legacy local mirrors on every load so an
+// old browser can never leak a previous configuration — even a logged-out
+// one, even another UUID's — into a new session (the reported bug: a Prism
+// formatter saved under one UUID kept appearing on brand-new configs opened
+// in the same browser, without ever logging in). What deliberately stays:
+// the formatter template LIBRARY, the config-version LIBRARY, the saved-
+// accounts login registry, theme/sidebar/preview scratch — libraries and
+// UI prefs, none of them auto-apply settings.
+try {
+  localStorage.removeItem(LS.config);
+  localStorage.removeItem(LS.formatterDraft);
+  localStorage.removeItem(LS.editingTemplate);
+  localStorage.removeItem(LS.activeVersion);
+} catch {}
+
+// Task 196: canonical comparison form for "did the live settings change
+// since the last save/load". Strips the transport-only keys (sync_id plus
+// the server-owned lastModified/configVersion) so a loaded server config
+// and a freshly built client config compare equal when the settings match.
+function stableConfigJson(cfg) {
+  try {
+    const keys = Object.keys(cfg || {})
+      .filter((k) => k !== "sync_id" && k !== "lastModified" && k !== "configVersion")
+      .sort();
+    return JSON.stringify(keys.map((k) => [k, cfg[k]]));
+  } catch { return ""; }
+}
+
+// ── stable SYNC ID for anonymous bootstrap installs ──
+// Every generated install URL embeds this id (config.sync_id) so the
+// URL-embedded bootstrap can seed the store on a miss. Task 196: the page
+// no longer POSTs the live config on every change — the store entry under
+// this id is only ever (re)written by an explicit Save Configuration (the
+// server bridges saved/loaded/updated configs into the store itself), so
+// an installed addon picks up changes ONLY when the user saves. Stable per
+// browser; saved config versions each get their own id (their entry id) so
+// version-link installs stay pinned to their own published snapshot.
 function deviceSyncId() {
   try {
     let id = localStorage.getItem(LS.syncId);
@@ -934,58 +973,40 @@ function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem(LS.theme) || "dark");
   const [sourcesReady, setSourcesReady] = useState(false);
 
-  // Restore the last saved state from this browser (same autosave contract
-  // as the reference page's signed-out mode — here it is the ONLY store).
-  const savedConfig = (() => {
-    try {
-      const raw = localStorage.getItem(LS.config);
-      if (!raw) return null;
-      return JSON.parse(raw);
-    } catch { return null; }
-  })();
-
-  const [selectedSources, setSelectedSources] = useState(savedConfig?.selectedSources || null);
-  // Restore saved quality selections. Saves created before the 1440p option
-  // existed carry no res_1440 entry — QHD used to ride the 1080p tier, so it
-  // inherits the saved 1080p state (faithful restore of the old behavior).
-  const [selectedQualities, setSelectedQualities] = useState(() => {
-    const saved = savedConfig?.selectedQualities;
-    if (!saved) return initialSelectedQualities;
-    if (saved.res_1440 == null) return { ...saved, res_1440: saved.res_1080 ?? true };
-    return saved;
-  });
-  const [subtitlesDisabled, setSubtitlesDisabled] = useState(savedConfig?.subtitlesDisabled ?? false);
-  const [disableDirect, setDisableDirect] = useState(savedConfig?.disableDirect ?? false);
-  const [qualityLimits, setQualityLimits] = useState(savedConfig?.qualityLimits || {});
-  const [groupBy, setGroupBy] = useState(savedConfig?.groupBy || "none");
-  const [sortBy, setSortBy] = useState(savedConfig?.sortBy || "quality");
-  const [providerOrder, setProviderOrder] = useState(Array.isArray(savedConfig?.providerOrder) ? savedConfig.providerOrder : []);
-  const [maxTimeout, setMaxTimeout] = useState(savedConfig?.maxTimeout || 15);
-  const [minSizeGb, setMinSizeGb] = useState(savedConfig?.minSizeGb ?? "");
-  const [maxSizeGb, setMaxSizeGb] = useState(savedConfig?.maxSizeGb ?? "");
+  // Task 196: the live configuration ALWAYS boots to the addon's DEFAULTS —
+  // the browser is not a config store anymore (see the module-top purge).
+  // A saved configuration re-enters the page ONLY through an explicit
+  // UUID+password login, which applies the server (Neon) copy via
+  // applyServerConfig. This kills the reported cross-contamination class:
+  // a browser that once configured Prism (or anything else) under some UUID
+  // now opens every NEW configuration on clean defaults — new user, old
+  // user, signed out, or fresh page — until that UUID's credentials are
+  // actually entered. selectedSources boots null; the registry-load effect
+  // below turns it into the fail-open all-on default once /sources.json
+  // arrives (first-visit semantics preserved exactly).
+  const [selectedSources, setSelectedSources] = useState(null);
+  const [selectedQualities, setSelectedQualities] = useState(initialSelectedQualities);
+  const [subtitlesDisabled, setSubtitlesDisabled] = useState(false);
+  const [disableDirect, setDisableDirect] = useState(false);
+  const [qualityLimits, setQualityLimits] = useState({});
+  const [groupBy, setGroupBy] = useState("none");
+  const [sortBy, setSortBy] = useState("quality");
+  const [providerOrder, setProviderOrder] = useState([]);
+  const [maxTimeout, setMaxTimeout] = useState(15);
+  const [minSizeGb, setMinSizeGb] = useState("");
+  const [maxSizeGb, setMaxSizeGb] = useState("");
   // Task 103: the Default preset shows its template text in the editor — the
   // pass-through pair that renders the native pre-UI format byte-exact.
-  // Task 170: the editor restores the UNSAVED draft (if one exists and still
-  // differs from the committed pair) so a reload re-offers "Save modified"
-  // instead of silently absorbing or silently dropping the edit — while the
-  // COMMITTED pair (what addons render) stays untouched until a real press.
-  const bootDraft = (() => {
-    try {
-      const raw = JSON.parse(localStorage.getItem(LS.formatterDraft) || "null");
-      if (raw && typeof raw.name === "string" && typeof raw.description === "string") return raw;
-    } catch {}
-    return null;
-  })();
-  const bootCommitted = {
-    name: (savedConfig?.formatter_name || "").trim() ? savedConfig.formatter_name : DEFAULT_FORMATTER_TEMPLATES.name,
-    description: (savedConfig?.formatter_description || "").trim() ? savedConfig.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description,
-  };
-  const bootEditor = bootDraft && (bootDraft.name !== bootCommitted.name || bootDraft.description !== bootCommitted.description)
-    ? bootDraft
-    : bootCommitted;
-  const [formatterName, setFormatterName] = useState(bootEditor.name);
-  const [formatterDescription, setFormatterDescription] = useState(bootEditor.description);
-  const [formatterPreset, setFormatterPreset] = useState(() => detectFormatterPreset(bootEditor.name, bootEditor.description));
+  // Task 196: the formatter boots to the DEFAULT pair as well — no local
+  // committed-pair mirror, no draft restore. Unsaved editor text is now
+  // session-ephemeral by design (an unsaved edit belongs to no
+  // configuration, and a fresh page must show defaults "even formatter").
+  // Templates the user SAVED to the library stay listed there (explicit
+  // data) but nothing auto-applies; the real formatter returns with its
+  // UUID's server copy on login.
+  const [formatterName, setFormatterName] = useState(DEFAULT_FORMATTER_TEMPLATES.name);
+  const [formatterDescription, setFormatterDescription] = useState(DEFAULT_FORMATTER_TEMPLATES.description);
+  const [formatterPreset, setFormatterPreset] = useState(() => detectFormatterPreset(DEFAULT_FORMATTER_TEMPLATES.name, DEFAULT_FORMATTER_TEMPLATES.description));
   const [formatterPreview, setFormatterPreview] = useState(null);
   const formatterPreviewTimerRef = useRef(null);
   // Monotonic sequence guards — whichever preview request the user triggered
@@ -1026,16 +1047,18 @@ function App() {
   const [activeTemplateId, setActiveTemplateId] = useState(null);
   const saveDialogInputRef = useRef(null);
   // Task 170: the COMMITTED formatter pair — the template pair that is
-  // actually APPLIED to the addon (buildConfig emits it, autosync pushes it,
-  // config versions snapshot it, install URLs embed it). The editor state
+  // actually APPLIED to the addon (buildConfig emits it, config versions
+  // snapshot it, install URLs embed it). The editor state
   // (formatterName/formatterDescription) is the LIVE pair and may hold an
-  // UNSAVED draft; drafts reach the config/store/versions ONLY when an
+  // UNSAVED draft; drafts reach the config/versions ONLY when an
   // explicit apply/save press commits them. Every apply path (Default,
   // preset chip, saved load, import, save-new, Save modified, version
   // activation) re-commits its pair — keystrokes never do.
+  // Task 196: boots to the DEFAULT pair (the browser keeps no committed
+  // mirror anymore).
   const [committedFormatter, setCommittedFormatter] = useState(() => ({
-    name: (savedConfig?.formatter_name || "").trim() ? savedConfig.formatter_name : DEFAULT_FORMATTER_TEMPLATES.name,
-    description: (savedConfig?.formatter_description || "").trim() ? savedConfig.formatter_description : DEFAULT_FORMATTER_TEMPLATES.description,
+    name: DEFAULT_FORMATTER_TEMPLATES.name,
+    description: DEFAULT_FORMATTER_TEMPLATES.description,
   }));
   // Task 169: WHICH saved format the editor's template pair currently
   // belongs to (its provenance). Unlike activeTemplateId — which means
@@ -1124,7 +1147,6 @@ function App() {
   const [activatedVersionId, setActivatedVersionId] = useState(() => {
     try { return localStorage.getItem(LS.activeVersion) || null; } catch { return null; }
   });
-  const activatePushRef = useRef(false);
   const [savedVersionFlash, setSavedVersionFlash] = useState(null);
   function clearActivatedVersion() {
     setActivatedVersionId(null);
@@ -1157,6 +1179,11 @@ function App() {
   const [accountTick, setAccountTick] = useState(0);
   const [requiresAddonPassword, setRequiresAddonPassword] = useState(false);
   const [accountAddonPassword, setAccountAddonPassword] = useState("");
+  // Task 196: canonical snapshot (stableConfigJson form) of the config as
+  // last saved/loaded for the open session; null = nothing saved yet. Lives
+  // here — ABOVE the render-phase memos — because the configDirty memo
+  // reads it (Task 193 placement lesson).
+  const [savedBaseline, setSavedBaseline] = useState(null);
   // ── Task 194: AIO-metadata-parity save/login flow (dialogs) ──
   // Same hook block as the account state ON PURPOSE (Task 193 lesson): every
   // hook lives ABOVE any render-phase consumer, and none of the new states is
@@ -1205,6 +1232,18 @@ function App() {
     const saved = { ...version.config }; delete saved.sync_id;
     return stableString(live) !== stableString(saved);
   }, [activatedVersionId, localVersions, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
+  // Task 196: do the live settings differ from what was last saved/loaded
+  // for this session? Drives the Overview Sync card ("Unsaved changes" vs
+  // "All changes saved"). Same stable-compare shape as activatedVersionDirty;
+  // sync_id/lastModified/configVersion are excluded by stableConfigJson.
+  const configDirty = useMemo(() => {
+    // (guard kept off one line — the Task 193 audit keys on the loading-gate
+    // signature `if (!sourcesReady || !selectedSources) {`)
+    if (!sourcesReady) return false;
+    if (!selectedSources) return false;
+    if (!savedBaseline) return true;
+    return stableConfigJson(buildConfig()) !== savedBaseline;
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -1482,22 +1521,15 @@ function App() {
       list = Array.isArray(list) ? list.filter((t) => t && typeof t.name === "string" && typeof t.description === "string") : [];
     } catch { list = []; }
     setSavedTemplates(list);
-    // Task 107: if the restored config's templates exactly match a saved
-    // format, that format starts out as the applied/selected one.
+    // Task 107: if a saved format exactly matches the boot pair (the DEFAULT
+    // pair since Task 196), that format starts out as the applied/selected
+    // one.
     const hit = list.find((t) => t.name === formatterName && t.description === formatterDescription);
     if (hit) setActiveTemplateId(hit.id);
-    // Task 169: restore the editing provenance across reloads — if the page
-    // closed while a saved format was loaded (possibly with UNSAVED edits,
-    // which ride the dedicated draft key), the Modified pill re-offers
-    // "Save modified" instead of stranding the edit. Task 170: the draft
-    // NEVER touched the live config — the committed pair the addons render
-    // is intact until a real save press.
-    try {
-      const rememberedId = localStorage.getItem(LS.editingTemplate);
-      if (rememberedId && list.some((t) => t.id === rememberedId)) setEditingSavedId(rememberedId);
-      else if (rememberedId) localStorage.removeItem(LS.editingTemplate);
-    } catch {}
-    // Task 149: the restored config pair is the initial "applied" baseline —
+    // Task 196: the editing-provenance restore is gone with the draft — a
+    // fresh page owns no saved format; provenance rebuilds from real apply
+    // paths within the session.
+    // Task 149: the boot pair is the initial "applied" baseline —
     // the Modified pill only lights up once the user actually diverges.
     setEditorBaseline({ name: formatterName, description: formatterDescription });
   }, []);
@@ -1622,7 +1654,9 @@ function App() {
     setFormatterImportOk(true);
     setFormatterImportMsg(`Updated "${entry.label}" — your modified templates are saved in that format.`);
     setTemplateLibraryMsg(`Updated "${entry.label}" with your modified templates.`);
-    queueServerSync();
+    // Task 196: no store POST here — the updated committed pair is a config
+    // change like any other; it reaches the server only via Save
+    // Configuration.
   }
   function loadTemplate(id) {
     const entry = savedTemplates.find((t) => t.id === id);
@@ -1927,140 +1961,21 @@ function App() {
     return config;
   }
 
-  function saveToLocalStorage() {
-    try {
-      // Task 170: LS.config keeps the COMMITTED formatter pair — the one
-      // actually applied — so a reload can never mistake an unsaved draft
-      // for a saved setting. The draft (if the editor pair differs) rides
-      // its own key and is restored into the EDITOR only.
-      localStorage.setItem(LS.config, JSON.stringify({
-        selectedSources, selectedQualities, subtitlesDisabled, disableDirect,
-        qualityLimits, groupBy, sortBy, providerOrder, maxTimeout,
-        minSizeGb, maxSizeGb, formatter_name: committedFormatter.name, formatter_description: committedFormatter.description,
-      }));
-      const liveEqualsCommitted = formatterName === committedFormatter.name && formatterDescription === committedFormatter.description;
-      if (liveEqualsCommitted) localStorage.removeItem(LS.formatterDraft);
-      else localStorage.setItem(LS.formatterDraft, JSON.stringify({ name: formatterName, description: formatterDescription }));
-    } catch {}
-  }
-
-  // Autosave on every change (once sources are loaded)
-  const skipFirstAutosaveRef = useRef(true);
-  // Task 124: AUTO-SYNC — debounced POST of the live config under the stable
-  // sync id. This is what makes an ALREADY-INSTALLED addon pick up every UI
-  // change: the server store wins over the URL-embedded bootstrap, so the
-  // next manifest/stream request the player makes uses the new settings —
-  // no re-add needed. Also refreshes the precomputed install URL.
-  const serverSyncTimerRef = useRef(null);
-  const lastSyncedConfigRef = useRef("");
-  const syncRetryCountRef = useRef(0); // Task 177: bounded auto-sync retries
+  // ── Task 196: sync model — the server is touched ONLY by Save ──
+  // The Overview Save Configuration press is the ONLY path that persists
+  // anything: createConfiguration → POST /api/config/save (new UUID),
+  // saveToAccount → PUT /api/config/update/<uuid> (update-in-place), and
+  // loadConfiguration → POST /api/config/load/<uuid> (session open). The
+  // SERVER bridges each saved/loaded config into the live sync-store itself
+  // (configSync.setConfig in those routes), so installed addons pick up a
+  // save with zero client-side POSTs. There is NO per-edit auto-sync
+  // anymore: unsaved edits stay on this page until the user presses Save —
+  // the exact behavior the user asked for ("don't sync any new changes
+  // until they press save configuration"). savedBaseline (declared with
+  // the account hooks, above the render-phase memos) holds the canonical
+  // snapshot of the config as last saved/loaded for the open session, and
+  // the configDirty memo drives the Overview Sync card.
   const installUrlTimerRef = useRef(null);
-  // Task 129: track the last auto-sync POST outcome so the Overview card can
-  // show the pengu.uk-style status row: ✓ All changes saved / ✗ Not synced.
-  // Every config-store POST (debounced or immediate) updates it.
-  // Task 157: the initial state is "synced" (nothing unsaved on a fresh load).
-  // The old "pending" initial never resolved unless the user changed something
-  // (the only trigger for a store POST), so the Overview card sat at
-  // "Syncing…" forever. "pending" is now a real transient: set when a POST
-  // actually fires, shown as "Saving…", and always resolved by its outcome.
-  const [syncState, setSyncState] = useState("synced"); // synced | pending | failed
-  function trackSync(res) {
-    setSyncState(res && res.ok ? "synced" : "failed");
-    // Task 177: retry a failed sync — a Render cold-start 503 / net blip used
-    // to leave the store stale forever (the dedupe ref only updates on
-    // SUCCESS now, so the same payload is eligible again; without a retry
-    // timer it would still wait for an unrelated edit).
-    if (!res || !res.ok) scheduleSyncRetry();
-    else syncRetryCountRef.current = 0;
-  }
-  function trackSyncError() {
-    setSyncState("failed");
-    scheduleSyncRetry();
-  }
-  const SYNC_MAX_BYTES = 60000; // store rejects > 64KB (configSync MAX_CONFIG_BYTES); stay under with headroom
-  function syncTooLarge(json) {
-    try { return new Blob([json]).size > SYNC_MAX_BYTES; } catch { return json.length > SYNC_MAX_BYTES; }
-  }
-  function scheduleSyncRetry() {
-    try {
-      if (syncRetryCountRef.current >= 3) return; // bounded — the status pill stays "✗ Not synced" past this
-      syncRetryCountRef.current += 1;
-      if (serverSyncTimerRef.current) window.clearTimeout(serverSyncTimerRef.current);
-      serverSyncTimerRef.current = window.setTimeout(() => {
-        serverSyncTimerRef.current = null;
-        queueServerSync();
-      }, 5000);
-    } catch {}
-  }
-  function postSync(config, json) {
-    // Task 177: the dedupe ref now records the payload ONLY on success —
-    // setting it before the fetch resolved meant a failed POST (cold start
-    // 503, 413 body limit, store rejection) marked that exact config as
-    // already-synced and it was NEVER retried while the store kept the
-    // previous snapshot — the "either not syncing" report class.
-    setSyncState("pending");
-    fetch(`/api/config/${config.sync_id}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: json,
-      keepalive: true,
-    }).then((res) => {
-      if (res && res.ok) lastSyncedConfigRef.current = json;
-      trackSync(res);
-    }).catch(trackSyncError);
-  }
-  function queueServerSync() {
-    if (serverSyncTimerRef.current) window.clearTimeout(serverSyncTimerRef.current);
-    serverSyncTimerRef.current = window.setTimeout(() => {
-      serverSyncTimerRef.current = null;
-      try {
-        const config = buildConfig();
-        const json = JSON.stringify(config);
-        if (json === lastSyncedConfigRef.current) return;
-        // Task 177: the store rejects configs over 64KB while the UI happily
-        // builds them (20KB per formatter template alone) — the POST used to
-        // fail with a generic "not synced" and no reason. Surface the cause.
-        if (syncTooLarge(json)) {
-          console.error("[sync] configuration exceeds the 64KB sync-store limit — shorten your formatter templates (they are the largest contributor)");
-          setSyncState("failed");
-          return;
-        }
-        postSync(config, json);
-      } catch {}
-    }, 1200);
-  }
-  function pushServerSyncNow() {
-    try {
-      if (serverSyncTimerRef.current) { window.clearTimeout(serverSyncTimerRef.current); serverSyncTimerRef.current = null; }
-      const config = buildConfig();
-      const json = JSON.stringify(config);
-      if (json === lastSyncedConfigRef.current) { setSyncState("synced"); return; }
-      if (syncTooLarge(json)) {
-        console.error("[sync] configuration exceeds the 64KB sync-store limit — shorten your formatter templates (they are the largest contributor)");
-        setSyncState("failed");
-        return;
-      }
-      postSync(config, json);
-    } catch {}
-  }
-  useEffect(() => {
-    if (skipFirstAutosaveRef.current) {
-      skipFirstAutosaveRef.current = false;
-      return;
-    }
-    if (!sourcesReady) return;
-    saveToLocalStorage();
-    // Task 130: an activation restores many states at once — when that
-    // happens, push the restored config to the store IMMEDIATELY (no 1.2s
-    // debounce) so the installed addon switches to the activated version
-    // right away. Normal edits keep the debounced path.
-    if (activatePushRef.current) {
-      activatePushRef.current = false;
-      pushServerSyncNow();
-    } else {
-      queueServerSync();
-    }
-  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady]);
 
   function accountApplyAuth(uuid, password) {
     accountRef.current = { uuid, sid: "u" + String(uuid).replace(/-/g, "") };
@@ -2120,7 +2035,10 @@ function App() {
       if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setSavingCfg(false); return; }
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
       accountBaseRef.current = Number(j.configVersion) || accountBaseRef.current;
-      pushServerSyncNow();
+      // Task 196: the server bridged the saved config into the live store
+      // (configSync.setConfig inside the update route) — no client POST.
+      // Record the baseline so the Sync card flips to "All changes saved".
+      setSavedBaseline(stableConfigJson(config));
       setAccountMsg({ kind: "ok", text: "Configuration saved — every device using this UUID is up to date." });
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
     setSavingCfg(false);
@@ -2136,8 +2054,11 @@ function App() {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
       accountBaseRef.current = Number(j.configVersion) || null;
+      // Task 196: baseline from the exact config that was saved; the server
+      // bridged it into the store already.
+      const savedNow = buildConfig();
       accountApplyAuth(j.userUUID, pw1);
-      pushServerSyncNow();
+      setSavedBaseline(stableConfigJson(savedNow));
       setPwDialogOpen(false); setPw1(""); setPw2("");
       setAccountMsg({ kind: "ok", text: "Configuration saved to the database under a fresh UUID. Store the UUID and password somewhere safe — you need both to get back in." });
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
@@ -2162,7 +2083,10 @@ function App() {
       applyServerConfig(j.config || {});
       accountBaseRef.current = Number(j.config?.configVersion) || null;
       accountApplyAuth(j.userUUID || uuid, loginPw);
-      pushServerSyncNow();
+      // Task 196: baseline from the SERVER copy (transport keys stripped by
+      // stableConfigJson) — the loaded settings are the saved truth; the
+      // server also bridged them into the store already.
+      setSavedBaseline(stableConfigJson(j.config || {}));
       setLoginOpen(false); setLoginPw("");
       setAccountMsg({ kind: "ok", text: "Configuration loaded — this device now syncs with that UUID." });
     } catch (e) { setAccountMsg({ kind: "err", text: "Load failed: " + (e?.message || e) }); }
@@ -2172,8 +2096,38 @@ function App() {
     accountRef.current = { uuid: null, sid: null };
     accountBaseRef.current = null;
     setAccount({ uuid: "", password: "", authed: false });
+    // Task 196: signing out returns the page to a clean DEFAULT
+    // configuration. The settings on screen belonged to the signed-in UUID's
+    // server copy — without the session there is nothing authenticated to
+    // show, and a logged-out (or new-configuration) page must never display
+    // another configuration's settings. The saved configuration stays in
+    // the database untouched and comes back only when its UUID + password
+    // are entered again. Local libraries (versions, formatter templates,
+    // saved-accounts registry) survive — they are explicit user data, not
+    // applied settings.
+    setSelectedSources(Object.fromEntries(providers().map((p) => [p.key, true])));
+    setSelectedQualities(initialSelectedQualities);
+    setSubtitlesDisabled(false);
+    setDisableDirect(false);
+    setQualityLimits({});
+    setGroupBy("none");
+    setSortBy("quality");
+    setProviderOrder([]);
+    setMaxTimeout(15);
+    setMinSizeGb("");
+    setMaxSizeGb("");
+    const defPair = { name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description };
+    setFormatterName(defPair.name);
+    setFormatterDescription(defPair.description);
+    setCommittedFormatter(defPair);
+    setFormatterPreset(detectFormatterPreset(defPair.name, defPair.description));
+    setActiveTemplateId(null);
+    rememberEditingSaved(null);
+    setEditorBaseline(defPair);
+    clearActivatedVersion(); // nothing is activated anymore — settings are defaults
+    setSavedBaseline(null);
     setAccountTick((t) => t + 1);
-    setAccountMsg({ kind: "ok", text: "Signed out on this page (the saved configuration stays in the database; installed addons keep working)." });
+    setAccountMsg({ kind: "ok", text: "Signed out — this page is back to the default configuration. The saved configuration stays in the database; installed addons keep working." });
   }
   // ── Task 195: auto-open the Load Saved Configuration dialog on a gear deep
   // link. Waits for sourcesReady so the dialog appears over the REAL dashboard
@@ -2285,13 +2239,14 @@ function App() {
   }
 
   // ── install / copy ──
-  // Task 124: installAddon + copyAddonUrl push the config to the sync store
-  // FIRST (keepalive POST — survives the navigation), so the very install is
-  // already live-synced: change the UI later → the installed addon updates.
+  // Task 196: NO store POST on install/copy — nothing syncs outside an
+  // explicit Save Configuration. An anonymous install bootstraps from the
+  // config embedded in the generated URL itself (store-miss seed), and a
+  // signed-in install deep-links the account URL, which serves the last
+  // SAVED server copy — so an installed addon reflects the database
+  // configuration, never the unsaved draft.
   function installAddon() {
     if (!canGenerate) return;
-    saveToLocalStorage();
-    pushServerSyncNow();
     // Task 194: an open session installs the ACCOUNT URL — the same UUID
     // resolves the same server-side config on every device. The embedded
     // segment URL stays the pre-account fallback.
@@ -2307,10 +2262,6 @@ function App() {
 
   function copyAddonUrl() {
     if (!canGenerate) return;
-    saveToLocalStorage();
-    // Pengu.uk functioning: persistence starts WITHOUT awaiting so the
-    // clipboard write below runs synchronously inside the click gesture.
-    pushServerSyncNow();
     const finish = (state, ms = 1600) => {
       setCopyState(state);
       window.setTimeout(() => setCopyState("Copy Addon URL"), ms);
@@ -2463,12 +2414,11 @@ function App() {
       setVersionError("Could not build that version's link.");
     }
   }
-  // Task 131: push one config payload into the store under SEVERAL sync ids.
-  // Activation uses this so EVERY install the user has ever made from this
-  // browser follows the activation — the Overview install (device sync id)
-  // AND any addon added from a version-row link (that install's segment
-  // carries the version id, so without this push it would stay pinned to the
-  // version's save-time snapshot and never see activations).
+  // Task 196 (replacing Task 131's activation multi-push): push one config
+  // payload into the store under SEVERAL sync ids. Reserved for explicit
+  // per-version publish gestures (version-row copy/install links) — never
+  // used by the live configuration anymore: nothing syncs outside an
+  // explicit Save Configuration press.
   function pushConfigToSyncIds(config, ids) {
     const seen = new Set();
     for (const raw of ids) {
@@ -2481,40 +2431,23 @@ function App() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ ...(config || {}), sync_id: sid }),
           keepalive: true,
-        }).then(trackSync).catch(trackSyncError);
+        }).catch(() => {});
       } catch {}
     }
   }
-  // Activate = restore EVERY saved option/source/format into the live UI and
-  // sync the installed addon to it. Task 130: "Activated ✓" feedback + an
-  // immediate store push (via activatePushRef in the autosave effect, because
-  // the state setters above apply asynchronously).
-  // Task 131: the Activated marker is PERSISTENT, and the activation is
-  // pushed under EVERY known sync id so installs made from version links
-  // follow activations too.
-  // Task 132: the marker survives later edits — it only moves when another
-  // version is activated, never when settings change.
-  // Task 135: the DEVICE sync id is now pushed here unconditionally too —
-  // previously it relied on the autosave effect re-running after the state
-  // flush, which only happens when applyServerConfig actually CHANGED some
-  // state. Activating a version whose snapshot already equals the live state
-  // (re-activate after reload, re-activate after a server redeploy wiped the
-  // store) fired NO device push, so the main install kept the store's stale
-  // snapshot until an unrelated edit. Pushing here is idempotent with the
-  // effect's push (same payload, last-write-wins).
+  // Activate = restore EVERY saved option/source/format into the live UI as
+  // the current draft. Task 196: activation NO LONGER syncs anything — no
+  // store push under the device id or version ids. Like every other edit,
+  // the activated snapshot reaches the server (and installed addons) ONLY
+  // when the user presses Save Configuration. The marker + in-session
+  // "Save this change" affordance below are unchanged.
   function activateVersion(id) {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
     if (!version || !version.config) { setVersionError("That version is gone."); return; }
     applyServerConfig(version.config);
-    activatePushRef.current = true;
     setActivatedVersionId(id);
     try { localStorage.setItem(LS.activeVersion, id); } catch {}
-    // The snapshot IS the restored config (applyServerConfig just applied it);
-    // the autosave effect pushes it under the device id after the state flush,
-    // this covers every version id as well — plus the device id directly so
-    // the push never depends on the state flush differing at all.
-    pushConfigToSyncIds(version.config, [deviceSyncId(), ...localVersions.map((v) => v.id)]);
   }
   // Task 132: "Save this change" — offered ONLY on the activated version's
   // card while the live settings differ from its snapshot. Saves the current
@@ -2535,7 +2468,7 @@ function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updated.config),
         keepalive: true,
-      }).then(trackSync).catch(trackSyncError);
+      }).catch(() => {});
     } catch {}
     // The embed-URL changed with the config — drop the stale cached link.
     versionUrlsRef.current.delete(version.id);
@@ -2710,8 +2643,8 @@ function App() {
           : h("div", { className: "account-chip", style: { borderStyle: "dashed" } },
               h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--subtle)" } }, h(Settings2, { size: 16 })),
               h("div", { className: "account-meta" },
-                h("span", { className: "account-name" }, "Local config"),
-                h("span", { className: "account-sub" }, "Saved in this browser"),
+                h("span", { className: "account-name" }, "Default configuration"),
+                h("span", { className: "account-sub" }, "Not saved — press Save Configuration to keep it"),
               ),
             ),
       ),
@@ -2747,14 +2680,14 @@ function App() {
             h("div", { className: "kpi-card" }, h("span", { className: "kpi-label" }, "Sources"), h("span", { className: "kpi-value" }, String(selectedProviderCount)), h("span", { className: "kpi-hint" }, `${providers().length} available`)),
             h("div", { className: "kpi-card" }, h("span", { className: "kpi-label" }, "Qualities"), h("span", { className: "kpi-value" }, String(selectedQualityCount)), h("span", { className: "kpi-hint" }, "4K → 360p")),
             h("div", { className: "kpi-card" },
-              h("span", { className: "kpi-label" }, "Auto sync"),
+              h("span", { className: "kpi-label" }, "Sync"),
               h("span", { className: "kpi-value", style: { fontSize: "1rem", display: "flex", alignItems: "center", gap: "7px" } },
-                h("span", { style: { color: syncState === "failed" ? "var(--danger)" : syncState === "pending" ? "var(--muted)" : "var(--success)", fontWeight: 700 } },
-                  syncState === "synced" ? "✓" : syncState === "failed" ? "✗" : "…"),
+                h("span", { style: { color: !accountRef.current?.uuid ? "var(--muted)" : configDirty ? "#d97706" : "var(--success)", fontWeight: 700 } },
+                  !accountRef.current?.uuid ? "•" : configDirty ? "!" : "✓"),
                 h("span", { style: { color: "var(--muted)", fontSize: "0.92rem" } },
-                  syncState === "synced" ? "All changes saved" : syncState === "failed" ? "Not synced" : "Saving…"),
+                  !accountRef.current?.uuid ? "Draft — not saved" : configDirty ? "Unsaved changes" : "All changes saved"),
               ),
-              h("span", { className: "kpi-hint" }, "Config store"),
+              h("span", { className: "kpi-hint" }, !accountRef.current?.uuid ? "Save Configuration to store it" : configDirty ? "Press Save Configuration to sync" : "Stored in database"),
             ),
           ),
           h("div", { className: "overview-grid", style: { gridTemplateColumns: "1fr" } },
@@ -3323,7 +3256,7 @@ function App() {
 
         activeTab === "account" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Account"), h("p", { style: { whiteSpace: "nowrap" } }, "Your config lives in this browser — no account needed.")),
+            h("div", null, h("h2", null, "Account"), h("p", { style: { whiteSpace: "nowrap" } }, accountRef.current?.uuid ? `Signed in as ${String(accountRef.current.uuid).slice(0, 8)}… — the saved configuration lives in the database.` : "New configurations start from the defaults — save to get a UUID.")),
           ),
           h("div", { className: "overview-grid" },
             h("section", { className: "section" },
@@ -3332,7 +3265,7 @@ function App() {
                 h("strong", { style: { fontSize: "0.92rem" } }, "Snapshots"),
                 h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
-              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back to your configuration; the installed addon syncs to it automatically. Change settings while a version is activated and Save this change appears on its card to store them into it."),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it."),
               versionError ? h("div", { className: "auth-error", role: "alert" }, versionError) : null,
               localVersions.length === 0
                 ? h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.82rem" } }, "No saved versions yet.")
@@ -3363,10 +3296,12 @@ function App() {
             h("section", { className: "section" },
               h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Gauge, { size: 14 }), "Session")),
               h("div", { style: { display: "grid", gap: "8px", fontSize: "0.88rem", color: "var(--muted)" } },
-                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Status"), h("strong", { style: { color: "var(--text)" } }, "Local")),
-                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Storage"), h("strong", { style: { color: "var(--text)" } }, "This browser")),
+                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Status"), h("strong", { style: { color: "var(--text)" } }, accountRef.current?.uuid ? "Signed in" : "Draft (not saved)")),
+                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Storage"), h("strong", { style: { color: "var(--text)" } }, accountRef.current?.uuid ? "Database" : "Not saved")),
               ),
-              h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Nothing about you or your settings leaves this page — the config rides inside the install URL you generate."),
+              h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, accountRef.current?.uuid
+                ? "Your edits stay on this page until you press Save Configuration — only then do they update the saved configuration in the database and reach every device using this UUID."
+                : "Nothing is saved while you configure — edits stay on this page. Press Save Configuration to store the configuration in the database under a fresh UUID; until then the browser keeps no copy."),
             ),
           ),
         ) : null,

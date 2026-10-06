@@ -11,8 +11,12 @@ const lines = src.split('\n');
 // locate App() body bounds
 const appIdx = lines.findIndex((l) => l.startsWith('function App()'));
 if (appIdx < 0) { console.error('App() not found'); process.exit(1); }
-// gate return: first line after appIdx containing 'if (!sourcesReady || !selectedSources) {'
-const gateIdx = lines.findIndex((l, i) => i > appIdx && l.includes('if (!sourcesReady || !selectedSources)'));
+// gate return: first line after appIdx that IS the loading gate — the block
+// form `if (!sourcesReady || !selectedSources) {` (trimmed). The exact block
+// signature is required so inline guards inside useMemo factories (e.g. the
+// Task 196 configDirty memo's `if (!sourcesReady) return false;` pair) can
+// never be mistaken for the gate.
+const gateIdx = lines.findIndex((l, i) => i > appIdx && l.trim() === 'if (!sourcesReady || !selectedSources) {');
 console.log(`App() at line ${appIdx + 1}, gate return at line ${gateIdx + 1}`);
 
 let problems = 0;

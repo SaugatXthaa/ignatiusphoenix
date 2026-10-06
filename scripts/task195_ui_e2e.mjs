@@ -45,7 +45,7 @@ async function freshPage(seedActivated = false) {
   const text = await page.evaluate(() => document.body.innerText);
   const detailsButtons = await page.locator('button:has-text("Details")').count();
   ok(detailsButtons === 0, 'T1 Details option completely removed from Configuration Status');
-  ok(text.includes('Local config') && text.includes('Saved in this browser'), 'T1 sidebar shows Local config chip when no session');
+  ok(text.includes('Default configuration') && text.includes('Not saved'), 'T1 sidebar shows Default configuration chip when no session (Task 196: browser is not a config store)');
   ok(!text.includes('Load Saved Configuration'), 'T1 no uuid deep link -> login dialog NOT auto-opened');
   ok(errs.filter((e) => e.startsWith('[pageerror]')).length === 0, 'T1 no page errors (fresh /configure)');
   await ctx.close();
