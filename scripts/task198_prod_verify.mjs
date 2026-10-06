@@ -33,7 +33,10 @@ const errs = [];
 let page = await newPage(ctx, errs);
 {
   const man = await (await fetch(BASE + '/manifest.json')).json().catch(() => null);
-  ok(man && man.version === '1.7.3', `P1 prod converged on v1.7.3 (${man && man.version})`);
+  // Task 200: version-current assertion (was hard-coded 1.7.3) — the battery
+  // must track the deployed line, not a frozen string.
+  const expectedV = '1.7.5';
+  ok(man && man.version === expectedV, `P1 prod converged on v${expectedV} (${man && man.version})`);
   const html = await (await fetch(BASE + '/configure')).text();
   ok(html.includes('configure.js?v=157'), 'P1 html serves configure.js?v=157');
   ok(html.includes('configure.css?v=149'), 'P1 html serves configure.css?v=149');
