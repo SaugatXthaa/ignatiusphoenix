@@ -39,6 +39,68 @@ const sourceRegistry = require_('./sourceRegistry.cjs');
 const formatter = require_('./formatter.cjs');
 const ADDON_LABEL = process.env.ADDON_NAME || 'PhoeniX';
 
+// ─── Task 197: PixelDrain hotlink/speed-limit bypass ────────────────────────
+// Every major provider class (cinewave/uhdmovies/hdhub4u/4khdhub/movieshunt/
+// vegamovies/bollyflix/desiflix/moviesdrive/multishows/hubcloud…) funnels its
+// final card into pixeldrain.{com,dev}/u|api/file/<id>, and the PLAYER then
+// fetches pixeldrain DIRECTLY from its own IP — where anonymous hotlink
+// throttling (per-IP speed caps, file-level bandwidth captchas, Task 57)
+// shows up as buffering + "hotlink" errors.
+//
+// Fix: rewrite the SHIPPED url to the GameDrive bypass CDN
+// (https://cdn.pixeldrain.eu.cc/<id> — measured 2026-10-06: same file bytes,
+// no rate limit, ~40MB/s, CORS *, 404 on dead files) and wrap it in
+// /range-proxy, because the bypass nodes answer Range INCONSISTENTLY (same
+// node measured 200-full then 206 to identical Range GETs) — the wrapper's
+// Range translation makes seek semantics deterministic. The wrapper also
+// carries &fallback=<origin url> so /range-proxy self-heals to the origin
+// file if the third-party bypass CDN is ever down.
+//
+// Origin-side VALIDITY probes are untouched: sources run their own
+// pdVideoOk/pdAliveCached checks and the streamGate FILE_LEVEL gate above
+// runs on the ORIGIN url (zip/captcha/dead detection) BEFORE this rewrite —
+// only the player-facing URL changes.
+const PD_ORIGIN_HOST_RE = /(^|\.)pixeldrain\.(com|dev|net)$|^pixeldra\.in$/i;
+
+// Map a pixeldrain ORIGIN url to { origin, bypass } (null when not a
+// pixeldrain file). Handles every form seen in the wild:
+//   pixeldrain.com|dev|net|pixeldra.in  /u/<id>          (page-form link)
+//   pixeldrain.com|dev|net|pixeldra.in  /api/file/<id>   (direct download)
+//   pixeldrain.com|dev                  /d/<dir>/<name>  (folder file)
+//   pixeldrain.com|dev                  /l/<list>        (album → zip)
+// The origin is canonicalized to https://pixeldrain.com/api/file/<id> (the
+// bare api/file answers Content-Disposition: inline with identical 206/Range
+// support — Task 92), which also drops any ?download query.
+export function pdBypassTarget(url) {
+  try {
+    if (!PD_ORIGIN_HOST_RE.test(url.hostname)) return null;
+    let m = /^\/(?:u|api\/file)\/([A-Za-z0-9]+)\/?$/.exec(url.pathname);
+    if (m) {
+      return {
+        origin: new URL(`https://pixeldrain.com/api/file/${m[1]}`),
+        bypass: new URL(`https://cdn.pixeldrain.eu.cc/${m[1]}`),
+      };
+    }
+    m = /^\/d\/([^/]+)\/([^/]+)\/?$/.exec(url.pathname);
+    if (m) {
+      return {
+        origin: new URL(`https://pixeldrain.com/d/${m[1]}/${m[2]}`),
+        bypass: new URL(`https://cdn.pixeldrain.eu.cc/${m[1]}/${m[2]}`),
+      };
+    }
+    m = /^\/l\/([A-Za-z0-9]+)\/?$/.exec(url.pathname);
+    if (m) {
+      return {
+        origin: new URL(`https://pixeldrain.com/l/${m[1]}`),
+        bypass: new URL(`https://cdn.pixeldrain.eu.cc/zip/${m[1]}`),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 // ── Task 154: THE QUALITY-FIRST POOL CONTRACT (always-on, user requirement) ──
 // "Always prioritize 2160p in the pool for all the sources that support
 // 2160p; sources without 4K lead with their best tier (1080p → 480p) — the
@@ -1767,6 +1829,41 @@ export class StreamResolver {
       if (!isAlreadyProxied && /(^|\.)pixeldrain\.(dev|com)$/i.test(finalUrl.hostname) && finalUrl.searchParams.has('download')) {
         finalUrl = new URL(finalUrl.href);
         finalUrl.searchParams.delete('download');
+      }
+
+      // Task 197: pixeldrain cards ship through the bypass CDN wrapped in
+      // /range-proxy (see the pdBypassTarget block comment above for the full
+      // rationale: hotlink throttling + buffering on the player-direct class,
+      // plus Range-inconsistent bypass nodes → deterministic wrapper). Runs
+      // AFTER the gate check above (origin verdicts still decide life/death)
+      // and BEFORE the seekGate block (seekGate is google-family-only —
+      // googleTargetOf() returns null for these wrappers so the upgrade can
+      // never strip them back to the flaky direct form). Also catches the
+      // defensive case of a pixeldrain url arriving pre-wrapped in /proxy —
+      // the range-proxy wrapper is strictly better (Range translation + the
+      // same fetch path + fallback param).
+      {
+        let pd = null;
+        if (finalUrl.pathname === '/proxy' || finalUrl.pathname === '/range-proxy') {
+          const inner = finalUrl.searchParams.get('url');
+          if (inner) {
+            try { pd = pdBypassTarget(new URL(inner)); } catch { pd = null; }
+          }
+        } else {
+          pd = pdBypassTarget(finalUrl);
+        }
+        if (pd) {
+          const wrap = new URL('/range-proxy', ctx.hostUrl);
+          wrap.searchParams.set('url', pd.bypass.href);
+          wrap.searchParams.set('fallback', pd.origin.href);
+          finalUrl = wrap;
+          isAlreadyProxied = true;
+          // The bypass CDN needs no Referer/UA hints; leaving source-set
+          // pixeldrain Referers (moviesdrive pd mirrors set one) on a wrapper
+          // card would only attach pointless proxyHeaders behaviorHints.
+          urlResult.requestHeaders = undefined;
+          this.logger.info(`StreamResolver: pixeldrain card routed via bypass CDN + range-proxy (Task 197 hotlink fix): ${pd.bypass.href}`);
+        }
       }
 
       // Task 96: SeekGate upgrade — when the google-family target behind a

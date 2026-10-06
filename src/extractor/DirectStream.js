@@ -26,6 +26,12 @@ const DIRECT_CDN_HOSTS = [
   'thefmovies.sbs',
   'pixeldrain.dev',
   'pixeldrain.com',
+  // Task 197: GameDrive pixeldrain bypass CDN (cdn.pixeldrain.eu.cc 302s to
+  // rotating cdnNN.pixeldrain.eu.cc nodes). StreamResolver wraps pixeldrain
+  // cards in /range-proxy before shipping; claiming the host here keeps any
+  // UNwrapped bypass url playing direct instead of being silently dropped
+  // by the registry.
+  'cdn.pixeldrain.eu.cc',
   'cdn.fsl-buckets.work',
   'cdn.fukggl.buzz',
   // MovieBox — direct MP4 on hakunaymatata.com CDN (but often rate-limited
@@ -111,6 +117,8 @@ const DIRECT_CDN_SUFFIXES = [
   // Task 150: multishows — Earnvids serves per-item subdomains
   // (e.g. yjrny6vwd3y1oxuh.acek-cdn.com) → suffix match required.
   '.acek-cdn.com',
+  // Task 197: pixeldrain bypass nodes rotate under cdnNN.pixeldrain.eu.cc.
+  '.pixeldrain.eu.cc',
 ];
 
 function isDirectCdnHost(hostname) {

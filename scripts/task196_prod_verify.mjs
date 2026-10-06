@@ -49,9 +49,13 @@ await page.locator('.install-modal-actions button.button.primary').last().click(
 await page.waitForSelector('#pw-modal-title', { state: 'detached', timeout: 60000 });
 let uuid = '';
 {
-  const text = await page.evaluate(() => document.body.innerText);
-  const m = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
-  uuid = m ? m[0] : '';
+  // the UUID renders inside a readonly <input> — innerText never contains it
+  uuid = await page.inputValue('input[aria-label="Your UUID"]').catch(() => '');
+  const text = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ');
+  if (!uuid) {
+    const m = text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+    uuid = m ? m[0] : '';
+  }
   ok(!!uuid, `P2 configuration created, fresh UUID minted (${uuid.slice(0, 8)}…)`);
   ok(text.includes('All changes saved'), 'P2 Sync card = All changes saved right after the save press');
   ok(/Stored in database/i.test(text), 'P2 Sync hint = Stored in database');
@@ -119,7 +123,7 @@ await page.fill('#login-pw-input', PW);
 await page.locator('.install-modal-actions button.button.primary').last().click();
 await page.waitForSelector('#login-modal-title', { state: 'detached', timeout: 60000 });
 {
-  const text = await page.evaluate(() => document.body.innerText);
+  const text = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ');
   ok(text.includes('All changes saved'), 'P7 after login the saved config is live and matches its baseline');
   const kpi = text.match(/SOURCES\s+(\d+)\s+(\d+) available/i);
   ok(kpi && kpi[1] !== kpi[2], `P7 the SAVED (edited) selection restored — not defaults (${kpi ? kpi[1] + '/' + kpi[2] : '?'})`);
@@ -143,13 +147,21 @@ await page.waitForSelector('#login-modal-title', { state: 'detached', timeout: 6
     return { found: true, src: img.getAttribute('src'), ok: img.complete && img.naturalWidth > 0 };
   });
   ok(logo.found && logo.src === '/public/logo.png' && logo.ok, `P8 deep-link logo absolute + decodes (${JSON.stringify(logo)})`);
-  // The dashboard behind the dialog shows the SIGNED-IN config (already authed
-  // in this context) — sources KPI ≠ available proves no cross-contamination
-  // after the deep link either.
+  // The dashboard behind the dialog must show DEFAULTS (this fresh page has
+  // no session yet — the browser must NOT leak the previous page's state).
   await page2.waitForSelector('text=Configuration Status', { timeout: 60000 });
-  const t2 = await page2.evaluate(() => document.body.innerText);
+  const t2 = (await page2.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ');
   const k2 = t2.match(/SOURCES\s+(\d+)\s+(\d+) available/i);
-  ok(k2 && k2[1] !== k2[2], `P8 deep-link dashboard shows the saved selection (${k2 ? k2[1] + '/' + k2[2] : '?'})`);
+  ok(k2 && k2[1] === k2[2], `P8 deep-link dashboard behind the dialog boots DEFAULTS, not the other page's state (${k2 ? k2[1] + '/' + k2[2] : '?'})`);
+  // Complete the real gear flow: login THROUGH the auto-opened dialog → the
+  // saved config from the server takes over.
+  await page2.fill('#login-pw-input', PW);
+  await page2.locator('.install-modal-actions button.button.primary').last().click();
+  await page2.waitForSelector('#login-modal-title', { state: 'detached', timeout: 60000 });
+  const t3 = (await page2.evaluate(() => document.body.innerText)).replace(/\s+/g, ' ');
+  const k3 = t3.match(/SOURCES\s+(\d+)\s+(\d+) available/i);
+  ok(k3 && k3[1] !== k3[2], `P8 after logging in on the deep link the SAVED selection loads (${k3 ? k3[1] + '/' + k3[2] : '?'})`);
+  ok(t3.includes('All changes saved'), 'P8 deep-link login lands clean on the saved baseline');
   ok(errs2.length === 0, 'P8 no page errors on the deep link');
   await page2.close();
 }

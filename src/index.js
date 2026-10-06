@@ -77,7 +77,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.7.1';
+const VERSION = '1.7.2';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1529,47 +1529,103 @@ app.get('/range-proxy', async (req, res) => {
     let upstreamStream = null;
     let upstreamResp = null;
     const UPSTREAM_ATTEMPTS = 3;
-    for (let attempt = 1; attempt <= UPSTREAM_ATTEMPTS; attempt++) {
-      const stream = gotScraping.stream(targetUrl.href, {
-        headers: upstreamReqHeaders,
-        // Task 143: per-phase timers — `request` is a whole-request timer that
-        // includes the body (kills long transfers mid-stream at 60s);
-        // `response`+`socket` bound the header phase and stalls instead.
-        timeout: { response: 20000, socket: 60000 },
-        throwHttpErrors: false,
-        followRedirect: true,
-        isStream: true,
-        http2: false,  // HTTP/1.1 for better streaming compatibility
-      });
-      try {
-        const resp = await new Promise((resolve, reject) => {
-          stream.on('response', (r) => resolve(r));
-          stream.on('error', (err) => reject(err));
-          setTimeout(() => reject(new Error('range-proxy upstream timeout')), 15000);
+
+    // Task 197: optional secondary upstream — &fallback=<url>, set by the
+    // pixeldrain-bypass wrappers StreamResolver builds (Task 197). Reached
+    // only when the primary fails the way "infra down" fails: connect error
+    // after all retries, or a 5xx/403/429 status. A dead FILE (404/410) is
+    // passed through honestly — the file is gone on the origin too (verified:
+    // the bypass 404s deleted ids exactly like pixeldrain). Guard blocks
+    // self-feeding /range-proxy chains; the parameter adds no new trust
+    // surface (anyone could already point `url` at anything).
+    const fallbackRaw = typeof req.query.fallback === 'string' ? req.query.fallback : '';
+    const fallbackHref = /^https?:\/\//i.test(fallbackRaw) && !/\/range-proxy(\?|$)/.test(fallbackRaw) ? fallbackRaw : null;
+
+    async function acquireUpstream(href, allowPdFallback = true) {
+      for (let attempt = 1; attempt <= UPSTREAM_ATTEMPTS; attempt++) {
+        const stream = gotScraping.stream(href, {
+          headers: upstreamReqHeaders,
+          // Task 143: per-phase timers — `request` is a whole-request timer that
+          // includes the body (kills long transfers mid-stream at 60s);
+          // `response`+`socket` bound the header phase and stalls instead.
+          timeout: { response: 20000, socket: 60000 },
+          throwHttpErrors: false,
+          followRedirect: true,
+          isStream: true,
+          http2: false,  // HTTP/1.1 for better streaming compatibility
         });
-        if (resp.statusCode >= 500 && attempt < UPSTREAM_ATTEMPTS) {
-          logger.error(`[${ADDON_NAME}] range-proxy upstream ${resp.statusCode} (attempt ${attempt}/${UPSTREAM_ATTEMPTS}), retrying`);
+        try {
+          const resp = await new Promise((resolve, reject) => {
+            stream.on('response', (r) => resolve(r));
+            stream.on('error', (err) => reject(err));
+            setTimeout(() => reject(new Error('range-proxy upstream timeout')), 15000);
+          });
+          if (resp.statusCode >= 500 && attempt < UPSTREAM_ATTEMPTS) {
+            logger.error(`[${ADDON_NAME}] range-proxy upstream ${resp.statusCode} (attempt ${attempt}/${UPSTREAM_ATTEMPTS}), retrying`);
+            try { stream.destroy(); } catch {}
+            await new Promise(r => setTimeout(r, 800));
+            continue;
+          }
+          // Task 197: the pixeldrain bypass CDN (cdn.pixeldrain.eu.cc) 302s to
+          // rotating cdnNN nodes whose Range support is INCONSISTENT — measured
+          // live 2026-10-06: the SAME node answered 200-full then 206 to
+          // identical Range GETs. A 200-full upstream forces the byte-skip
+          // path (≤24MB) or the connection-reset fallback (deep seek → linear
+          // playback). The 302 target re-rolls per request, so a short retry
+          // re-rolls the node — most attempts land a Range-honoring node and
+          // the player gets a true native 206 fast seek. On the LAST roll, a
+          // DEEP seek (beyond the skip budget, where the reset fallback would
+          // kill the seek) instead re-acquires from the &fallback origin —
+          // pixeldrain.com honors Range deterministically — making wrapper
+          // seek semantics deterministic in practice, not probabilistic.
+          if (hasRange && resp.statusCode === 200
+            && /(^|\.)pixeldrain\.eu\.cc$/i.test(targetUrl.hostname)) {
+            const clNow = parseInt(resp.headers['content-length'] || '0', 10) || 0;
+            const deepSeek = clNow > 0 && rangeStart > RANGE_SKIP_BUDGET;
+            if (attempt < UPSTREAM_ATTEMPTS) {
+              logger.log(`[${ADDON_NAME}] range-proxy: pixeldrain-bypass node ignored Range (attempt ${attempt}/${UPSTREAM_ATTEMPTS}${deepSeek ? ', deep seek' : ''}) — re-rolling node`);
+              try { stream.destroy(); } catch {}
+              await new Promise(r => setTimeout(r, 250));
+              continue;
+            }
+            if (deepSeek && allowPdFallback && fallbackHref) {
+              logger.log(`[${ADDON_NAME}] range-proxy: deep seek beyond skip budget on Range-ignoring bypass node — falling back to origin`);
+              try { stream.destroy(); } catch {}
+              return await acquireUpstream(fallbackHref, false);
+            }
+          }
+          return { stream, resp };
+        } catch (e) {
           try { stream.destroy(); } catch {}
-          await new Promise(r => setTimeout(r, 800));
-          continue;
+          if (attempt < UPSTREAM_ATTEMPTS) {
+            logger.error(`[${ADDON_NAME}] range-proxy upstream connect failed (attempt ${attempt}/${UPSTREAM_ATTEMPTS}): ${e.message}, retrying`);
+            await new Promise(r => setTimeout(r, 800));
+            continue;
+          }
+          logger.error(`[${ADDON_NAME}] range-proxy upstream connection failed: ${e.message}`);
+          return null;
         }
-        upstreamStream = stream;
-        upstreamResp = resp;
-        break;
-      } catch (e) {
-        try { stream.destroy(); } catch {}
-        if (attempt < UPSTREAM_ATTEMPTS) {
-          logger.error(`[${ADDON_NAME}] range-proxy upstream connect failed (attempt ${attempt}/${UPSTREAM_ATTEMPTS}): ${e.message}, retrying`);
-          await new Promise(r => setTimeout(r, 800));
-          continue;
-        }
-        logger.error(`[${ADDON_NAME}] range-proxy upstream connection failed: ${e.message}`);
-        return res.status(502).send('Upstream connection failed');
       }
+      return null;
     }
-    if (!upstreamStream || !upstreamResp) {
+
+    let acquired = await acquireUpstream(targetUrl.href);
+    if (acquired && acquired.resp.statusCode >= 400
+      && (acquired.resp.statusCode >= 500 || acquired.resp.statusCode === 403 || acquired.resp.statusCode === 429)
+      && fallbackHref) {
+      logger.log(`[${ADDON_NAME}] range-proxy: primary upstream ${acquired.resp.statusCode} from ${targetUrl.hostname} — trying fallback`);
+      try { acquired.stream.destroy(); } catch {}
+      acquired = await acquireUpstream(fallbackHref);
+    }
+    if (!acquired && fallbackHref) {
+      logger.log(`[${ADDON_NAME}] range-proxy: primary upstream down (${targetUrl.hostname}) — trying fallback`);
+      acquired = await acquireUpstream(fallbackHref);
+    }
+    if (!acquired) {
       return res.status(502).send('Upstream connection failed');
     }
+    upstreamStream = acquired.stream;
+    upstreamResp = acquired.resp;
 
     if (upstreamResp.statusCode >= 400) {
       logger.error(`[${ADDON_NAME}] range-proxy upstream ${upstreamResp.statusCode}`);
@@ -1577,9 +1633,26 @@ app.get('/range-proxy', async (req, res) => {
       return res.status(upstreamResp.statusCode).send(`Upstream error: ${upstreamResp.statusCode}`);
     }
 
-    // Adopt size/type from the GET when HEAD failed (or disagreed)
+    // Adopt size/type from the GET when HEAD failed (or disagreed).
+    // Task 197 FIX (latent): when the upstream HONORED the Range (206), its
+    // Content-Length is the PARTIAL length (e.g. 1000), not the file size —
+    // adopting it as totalSize made the bounds-finalize below fire a bogus
+    // `416 bytes */1000` on EVERY mid-file seek through a honoring upstream.
+    // The truth lives in the 206's Content-Range total; Content-Length is
+    // only the file size on a 200-full response.
+    const upstreamCR = /^(bytes\s+)?(\d+)-(\d+)\/(\d+)/i.exec(upstreamResp.headers['content-range'] || '');
     const upstreamCL = parseInt(upstreamResp.headers['content-length'] || '0', 10);
-    if (upstreamCL > 0 && (totalSize <= 0 || !hasRange)) totalSize = upstreamCL;
+    if (upstreamCR) {
+      totalSize = parseInt(upstreamCR[4], 10);
+    } else if (upstreamCL > 0 && (totalSize <= 0 || !hasRange)) {
+      totalSize = upstreamCL;
+    }
+    // Task 197 FIX (latent): on a no-Range request rangeEnd was initialized to
+    // MAX_SAFE_INTEGER (size unknown pre-acquisition) and never re-bounded
+    // after adoption — the 200 response shipped Content-Length: 9007199254740992.
+    if (!hasRange && totalSize > 0) {
+      rangeEnd = totalSize - 1;
+    }
     if (totalSize > 0 && hasRange) {
       // Finalize bounds now that size is known (covers deferred suffix ranges
       // and the rangeEnd=MAX_SAFE_INTEGER default)
@@ -2249,8 +2322,8 @@ app.get('/debug/multishows-trace', (req, res) => {
     res.json({ trace: [], error: e?.message || String(e) });
   }
 });
-// Task 188: LONG-WINDOW FLUCTUATION HISTORY — the archiving hook for the
-// Task 188 monitor ring. Full per-source probe history (bounded to ~9-10
+// Task 197: LONG-WINDOW FLUCTUATION HISTORY — the archiving hook for the
+// Task 197 monitor ring. Full per-source probe history (bounded to ~9-10
 // days at the background cadence) + stability summaries (uptime%, flips).
 // ?id=<sourceId> filters to one source. Read-only; triggers no probes.
 app.get('/debug/monitor-history', (req, res) => {
@@ -2565,7 +2638,7 @@ app.get('/debug/source/:sourceId', async (req, res) => {
 app.get('/status/data', (req, res) => {
   const telemetry = getSourceStatus();
   const watchSummary = getEgressWatchSummary();
-  const monitor = getMonitorStatus(); // Task 188: long-window stability per source
+  const monitor = getMonitorStatus(); // Task 197: long-window stability per source
   const rows = sources.map(s => {
     const t = telemetry[s.id];
     const w = watchVerdictFor(s.id, watchSummary);
@@ -2580,7 +2653,7 @@ app.get('/status/data', (req, res) => {
       count: t?.count || 0, ms: t?.ms || 0, agoMs: t?.agoMs || 0,
       lastType: t?.type || '', totals: t?.totals || { ok: 0, zero: 0, err: 0 },
       recentOk: t?.recentOk || 0, recentN: t?.recentN || 0,
-      // Task 188: uptime% + flips over the retained probe-history ring
+      // Task 197: uptime% + flips over the retained probe-history ring
       stability: monitor.providers[s.id]?.stability || null,
       note: w ? w.note : '',
     };
@@ -2729,7 +2802,7 @@ app.get('/api/status', (req, res) => {
       responseTimeMs,
       monitorError: m?.monitorError || null,
       lastMonitorAttempt: m?.lastMonitorAttempt || null,
-      // Task 188: long-window stability (uptime% + flip count over the
+      // Task 197: long-window stability (uptime% + flip count over the
       // retained probe-history ring). Null until the monitor has samples.
       stability: m?.stability || null,
     };
