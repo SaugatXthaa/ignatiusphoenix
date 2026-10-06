@@ -126,6 +126,17 @@ async function createTables() {
       user_uuid VARCHAR(255) UNIQUE NOT NULL,
       trusted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`,
+    // Task 195: DURABLE UPLOADS — Render's disk is ephemeral (every deploy
+    // wipes public/uploads/), so uploaded images are persisted here with the
+    // disk copy demoted to an L1 cache. Name is the random-prefixed filename
+    // already served from /public/uploads/<name>.
+    `CREATE TABLE IF NOT EXISTS uploads (
+      name VARCHAR(160) PRIMARY KEY,
+      mime VARCHAR(64) NOT NULL,
+      bytes INTEGER NOT NULL,
+      data BYTEA NOT NULL,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    )`,
   ];
   for (const query of queries) await runQuery(query);
 }
@@ -343,6 +354,26 @@ async function rehydrateIntoSyncStore(userUUID) {
   }
 }
 
+// ── Task 195: durable uploads (Neon-backed, disk is only a cache) ──────────
+// saveUpload is idempotent per name (ON CONFLICT DO NOTHING — the random
+// 4-byte prefix makes collisions negligible and re-seeding harmless).
+async function saveUpload(name, mime, data) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  await runQuery(
+    `INSERT INTO uploads (name, mime, bytes, data) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (name) DO NOTHING`,
+    [name, mime, data.length, data]
+  );
+}
+
+// pg returns BYTEA as a Buffer — served as-is by the /public/uploads fallback.
+async function getUpload(name) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  const row = await getQuery('SELECT mime, bytes, data FROM uploads WHERE name = $1', [name]);
+  if (!row || !row.data) return null;
+  return { name, mime: row.mime, bytes: row.bytes, data: row.data };
+}
+
 // ── diagnostics for /debug/userstore ────────────────────────────────────────
 async function health() {
   if (!enabled()) {
@@ -390,5 +421,6 @@ module.exports = {
   saveUserConfig, getUserConfig, getUser, verifyUserAndGetConfig, verifyPassword,
   trustUUID, isUUIDTrusted, untrustUUID,
   sidForUuid, isUuid, rehydrateIntoSyncStore,
+  saveUpload, getUpload,
   REHYDRATE_BUDGET_MS,
 };

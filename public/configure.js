@@ -1172,8 +1172,22 @@ function App() {
   const [loginPwShow, setLoginPwShow] = useState(false);
   const [savingCfg, setSavingCfg] = useState(false);
   const [loadingCfg, setLoadingCfg] = useState(false);
-  const [statusDetailsOpen, setStatusDetailsOpen] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
+  // ── Task 195: Configure (gear) deep link from an INSTALLED account addon ──
+  // Stremio opens <install-url minus manifest.json>/configure — for account
+  // installs that is /stremio/<uuid>/configure (or /<uuid>/configure). Parse
+  // the UUID out of the path; when present the page auto-opens the Load
+  // Saved Configuration dialog with the UUID LOCKED (grayed, exactly like the
+  // reference flow) so only the password is asked for the uuid that installed
+  // the addon.
+  const urlConfigUuid = (() => {
+    try {
+      const m = /^\/(?:stremio\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/configure\/?$/i.exec(window.location.pathname);
+      return m ? m[1].toLowerCase() : null;
+    } catch { return null; }
+  })();
+  const [loginUuidLocked, setLoginUuidLocked] = useState(false);
+  const urlLoginPromptedRef = useRef(false);
   useEffect(() => {
     fetch("/api/config/addon-info").then((r) => r.json()).then((j) => {
       setRequiresAddonPassword(!!j?.requiresAddonPassword);
@@ -2131,6 +2145,7 @@ function App() {
   }
   function openLogin(prefillUuid) {
     setLoginUuid(prefillUuid || ""); setLoginPw(""); setLoginPwShow(false); setAccountMsg(null);
+    setLoginUuidLocked(false);
     setLoginOpen(true);
   }
   async function loadConfiguration() {
@@ -2160,6 +2175,17 @@ function App() {
     setAccountTick((t) => t + 1);
     setAccountMsg({ kind: "ok", text: "Signed out on this page (the saved configuration stays in the database; installed addons keep working)." });
   }
+  // ── Task 195: auto-open the Load Saved Configuration dialog on a gear deep
+  // link. Waits for sourcesReady so the dialog appears over the REAL dashboard
+  // (the loading gate would otherwise swallow it), prompts exactly once per
+  // page load, and stays quiet when the very uuid is already signed in.
+  useEffect(() => {
+    if (!urlConfigUuid || urlLoginPromptedRef.current || !sourcesReady) return;
+    urlLoginPromptedRef.current = true;
+    if (accountRef.current?.uuid === urlConfigUuid) return;
+    openLogin(urlConfigUuid);
+    setLoginUuidLocked(true);
+  }, [sourcesReady]);
 
   // Task 124: precompute the install URL on every config change so the Copy
   // button never has to await anything inside the click gesture.
@@ -2673,13 +2699,21 @@ function App() {
         )),
       ),
       h("div", { className: "sidebar-foot" },
-        h("div", { className: "account-chip", style: { borderStyle: "dashed" } },
-          h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--subtle)" } }, h(Settings2, { size: 16 })),
-          h("div", { className: "account-meta" },
-            h("span", { className: "account-name" }, "Local config"),
-            h("span", { className: "account-sub" }, "Saved in this browser"),
-          ),
-        ),
+        accountRef.current?.uuid
+          ? h("div", { className: "account-chip", style: { borderStyle: "dashed" } },
+              h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--success)" } }, h(AccountIcon, { size: 16 })),
+              h("div", { className: "account-meta" },
+                h("span", { className: "account-name" }, "Saved configuration"),
+                h("span", { className: "account-sub" }, `${String(accountRef.current.uuid).slice(0, 8)}… · Stored in database`),
+              ),
+            )
+          : h("div", { className: "account-chip", style: { borderStyle: "dashed" } },
+              h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--subtle)" } }, h(Settings2, { size: 16 })),
+              h("div", { className: "account-meta" },
+                h("span", { className: "account-name" }, "Local config"),
+                h("span", { className: "account-sub" }, "Saved in this browser"),
+              ),
+            ),
       ),
     ),
     h("div", { className: `drawer-backdrop${mobileOpen ? " is-open" : ""}`, onClick: () => setMobileOpen(false), "aria-hidden": "true" }),
@@ -2739,13 +2773,6 @@ function App() {
                   ),
                   h("div", { style: { color: "var(--muted)", paddingLeft: "24px" } },
                     `Ready: ${selectedProviderCount} sources · ${selectedQualityCount} qualities`),
-                  h("button", { className: "button ghost", type: "button", style: { justifySelf: "start", padding: "2px 6px", fontSize: "0.8rem", color: "var(--muted)" }, onClick: () => setStatusDetailsOpen((v) => !v), "aria-expanded": statusDetailsOpen },
-                    "Details ", h(ChevronDown, { size: 12, style: { transform: statusDetailsOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s" } })),
-                  statusDetailsOpen ? h("div", { style: { color: "var(--muted)", fontSize: "0.84rem", paddingLeft: "24px", display: "grid", gap: "4px" } },
-                    h("span", null, `Formatter: ${(committedFormatter && committedFormatter.name) || formatterName || "Default"}`),
-                    h("span", null, `Grouping: ${groupBy === "none" ? "Off" : groupBy} · Timeout: ${maxTimeout}s · Subtitles: ${subtitlesDisabled ? "Hidden" : "Shown"}`),
-                    h("span", null, `Non-seekable files: ${disableDirect ? "Filtered" : "Allowed"} · File size: ${fileSizeLabel}`),
-                  ) : null,
                 ),
                 h("div", { style: { borderTop: "1px solid var(--line)", marginTop: "12px", paddingTop: "12px", display: "grid", gap: "10px" } },
                   h("p", { style: { margin: 0, textAlign: "center", color: "var(--muted)", fontSize: "0.86rem" } },
@@ -3480,10 +3507,13 @@ function App() {
                   : "Enter your UUID and password to load your saved configuration."),
               h("div", { style: { display: "grid", gap: "4px" } },
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "login-uuid-input" }, "UUID"),
-                h("input", { id: "login-uuid-input", autoFocus: true, type: "text", value: loginUuid, onChange: (e) => setLoginUuid(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your UUID", "aria-label": "UUID", spellCheck: false, style: inputModalStyle }),
+                // Task 195: when opened from an installed addon's Configure deep
+                // link the UUID is the install's own — locked (grayed) exactly
+                // like the reference dialog; focus goes to the password field.
+                h("input", { id: "login-uuid-input", autoFocus: !loginUuidLocked, readOnly: loginUuidLocked, type: "text", value: loginUuid, onChange: (e) => setLoginUuid(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your UUID", "aria-label": "UUID", spellCheck: false, style: { ...inputModalStyle, ...(loginUuidLocked ? { background: "var(--surface-3)", color: "var(--muted)", cursor: "not-allowed" } : null) } }),
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "login-pw-input" }, "Password"),
                 h("div", { style: { position: "relative" } },
-                  h("input", { id: "login-pw-input", type: loginPwShow ? "text" : "password", value: loginPw, onChange: (e) => setLoginPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your password", "aria-label": "Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("input", { id: "login-pw-input", autoFocus: loginUuidLocked, type: loginPwShow ? "text" : "password", value: loginPw, onChange: (e) => setLoginPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your password", "aria-label": "Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
                   h("button", { type: "button", "aria-label": loginPwShow ? "Hide password" : "Show password", onClick: () => setLoginPwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, loginPwShow ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
                 ),
                 requiresAddonPassword ? h("div", { style: { display: "grid", gap: "4px", marginTop: "10px" } },

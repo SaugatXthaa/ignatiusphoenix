@@ -4,7 +4,7 @@ import express from 'express';
 import cors from 'cors';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
-import { readFileSync, mkdirSync, writeFileSync } from 'fs';
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { Fetcher } from './utils/Fetcher.js';
 import { createSources } from './source/index.js';
 import { createExtractors, ExtractorRegistry } from './extractor/index.js';
@@ -77,7 +77,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -116,6 +116,49 @@ const streamResolver = new StreamResolver(logger, extractorRegistry, fetcher);
 const app = express();
 app.use(cors());
 app.use(express.json());
+// Task 195: heal double leading slashes (legacy manifest URLs pointed players
+// at https://host//public/... — Express never matched those; see the durable
+// uploads block below the static mount for the full story).
+app.use((req, res, next) => {
+  if (typeof req.url === 'string' && req.url.startsWith('//')) {
+    req.url = '/' + req.url.replace(/^\/+/, '');
+  }
+  next();
+});
+
+// ──────────── Task 195: DURABLE UPLOADS + double-slash healing ────────────
+// Three layers:
+//   1. WRITE-THROUGH-ON-READ seeder (BEFORE static so it sees disk hits) —
+//      first request for an upload seeds it into Neon (uploads table) once
+//      per process; after that the DB is the durable layer and the disk file
+//      is just an L1 cache.
+//   2. STATIC — disk hits answer as before (fast path).
+//   3. DB FALLBACK — when the disk file is gone (Render wipes public/uploads
+//      on every deploy), the bytes are served from Neon so upload URLs
+//      survive redeploys.
+// Plus LEADING-SLASH NORMALIZATION for everything: every pre-195 manifest
+// carried logo/configURL built from hostUrlFromReq(req).href, whose trailing
+// slash produced DOUBLE-slash paths (https://host//public/logo.png). Browsers
+// normalize // so the web UI never showed the defect, but Stremio's HTTP
+// client fetches URLs verbatim → Express 404 → the empty addon logo the user
+// reported. Normalizing silently heals ALREADY-INSTALLED addons without
+// waiting for a manifest update.
+const UPLOADS_NAME_RE = /^[a-z0-9][a-z0-9.-]{0,140}\.(png|jpg|jpeg|gif|webp)$/i;
+const uploadSeedMemo = new Set();
+app.get('/public/uploads/:name', (req, res, next) => {
+  const name = String(req.params.name || '');
+  if (!UPLOADS_NAME_RE.test(name) || !userStore.enabled() || uploadSeedMemo.has(name)) return next();
+  uploadSeedMemo.add(name);
+  if (uploadSeedMemo.size > 1000) uploadSeedMemo.clear(); // bounded
+  try {
+    const p = join(UPLOAD_DIR, name);
+    if (existsSync(p)) {
+      const buf = readFileSync(p);
+      userStore.saveUpload(name, uploadSniff(buf) || 'application/octet-stream', buf).catch(() => {});
+    }
+  } catch { /* seeding is best-effort — static/DB layers still answer */ }
+  return next();
+});
 
 // Serve static files (logo) + the configure UI assets (css/js).
 // Task 150 perf: assets referenced WITH a ?v=<version> query (configure.js?v=,
@@ -128,6 +171,26 @@ app.use('/public', express.static(join(__dirname, '..', 'public'), {
     if (res.req?.query?.v) res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
   },
 }));
+
+// Task 195: DB fallback for uploads whose disk copy no longer exists.
+app.get('/public/uploads/:name', async (req, res) => {
+  const name = String(req.params.name || '');
+  if (!UPLOADS_NAME_RE.test(name)) {
+    return res.status(404).json({ ok: false, error: 'not found' });
+  }
+  try {
+    const up = await userStore.getUpload(name);
+    if (!up || !Buffer.isBuffer(up.data)) return res.status(404).json({ ok: false, error: 'not found' });
+    res.setHeader('Content-Type', up.mime || 'application/octet-stream');
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+    res.setHeader('Content-Length', String(up.data.length));
+    // best-effort disk re-cache (fast path for the next visitors; DB stays authoritative)
+    try { mkdirSync(UPLOAD_DIR, { recursive: true }); writeFileSync(join(UPLOAD_DIR, name), up.data); } catch { /* read-only disk is fine */ }
+    return res.send(up.data);
+  } catch {
+    return res.status(404).json({ ok: false, error: 'not found' });
+  }
+});
 
 // ──────────── Task 98: shared manifest/config helpers ────────────
 // The addon config keys advertised in the manifest (Stremio's native
@@ -200,6 +263,10 @@ async function segmentConfigMiddleware(req, res, next) {
   if (!raw && !underStremio && /^s[a-z0-9_-]{3,47}$/i.test(m[1])) syncId = m[1].slice(1);
   else if (!raw && userStore.isUuid(m[1])) { syncId = userStore.sidForUuid(m[1]); uuidSegment = m[1]; }
   else if (raw) syncId = typeof raw.sync_id === 'string' && raw.sync_id.trim() ? raw.sync_id : (typeof raw.syncId === 'string' && raw.syncId.trim() ? raw.syncId : null);
+  // Task 195: stamp the account UUID on the request — the manifest handler
+  // uses it to advertise a UUID-scoped configURL so Stremio's Configure
+  // (gear) button opens the dashboard WITH the install's UUID preloaded.
+  req.accountUUID = uuidSegment;
   syncId = configSync.normaliseSid(syncId);
   const rewrite = () => {
     req.url = m[2] + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
@@ -280,7 +347,9 @@ app.use(segmentConfigMiddleware);
 
 // ============== MANIFEST ==============
 app.get('/manifest.json', (req, res) => {
-  const hostUrl = hostUrlFromReq(req).href;
+  // Task 195: .origin (never .href) — href carries a trailing slash which
+  // birthed the https://host//public/logo.png class of dead URLs.
+  const hostUrl = hostUrlFromReq(req).origin;
   // Task 130: STABLE MANIFEST (pengu-style auto sync). The manifest used to
   // vary per config — the description carried a live config fingerprint and
   // the subtitles resource was toggled by subtitles_disabled. Every setting
@@ -323,12 +392,15 @@ app.get('/manifest.json', (req, res) => {
     config: manifestConfigArray(),
     // Task 193: explicit configURL — with configurable:true and no configURL,
     // Stremio derives the configure location from the install URL itself
-    // (manifest.json → configure), which for account installs
-    // (/stremio/<uuid>/manifest.json) produced an unhandled path. Point it at
-    // the canonical dashboard so the Configure button always opens the real UI.
-    // (hostUrl carries a trailing slash — trimmed here; request-derived exactly
-    // like the logo field, so byte-stability behaves identically.)
-    configURL: `${hostUrl.replace(/\/+$/, '')}/configure`,
+    // (manifest.json → configure). Task 195: for ACCOUNT installs that
+    // derivation now lands on a UUID-scoped deep link — the Configure (gear)
+    // button opens the dashboard at /stremio/<uuid>/configure, which
+    // auto-opens the Load Saved Configuration dialog with this install's UUID
+    // locked in and only the password asked (same-to-same with the reference
+    // flow). Generic installs keep the canonical dashboard.
+    configURL: req.accountUUID
+      ? `${hostUrl}/stremio/${req.accountUUID}/configure`
+      : `${hostUrl}/configure`,
     behaviorHints: { configurable: true, configurationRequired: false },
   });
 });
@@ -3244,7 +3316,7 @@ function uploadSniff(buf) {
   if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   return null;
 }
-app.post('/api/upload', express.raw({ type: '*/*', limit: '25mb' }), (req, res) => {
+app.post('/api/upload', express.raw({ type: '*/*', limit: '25mb' }), async (req, res) => {
   const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
   const now = Date.now();
   const hits = (uploadHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
@@ -3266,8 +3338,16 @@ app.post('/api/upload', express.raw({ type: '*/*', limit: '25mb' }), (req, res) 
   } catch (err) {
     return res.status(500).json({ ok: false, error: `write failed: ${err.message}` });
   }
-  const hostUrl = hostUrlFromReq(req).href;
-  res.json({ ok: true, url: `${hostUrl}/public/uploads/${name}`, bytes: buf.length, type: mime });
+  // Task 195: .origin — the old .href built https://host//public/uploads/...
+  // (double slash, 404 for any non-browser client).
+  const hostUrl = hostUrlFromReq(req).origin;
+  // Task 195: persist the bytes in Neon so the URL survives redeploys; the
+  // disk write above is only the fast local cache. DB failure degrades to
+  // the pre-195 behavior (disk copy works until the next deploy) and is
+  // reported honestly via `durable`.
+  let durable = false;
+  try { await userStore.saveUpload(name, mime, buf); durable = true; } catch { /* degrade to disk-only */ }
+  res.json({ ok: true, url: `${hostUrl}/public/uploads/${name}`, bytes: buf.length, type: mime, durable });
 });
 app.get('/upload', (req, res) => {
   res.sendFile(join(__dirname, '..', 'public', 'upload.html'));
