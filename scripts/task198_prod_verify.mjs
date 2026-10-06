@@ -35,7 +35,7 @@ let page = await newPage(ctx, errs);
   const man = await (await fetch(BASE + '/manifest.json')).json().catch(() => null);
   ok(man && man.version === '1.7.3', `P1 prod converged on v1.7.3 (${man && man.version})`);
   const html = await (await fetch(BASE + '/configure')).text();
-  ok(html.includes('configure.js?v=156'), 'P1 html serves configure.js?v=156');
+  ok(html.includes('configure.js?v=157'), 'P1 html serves configure.js?v=157');
   ok(html.includes('configure.css?v=149'), 'P1 html serves configure.css?v=149');
 }
 await page.addInitScript(() => {
