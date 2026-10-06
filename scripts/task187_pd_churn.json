@@ -402,5 +402,113 @@
         "name": "Inception.2010.720p.Dual.Audio.Hin-Eng.["
       }
     ]
+  },
+  {
+    "at": "2026-10-06T04:50:17.875Z",
+    "verdicts": [
+      {
+        "id": "t2XRFDfJ",
+        "at": "2026-10-06T04:49:49.076Z",
+        "head": 200,
+        "range": 206,
+        "availability": "",
+        "name": "Reacher.S04E05.2160p.AMZN.WEB-DL.DDP5.1."
+      },
+      {
+        "id": "DKavuvFm",
+        "at": "2026-10-06T04:50:02.214Z",
+        "head": "err:ETIMEDOUT",
+        "range": 206,
+        "availability": "",
+        "name": "Reacher.S04E05.1080p.AMZN.WEB-DL.HIN-ENG"
+      },
+      {
+        "id": "PB7Ed1qA",
+        "at": "2026-10-06T04:50:08.239Z",
+        "head": 200,
+        "range": 206,
+        "availability": "",
+        "name": "Reacher.S04E05.720p.10Bit.AMZN.WEB-DL.HI"
+      },
+      {
+        "id": "negn6f",
+        "at": "2026-10-06T04:50:12.653Z",
+        "head": 404,
+        "range": 404,
+        "availability": "http404"
+      }
+    ]
+  },
+  {
+    "at": "2026-10-06T04:51:05.987Z",
+    "verdicts": [
+      {
+        "id": "t2XRFDfJ",
+        "at": "2026-10-06T04:50:47.877Z",
+        "head": 200,
+        "range": 206,
+        "availability": "",
+        "name": "Reacher.S04E05.2160p.AMZN.WEB-DL.DDP5.1."
+      },
+      {
+        "id": "DKavuvFm",
+        "at": "2026-10-06T04:50:54.156Z",
+        "head": 200,
+        "range": 206,
+        "availability": "",
+        "name": "Reacher.S04E05.1080p.AMZN.WEB-DL.HIN-ENG"
+      },
+      {
+        "id": "PB7Ed1qA",
+        "at": "2026-10-06T04:50:57.615Z",
+        "head": 200,
+        "range": 206,
+        "availability": "",
+        "name": "Reacher.S04E05.720p.10Bit.AMZN.WEB-DL.HI"
+      },
+      {
+        "id": "negn6f",
+        "at": "2026-10-06T04:51:01.298Z",
+        "head": 404,
+        "range": 404,
+        "availability": "http404"
+      }
+    ]
+  },
+  {
+    "at": "2026-10-06T04:51:49.841Z",
+    "verdicts": [
+      {
+        "id": "t2XRFDfJ",
+        "at": "2026-10-06T04:51:35.988Z",
+        "head": 200,
+        "range": 206,
+        "availability": "",
+        "name": "Reacher.S04E05.2160p.AMZN.WEB-DL.DDP5.1."
+      },
+      {
+        "id": "DKavuvFm",
+        "at": "2026-10-06T04:51:40.343Z",
+        "head": 200,
+        "range": 206,
+        "availability": "",
+        "name": "Reacher.S04E05.1080p.AMZN.WEB-DL.HIN-ENG"
+      },
+      {
+        "id": "PB7Ed1qA",
+        "at": "2026-10-06T04:51:43.809Z",
+        "head": 200,
+        "range": 206,
+        "availability": "",
+        "name": "Reacher.S04E05.720p.10Bit.AMZN.WEB-DL.HI"
+      },
+      {
+        "id": "negn6f",
+        "at": "2026-10-06T04:51:47.258Z",
+        "head": 404,
+        "range": 404,
+        "availability": "http404"
+      }
+    ]
   }
 ]
