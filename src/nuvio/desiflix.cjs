@@ -93,7 +93,7 @@ const BASE_URLS = [
 // ~0.6s warm and its cold-start 504 arrives ~10s — a 9s cap fails fast
 // through the cold window and lets the retry actually reach the warmed
 // backend. 3 retries × (9s + 2s backoff) ≈ 31s worst case per URL.
-function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 9000 } = {}) {
+function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 9000, depth = 0 } = {}) {
   return new Promise((resolve, reject) => {
     const req = https.get(url, {
       headers: {
@@ -107,8 +107,15 @@ function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 9000 } = {}) {
         // The Stremio addon server is HTTP/1.1-only optimized.
       }),
     }, (res) => {
-      // Follow redirects manually (up to 5)
+      // Follow redirects manually (up to 5) — Task 189: the depth cap is now
+      // ENFORCED (the old comment promised 5 but recursion was unbounded: a
+      // redirect loop kept issuing requests forever, allocating a fresh
+      // https.Agent per hop, never resolving or rejecting).
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        if (depth >= 5) {
+          res.resume();
+          return reject(new Error(`redirect chain too deep (>5) at ${url.slice(0, 80)}`));
+        }
         // task180: malformed Location rejects this fetch honestly; the
         // caller's catch treats it as a failed probe (no throw past the
         // promise boundary).
@@ -120,7 +127,8 @@ function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 9000 } = {}) {
         } catch (e) {
           return reject(e);
         }
-        return resolve(fetchJsonOnce(nextUrl, { ua, timeout }));
+        res.resume(); // drain the 3xx body — the next hop owns the socket state
+        return resolve(fetchJsonOnce(nextUrl, { ua, timeout, depth: depth + 1 }));
       }
       if (res.statusCode !== 200) {
         res.resume();

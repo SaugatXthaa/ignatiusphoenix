@@ -94,8 +94,15 @@ async function apiCall(path, { method = 'GET', body, json } = {}) {
     method,
     headers: json ? { ...API_HEADERS, 'Content-Type': 'application/json' } : API_HEADERS,
     body,
+    // Task 189: the only Castle transport had NO deadline — the wrapper's
+    // 27s race abandoned the caller but the underlying fetch (and its
+    // socket/slot) lived on for minutes. Cap the request itself.
+    signal: AbortSignal.timeout(25_000),
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText} for ${path.split('?')[0]}`);
+  if (!res.ok) {
+    try { res.body?.cancel().catch(() => {}); } catch {}
+    throw new Error(`HTTP ${res.status} ${res.statusText} for ${path.split('?')[0]}`);
+  }
   const text = (await res.text()).trim();
   if (!text) throw new Error(`empty response for ${path.split('?')[0]}`);
   // data-as-string = encrypted payload; caller decrypts with the session key

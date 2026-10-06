@@ -55,7 +55,7 @@ const __dirname = dirname(__filename);
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.4.29';
+const VERSION = '1.4.30';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -986,10 +986,12 @@ app.get('/proxy', async (req, res) => {
 
     // Wait for the response headers
     const awaitResponse = (s) => new Promise((resolve, reject) => {
-      s.on('response', (resp) => resolve(resp));
-      s.on('error', (err) => reject(err));
-      // Timeout if no response in 15s
-      setTimeout(() => reject(new Error('proxy response timeout')), 15000);
+      let settled = false;
+      // Timeout if no response in 15s — cleared on settle so retry rounds
+      // don't stack dead 15s timers and a late fire can't hit a reused socket.
+      const t = setTimeout(() => { if (!settled) { settled = true; reject(new Error('proxy response timeout')); } }, 15000);
+      s.on('response', (resp) => { if (!settled) { settled = true; clearTimeout(t); resolve(resp); } });
+      s.on('error', (err) => { if (!settled) { settled = true; clearTimeout(t); reject(err); } });
     });
 
     let response;

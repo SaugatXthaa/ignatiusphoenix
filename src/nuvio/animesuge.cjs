@@ -27,16 +27,19 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 // ─── HTTP Helpers ────────────────────────────────────────────────────────────
 async function fetchText(url, headers = {}) {
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers } });
-    if (!res.ok) return '';
+    // Task 189: per-request TMDB/search/player fetches had NO timeout — a
+    // hanging animesuge.at/megaplay.buzz response held the worker slot for
+    // undici's full headers window while only the wrapper race moved on.
+    const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) { try { res.body?.cancel().catch(() => {}); } catch {} return ''; }
     return await res.text();
   } catch (e) { return ''; }
 }
 
 async function fetchJson(url, headers = {}) {
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers } });
-    if (!res.ok) return null;
+    const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) { try { res.body?.cancel().catch(() => {}); } catch {} return null; }
     return await res.json();
   } catch (e) { return null; }
 }

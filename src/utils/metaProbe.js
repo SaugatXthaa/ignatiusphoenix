@@ -75,7 +75,7 @@ function fetchWithTimeout(url, { headers = {}, timeoutMs = PER_PROBE_TIMEOUT_MS,
 // body (manifests are small; direct-file probes must NOT read the body).
 async function readCappedText(res, capBytes) {
   const len = Number(res.headers?.get('content-length') || 0);
-  if (len > capBytes) return null;
+  if (len > capBytes) { try { res.body?.cancel().catch(() => {}); } catch {} return null; } // Task 189: release the socket
   const reader = res.body?.getReader?.();
   if (!reader) return null;
   const chunks = [];
@@ -146,7 +146,12 @@ function parseHlsVariants(body) {
 // serves every card regardless of the card's own height.
 async function probeHlsVariants(url, timeoutMs, windowSignal) {
   const res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal, range: false });
-  if (!res.ok || (res.status !== 200 && res.status !== 206)) return null;
+  if (!res.ok || (res.status !== 200 && res.status !== 206)) {
+    // Task 189: cancel — the 403/404 gate-page class is the COMMON outcome
+    // here; leaving those bodies unread pins one undici socket per probe.
+    try { res.body?.cancel().catch(() => {}); } catch {}
+    return null;
+  }
   const body = await readCappedText(res, MAX_MANIFEST_BYTES);
   if (!body) return null;
   const variants = parseHlsVariants(body);

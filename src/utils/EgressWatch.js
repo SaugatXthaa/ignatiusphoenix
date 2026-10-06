@@ -215,6 +215,7 @@ export function startEgressWatch({ sources, parseId, logger } = {}) {
   state.timer = setTimeout(() => {
     tick();
     state.timer = setInterval(tick, cad.ip);
+    if (state.timer.unref) state.timer.unref(); // Task 189: the REPLACEMENT interval must not hold the process open either (the initial setTimeout was unref'd, the swap-in never was)
   }, cad.first);
   if (state.timer.unref) state.timer.unref(); // never hold the process open
 }

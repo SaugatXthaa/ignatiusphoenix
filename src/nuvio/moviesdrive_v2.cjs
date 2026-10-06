@@ -271,6 +271,10 @@ async function getTMDBInfo(tmdbId, type) {
       originalLanguage: j.original_language || '',
       type, tmdbId: String(tmdbId),
     };
+    // Task 189: cap — this Map bypassed the mdv2CacheSet sweep+cap discipline
+    // its siblings (_discoveryCache/_poolCache) use; TMDB ids accumulate
+    // without bound on long-lived instances.
+    if (_tmdbInfoCache.size >= 64) _tmdbInfoCache.delete(_tmdbInfoCache.keys().next().value);
     _tmdbInfoCache.set(cacheKey, { at: Date.now(), info });
     return info;
   } catch (e) {

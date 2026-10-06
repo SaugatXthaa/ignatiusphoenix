@@ -21,7 +21,12 @@
 
 'use strict';
 
-const { execFileSync } = require('child_process');
+// Task 189: async execFile, NOT execFileSync — the sync form FREEZES the whole
+// event loop for the full curl duration (up to maxTimeSec+15s), stalling every
+// concurrent /stream, /proxy and in-flight segment fetch on the instance. The
+// async form keeps the exact same subprocess/args/timeout semantics without
+// the global stall (both call sites are async scrapers and await the promise).
+const { execFile } = require('child_process');
 
 // §4.2 — the FULL Chrome UA string is rejected as a bot by some CF sites;
 // the truncated one passes. Use SHORT_UA for curl fetches unless the site
@@ -73,20 +78,23 @@ function curlArgsFor(url, opts = {}) {
 async function fetchWithCurl(url, opts = {}) {
   const { maxBufferMB = 50, timeoutMs, ...argOpts } = opts;
   const maxTimeSec = argOpts.maxTimeSec || 30;
-  return new Promise((resolve, reject) => {
-    let body;
-    try {
-      body = execFileSync('curl', curlArgsFor(url, argOpts), {
+  let body;
+  try {
+    body = await new Promise((resolve, reject) => {
+      execFile('curl', curlArgsFor(url, argOpts), {
         encoding: 'buffer',
         maxBuffer: maxBufferMB * 1024 * 1024,
         timeout: timeoutMs || maxTimeSec * 1000 + 15000,
+      }, (err, stdout) => {
+        if (err) return reject(err);
+        resolve(stdout);
       });
-    } catch (e) {
-      return reject(new Error(`curl failed: ${(e.message || String(e)).slice(0, 120)}`));
-    }
-    if (!body || body.length === 0) return reject(new Error('curl returned empty body'));
-    resolve(body);
-  });
+    });
+  } catch (e) {
+    throw new Error(`curl failed: ${(e.message || String(e)).slice(0, 120)}`);
+  }
+  if (!body || body.length === 0) throw new Error('curl returned empty body');
+  return body;
 }
 
 
@@ -101,27 +109,30 @@ async function fetchWithCurl(url, opts = {}) {
  * @param {object} [opts] same as fetchWithCurl
  * @returns {Promise<{status: number, text: string, bytes: Buffer}>}
  */
-function fetchWithCurlStatus(url, opts = {}) {
+async function fetchWithCurlStatus(url, opts = {}) {
   const { maxBufferMB = 50, timeoutMs, ...argOpts } = opts;
   const maxTimeSec = argOpts.maxTimeSec || 30;
-  return new Promise((resolve, reject) => {
-    let body;
-    try {
-      body = execFileSync('curl', [...curlArgsFor(url, argOpts), '-w', '\n__CURL_STATUS__%{http_code}'], {
+  let body;
+  try {
+    body = await new Promise((resolve, reject) => {
+      execFile('curl', [...curlArgsFor(url, argOpts), '-w', '\n__CURL_STATUS__%{http_code}'], {
         encoding: 'buffer',
         maxBuffer: maxBufferMB * 1024 * 1024,
         timeout: timeoutMs || maxTimeSec * 1000 + 15000,
+      }, (err, stdout) => {
+        if (err) return reject(err);
+        resolve(stdout);
       });
-    } catch (e) {
-      return reject(new Error(`curl failed: ${(e.message || String(e)).slice(0, 120)}`));
-    }
-    const text = body.toString('utf8');
-    const m = text.match(/\n__CURL_STATUS__(\d{3})\s*$/);
-    if (!m) return reject(new Error('curl status tail missing'));
-    const status = parseInt(m[1], 10);
-    const payload = text.slice(0, text.length - m[0].length);
-    resolve({ status, text: payload, bytes: Buffer.from(payload, 'utf8') });
-  });
+    });
+  } catch (e) {
+    throw new Error(`curl failed: ${(e.message || String(e)).slice(0, 120)}`);
+  }
+  const text = body.toString('utf8');
+  const m = text.match(/\n__CURL_STATUS__(\d{3})\s*$/);
+  if (!m) throw new Error('curl status tail missing');
+  const status = parseInt(m[1], 10);
+  const payload = text.slice(0, text.length - m[0].length);
+  return { status, text: payload, bytes: Buffer.from(payload, 'utf8') };
 }
 
 module.exports = { SHORT_UA, curlArgsFor, fetchWithCurl, fetchWithCurlStatus };

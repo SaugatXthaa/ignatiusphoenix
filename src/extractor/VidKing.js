@@ -29,6 +29,27 @@ import { Extractor } from './Extractor.js';
 
 const VIDKING_HOST_PATTERN = /vidking\.net$/;
 
+// Task 189: read at most capBytes of a probe body then release the
+// connection — the serversicuro/hfs edges stochastically serve large bodies
+// instead of the playlist, and a full res.text() buffered all of it inside
+// the 8s window (the Task 95/177 OOM class; bounded-time ≠ bounded-memory).
+async function probeHeadText(res, capBytes = 4096) {
+  const reader = res.body?.getReader?.();
+  if (!reader) return '';
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < capBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
+    }
+  } catch { /* truncated read is fine — the head bytes are what matter */ }
+  try { await reader.cancel().catch(() => {}); } catch {}
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 // Quality label → height (e.g. "1080p" → 1080, "2160p" → 2160)
 function parseHeight(quality) {
   if (!quality) return undefined;
@@ -151,10 +172,16 @@ export class VidKing extends Extractor {
       // embed URLs from retrying for 8 minutes. A short retry cooldown (10s)
       // prevents hammering the API when it's down.
       if (streams.length > 0) {
+        // Task 189: cap — this Map lives on the singleton extractor for the
+        // process lifetime and had read-side-only expiry; every requested
+        // tmdbId_s_e (incl. negative entries) accumulated KB-scale stream
+        // arrays forever on a 512MB tier.
+        if (this.tmdbCache.size >= 300) this.tmdbCache.delete(this.tmdbCache.keys().next().value);
         this.tmdbCache.set(cacheKey, { streams, ts: Date.now() });
       } else {
         // Short negative cache — prevents 16 simultaneous calls from all
         // hitting the API, but allows the next user request to retry.
+        if (this.tmdbCache.size >= 300) this.tmdbCache.delete(this.tmdbCache.keys().next().value);
         this.tmdbCache.set(cacheKey, { streams, ts: Date.now() - this.TMDB_CACHE_TTL + 10_000 });
       }
       return streams;
@@ -284,7 +311,7 @@ export class VidKing extends Extractor {
               redirect: 'follow',
               signal: AbortSignal.timeout(8000),
             });
-            const head = (await probe.text()).slice(0, 400);
+            const head = (await probeHeadText(probe)).slice(0, 400);
             if (!head.includes('#EXTM3U')) {
               this.logger?.info?.(`VidKing: dropping gated supervideo source (HTTP ${probe.status} ${probe.headers.get('content-type')})`);
               continue;

@@ -182,6 +182,7 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
       try {
         const res = await fetch(url, { headers, signal: AbortSignal.timeout(SUBS_FETCH_TIMEOUT_MS) });
         if (res.ok) body = await res.text();
+        else { try { res.body?.cancel().catch(() => {}); } catch {} } // Task 189: release the socket
       } catch { /* all transports failed */ }
     }
     if (body == null) return { status: 502, ct, body: 'Upstream subtitle fetch failed' };

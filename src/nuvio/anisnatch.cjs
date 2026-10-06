@@ -499,7 +499,12 @@ async function resolveServerSource(sourcePath) {
   const hit = _resolveCache.get(sourcePath);
   if (hit && Date.now() - hit.at < RESOLVE_CACHE_TTL_MS) return hit.result;
   const result = await resolveServerSourceFresh(sourcePath);
-  if (result) _resolveCache.set(sourcePath, { result, at: Date.now() });
+  if (result) {
+    // Task 189: cap — read-side TTL only left distinct sourcePaths resident
+    // forever (entries hold full resolved result objects).
+    if (_resolveCache.size >= 200) _resolveCache.delete(_resolveCache.keys().next().value);
+    _resolveCache.set(sourcePath, { result, at: Date.now() });
+  }
   return result;
 }
 
@@ -622,6 +627,8 @@ async function probeStream(url, referer, isHls) {
     } catch { /* both transports failed — the card is genuinely unreachable */ }
   }
   const verdict = { ok, quality, at: Date.now() };
+  // Task 189: cap — same read-side-TTL-only leak as _resolveCache above.
+  if (_probeCache.size >= 400) _probeCache.delete(_probeCache.keys().next().value);
   _probeCache.set(key, verdict);
   return verdict;
 }

@@ -512,7 +512,13 @@ async function getDetailEmbeds(detailPath, { probeOnly = false } = {}) {
   const html = await fetchSitePage('/' + detailPath, { referer: SITE + '/' });
   const embeds = html && !isChallengePage(html) ? parseWatchEmbeds(html) : [];
   const found = { embeds };
-  if (!probeOnly) _detailCache.set(detailPath, { at: Date.now(), ...found });
+  if (!probeOnly) {
+    // Task 189: cap — this Map had read-side TTL only, so distinct episode
+    // paths accumulated forever while sibling _pageCache/_searchCache are
+    // capped. Evict-oldest keeps the same shape the sibling caches use.
+    if (_detailCache.size >= 200) _detailCache.delete(_detailCache.keys().next().value);
+    _detailCache.set(detailPath, { at: Date.now(), ...found });
+  }
   return found;
 }
 

@@ -408,7 +408,11 @@ async function collectReleases(tmdbId, meta) {
       releases = releases.concat(extractReleases(ph.value));
     }
   }
-  if (releases.length) _searchMemo.set(tmdbId, { ts: Date.now(), releases });
+  if (releases.length) {
+    // Task 189: cap — read-side TTL only left distinct tmdbIds resident forever.
+    if (_searchMemo.size >= 150) _searchMemo.delete(_searchMemo.keys().next().value);
+    _searchMemo.set(tmdbId, { ts: Date.now(), releases });
+  }
   return releases;
 }
 
@@ -460,7 +464,11 @@ async function getStreams(tmdbId, type, _season, _episode, meta) {
       });
     }
     log(`returning ${streams.length} stream(s) in ${Date.now() - t0}ms`);
-    if (streams.length) _resultCache.set(tmdbId, { ts: Date.now(), streams });
+    if (streams.length) {
+      // Task 189: cap — full stream arrays per tmdbId; bounded like the memo.
+      if (_resultCache.size >= 150) _resultCache.delete(_resultCache.keys().next().value);
+      _resultCache.set(tmdbId, { ts: Date.now(), streams });
+    }
     return streams;
   } catch (e) {
     err(`getStreams error: ${e.message}`);

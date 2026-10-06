@@ -82,6 +82,7 @@ async function resolveFastDlServer(url) {
       const cloudDlMatch = res1.body.match(/https:\/\/cloud-dl[^"'\s<>]+/i);
       if (cloudDlMatch) {
         const resolved = cloudDlMatch[0];
+        if (_resolveCache.size >= 200) _resolveCache.delete(_resolveCache.keys().next().value); // Task 189 cap
         _resolveCache.set(url.href, { url: resolved, ts: Date.now() });
         return resolved;
       }
@@ -126,6 +127,7 @@ async function resolveFastDlServer(url) {
 
     // The googleusercontent URL is a direct playable video URL.
     // Cache and return.
+    if (_resolveCache.size >= 200) _resolveCache.delete(_resolveCache.keys().next().value); // Task 189 cap
     _resolveCache.set(url.href, { url: downloadUrl, ts: Date.now() });
     return downloadUrl;
   } catch (e) {

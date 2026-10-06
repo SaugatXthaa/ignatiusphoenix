@@ -379,6 +379,11 @@ async function getWasm(wPayloadB64) {
   const wasmBytes = b64decode(wPayloadB64);
   const mod = await WebAssembly.compile(wasmBytes);
   const inst = await WebAssembly.instantiate(mod, {});
+  // Task 189: cap — the w_payload hash ROTATES every 5-min window by design,
+  // so this Map grew by ~288 compiled WebAssembly.Module+Instance pairs per
+  // day (retained linear memory) on a 512MB tier. A handful of live-window
+  // keys is all that can ever be reused.
+  if (_wasmCache.size >= 48) _wasmCache.delete(_wasmCache.keys().next().value);
   _wasmCache.set(key, inst);
   return inst;
 }

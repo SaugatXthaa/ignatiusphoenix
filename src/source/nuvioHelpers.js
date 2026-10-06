@@ -505,6 +505,11 @@ export async function filterDeadStreams(streams, { timeoutMs = 8000, dropOnNetwo
         signal: AbortSignal.timeout(timeoutMs),
       });
       const ct = res.headers.get('content-type') || '';
+      // Task 189: only headers/status are consumed — cancel the body so the
+      // undici socket returns to the pool immediately. A probe that leaves
+      // its body unread pins the connection until GC finalizes the Response,
+      // starving the pool under merged-resolve bursts (40+ sources x N cards).
+      try { res.body?.cancel().catch(() => {}); } catch {}
       if (!res.ok) {
         // ipClassStatuses (Task 71): caller-declared "this upstream gates
         // datacenter probes with these statuses but serves device IPs" —

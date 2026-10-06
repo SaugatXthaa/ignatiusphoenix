@@ -43,6 +43,24 @@ function apiHeaders() {
 // (PK/Rar! magic) for pack uploads. mpv cannot play archives; drop them so
 // every Pantyflix card is real media. Conservative on network errors: a
 // failed probe never kills a potentially playable card.
+// Task 189: capped body reader — aborts after capBytes and cancels the
+// stream so neither oversized files nor unread bodies pin the socket.
+async function readBodyCapped(res, capBytes) {
+  const reader = res.body?.getReader?.();
+  if (!reader) return Buffer.alloc(0);
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < capBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
+    }
+  } catch { /* partial read is fine */ }
+  try { await reader.cancel().catch(() => {}); } catch {}
+  return Buffer.concat(chunks);
+}
 async function isPlayableMedia(urlStr) {
   try {
     const res = await fetch(urlStr, {
@@ -50,10 +68,13 @@ async function isPlayableMedia(urlStr) {
       redirect: 'follow',
       signal: AbortSignal.timeout(8000),
     });
-    if (!res.ok) return true; // status verdicts are IP-dependent — let the player try
+    if (!res.ok) { try { res.body?.cancel().catch(() => {}); } catch {} return true; } // status verdicts are IP-dependent — let the player try
     const ct = res.headers.get('content-type') || '';
-    if (/text\/html/i.test(ct)) return false; // HTML gate page
-    const buf = Buffer.from(await res.arrayBuffer());
+    if (/text\/html/i.test(ct)) { try { res.body?.cancel().catch(() => {}); } catch {} return false; } // HTML gate page
+    // Task 189: Range-ignoring hosts can serve the WHOLE file inside the 8s
+    // window — arrayBuffer() buffered all of it. Cap the read at 64KB; only
+    // the 4-byte magic matters.
+    const buf = await readBodyCapped(res, 64 * 1024);
     const head = buf.subarray(0, 4).toString('binary');
     if (head.startsWith('PK')) return false;   // ZIP archive
     if (head.startsWith('Rar!')) return false; // RAR archive

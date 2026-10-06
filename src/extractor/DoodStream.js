@@ -110,8 +110,10 @@ export class DoodStream extends Extractor {
             signal: AbortSignal.timeout(8000),
             redirect: 'follow',
           });
+          // Task 189: cancel BEFORE the ok check — only headers are used and
+          // the !ok path (gate/404, the common case) previously leaked its body.
+          try { await probe.body?.cancel().catch(() => {}); } catch {}
           if (!probe.ok) continue; // 206 IS ok (2xx) — one clause is enough
-          await probe.body?.cancel().catch(() => {});
         } catch {
           continue; // direct CDN unreachable — try the next mirror
         }

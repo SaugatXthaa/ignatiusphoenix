@@ -108,6 +108,8 @@ export class UnlimPlay extends Extractor {
               }
             }
           }
+        } else {
+          try { res.body?.cancel().catch(() => {}); } catch {} // Task 189: release the socket
         }
       } catch { /* _sl endpoint optional */ }
 
@@ -198,7 +200,7 @@ export class UnlimPlay extends Extractor {
         signal: AbortSignal.timeout(VERIFY_TIMEOUT),
       });
       const ct = res.headers.get('content-type') || '';
-      if (res.status >= 400) return false;
+      if (res.status >= 400) { try { res.body?.cancel().catch(() => {}); } catch {} return false; } // Task 189
       if (/mpegurl|x-mpegURL/i.test(ct)) { try { await res.body?.cancel(); } catch {} return true; }
       const text = await res.text();
       return text.includes('#EXTM3U');

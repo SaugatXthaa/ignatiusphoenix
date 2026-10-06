@@ -77,6 +77,8 @@ async function resolveAniListId(name, wantMovie) {
     const best = exact || valid[0] || null;
     if (best) result = { id: best.id, score: exact ? 100 : 60 };
   } catch (e) { /* AniList unreachable — title fallback in provider */ }
+  // Task 189: cap — read-side-only expiry left every queried title resident forever.
+  if (_anilistCache.size >= 300) _anilistCache.delete(_anilistCache.keys().next().value);
   _anilistCache.set(key, result);
   return result;
 }

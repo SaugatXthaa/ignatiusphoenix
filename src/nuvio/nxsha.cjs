@@ -393,6 +393,7 @@ function warmWrapperResolutions(jobs) {
           new Promise((_, rej) => setTimeout(() => rej(new Error('warm timeout')), WARM_PER_URL_MS)),
         ]);
         if (direct && typeof direct === 'string' && /^https?:\/\//.test(direct) && (await sniffPlayable(direct))) {
+          if (resolvedCache.size >= 400) resolvedCache.delete(resolvedCache.keys().next().value); // Task 189 cap
           resolvedCache.set(job.url, { card: buildResolvedCard(job, direct), ts: Date.now() });
           log(`warmed ${job.serverName}: ${String(direct).slice(0, 60)}…`);
         }
@@ -674,6 +675,7 @@ async function getStreams(descriptor, type = 'movie', season = null, episode = n
               finalSeen.add(direct);
               settledJobUrls.add(job.url);
               const card = buildResolvedCard(job, direct);
+              if (resolvedCache.size >= 400) resolvedCache.delete(resolvedCache.keys().next().value); // Task 189 cap
               resolvedCache.set(job.url, { card, ts: Date.now() });
               resolvedCards.push(card);
               log(`resolved ${job.serverName}: ${card._height || '?'}p ${card.size || ''}`);

@@ -33,6 +33,9 @@ function getCached(key) {
 }
 
 function storeSeed(key, seed) {
+  // Task 189: cap — eviction previously only happened when the SAME key was
+  // re-read after expiry, so never-requested-again mediaIds accumulated forever.
+  if (cache.size >= 200) cache.delete(cache.keys().next().value);
   cache.set(String(key), { seed, ts: Date.now() });
 }
 

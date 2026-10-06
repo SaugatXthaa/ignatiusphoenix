@@ -47,9 +47,12 @@ function httpGet(url, options) {
       method: options.method || "GET",
       headers: headers,
       body: options.body,
-      redirect: "follow"
+      redirect: "follow",
+      // Task 189: the got-scraping branch above caps at 20s — the fallback
+      // must not be the only transport without a deadline.
+      signal: AbortSignal.timeout(20000)
     }).then(function (res) {
-      if (!res.ok) throw new Error("HTTP " + res.status + " for " + url);
+      if (!res.ok) { try { res.body?.cancel().catch(function(){}); } catch (e2) {} throw new Error("HTTP " + res.status + " for " + url); }
       return res.text();
     });
   });

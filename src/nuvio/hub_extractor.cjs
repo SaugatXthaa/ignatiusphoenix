@@ -396,8 +396,11 @@ function fetchViaCurl(url, headers) {
 }
 
 function fetchViaPlainFetch(url, headers) {
-  return fetch(url, { headers: headers, redirect: "follow" }).then(function (res) {
-    if (!res.ok) throw new Error("HTTP " + res.status + " for " + url);
+  // Task 189: 20s cap — this ran on the per-request hubdrive/hubcloud chain
+  // with NO timeout, so a stalled upstream pinned a resolver slot for undici's
+  // full ~300s headers window instead of failing into the next chain hop.
+  return fetch(url, { headers: headers, redirect: "follow", signal: AbortSignal.timeout(20000) }).then(function (res) {
+    if (!res.ok) { try { res.body?.cancel().catch(function(){}); } catch (e2) {} throw new Error("HTTP " + res.status + " for " + url); }
     return res.text();
   });
 }
@@ -747,7 +750,13 @@ function _postViaFetch(url, body, referer) {
     headers: headers,
     body: body,
     redirect: "manual",
+    // Task 189: same no-timeout hole as fetchViaPlainFetch — the HubDrive
+    // AJAX POST is the ONLY implementation of that resolution step (the
+    // "got-scraping first" comment notwithstanding) and hung for minutes on
+    // stalled upstreams. 20s cap, body cancelled on failure paths.
+    signal: AbortSignal.timeout(20000),
   }).then(function (res) {
+    if (!res.ok) { try { res.body?.cancel().catch(function(){}); } catch (e2) {} }
     return res.text();
   });
 }
