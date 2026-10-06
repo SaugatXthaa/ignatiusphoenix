@@ -48,6 +48,14 @@ const Upload = (p) => _ic(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M17 8l-
 const RotateCcw = (p) => _ic(["M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5"], p);
 // Task 192: account sync section icon
 const AccountIcon = (p) => _ic(["M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z"], p);
+// Task 194: AIO-metadata-parity save/login flow icons
+const KeyIcon = (p) => _ic(["M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"], p);
+const SaveIcon = (p) => _ic(["M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z", "M17 21v-8H7v8", "M7 3v5h8"], p);
+const LogInIcon = (p) => _ic(["M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4", "M10 17l5-5-5-5", "M15 12H3"], p);
+const LogOutIcon = (p) => _ic(["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 17l5-5-5-5", "M21 12H9"], p);
+const XIcon = (p) => _ic(["M18 6 6 18", "M6 6l12 12"], p);
+const EyeIcon = (p) => _ic(["M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z", "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"], p);
+const EyeOffIcon = (p) => _ic(["M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24", "M1 1l22 22"], p);
 
 const ICON = "public/logo.png";
 const LS = {
@@ -69,6 +77,9 @@ const LS = {
   syncId: "phoenix-sync-id",
   // Task 169: which saved format the editor's template pair belongs to.
   editingTemplate: "phoenix-editing-template",
+  // Task 194: local registry of every configuration this browser saved or
+  // loaded (durable copies live in the Neon database under their own UUIDs).
+  savedAccounts: "phoenix-saved-accounts",
 };
 
 // ── Task 124: stable SYNC ID for auto-sync ──
@@ -1143,10 +1154,26 @@ function App() {
   const accountBaseRef = useRef(null);
   const [account, setAccount] = useState({ uuid: "", password: "", authed: false });
   const [accountMsg, setAccountMsg] = useState(null);
-  const [accountBusy, setAccountBusy] = useState(false);
   const [accountTick, setAccountTick] = useState(0);
   const [requiresAddonPassword, setRequiresAddonPassword] = useState(false);
   const [accountAddonPassword, setAccountAddonPassword] = useState("");
+  // ── Task 194: AIO-metadata-parity save/login flow (dialogs) ──
+  // Same hook block as the account state ON PURPOSE (Task 193 lesson): every
+  // hook lives ABOVE any render-phase consumer, and none of the new states is
+  // read by a useMemo factory anyway.
+  const [pwDialogOpen, setPwDialogOpen] = useState(false);   // Create Password
+  const [pw1, setPw1] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [pw1Show, setPw1Show] = useState(false);
+  const [pw2Show, setPw2Show] = useState(false);
+  const [loginOpen, setLoginOpen] = useState(false);         // Load Saved Configuration
+  const [loginUuid, setLoginUuid] = useState("");
+  const [loginPw, setLoginPw] = useState("");
+  const [loginPwShow, setLoginPwShow] = useState(false);
+  const [savingCfg, setSavingCfg] = useState(false);
+  const [loadingCfg, setLoadingCfg] = useState(false);
+  const [statusDetailsOpen, setStatusDetailsOpen] = useState(false);
+  const [copiedField, setCopiedField] = useState(null);
   useEffect(() => {
     fetch("/api/config/addon-info").then((r) => r.json()).then((j) => {
       setRequiresAddonPassword(!!j?.requiresAddonPassword);
@@ -2021,61 +2048,117 @@ function App() {
     }
   }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady]);
 
-  function accountApplyAuth(uuid) {
+  function accountApplyAuth(uuid, password) {
     accountRef.current = { uuid, sid: "u" + String(uuid).replace(/-/g, "") };
-    setAccount((a) => ({ ...a, uuid, authed: true }));
-    try { localStorage.setItem(LS.syncId, accountRef.current.sid); } catch {}
+    setAccount({ uuid, password: password || "", authed: true });
+    // Task 194: the DEVICE sync id is no longer overwritten with the account
+    // sid (the Task 192 behavior) — a browser can hold several saved
+    // configurations, and clobbering the device id made the pre-account
+    // install URL drift. buildConfig() stamps the account sid while a session
+    // is open; on sign-out the device id returns untouched.
+    rememberSavedAccount(uuid);
     setAccountTick((t) => t + 1);
   }
-  async function accountSave() {
-    if (accountBusy) return;
-    if (!account.password || account.password.length < 6) { setAccountMsg({ kind: "err", text: "Password must be at least 6 characters." }); return; }
-    setAccountBusy(true); setAccountMsg(null);
+  // Task 194: local record of every configuration this browser saved or
+  // loaded — the durable copies live in the Neon database under their own
+  // UUIDs; this is the browser-side registry ("save in local AND server").
+  function rememberSavedAccount(uuid) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(LS.savedAccounts) || "[]");
+      const next = Array.isArray(raw) ? raw.filter((e) => e && e.uuid !== uuid) : [];
+      next.push({ uuid, at: Date.now() });
+      while (next.length > 50) next.shift();
+      localStorage.setItem(LS.savedAccounts, JSON.stringify(next));
+    } catch {}
+  }
+  function copyPlain(text, field) {
+    const done = () => { setCopiedField(field); window.setTimeout(() => setCopiedField((f) => (f === field ? null : f)), 1400); };
+    try {
+      if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).then(done, done); return; }
+    } catch {}
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
+      document.body.appendChild(ta); ta.select();
+      document.execCommand("copy"); document.body.removeChild(ta);
+    } catch {}
+    done();
+  }
+  // Task 194: requestSave — same-to-same with the reference SaveContext:
+  // an open session saves straight to ITS uuid (update-in-place); otherwise
+  // the Create Password dialog opens and the server mints a BRAND-NEW uuid
+  // for this configuration (never reused).
+  function requestSave() {
+    if (!canGenerate || savingCfg) return;
+    setAccountMsg(null);
+    if (accountRef.current?.uuid) { void saveToAccount(); }
+    else { setPw1(""); setPw2(""); setPw1Show(false); setPw2Show(false); setPwDialogOpen(true); }
+  }
+  async function saveToAccount() {
+    setSavingCfg(true); setAccountMsg(null);
     try {
       const config = buildConfig();
-      const updating = !!accountRef.current.uuid;
-      const body = updating
-        ? { config, password: account.password, baseVersion: accountBaseRef.current || undefined }
-        : { config, password: account.password, addonPassword: accountAddonPassword || undefined, userUUID: account.uuid.trim() || undefined };
-      const res = await fetch(updating ? `/api/config/update/${encodeURIComponent(accountRef.current.uuid)}` : "/api/config/save", {
-        method: updating ? "PUT" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+      const res = await fetch(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config, password: account.password, baseVersion: accountBaseRef.current || undefined }),
       });
       const j = await res.json().catch(() => ({}));
-      if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setAccountBusy(false); return; }
-      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setAccountBusy(false); return; }
-      accountBaseRef.current = Number(j.configVersion) || null;
-      accountApplyAuth(j.userUUID);
+      if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setSavingCfg(false); return; }
+      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
+      accountBaseRef.current = Number(j.configVersion) || accountBaseRef.current;
       pushServerSyncNow();
-      setAccountMsg({ kind: "ok", text: updating ? "Saved — every device on this account is up to date." : "Account saved — install with the account URL, or sign in with the same UUID + password on any device." });
+      setAccountMsg({ kind: "ok", text: "Configuration saved — every device using this UUID is up to date." });
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
-    setAccountBusy(false);
+    setSavingCfg(false);
   }
-  async function accountLoad() {
-    if (accountBusy) return;
-    const uuid = account.uuid.trim();
-    if (!uuid) { setAccountMsg({ kind: "err", text: "Enter your account UUID first." }); return; }
-    if (!account.password) { setAccountMsg({ kind: "err", text: "Enter your password." }); return; }
-    setAccountBusy(true); setAccountMsg(null);
+  async function createConfiguration() {
+    if (savingCfg || pw1.length < 6 || pw1 !== pw2) return;
+    setSavingCfg(true); setAccountMsg(null);
+    try {
+      const res = await fetch("/api/config/save", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config: buildConfig(), password: pw1, addonPassword: accountAddonPassword || undefined }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
+      accountBaseRef.current = Number(j.configVersion) || null;
+      accountApplyAuth(j.userUUID, pw1);
+      pushServerSyncNow();
+      setPwDialogOpen(false); setPw1(""); setPw2("");
+      setAccountMsg({ kind: "ok", text: "Configuration saved to the database under a fresh UUID. Store the UUID and password somewhere safe — you need both to get back in." });
+    } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
+    setSavingCfg(false);
+  }
+  function openLogin(prefillUuid) {
+    setLoginUuid(prefillUuid || ""); setLoginPw(""); setLoginPwShow(false); setAccountMsg(null);
+    setLoginOpen(true);
+  }
+  async function loadConfiguration() {
+    const uuid = loginUuid.trim();
+    if (loadingCfg || !uuid || !loginPw) return;
+    setLoadingCfg(true); setAccountMsg(null);
     try {
       const res = await fetch(`/api/config/load/${encodeURIComponent(uuid)}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: account.password, addonPassword: accountAddonPassword || undefined }),
+        body: JSON.stringify({ password: loginPw, addonPassword: accountAddonPassword || undefined }),
       });
       const j = await res.json().catch(() => ({}));
-      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Load failed (${res.status}).` }); setAccountBusy(false); return; }
+      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Load failed (${res.status}).` }); setLoadingCfg(false); return; }
       applyServerConfig(j.config || {});
       accountBaseRef.current = Number(j.config?.configVersion) || null;
-      accountApplyAuth(j.userUUID || uuid);
-      setAccountMsg({ kind: "ok", text: "Loaded — this device now syncs with the account. Install the account URL below." });
+      accountApplyAuth(j.userUUID || uuid, loginPw);
+      pushServerSyncNow();
+      setLoginOpen(false); setLoginPw("");
+      setAccountMsg({ kind: "ok", text: "Configuration loaded — this device now syncs with that UUID." });
     } catch (e) { setAccountMsg({ kind: "err", text: "Load failed: " + (e?.message || e) }); }
-    setAccountBusy(false);
+    setLoadingCfg(false);
   }
   function accountSignOut() {
     accountRef.current = { uuid: null, sid: null };
     accountBaseRef.current = null;
-    setAccount((a) => ({ ...a, authed: false, password: "" }));
+    setAccount({ uuid: "", password: "", authed: false });
     setAccountTick((t) => t + 1);
-    setAccountMsg({ kind: "ok", text: "Signed out on this page (installed addons keep working)." });
+    setAccountMsg({ kind: "ok", text: "Signed out on this page (the saved configuration stays in the database; installed addons keep working)." });
   }
 
   // Task 124: precompute the install URL on every config change so the Copy
@@ -2183,6 +2266,13 @@ function App() {
     if (!canGenerate) return;
     saveToLocalStorage();
     pushServerSyncNow();
+    // Task 194: an open session installs the ACCOUNT URL — the same UUID
+    // resolves the same server-side config on every device. The embedded
+    // segment URL stays the pre-account fallback.
+    if (accountRef.current?.uuid) {
+      window.location.href = `stremio://${window.location.host}/stremio/${accountRef.current.uuid}/manifest.json`;
+      return;
+    }
     const config = buildConfig();
     manifestPath(config).then((path) => {
       window.location.href = `stremio://${window.location.host}${path}`;
@@ -2609,6 +2699,11 @@ function App() {
         h("div", { className: "top-actions" },
           IconButton({ label: theme === "dark" ? "Use light mode" : "Use dark mode", onClick: () => setTheme(theme === "dark" ? "light" : "dark"), children: theme === "dark" ? h(Sun, { size: 18 }) : h(Moon, { size: 18 }) }),
           IconButton({ label: sweepRunning ? "Live re-check running…" : "Refresh status (live re-check of every source)", onClick: forceRefreshStatus, spinning: statusRefreshing || sweepRunning, disabled: sweepRunning, children: h(Zap, { size: 17 }) }),
+          // Task 194: same-to-same with the reference header — Log in (→]) opens
+          // the Load Saved Configuration dialog; an open session switches it to Sign out.
+          accountRef.current?.uuid
+            ? IconButton({ label: "Sign out (the saved configuration stays in the database)", onClick: accountSignOut, children: h(LogOutIcon, { size: 17 }) })
+            : IconButton({ label: "Log in with a saved configuration's UUID + password", onClick: () => openLogin(""), children: h(LogInIcon, { size: 17 }) }),
         ),
       ),
       h("div", { className: "content" },
@@ -2630,39 +2725,79 @@ function App() {
           ),
           h("div", { className: "overview-grid", style: { gridTemplateColumns: "1fr" } },
             h("div", { className: "stack" },
+              // ── Task 194: Configuration Status (same-to-same with the reference) ──
+              // The ONLY card shown on a fresh load — the install box is hidden
+              // until a configuration is saved/loaded (the reference flow).
               h("section", { className: "section" },
-                h("div", { className: "summary-title" }, h(Play, { size: 14 }), "Install PhoeniX"),
-                h("p", { className: status === "Configuration ready." ? "status-line" : "status-line is-warning", style: { marginTop: 0 } }, status),
-                h("div", { className: "action-row" },
-                  h("button", { className: "button primary", type: "button", disabled: !canGenerate, onClick: installAddon }, h(Play, { size: 17, fill: "currentColor" }), "Install PhoeniX"),
-                  h("div", { style: { display: "flex", gap: "8px" } },
-                    h("button", { className: "button", type: "button", disabled: !canGenerate, onClick: copyAddonUrl, style: { flex: 1 } }, h(Clipboard, { size: 16 }), copyState),
-                    h("button", { className: "button ghost", type: "button", onClick: clearAll, title: "Clear all selections" }, "Clear"),
-                  ),
-                ),
-              ),
-              h("section", { className: "section" },
-                h("div", { className: "summary-title" }, h(AccountIcon, { size: 14 }), "Account sync — UUID + password"),
+                h("div", { className: "summary-title" }, h(KeyIcon, { size: 14 }), "Configuration Status"),
                 h("p", { style: { margin: "0 0 10px", color: "var(--muted)", fontSize: "0.88rem" } },
-                  account.authed
-                    ? "Signed in — every change auto-syncs to this account. Install the account URL on every device: the same UUID + password always resolves the same setup."
-                    : "Save your configuration to a UUID account (password-protected, stored in Neon) and install the account URL on every device. Signed-in edits sync everywhere, exactly like the reference AIO pages."),
-                h("div", { style: { display: "grid", gap: "8px" } },
-                  h("div", { style: { display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" } },
-                    h("input", { type: "text", placeholder: account.authed ? "UUID — signed in" : "UUID (empty = create new account)", value: account.uuid, onChange: (e) => setAccount((a) => ({ ...a, uuid: e.target.value })), disabled: account.authed, spellCheck: false, "aria-label": "Account UUID" }),
-                    h("input", { type: "password", placeholder: account.authed ? "Password — saved this session" : "Password (min 6 chars)", value: account.password, onChange: (e) => setAccount((a) => ({ ...a, password: e.target.value })), "aria-label": "Account password" }),
+                  "Check your configuration status and save it to the database"),
+                h("div", { style: { display: "grid", gap: "6px", fontSize: "0.88rem" } },
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
+                    h("span", { style: { color: canGenerate ? "var(--success)" : "#d97706", display: "flex" } }, canGenerate ? h(Check, { size: 16 }) : h(Zap, { size: 16 })),
+                    h("span", { style: { color: "var(--text)", fontWeight: 600 } }, canGenerate ? "All required settings are configured" : "Pick at least one source and one quality"),
                   ),
-                  requiresAddonPassword && !account.authed ? h("input", { type: "password", placeholder: "Addon password (required by this instance)", value: accountAddonPassword, onChange: (e) => setAccountAddonPassword(e.target.value), "aria-label": "Addon password" }) : null,
-                  h("div", { className: "action-row", style: { flexWrap: "wrap" } },
-                    h("button", { className: "button primary", type: "button", disabled: accountBusy || !canGenerate, onClick: accountSave }, account.authed ? "Save to account" : account.uuid.trim() ? "Save to this UUID" : "Create account"),
-                    h("button", { className: "button", type: "button", disabled: accountBusy || account.authed || !account.uuid.trim(), onClick: accountLoad }, "Load from account"),
-                    account.authed ? h("button", { className: "button ghost", type: "button", onClick: accountSignOut }, "Sign out") : null,
-                  ),
+                  h("div", { style: { color: "var(--muted)", paddingLeft: "24px" } },
+                    `Ready: ${selectedProviderCount} sources · ${selectedQualityCount} qualities`),
+                  h("button", { className: "button ghost", type: "button", style: { justifySelf: "start", padding: "2px 6px", fontSize: "0.8rem", color: "var(--muted)" }, onClick: () => setStatusDetailsOpen((v) => !v), "aria-expanded": statusDetailsOpen },
+                    "Details ", h(ChevronDown, { size: 12, style: { transform: statusDetailsOpen ? "rotate(180deg)" : "none", transition: "transform 0.15s" } })),
+                  statusDetailsOpen ? h("div", { style: { color: "var(--muted)", fontSize: "0.84rem", paddingLeft: "24px", display: "grid", gap: "4px" } },
+                    h("span", null, `Formatter: ${(committedFormatter && committedFormatter.name) || formatterName || "Default"}`),
+                    h("span", null, `Grouping: ${groupBy === "none" ? "Off" : groupBy} · Timeout: ${maxTimeout}s · Subtitles: ${subtitlesDisabled ? "Hidden" : "Shown"}`),
+                    h("span", null, `Non-seekable files: ${disableDirect ? "Filtered" : "Allowed"} · File size: ${fileSizeLabel}`),
+                  ) : null,
+                ),
+                h("div", { style: { borderTop: "1px solid var(--line)", marginTop: "12px", paddingTop: "12px", display: "grid", gap: "10px" } },
+                  h("p", { style: { margin: 0, textAlign: "center", color: "var(--muted)", fontSize: "0.86rem" } },
+                    accountRef.current?.uuid
+                      ? "Updates your saved configuration in the database."
+                      : "You'll create a password, then get a UUID and install URL."),
+                  h("button", { className: "button primary", type: "button", style: { width: "100%", justifyContent: "center", padding: "12px 16px", fontSize: "0.98rem" }, disabled: !canGenerate || savingCfg, onClick: requestSave },
+                    savingCfg
+                      ? "Saving…"
+                      : h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px" } }, h(SaveIcon, { size: 17 }), "Save Configuration")),
                   accountMsg ? h("p", { style: { margin: 0, fontSize: "0.86rem", color: accountMsg.kind === "err" ? "var(--danger)" : "var(--success)" } }, accountMsg.text) : null,
-                  account.authed && accountRef.current?.uuid ? h("p", { style: { margin: 0, fontSize: "0.82rem", color: "var(--muted)", wordBreak: "break-all" } },
-                    "Account install URL: ", h("strong", { style: { color: "var(--text)" } }, `${window.location.origin}/stremio/${accountRef.current.uuid}/manifest.json`)) : null,
                 ),
               ),
+              // ── Task 194: Your Configuration (appears after save or load) ──
+              // The native install box moved in here VERBATIM (user: keep our
+              // Install PhoeniX + Copy Addon URL + Clear, same to same).
+              accountRef.current?.uuid ? h("section", { className: "section" },
+                h("div", { className: "summary-title" }, h(AccountIcon, { size: 14 }), "Your Configuration"),
+                h("p", { style: { margin: "0 0 10px", color: "var(--muted)", fontSize: "0.88rem" } },
+                  "Save these credentials to access your configuration later"),
+                h("div", { style: { display: "grid", gap: "10px" } },
+                  h("div", null,
+                    h("div", { style: { fontSize: "0.82rem", fontWeight: 600, marginBottom: "4px" } }, "Your UUID"),
+                    h("div", { style: { display: "flex", gap: "8px" } },
+                      h("input", { readOnly: true, value: accountRef.current.uuid, onFocus: (e) => e.target.select(), spellCheck: false, "aria-label": "Your UUID", style: { ...inputModalStyle, flex: 1, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.85rem" } }),
+                      h("button", { className: "button", type: "button", onClick: () => copyPlain(accountRef.current.uuid, "uuid"), "aria-label": "Copy UUID", style: { flex: "0 0 auto" } },
+                        copiedField === "uuid" ? h(Check, { size: 15 }) : h(Clipboard, { size: 15 })),
+                    ),
+                  ),
+                  h("div", null,
+                    h("div", { style: { fontSize: "0.82rem", fontWeight: 600, marginBottom: "4px" } }, "Install URL"),
+                    h("div", { style: { display: "flex", gap: "8px" } },
+                      h("input", { readOnly: true, value: installUrl, onFocus: (e) => e.target.select(), spellCheck: false, "aria-label": "Install URL", style: { ...inputModalStyle, flex: 1, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.85rem" } }),
+                      h("button", { className: "button", type: "button", onClick: () => copyPlain(installUrl, "url"), "aria-label": "Copy install URL", style: { flex: "0 0 auto" } },
+                        copiedField === "url" ? h(Check, { size: 15 }) : h(Clipboard, { size: 15 })),
+                    ),
+                  ),
+                  h("div", { style: { border: "1px solid rgba(96,145,250,0.45)", background: "rgba(96,145,250,0.08)", borderRadius: "10px", padding: "10px 12px", fontSize: "0.85rem", color: "var(--muted)" } },
+                    h("strong", { style: { color: "var(--text)" } }, "Important: "), "Save your UUID and password. You'll need both to access your configuration later."),
+                  h("div", { className: "action-row", style: { flexWrap: "wrap" } },
+                    h("button", { className: "button", type: "button", disabled: loadingCfg, onClick: () => openLogin(accountRef.current.uuid) }, "Load Configuration"),
+                  ),
+                  h("p", { className: status === "Configuration ready." ? "status-line" : "status-line is-warning", style: { marginTop: 0 } }, status),
+                  h("div", { className: "action-row" },
+                    h("button", { className: "button primary", type: "button", disabled: !canGenerate, onClick: installAddon }, h(Play, { size: 17, fill: "currentColor" }), "Install PhoeniX"),
+                    h("div", { style: { display: "flex", gap: "8px" } },
+                      h("button", { className: "button", type: "button", disabled: !canGenerate, onClick: copyAddonUrl, style: { flex: 1 } }, h(Clipboard, { size: 16 }), copyState),
+                      h("button", { className: "button ghost", type: "button", onClick: clearAll, title: "Clear all selections" }, "Clear"),
+                    ),
+                  ),
+                ),
+              ) : null,
               h("section", { className: "section" },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(SlidersHorizontal, { size: 14 }), "Quick stats")),
                 h("div", { style: { display: "grid", gap: "8px", fontSize: "0.88rem", color: "var(--muted)" } },
@@ -3285,6 +3420,83 @@ function App() {
             h("div", { className: "install-modal-actions" },
               h("button", { className: "button", type: "button", onClick: () => setVersionDeleteConfirm(null) }, "Cancel"),
               h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeleteVersion }, "Delete"),
+            ),
+          ),
+        ) : null,
+
+        // ── Task 194: Create Password dialog (same-to-same with the reference) ──
+        // Opens from Save Configuration when no session is open; the server
+        // mints a BRAND-NEW uuid for this configuration on submit.
+        pwDialogOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget && !savingCfg) setPwDialogOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "pw-modal-title", style: { maxWidth: "460px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "pw-modal-title", className: "install-modal-title" }, "Create Password"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => { if (!savingCfg) setPwDialogOpen(false); }, "aria-label": "Close" }, h(XIcon, { size: 16 })),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "14px", textAlign: "center" } },
+                "Create a password to protect your configuration. You'll need this password to access your configuration later."),
+              h("div", { style: { display: "grid", gap: "4px" } },
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw1-input" }, "Password"),
+                h("div", { style: { position: "relative" } },
+                  h("input", { id: "pw1-input", autoFocus: true, type: pw1Show ? "text" : "password", value: pw1, onChange: (e) => setPw1(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "Enter your password", "aria-label": "Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("button", { type: "button", "aria-label": pw1Show ? "Hide password" : "Show password", onClick: () => setPw1Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, pw1Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
+                ),
+                h("p", { style: { margin: "0 0 10px", color: "var(--muted)", fontSize: "0.78rem" } }, "Password must be at least 6 characters long."),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw2-input" }, "Confirm Password"),
+                h("div", { style: { position: "relative" } },
+                  h("input", { id: "pw2-input", type: pw2Show ? "text" : "password", value: pw2, onChange: (e) => setPw2(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "Confirm your password", "aria-label": "Confirm Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("button", { type: "button", "aria-label": pw2Show ? "Hide password" : "Show password", onClick: () => setPw2Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, pw2Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
+                ),
+                h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Must match the password above and be at least 6 characters."),
+                requiresAddonPassword ? h("div", { style: { display: "grid", gap: "4px", marginTop: "10px" } },
+                  h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw-addon-input" }, "Addon Password"),
+                  h("input", { id: "pw-addon-input", type: "password", value: accountAddonPassword, onChange: (e) => setAccountAddonPassword(e.target.value), placeholder: "Enter the addon password", "aria-label": "Addon Password", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } }, style: inputModalStyle }),
+                  h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Required by the addon administrator."),
+                ) : null,
+              ),
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button", type: "button", disabled: savingCfg, onClick: () => setPwDialogOpen(false) }, "Cancel"),
+              h("button", { className: "button primary", type: "button", disabled: savingCfg || pw1.length < 6 || pw1 !== pw2, onClick: createConfiguration }, savingCfg ? "Saving…" : "Save Configuration"),
+            ),
+          ),
+        ) : null,
+
+        // ── Task 194: Load Saved Configuration dialog (same-to-same with the
+        // reference header's Log in dialog) — manual login with a previously
+        // generated UUID + password. Opened by the topbar button (empty) and
+        // by the in-panel Load Configuration button (UUID prefilled).
+        loginOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget && !loadingCfg) setLoginOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "login-modal-title", style: { maxWidth: "460px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "login-modal-title", className: "install-modal-title" }, "Load Saved Configuration"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => { if (!loadingCfg) setLoginOpen(false); }, "aria-label": "Close" }, h(XIcon, { size: 16 })),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "14px", textAlign: "center" } },
+                requiresAddonPassword
+                  ? "Enter your UUID and password and addon password to load your saved configuration."
+                  : "Enter your UUID and password to load your saved configuration."),
+              h("div", { style: { display: "grid", gap: "4px" } },
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "login-uuid-input" }, "UUID"),
+                h("input", { id: "login-uuid-input", autoFocus: true, type: "text", value: loginUuid, onChange: (e) => setLoginUuid(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your UUID", "aria-label": "UUID", spellCheck: false, style: inputModalStyle }),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "login-pw-input" }, "Password"),
+                h("div", { style: { position: "relative" } },
+                  h("input", { id: "login-pw-input", type: loginPwShow ? "text" : "password", value: loginPw, onChange: (e) => setLoginPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your password", "aria-label": "Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("button", { type: "button", "aria-label": loginPwShow ? "Hide password" : "Show password", onClick: () => setLoginPwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, loginPwShow ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
+                ),
+                requiresAddonPassword ? h("div", { style: { display: "grid", gap: "4px", marginTop: "10px" } },
+                  h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "login-addon-input" }, "Addon Password"),
+                  h("input", { id: "login-addon-input", type: "password", value: accountAddonPassword, onChange: (e) => setAccountAddonPassword(e.target.value), placeholder: "Enter the addon password", "aria-label": "Addon Password", style: inputModalStyle }),
+                  h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Required by the addon administrator."),
+                ) : null,
+                accountMsg && accountMsg.kind === "err" ? h("p", { style: { margin: "8px 0 0", color: "var(--danger)", fontSize: "0.8rem" } }, accountMsg.text) : null,
+              ),
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button", type: "button", disabled: loadingCfg, onClick: () => setLoginOpen(false) }, "Cancel"),
+              h("button", { className: "button primary", type: "button", disabled: loadingCfg || !loginUuid.trim() || !loginPw, onClick: loadConfiguration }, loadingCfg ? "Loading…" : "Load"),
             ),
           ),
         ) : null,
