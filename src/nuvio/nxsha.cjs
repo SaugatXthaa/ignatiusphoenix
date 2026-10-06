@@ -90,7 +90,14 @@ const DEFAULT_CARD_HEADERS = { 'User-Agent': UA, 'Referer': CARD_REFERER };
 // Player AES key (extracted verbatim from the embed bundle chunk
 // 0fo9av_cihir0.js: String.fromCharCode(83,56,120,…)). Rotating it only
 // requires re-extracting this constant — everything else is protocol.
-const AES_KEY = process.env.NXSHA_AES_KEY || String.fromCharCode(83, 56, 120, 33, 74, 107, 52, 90, 80, 49, 117, 71, 56, 36, 109, 121);
+// Task 190 — KEY DRIFT: the site moved to a Next.js frontend (Turbopack
+// chunk 0827k8e_iyacl → module 41159) and rotated the player AES key from
+// the Task 112 16-char ASCII string to the 64-hex constant below; protocol
+// otherwise UNCHANGED (same endpoints, same {…,_req_ts,_req_salt} stamping,
+// same URL-safe b64 shaping — verified live: 34 servers for Inception).
+const AES_KEY = process.env.NXSHA_AES_KEY || 'f4488ab4da401203d23baa129fc546153898162524635d6776826d0c867ccaa3';
+// pre-drift key (Task 112) — decode-only fallback in case the site A/Bs keys
+const AES_KEY_LEGACY = 'S8x!Jk4ZP1uG8$my';
 const TIMEOUT_MS = Number(process.env.NXSHA_TIMEOUT_MS || 9000);
 const SERVER_PARALLELISM = 17; // 34 servers → 2 waves; wrapper-class servers sit LAST in API order and were deadline-starved at 11
 const ALIVE_TTL_MS = 10 * 60 * 1000;
@@ -132,7 +139,9 @@ function decodeData(hash) {
   try {
     let x = String(hash).replace(/-/g, '+').replace(/_/g, '/');
     while (x.length % 4 !== 0) x += '=';
-    const pt = CryptoJS.AES.decrypt(x, AES_KEY).toString(CryptoJS.enc.Utf8);
+    // Task 190: current key first, pre-drift key as decode-only fallback
+    let pt = CryptoJS.AES.decrypt(x, AES_KEY).toString(CryptoJS.enc.Utf8);
+    if (!pt && AES_KEY_LEGACY) pt = CryptoJS.AES.decrypt(x, AES_KEY_LEGACY).toString(CryptoJS.enc.Utf8);
     if (!pt) return null;
     const out = JSON.parse(pt);
     delete out._req_ts; delete out._req_salt;

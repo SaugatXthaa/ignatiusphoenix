@@ -266,6 +266,33 @@ async function refreshSession() {
   return _session;
 }
 
+// Task 190 — SNATCH TOKEN (protocol drift): the site now ENFORCES the two-step
+// flow its own main.min.js implements: api/init (guests send token:null) issues
+// a per-session `token` (response field `token`, cached by the page as
+// snatchToken) and api/loadSVs / api/loadEPs reject `token:null` with
+// "Session expired, Reload your browser!" (api/search stays open — which is why
+// title matching kept working while every server list zeroed). Bind the token
+// to the current session object so a session refresh re-inits, and re-init on
+// an expired-token loadSVs reply.
+let _snatchToken = null;
+let _snatchSessionAt = 0; // _session.fetchedAt the token was issued under
+let _snatchInflight = null;
+async function getSnatchToken({ force = false } = {}) {
+  const session = await getSession();
+  if (!force && _snatchToken && _snatchSessionAt === session.fetchedAt) return _snatchToken;
+  if (_snatchInflight) return _snatchInflight;
+  _snatchInflight = (async () => {
+    const out = await apiCall('api/init', { token: null });
+    if (!out || out.__error || !out.success || !out.token) {
+      throw new Error('api/init failed: ' + ((out && (out.message || out.__error)) || 'no token in reply'));
+    }
+    _snatchToken = out.token;
+    _snatchSessionAt = (await getSession()).fetchedAt;
+    return _snatchToken;
+  })().finally(() => { _snatchInflight = null; });
+  return _snatchInflight;
+}
+
 async function getSession() {
   if (_session && Date.now() - _session.fetchedAt < SESSION_TTL_MS) return _session;
   if (_sessionInflight) return _sessionInflight;
@@ -656,7 +683,17 @@ async function getStreams(descriptor, _type, season, episode) {
   if (remaining() < 4000) return [];
 
   // 2. servers for this episode — categories sub / dub / soft-sub
-  const svs = await apiCall('api/loadSVs', { id: anime.id, ep, token: null });
+  // Task 190: the payload now carries the api/init-issued snatchToken
+  // (token:null answers "Session expired" since the site's protocol drift).
+  let snatchToken = null;
+  try { snatchToken = await getSnatchToken(); } catch (e) { warn('init fail', e.message); }
+  let svs = await apiCall('api/loadSVs', { id: anime.id, ep, token: snatchToken });
+  if (svs && !svs.__error && snatchToken && (!svs.success || svs.error)) {
+    // token expired mid-session (server binds it tighter than the page
+    // session) — one forced re-init + retry before giving up
+    warn('snatch token rejected — re-initializing');
+    try { snatchToken = await getSnatchToken({ force: true }); svs = await apiCall('api/loadSVs', { id: anime.id, ep, token: snatchToken }); } catch (e) { warn('init retry fail', e.message); }
+  }
   if (!svs || svs.error || svs.__error || !svs.success || !svs.server) { log('loadSVs empty'); return []; }
   const cats = [
     { cat: 'sub', label: 'SUB' },

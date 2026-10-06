@@ -317,6 +317,11 @@ async function fetchViaRelay(pathOrUrl) {
     [RELAY_BASE + enc, false],
     [RELAY_JSON_BASE + enc, true],
     ['https://api.codetabs.com/v1/proxy?quest=' + enc, false],
+    // Task 190: cors.lol — the one relay that stayed fast-alive during the
+    // 2026-10 allorigins/codetabs tarpit window (429-quota'd; the shared
+    // rate-limit cooldown below absorbs its bad minutes, same discipline
+    // the nxsha mirror ladder uses).
+    ['https://api.cors.lol/?url=' + enc, false],
   ];
   for (let attempt = 0; attempt < targets.length; attempt++) {
     if (Date.now() < _relayCooldownUntil) return '';
