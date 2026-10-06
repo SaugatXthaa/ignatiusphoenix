@@ -107,13 +107,17 @@ try {
 } catch {}
 
 // Task 196: canonical comparison form for "did the live settings change
-// since the last save/load". Strips the transport-only keys (sync_id plus
-// the server-owned lastModified/configVersion) so a loaded server config
-// and a freshly built client config compare equal when the settings match.
+// since the last save/load". Strips the transport- and server-owned keys —
+// sync_id (client transport), lastModified/configVersion (stale-save
+// guard), and configHash (the md5 integrity tag userStore embeds INSIDE
+// the stored config on every write) — so a loaded server config and a
+// freshly built client config compare equal when the settings match.
+// Missing any of these strips would light "Unsaved changes" right after a
+// clean login/save.
 function stableConfigJson(cfg) {
   try {
     const keys = Object.keys(cfg || {})
-      .filter((k) => k !== "sync_id" && k !== "lastModified" && k !== "configVersion")
+      .filter((k) => k !== "sync_id" && k !== "lastModified" && k !== "configVersion" && k !== "configHash")
       .sort();
     return JSON.stringify(keys.map((k) => [k, cfg[k]]));
   } catch { return ""; }
