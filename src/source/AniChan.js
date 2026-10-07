@@ -1,6 +1,21 @@
 // src/source/AniChan.js
 // anichan.net — anime with sub/dub HLS streams (up to 1080p)
 //
+// ══ 2026-10-07 RE (Task 208) — SECOND constant rotation, A/B-proven live ══
+// Prod /debug/source showed the Task 162 signature again: search/session/
+// episodes all fine, servers endpoint answers PLAINTEXT {"servers":[]} on a
+// fresh session for all 4 category×tier combos. Fresh bundle diff (chunk
+// 7621-ffc5dd84f4be2b07) found the rotation: X-Wk k="6be19f72"→"98f5a548",
+// XOR consts I/O rotated; P⊕I → HMAC-SHA256(·, n) → AES-GCM structure and
+// ALL call-site params/headers/session shape UNCHANGED. Measured A/B (same
+// fresh-session rounds, scripts/task208_anichan_verify.mjs): new header →
+// 20 servers (sub 4+6, dub 5+5, Frieren ep1); old header → 0 everywhere.
+// The servers route soft-gates a wrong X-Wk with 200 {"servers":[]} (no
+// error) — that's the whole failure class. Episodes route (l() helper) sends
+// NO X-Wk at all → unaffected. Turnstile: session POST still accepts token
+// "" (mint works); the site now fetches /site-config for turnstileSiteKey —
+// if a real token ever becomes mandatory, the mint gate log will say so.
+//
 // ══ 2026-10-03 RE (Task 162) — site API migration, full reverse-engineering ══
 // The old integration returned servers=0 because anichan.to changed EVERYTHING:
 //
@@ -41,10 +56,10 @@ import { webcrypto } from 'node:crypto';
 const BASE = 'https://anichan.to';
 const ANILIST_GQL = 'https://graphql.anilist.co';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const XWK = '6be19f72';
-// Site-bundle crypto constants (chunk 7621): AES key = HMAC-SHA256(P⊕I, n)
-const AC_P = Buffer.from('wuEoOR48/o2oD14z71nB9MG2eC3T5q+uayZj5fb3Xsk=', 'base64');
-const AC_I = Buffer.from('0Avpb+a3t0ihtp6DLmBkfB3wStHog0zOAhKALhnfeC4=', 'base64');
+const XWK = '98f5a548';
+// Site-bundle crypto constants (chunk 7621, Task 208 rotation): AES key = HMAC-SHA256(P⊕I, n)
+const AC_P = Buffer.from('Jo7PsjJEpYPCHFD6nEPJF5zy9kirCL2IviwQSp/o0fQ=', 'base64');
+const AC_I = Buffer.from('C6Jyk1Kty4SIxjlRCDBJlZvy0369VjInPclg85sc5lA=', 'base64');
 const AC_XOR = Buffer.alloc(AC_P.length);
 for (let i = 0; i < AC_P.length; i++) AC_XOR[i] = AC_P[i] ^ AC_I[i];
 

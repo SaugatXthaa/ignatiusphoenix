@@ -47,12 +47,51 @@
 'use strict';
 
 const PROVIDER_NAME = 'MoviesDrive';
-// Task 24: site rotates subdomains (new2 → new3 → new4 → new5). Live-verified
-// 2026-09-30 (Task 147): new4 now 302s to new5 AND DROPS the wp-json query
-// string on the way (search always empty → "No confident match" zero); new5's
-// own search index works (Inception verified). Fallback kept one step behind.
-const MAIN_URL = 'https://new5.moviesdrive.christmas';
-const MAIN_URL_FALLBACK = 'https://new4.moviesdrive.christmas';
+// Task 24: site rotates subdomains AND base TLDs (new2→new3→new4→new5 on
+// .christmas; Task 208b 2026-10-07: the WHOLE .christmas family now 302s to
+// new1.moviesdrive.beer root DROPPING the path+query — so every wp-json
+// search on .christmas domains lands on the .beer root HTML → "JSON parse
+// error: <!DOCTYPE" → honest zero). new1.moviesdrive.beer is the live home:
+// wp-json search contract UNCHANGED (Inception verified 3 JSON hits), post
+// pages → mdrive.lol/archive/<id>/ quality pages → hubcloud.ist/drive/<tok>
+// (the existing mdrive + hubcloud TLD-agnostic machinery downstream).
+// getMainUrl() adopts the family redirect target so the NEXT rotation
+// self-heals (Task 148 resolveMirrorOrigin pattern, 10min cache).
+const MAIN_URL = 'https://new1.moviesdrive.beer';
+const MAIN_URL_FALLBACK = 'https://new5.moviesdrive.christmas';
+const FAMILY_ORIGIN_RE = /^https?:\/\/[a-z0-9.-]*moviesdrive\.[a-z]+/i;
+let __mainBase = null;
+let __mainBaseAt = 0;
+async function getMainUrl() {
+  if (__mainBase && Date.now() - __mainBaseAt < 10 * 60 * 1000) return __mainBase;
+  for (const cand of [MAIN_URL, MAIN_URL_FALLBACK]) {
+    try {
+      const gotScraping = await getGotScraping();
+      if (!gotScraping) break;
+      const res = await gotScraping.get(`${cand}/`, {
+        headers: { 'User-Agent': UA, Accept: 'text/html' },
+        timeout: { request: 10000 },
+        throwHttpErrors: false,
+        followRedirect: false,
+        http2: false,
+      });
+      const loc = String(res.headers['location'] || '');
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        __mainBase = cand; __mainBaseAt = Date.now(); return __mainBase;
+      }
+      // Family redirect (301/302/307/308): adopt the target origin — the
+      // redirector drops path+query (Task 147 class) so search must rebuild
+      // on the new home instead of following.
+      const m = loc.match(FAMILY_ORIGIN_RE);
+      if (res.statusCode >= 300 && res.statusCode < 400 && m) {
+        __mainBase = m[0].toLowerCase(); __mainBaseAt = Date.now();
+        console.log(`[MoviesDrive] family redirect ${cand} → ${__mainBase} (adopted as base)`);
+        return __mainBase;
+      }
+    } catch { /* try next candidate */ }
+  }
+  return MAIN_URL; // last-known primary; upstream-down class handled upstream
+}
 const HUBCLOUD_BASE = 'https://hubcloud.cx';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
@@ -301,9 +340,10 @@ function decodeWpEntities(s) {
 
 async function searchMoviesdrive(query, perPage) {
   perPage = perPage || 10;
-  const url = `${MAIN_URL}/wp-json/wp/v2/search?search=${encodeURIComponent(query)}&per_page=${perPage}`;
+  const base = await getMainUrl();
+  const url = `${base}/wp-json/wp/v2/search?search=${encodeURIComponent(query)}&per_page=${perPage}`;
   try {
-    const data = await fetchJson(url, { referer: MAIN_URL + '/' });
+    const data = await fetchJson(url, { referer: base + '/' });
     if (!Array.isArray(data)) return [];
     return data.map(h => ({
       id: h.id,
