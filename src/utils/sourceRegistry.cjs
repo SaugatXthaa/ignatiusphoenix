@@ -38,7 +38,7 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   'cineby', 'hindmoviez', 'movies4u', 'playimdb',
   'videasy', 'anikototv', 'animesalt', 'animesdigital',
   'anichan', 'zinkmovies', 'oneembed',
-  'zxcstream', 'uhdmovies', 'moviesdrive', 'framextv', 'cinejoyaio',
+  'uhdmovies', 'moviesdrive', 'framextv', 'cinejoyaio',
   'nikastream', 'animesuge', 'streamxtv', 'atlantic', 'cinebyrocks', 'stellar',
   // ('raflix' family REMOVED Task 148 — Vercel DEPLOYMENT_DISABLED)
   'desiflix',

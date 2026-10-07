@@ -28,7 +28,7 @@ const env = (name, fallback) => process.env[name] || fallback;
 // limiting. Full key census (7 distinct): secrets_inventory.json.
 const TMDB_PRIMARY = env('TMDB_API_KEY', '439c478a771f35c05022f9feabcca01c'); // utils/tmdb.js canonical
 const TMDB_SECONDARY = env('TMDB_API_KEY_2', '8476a7ab80ad76f0936744df0430e67c'); // stellar/hindmovie + 10 more
-const TMDB_TERTIARY = env('TMDB_API_KEY_3', '1c29a5198ee1854bd5eb45dbe8d17d92'); // zxcstream/hdhub4u/vidlink family
+const TMDB_TERTIARY = env('TMDB_API_KEY_3', '1c29a5198ee1854bd5eb45dbe8d17d92'); // hdhub4u/vidlink family
 // Registered only — consumed inside obfuscated/readable Gen-3 modules not yet
 // wired here (rotation requires editing those modules directly today):
 //   d80ba92b… (animeworld.cjs), 68e09469… (animesdigital.cjs, playimdb.cjs),
@@ -49,9 +49,6 @@ const STELLAR_GDN_KEY = env('STELLAR_GDN_KEY', 'iwTL6oi-9LLc3M4a1jcQV6jciugKj1_z
 
 // nhdapi.com — X-API-Key header (consumer: src/source/NowHDTime.js)
 const NOWHDTIME_API_KEY = env('NOWHDTIME_API_KEY', '7d5239afc1d0a4fa374587d1d3feb1b0');
-
-// player.zxcstream.xyz — sha512 token-flow salt (consumer: src/nuvio/zxcstream.cjs)
-const ZXC_SALT = env('ZXC_SALT', '24356351231432574635345245245252324');
 
 // streams.iqsmartgames.com — API token (consumer: src/nuvio/hindmovie.cjs)
 const HINDMOVIE_TOKEN = env('HINDMOVIE_TOKEN', 'e11a7debaaa4f5d25b671706ffe4d2acb56efbd4');
@@ -94,7 +91,7 @@ module.exports = {
   // Class A
   TMDB_PRIMARY, TMDB_SECONDARY, TMDB_TERTIARY,
   // Class B (wired)
-  VIDZEE_AES_SEED, STELLAR_GDN_KEY, NOWHDTIME_API_KEY, ZXC_SALT,
+  VIDZEE_AES_SEED, STELLAR_GDN_KEY, NOWHDTIME_API_KEY,
   HINDMOVIE_TOKEN, OTAKU_XOR_KEY, reanimeSegmentKey,
   // Task 110 (Nuvio-repo providers, readable ports)
   CASTLE_APK_SIGN_KEY,

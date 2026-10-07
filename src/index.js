@@ -777,10 +777,7 @@ app.get('/proxy', async (req, res) => {
     // MP4 streams (megg provider) — we need to check content-type to distinguish.
     // AniPriv8 uses /api/secure/pipeline/{token} for BOTH m3u8 playlists AND
     // MPEG-TS segments — detect by content (small = playlist, large = segment).
-    // ZXCStream Berkas uses *.berkasNN.workers.dev/?data=... for BOTH master
-    // m3u8 playlists AND variant playlists — detect by hostname pattern.
     const pathLower = targetUrl.pathname.toLowerCase();
-    const hostLower = targetUrl.hostname.toLowerCase();
     const urlIsM3u8 = pathLower.endsWith('.m3u8') ||
                       pathLower.includes('.m3u8') ||
                       pathLower.includes('/m3u8/') ||
@@ -788,10 +785,8 @@ app.get('/proxy', async (req, res) => {
                       pathLower.includes('/playlist');  // goated cdn.reallyfast.xyz/playlist/, DesiFlix vixsrc.to/playlist/
     const urlIsStream = pathLower.includes('/stream/');  // AniKage: could be HLS or MP4
     const urlIsAniPriv8 = pathLower.includes('/api/secure/pipeline/');
-    // Berkas: *.berkas*.workers.dev — master m3u8 and variant playlists
-    const urlIsBerkas = hostLower.includes('berkas') && hostLower.endsWith('.workers.dev');
 
-    if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8 || urlIsBerkas) {
+    if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8) {
       // Buffer content to check if it's HLS and rewrite URLs.
       // For /stream/ paths, use a HEAD request first to check content-type —
       // if it's video/mp4, stream directly (avoid buffering large MP4 files).
@@ -852,7 +847,7 @@ app.get('/proxy', async (req, res) => {
         } catch { /* HEAD failed — try buffering (might be HLS) */ }
       }
 
-      if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8 || urlIsBerkas) {
+      if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8) {
         // Buffer content to check if it's HLS and rewrite URLs.
         // Use HTTP/1.1 (http2: false) to avoid "GOAWAY" errors from some
         // servers (e.g. vidlove) that close HTTP/2 connections aggressively.

@@ -6,7 +6,7 @@
 ## A. Product guarantees (never regress any of these)
 
 1. **No torrent, ever.** P2P/WebTorrent embeds are excluded at extraction (e.g. AniMoTVSlash "Animo" p2pplay).
-2. **Every card must be directly playable**: direct HLS/mp4, or wrapped in `/proxy` / `/range-proxy`. Zero html-url cards. Sole exception: ZXCStream player-page flow.
+2. **Every card must be directly playable**: direct HLS/mp4, or wrapped in `/proxy` / `/range-proxy`. Zero html-url cards.
 3. **4K priority**: sources supporting up-to-4K sort/rank first (height/bytes ordering + wave-0 4K group). Never downgrade ordering.
 4. **Subtitles on every card** (Atlantic pipeline, normalized WebVTT). 100% coverage on warm merged responses is the acceptance bar.
 5. **Anime parity**: all anime sources (21 registered incl. ours-only `animotvslash`) must deliver where their upstream is alive; sub+dub both shipped when the site offers them.
@@ -31,7 +31,7 @@
 
 19. Datacenter-IP gates (magiclinks/kmmovies, persianstremio, desiflix workers.dev empty, stellarrip 18-server gate, lh3 403-image, nexabloom 403): addon-side code stays correct + fails fast/honest; device IPs stream. Route such finals DIRECT (NO_REFERER_HOSTS) or 'unknown' them in the gate — never /proxy them from Render.
 20. Transport ladders for tarpit hosts: plain fetch before got-scraping where measured (framextv, zoko); workers.dev before tarpitting desitvhub manifest.
-21. Site re-uploads/renames happen (animotvslash `-episode-N-2` duplicate slugs; hubcloud TLD moves; zxcstream backend migration): re-RE the live site before touching the parser, and keep the old path as a fallback rung, never a replacement.
+21. Site re-uploads/renames happen (animotvslash `-episode-N-2` duplicate slugs; hubcloud TLD moves): re-RE the live site before touching the parser, and keep the old path as a fallback rung, never a replacement.
 
 ## D. Verification & delivery protocol
 

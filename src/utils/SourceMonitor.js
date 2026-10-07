@@ -54,7 +54,7 @@ const MAX_ERROR_LEN = 160;
 // The user asked for "longer tracking monitoring for the status fluctuation
 // observer": the Task 98 monitor kept only the LATEST verdict per source
 // (plus streak counters), so availability churn — the pixeldrain-class flip
-// pattern, zxcstream's 502-flap windows, verhdlink's 000/200 flapping — was
+// pattern, verhdlink's 000/200 flapping — was
 // invisible beyond one sweep. Every probe outcome now appends a fixed-shape
 // entry to a per-source ring; the /status page, /api/status and the new
 // /debug/monitor-history dump expose uptime% + up↔down flip counts over the
@@ -210,7 +210,7 @@ async function probeSource(source, probe) {
   // (tested.success = this probe found streams), while rec.status keeps the
   // Task 174 grace rule (one empty sweep on a working source stays 'up').
   // Fluctuation tracking needs the raw churn — a source flipping between
-  // empty and delivering IS the pixeldrain/zxcstream-class signal — without
+  // empty and delivering IS the pixeldrain-class signal — without
   // corrupting the user-facing up dot.
   rec.history.push({
     s: sweepCount,

@@ -1,4 +1,4 @@
-// Task 14 recon: raflix API embeds + zxcstream sentinel + netlio URL shapes
+// Task 14 recon: raflix API embeds + netlio URL shapes
 import { createRequire } from 'module';
 const require_ = createRequire(import.meta.url);
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -13,17 +13,7 @@ try {
   for (const s of (d?.sources || [])) console.log(`  [${s.label}] kind=${s.kind} ${String(s.url).slice(0, 110)}`);
 } catch (e) { console.log('  API FAIL:', e.message); }
 
-// ─── 2. zxcstream sentinel: does it return data.embed from this server? ───
-console.log('\n===== zxcstream sentinel =====');
-const crypto = await import('crypto');
-try {
-  const zm = await import('/home/z/my-project/phoenix-analysis/src/nuvio/zxcstream.cjs');
-  const streams = await zm.getStreams(299534, 'movie', null, null);
-  console.log('  provider returned', streams.length, 'streams');
-  for (const s of streams) console.log(`   -> ${s.name}: ${String(s.url).slice(0, 100)}`);
-} catch (e) { console.log('  provider FAIL:', e.message); }
-
-// ─── 3. Netlio source: real URL shapes ───
+// ─── 2. Netlio source: real URL shapes ───
 console.log('\n===== Netlio source URLs =====');
 try {
   const { createSources } = await import('/home/z/my-project/phoenix-analysis/src/source/index.js');

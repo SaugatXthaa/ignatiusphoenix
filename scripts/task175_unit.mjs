@@ -1,7 +1,7 @@
 // task175_unit — the "Filter non-seekable files" (disable_direct) contract.
 // Guards the module-scope disableDirectDrops predicate in StreamResolver.js:
 //   1. toggle OFF → nothing drops (legacy behavior byte-identical)
-//   2. isExternal cards drop (historic zxcstream player-page class)
+//   2. isExternal cards drop (external web player-page class)
 //   3. seekGate 'linear' verdict drops (google drive finals, 200-full-body)
 //   4. seekGate 'seekable' verdict KEEPS (build loop upgrades to direct 206)
 //   5. no verdict → KEEPS (fail-open — never drop what cannot be verified)

@@ -139,7 +139,7 @@ export const qualityBytesOf = (r) => Number(r?.meta?.bytes) || 0;
 export const qualityPriorityOf = (r) => Number(r?.meta?.priority) || 0;
 
 // Default pool comparator: errors sort to the FRONT (the build loop skips
-// them), external-URL cards (zxcstream player-page class) stay at the very
+// them), external-URL cards stay at the very
 // end, then height desc → file size desc → source priority desc. Numeric
 // coercion defends against sources that set meta.height/bytes as strings
 // (NaN would silently break the tier ordering).
@@ -354,7 +354,7 @@ export function enrichMeta(urlResult) {
     else if (urlLower.includes('.r2.dev') || urlLower.includes('.r2.cloudflarestorage.com')) meta.sourceType = 'WebDL';
     // streamraiwind.stream — HLS streaming rips (HDGharTV)
     else if (urlLower.includes('streamraiwind')) meta.sourceType = 'WebDL';
-    // Workers.dev proxy URLs — streaming rips (ZXCStream, Pantyflix)
+    // Workers.dev proxy URLs — streaming rips (Pantyflix)
     // Also catch proxy URLs that wrap workers.dev URLs
     else if ((urlLower.includes('.workers.dev') || urlLower.includes('devcorp.me')) && !urlLower.includes('/proxy?')) meta.sourceType = 'WebDL';
     else if (urlLower.includes('workers.dev') && urlLower.includes('/proxy?')) meta.sourceType = 'WebDL';
@@ -748,7 +748,7 @@ const WAVE2_SOURCE_IDS = new Set([
   // Task 177: duplicate 'hindmoviez' entry removed — it is ALREADY in
   // WAVE1_SOURCE_ORDER above (Task 70 repromotion comment), and wave-0 wins
   // waveOf(), so this WAVE2 entry was unreachable stale drift.
-  'cinebyrocks', 'zxcstream',
+  'cinebyrocks',
   'imdbplay', 'framextv',
   // Task 70: 'vixsrc' and 'peckle' promoted to wave-0 (user-named class).
   // kmmovies REMOVED Task 96 (magiclinks CF-gates Render egress — zero prod
@@ -1670,7 +1670,7 @@ export class StreamResolver {
     // type-agnostic). height desc (2160 → 1080 → 720 → 480 → unknown) → file
     // size desc (HQ variants first within a tier) → source priority. Errors
     // still sort to the front of the array (they are skipped by the build
-    // loop) and external-URL cards (zxcstream player page, sanctioned
+    // loop) and external-URL cards (web player pages, sanctioned
     // exception) stay at the very end. The comparator lives at module scope
     // (qualityCompare) so the task154_unit guard tests the REAL code.
     const heightOf = qualityHeightOf;
@@ -1713,7 +1713,7 @@ export class StreamResolver {
         const b = bytesOf(r);
         if (ac.minBytes != null && b > 0 && b < ac.minBytes) return false;
         if (ac.maxBytes != null && b > 0 && b > ac.maxBytes) return false;
-        // hide non-seekable: external player-page cards (zxcstream class) —
+        // hide non-seekable: external player-page cards (web player pages) —
         // they open a web page, not an inline stream, so a player cannot
         // seek inside them — PLUS probed-linear cards (Task 175: upstream
         // answered 200-full-body to the 1KB Range probe, the google drive

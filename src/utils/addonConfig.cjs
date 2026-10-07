@@ -55,7 +55,6 @@ const SOURCE_TAGS = {
   'videasyto':      ['HLS', '4K', '1440p', '1080p', 'Multi-Server', 'Subtitles', 'Fast'],
   'cineby':         ['HLS', '4K', '1080p', 'Multi-Server', 'Anime'],
   'cinebyrocks':    ['HLS', '4K', '1080p', 'Multi-Server', 'Anime'],
-  'zxcstream':      ['Player page', '1080p', 'Mainstream'],
   'vixsrc':         ['HLS', '1080p', 'Regional'],
   'vidzee':         ['HLS', '1080p', 'Multi-Server', 'Subtitles'],
   'primeshows':     ['HLS', '1080p', 'Mainstream'],

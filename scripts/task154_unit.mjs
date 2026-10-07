@@ -117,7 +117,7 @@ const extCard = (sourceId) => ({ isExternal: true, meta: { sourceId, height: 0 }
     ...mk('unknownHls', [0, 0]),
     errCard('broken'),
     ...mk('fourKcapable', [2160, 2160, 1080, 720]),
-    extCard('zxc'),
+    extCard('legacyext'),
     ...mk('480only', [480, 480]),
     ...mk('other4K', [2160, 1080]),
     ...mk('1440src', [1440, 720]),

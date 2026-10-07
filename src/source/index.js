@@ -92,7 +92,6 @@ import { PlayImdb } from './PlayImdb.js';
 // signed-URL API, 1080p HLS; delivered 4 cards in the orig-vs-mine A/B.
 import { MovieBlast } from './MovieBlast.js';
 // Re-added sources (from uploaded Nuvio scrapers — each with dedicated source file)
-import { ZXCStream } from './ZXCStream.js';
 import { UHDMovies } from './UHDMovies.js';
 // Nuvio provider sources — Batch 2 (each has its own dedicated source file)
 import { VidEasy } from './VidEasy.js';
@@ -280,8 +279,6 @@ export const createSources = (fetcher) => {
     // movieblast — movies/TV HLS (app.cloud-mb.xyz, 1080p) — Task 66 orig parity
     new MovieBlast(fetcher),
     // ─── Re-added sources (from uploaded Nuvio scrapers) ───
-    // zxcstream — movies/series/anime via player.zxcstream.xyz embed URLs
-    new ZXCStream(fetcher),
     // animezey REMOVED Task 148 (dead-source audit): animezey.com ENOTFOUND +
     //   worker ENOTFOUND + upstream blob-crypto break (Task 62) — triple-dead.
     // uhdmovies — movies-only (googleusercontent, 4K/1080p)
