@@ -61,6 +61,10 @@ import { AniKage } from './AniKage.js';
 //   (#EXTM3U), multi-language subtitle tracks, all routed through /proxy
 //   (cdn.4animo.xyz is Referer-gated; measured live)
 import { Animo } from './Animo.js';
+// ani.pm — anime TV+movies via ani.pm's own API → settlar embed → self-hosted
+// media.settlar.io HLS (Task 150: UA-gated master, raw direct cards +
+// requestHeaders, sub+dub, 8-10 VTT subs in-source-proxied)
+import { AniPm } from './AniPm.js';
 import { AniBD } from './AniBD.js';
 import { TwoDhive } from './TwoDhive.js';
 import { AniDoor } from './AniDoor.js';
@@ -241,6 +245,9 @@ export const createSources = (fetcher) => {
     // 4animo.xyz — anime movies+series via kryzox API (Task 140): 4 servers ×
     // sub+dub, per-card-validated /p?t= HLS through /proxy (hls=1), subs
     new Animo(fetcher),
+    // ani.pm — anime TV+movies via settlar embed → media.settlar.io HLS
+    // (Task 150): sub+dub, per-card-validated master, UA-gated direct cards
+    new AniPm(fetcher),
     // anibd.app — anime BD with animeapps.top API → playeng.animeapps.top HLS (SUB-only)
     new AniBD(fetcher),
     // 2dhive.com — MAL-ID-keyed anime archive via megaplay.buzz (sub/dub)

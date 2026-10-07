@@ -58,6 +58,12 @@ const DIRECT_CDN_HOSTS = [
   // class → passthrough + requestHeaders so the PLAYER's IP fetches the
   // whole HLS tree with its own proxyHeaders.
   'cdn.4animo.xyz',
+  // Task 150: AniPm (ani.pm) — media.settlar.io signed HLS masters. CF UA-
+  // gate: full browser UA required (bare/minimal UA → 403 CF html; Chrome
+  // 120/125/131 → 200; NO Referer needed; master+variant+segment verified
+  // from datacenter egress) → passthrough + meta.requestHeaders['User-Agent']
+  // so the PLAYER fetches the whole HLS tree with behaviorHints.proxyHeaders.
+  'media.settlar.io',
   // AniVault — AnimeHeaven direct MP4 (but returns Connection reset by peer
   // when Stremio's player accesses directly — needsProxy in StreamResolver
   // routes these through /proxy)

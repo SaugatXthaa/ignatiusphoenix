@@ -12,7 +12,7 @@ const { createSources } = await import('/home/z/my-project/phoenix-analysis/src/
 // Minimal fetcher stand-in (sources don't fetch at boot)
 const fetcher = {};
 const sources = createSources(fetcher);
-console.log('boot sources:', sources.length, '(expect 69 — post-Task-148 roster 67 + Task 166 dexter + Task 173 multishows)');
+console.log('boot sources:', sources.length, '(Task 150 — anipm added; roster-relative assert below)');
 
 const ids = new Set(sources.map(s => s.id));
 let bad = 0;
@@ -77,7 +77,10 @@ console.log('purstream (expect undefined):', JSON.stringify(p));
 console.log('dahmer (expect undefined):', JSON.stringify(d));
 console.log('nxsha (re-added Task 112 — expect a row):', JSON.stringify(n));
 console.log('anisnatch (Task 120 — expect a row):', JSON.stringify(ani));
-if (src.length !== 69 || p || d || !n || !ani) bad++;
+// Task 150: assert boot-registry ↔ server consistency instead of a stale
+// hardcoded roster size (hardcoded counts drifted at Task 148 and again at
+// Tasks 166/173).
+if (src.length !== sources.length || p || d || !n || !ani) bad++;
 const man = await (await fetch('http://127.0.0.1:7155/manifest.json')).json();
 console.log('manifest:', man.name, '| resources:', (man.resources || []).map(r => r.name).join(','));
 

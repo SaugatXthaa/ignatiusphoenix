@@ -804,7 +804,12 @@ const animeOnMoviesMode = () => {
 // FIRST response, WITHOUT coupling to the wave-0 ship gate (wave0Ids is
 // untouched — a flapping upstream here delays scheduling order, never the
 // response itself).
-const PROMOTED_ANIME_SOURCES = new Set(['animo', 'anikage']);
+// Task 150: anipm joins the tier — ani.pm's 4-hop chain is ~1.5s cold
+// (search 0.3 + bootstrap 0.28 + session 0.28 + embed 0.23 + master
+// validate ~0.2, all live-measured), 1080p + 8-10 subs + dub per title,
+// productive on anime movies AND series. Same structural rationale as
+// animo: at wave 100 it queued behind ~39 settled sources on cold rounds.
+const PROMOTED_ANIME_SOURCES = new Set(['animo', 'anikage', 'anipm']);
 
 // Task 144: anime-movie verdict cache (tmdb numeric id → {verdict, ts}).
 const ANIME_MOVIE_VERDICT_TTL = 24 * 60 * 60 * 1000;

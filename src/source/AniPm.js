@@ -1,0 +1,416 @@
+// src/source/AniPm.js
+// ani.pm — anime portal (TV + movies, sub & dub), self-hosted HLS delivery
+//
+// Task 150 reverse engineering (every step measured live from this egress
+// before a single line was written — same evidence-first process as the
+// Task 140 Animo port):
+//
+//   1. TMDB metadata (repo utils) → title / original title / year
+//      (+ season air-date year for S2+ matching).
+//   2. Search: GET https://ani.pm/api/anime/search?q={q}
+//      → {items:[{id (site id), title, native, year, type: "TV"|"Movie",
+//         malId, anilistId, episodeCount, subCount, dubCount, season}]}
+//      got-scraping, ~0.28s per call; no CF gate, no rate limit observed
+//      (burst-measured 3× back-to-back clean).
+//   3. Bootstrap: GET /api/anime/playback-bootstrap/{anilist|settlar}/{id}
+//         ?ep={n}&lang={sub|dub}
+//      → {settlarSelection: "2.<b64url-token>", availability: {sub, dub},
+//         effectiveLanguage, skip, anipmPackages, ...}
+//      BOTH id families measured: anilist/154587 ✓ and settlar/6351 ✓
+//      (anilist id UNDER the settlar source → error, keep the pairs
+//      disjoint: anilistId → "anilist", site id → "settlar").
+//      Episode numbers are absolute within the entry — movies are ep 1
+//      (Demon Slayer Infinity Castle id 8138 ep 1 measured ✓).
+//   4. Session: GET /api/anime/settlar/session?selection={sel}
+//         &provider=anipm&ep={n}&channel={sub|dub}&telemetry=0
+//      → {embedUrl: "https://embed.settlar.io/embed/v1?t=<token>",
+//         expiresAt ≈ now + 15 min}   (~0.28s)
+//      provider MUST be "anipm" (the site's own default provider list is
+//      providers:[{id:"anipm",enabled:!0,order:1}] — "settlar" 400s).
+//   5. Embed session: GET https://embed.settlar.io/api/embed/session?t={t}
+//      → {kind: "hls", audioLang: "ja"|"en",
+//         source: <media.settlar.io signed master m3u8>,
+//         subtitles: [{url, label, srclang, default}]}
+//      (~0.23s; token minted per-request, invalid-or-expired → 401)
+//   6. Playback: media.settlar.io is CF-UA-GATED — a full browser User-Agent
+//      is required (no UA / bare "Mozilla/5.0" → 403 CF html; Chrome
+//      120/125/131 full UAs → 200; NO Referer needed). Master + variant +
+//      segment all verified from THIS datacenter egress: 1080p avc1 master
+//      with 8-10 VTT subtitle tracks, real MPEG-TS segments download
+//      (809KB measured). Cards therefore ship the RAW master +
+//      requestHeaders['User-Agent'] → StreamResolver ships DIRECT with
+//      behaviorHints.proxyHeaders — the PLAYER's own IP fetches the whole
+//      HLS tree with a real Chrome UA (Task 49 workers.dev precedent).
+//      NEVER /proxy the master tree (per-player-loop proxying buys nothing
+//      here — the host passes datacenter egress fine with the right UA).
+//      Subtitles: Stremio cannot send UA headers on subtitle fetches →
+//      in-source-proxied via /proxy (its default header set IS the passing
+//      Chrome UA + got-scraping; session subtitle URLs are direct VTT —
+//      200 text/vtt measured through that exact header set).
+//      307 re-sign: media.settlar.io answers each master fetch with a 307
+//      to a FRESHLY-SIGNED URL on the same host (Location measured) —
+//      players follow redirects natively and the effective token life is
+//      longer than the minted expiresAt suggests. Subtitle and variant
+//      URLs rotate the same way.
+//   7. Card validation: the source fetches the master itself and only ships
+//      cards whose master returns #EXTM3U (fail-honest — a dead/expired
+//      token never becomes a card). Height parsed from the master's
+//      RESOLUTION lines (max variant, never a hardcoded guess).
+//   8. Token family: embed session expiresAt ≈ mint + 15min → this.ttl 5min
+//      (Source.js clamps non-empty caches to ≤15min; 5 keeps stale tokens
+//      out of the player while letting refreshes reuse the mint window).
+
+import { CountryCode, Format } from '../types.js';
+import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
+import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
+import { Source } from './Source.js';
+
+const SITE_URL = 'https://ani.pm';
+const EMBED_BASE = 'https://embed.settlar.io';
+// Full Chrome UA — the ONLY header class media.settlar.io accepts (measured).
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+const CHANNELS = ['sub', 'dub']; // sub = Japanese audio + subs, dub = English
+
+// Search result cache (10min) — the catalog is stable; a resolve does 1-2
+// searches, S1E1 and S1E2 hit the same query within a binge session.
+const searchCache = new Map();
+const SEARCH_TTL = 10 * 60 * 1000;
+
+// TMDB season air-date cache (season → year), 24h — tiny map, bounded.
+const seasonYearCache = new Map();
+const SEASON_YEAR_TTL = 24 * 60 * 60 * 1000;
+
+async function gsGet(url, headers, timeoutMs = 20000) {
+  const { gotScraping } = await import('got-scraping');
+  const res = await gotScraping.get(url, {
+    headers,
+    timeout: { request: timeoutMs },
+    throwHttpErrors: false,
+    headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] },
+  });
+  return { status: res.statusCode, text: res.body.toString() };
+}
+
+const API_HEADERS = {
+  'User-Agent': UA,
+  'Accept': 'application/json, text/plain, */*',
+  'Accept-Language': 'en-US,en;q=0.5',
+  'Referer': SITE_URL + '/',
+};
+
+async function fetchJson(url, headers = API_HEADERS) {
+  try {
+    const res = await gsGet(url, headers);
+    if (res.status !== 200) return null;
+    return JSON.parse(res.text);
+  } catch {
+    return null;
+  }
+}
+
+// Season air-date year for TMDB shows (drives S2+ search matching) — same
+// helper the Animo source uses (ani.pm entries are per-season AniList
+// entries, so S2 matching needs the season's own year).
+async function fetchSeasonYear(fetcher, ctx, tmdbId, seasonNumber) {
+  if (!tmdbId?.season || seasonNumber == null || seasonNumber <= 1) return null;
+  const key = `${tmdbId.id}:${seasonNumber}`;
+  const cached = seasonYearCache.get(key);
+  if (cached && Date.now() - cached.ts < SEASON_YEAR_TTL) return cached.year;
+  try {
+    const details = await fetcher.json(ctx, new URL(
+      `https://api.themoviedb.org/3/tv/${tmdbId.id}/season/${seasonNumber}?api_key=${TMDB_PRIMARY}`
+    ));
+    const year = details?.air_date ? parseInt(String(details.air_date).slice(0, 4), 10) || null : null;
+    seasonYearCache.set(key, { year, ts: Date.now() });
+    if (seasonYearCache.size > 500) seasonYearCache.clear();
+    return year;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeTitle(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function buildSearchQueries(metadata, mediaType, seasonNumber) {
+  const queries = [metadata.title, metadata.originalTitle].filter(Boolean);
+  if (mediaType === 'tv' && seasonNumber > 1) {
+    queries.push(`${metadata.title} season ${seasonNumber}`);
+  }
+  return Array.from(new Set(queries));
+}
+
+function buildSeasonPattern(seasonNumber) {
+  const ordinals = { 1: '1st', 2: '2nd', 3: '3rd' };
+  const ordinal = ordinals[seasonNumber] || `${seasonNumber}th`;
+  return new RegExp(
+    `(season ${seasonNumber}\\b|\\b${ordinal} season|part ${seasonNumber}\\b|\\b${seasonNumber}$)`
+  );
+}
+
+// Candidate scoring — Animo's proven tiering (Task 140, reference-scraper
+// thresholds) adapted to ani.pm's fields: titles = [title, native],
+// type = "TV"|"Movie", year = the entry's own start year.
+function scoreCandidate(candidate, context) {
+  const candidateTitles = [candidate.title, candidate.native]
+    .filter(Boolean)
+    .map(normalizeTitle);
+
+  if (candidateTitles.length === 0) return -1;
+
+  const { baseTitles, mediaType, seasonNumber, year, seasonYear } = context;
+  const candidateType = String(candidate.type || '').toUpperCase();
+
+  const isExactMatch = candidateTitles.some((title) => baseTitles.includes(title));
+  const isPrefixMatch = candidateTitles.some((title) =>
+    baseTitles.some((base) => title.startsWith(base))
+  );
+  const isPartialMatch = candidateTitles.some((title) =>
+    baseTitles.some((base) => title.includes(base) || base.includes(title))
+  );
+
+  let score = 0;
+
+  if (mediaType === 'movie') {
+    if (isExactMatch) score += 10;
+    else if (isPrefixMatch) score += 4;
+    else if (isPartialMatch) score += 2;
+    if (candidateType === 'MOVIE') score += 3;
+    if (year && candidate.year === year) score += 4;
+    return score;
+  }
+
+  if (seasonNumber <= 1) {
+    if (isExactMatch) score += 10;
+    else if (isPrefixMatch) score += 4;
+    else if (isPartialMatch) score += 1;
+    if (candidateType === 'TV') score += 3;
+    if (year && candidate.year === year) score += 4;
+    if (candidateTitles.some((title) => /season [2-9]\b|\b[2-9](nd|rd|th) season/.test(title))) {
+      score -= 4;
+    }
+    return score;
+  }
+
+  const seasonPattern = buildSeasonPattern(seasonNumber);
+  if (candidateTitles.some((title) => seasonPattern.test(title))) score += 8;
+  if (isPrefixMatch) score += 3;
+  else if (isPartialMatch) score += 1;
+  if (isExactMatch) score -= 5;
+  if (candidateType === 'TV') score += 2;
+  if (seasonYear && candidate.year === seasonYear) score += 5;
+  return score;
+}
+
+async function searchCatalog(keyword) {
+  const key = keyword.toLowerCase();
+  const cached = searchCache.get(key);
+  if (cached && Date.now() - cached.ts < SEARCH_TTL) return cached.items;
+  const payload = await fetchJson(`${SITE_URL}/api/anime/search?q=${encodeURIComponent(keyword)}`);
+  const items = Array.isArray(payload?.items) ? payload.items : [];
+  searchCache.set(key, { items, ts: Date.now() });
+  if (searchCache.size > 300) searchCache.clear();
+  return items;
+}
+
+async function findBestMatch(metadata, mediaType, seasonNumber, seasonYear) {
+  const queries = buildSearchQueries(metadata, mediaType, seasonNumber);
+  const resultSets = await Promise.all(queries.map(searchCatalog));
+
+  // Dedupe by site id (anilistId can collide across a franchise's entry
+  // set only in pathological cases; the site id is always unique here).
+  const candidatesById = new Map();
+  resultSets.flat().forEach((candidate) => {
+    if (candidate && candidate.id != null && !candidatesById.has(candidate.id)) {
+      candidatesById.set(candidate.id, candidate);
+    }
+  });
+
+  const context = {
+    mediaType,
+    seasonNumber: seasonNumber || 1,
+    year: metadata.year,
+    seasonYear,
+    baseTitles: [metadata.title, metadata.originalTitle].filter(Boolean).map(normalizeTitle),
+  };
+
+  let bestMatch = null;
+  let bestScore = 3; // same threshold as the reference (score > 3 ships)
+
+  candidatesById.forEach((candidate) => {
+    const score = scoreCandidate(candidate, context);
+    if (score > bestScore) {
+      bestMatch = candidate;
+      bestScore = score;
+    }
+  });
+
+  return bestMatch;
+}
+
+// Resolve one (bootstrap → session → embed-session → master) chain.
+// Returns a card-ready object or null. Every hop measured; any non-200 or
+// missing token fails the chain honestly (never ships a dead card).
+async function resolveChain(channel, bootstrapSource, siteId, episodeNumber) {
+  const boot = await fetchJson(
+    `${SITE_URL}/api/anime/playback-bootstrap/${bootstrapSource}/${encodeURIComponent(siteId)}` +
+    `?ep=${encodeURIComponent(episodeNumber)}&lang=${channel}`
+  );
+  if (!boot || typeof boot.settlarSelection !== 'string' || !boot.settlarSelection) return null;
+  // The bootstrap answers with the channel it actually served — a dub
+  // request on a sub-only episode falls back to sub here; the card must
+  // never mislabel that. availability flag must back the requested channel.
+  const avail = boot.availability || {};
+  if (channel === 'dub' && avail.dub === false) return null;
+  if (channel === 'sub' && avail.sub === false) return null;
+  if (boot.effectiveLanguage && boot.effectiveLanguage !== channel) return null;
+
+  const params = new URLSearchParams({
+    selection: boot.settlarSelection,
+    provider: 'anipm',
+    ep: String(episodeNumber),
+    channel,
+    telemetry: '0',
+  });
+  const session = await fetchJson(`${SITE_URL}/api/anime/settlar/session?${params.toString()}`);
+  const embedUrl = session && typeof session.embedUrl === 'string' ? session.embedUrl : null;
+  if (!embedUrl) return null;
+
+  let embedToken;
+  try {
+    embedToken = new URL(embedUrl).searchParams.get('t');
+  } catch {
+    return null;
+  }
+  if (!embedToken) return null;
+
+  const embed = await fetchJson(`${EMBED_BASE}/api/embed/session?t=${encodeURIComponent(embedToken)}`, {
+    'User-Agent': UA,
+    'Accept': 'application/json, text/plain, */*',
+    'Referer': embedUrl,
+  });
+  if (!embed || embed.kind !== 'hls' || typeof embed.source !== 'string' || !embed.source) return null;
+
+  // Validate the master AND parse the real height in one fetch (fail-honest).
+  const master = await gsGet(embed.source, { 'User-Agent': UA, 'Accept': '*/*' });
+  if (master.status !== 200 || !master.text.trim().startsWith('#EXTM3U')) return null;
+  let height;
+  for (const m of master.text.matchAll(/RESOLUTION=\d+x(\d+)/gi)) {
+    const h = parseInt(m[1], 10);
+    if (h > (height || 0)) height = h;
+  }
+
+  const subtitles = (Array.isArray(embed.subtitles) ? embed.subtitles : [])
+    .filter((t) => t && typeof t.url === 'string' && t.url);
+
+  return { channel, masterUrl: embed.source, height, subtitles };
+}
+
+export class AniPm extends Source {
+  constructor(fetcher) {
+    super();
+    this.id = 'anipm';
+    this.label = 'AniPm';
+    this.contentTypes = ['movie', 'series'];
+    this.countryCodes = [CountryCode.multi, CountryCode.ja];
+    this.baseUrl = SITE_URL;
+    this.fetcher = fetcher;
+    // media.settlar.io signed URLs live ~15min (embed session expiresAt).
+    // 5min keeps stale tokens out of the player without hammering the
+    // upstream on refreshes (same class as the AniKage/5min families).
+    this.ttl = 5 * 60 * 1000;
+  }
+
+  async handleInternal(ctx, _type, id) {
+    const tmdbId = await getTmdbId(this.fetcher, ctx, id);
+    const [name, year, originalName] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
+
+    const mediaType = tmdbId.season ? 'tv' : 'movie';
+    if (mediaType === 'tv' && !tmdbId.episode) return [];
+
+    const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
+    const metadata = { title: name, originalTitle: originalName, year };
+
+    const seasonYear = await fetchSeasonYear(this.fetcher, ctx, tmdbId, tmdbId.season);
+    const anime = await findBestMatch(metadata, mediaType, tmdbId.season, seasonYear);
+    if (!anime) return [];
+
+    // anilistId path is primary (measured ✓); the site-id path is the
+    // fallback for entries where ani.pm has no anilist mapping yet.
+    const bootstrapSource = anime.anilistId != null ? 'anilist' : 'settlar';
+    const siteId = bootstrapSource === 'anilist' ? anime.anilistId : anime.id;
+    const episodeNumber = mediaType === 'movie' ? 1 : Number(tmdbId.episode) || 1;
+
+    // Resolve sub + dub chains in parallel — each chain is 4 hops (~1.2s
+    // measured end-to-end) and the master validation inside resolveChain
+    // drops dead sessions before they can become cards.
+    const chains = await Promise.all(
+      CHANNELS.map((channel) =>
+        resolveChain(channel, bootstrapSource, siteId, episodeNumber).catch(() => null)
+      )
+    );
+
+    const results = [];
+    const seen = new Set();
+    for (const r of chains) {
+      if (!r) continue;
+      const card = this.buildCard(ctx, title, r);
+      if (!card) continue;
+      const key = card.url.href;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      results.push(card);
+    }
+    return results;
+  }
+
+  buildCard(ctx, title, resolved) {
+    const { channel, masterUrl, height, subtitles } = resolved;
+
+    let parsed;
+    try { parsed = new URL(masterUrl); } catch { return null; }
+
+    const isDub = channel === 'dub';
+    const audioLabel = isDub ? 'English (DUB)' : 'Japanese (SUB)';
+
+    // Subtitle tracks ship in-source-proxied (/proxy sends the passing
+    // Chrome UA + got-scraping; Stremio cannot send UA on subtitle fetches).
+    let subTracks = [];
+    try {
+      const hostUrl = new URL(ctx.hostUrl);
+      subTracks = (subtitles || [])
+        .filter((t) => t && typeof t.url === 'string' && t.url)
+        .slice(0, 12)
+        .map((t) => {
+          const label = String(t.label || t.srclang || 'Subtitle').trim() || 'Subtitle';
+          const lang = String(t.srclang || t.label || 'en').toLowerCase().slice(0, 8) || 'en';
+          const subProxy = new URL('/proxy', hostUrl);
+          subProxy.searchParams.set('url', t.url);
+          return { id: lang, url: subProxy.href, lang, label };
+        });
+    } catch { /* no hostUrl — ship without subs */ }
+
+    return {
+      url: parsed,
+      format: Format.hls,
+      requestHeaders: { 'User-Agent': UA },
+      meta: {
+        countryCodes: isDub
+          ? [CountryCode.multi, CountryCode.en]
+          : [CountryCode.multi, CountryCode.ja],
+        title: `${title} — [AniPm ${isDub ? 'DUB' : 'SUB'}] ${height ? `${height}p ` : ''}${audioLabel}`,
+        sourceId: this.id,
+        sourceLabel: this.label,
+        serverName: `AniPm ${isDub ? 'DUB' : 'SUB'}`,
+        audioLabel: isDub ? 'English' : 'Japanese',
+        ...(height && { height }),
+        ...(subTracks.length > 0 && { subtitles: subTracks }),
+      },
+    };
+  }
+}

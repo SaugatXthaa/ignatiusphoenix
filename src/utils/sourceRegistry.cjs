@@ -63,6 +63,7 @@ const ANIME_ONLY_SOURCE_IDS = new Set([
   'itachi', 'anikototv', 'animotvslash',
   'allwish', 'animesuge', 'reanime', 'nikastream', 'anichan',
   'animo', // Task 140 — 4animo.xyz (anime movies+series only, kryzox API)
+  'anipm', // Task 150 — ani.pm (anime movies+series only, settlar embed → media.settlar.io HLS)
   // (anineko + animeworldindia REMOVED 2026-09 — dead upstreams)
 ]);
 
