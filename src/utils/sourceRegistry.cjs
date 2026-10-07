@@ -51,6 +51,12 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   // /debug/source isolated → 4). Registration restores the cards end-to-end.
   'dexter',
   'hindmovie', 'hdhub4uv2', 'movieshuntv2', 'moviesdrivev2',
+  // Task 209: katdrama ships hubcloud/gdflix PAGE cards resolved downstream
+  // by HubExtractor — exactly the moviesdrivev2 flow; without registration
+  // NuvioExtractor.supports() would drop every card (the documented
+  // "registration trap", Task 167 dexter). animecube ships Dailymotion/Rumble
+  // HLS masters that need the /proxy referer wrap.
+  'katdrama', 'animecube',
   'vixsrc', 'persianstremio', 'videasyto', 'imdbplay', 'animotvslash',
   // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip removed)
 ]);
@@ -64,6 +70,7 @@ const ANIME_ONLY_SOURCE_IDS = new Set([
   'allwish', 'animesuge', 'reanime', 'nikastream', 'anichan',
   'animo', // Task 140 — 4animo.xyz (anime movies+series only, kryzox API)
   'anipm', // Task 150 — ani.pm (anime movies+series only, settlar embed → media.settlar.io HLS)
+  'animecube', // Task 209 — animecube.live (donghua/anime via Dailymotion+Rumble, 4K+subs)
   // (anineko + animeworldindia REMOVED 2026-09 — dead upstreams)
 ]);
 

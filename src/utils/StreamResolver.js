@@ -611,6 +611,11 @@ const WAVE1_SOURCE_ORDER = [
   // exact anisnatch Task-120 starvation signature. Wave-0 light batch →
   // first free slots, sub-2s work lands inside any budget.
   'dexter',
+  // Task 209: animecube — light API chain (sitemap+RSC+registry+sources →
+  // signed Dailymotion/Rumble masters), measured ~2-4s isolated on sandbox.
+  // Unclassified sources start wave-1 and structurally miss the budget on
+  // Render's 0.1 CPU (the anisnatch Task-120 starvation signature).
+  'animecube',
   // Task 66: cinewave/watchseries/necro moved UP from the wave-0 tail.
   // The "heavy aggregator" label was wrong for cinewave — measured cold
   // 46 cards @1.5s isolated (its pixeldrain finals are instant HEADs; the
@@ -638,6 +643,11 @@ const WAVE1_SOURCE_ORDER = [
   // them ~9-14s, INSIDE the 15s budget, for movies AND series (series
   // slots are held 9-15s by slow chains, so late positions never started).
   'moviesdrivev2', // 4 @6.5s fresh (8-hop chain) — original MoviesDrive 25s
+  // Task 209: katdrama — search→post→touchme/playlist→hub-page chain,
+  // measured 3.6-6s isolated (movies) on sandbox; hub/gdflix finals resolve
+  // via HubExtractor downstream. Same medium-group slot as moviesdrivev2:
+  // starting at ~2-4s lands it ~9-14s, inside the 15s client budget.
+  'katdrama',      // 1-3 @3.6-6s fresh (search+post+hub chain)
   'uhdmovies',     // 6.7s+ multi-hop — original UHDMOVIES 12s
   'movieshuntv2',  // 5 @10.1s (abhilinks→hubcloud/gdflix chains)
   // Task 70: wave-2 → wave-0 promotions for the user-named regression
@@ -2171,7 +2181,7 @@ export class StreamResolver {
     }
 
     // Download indicator for file-hosting sources
-    if (['fourkhdhubone', 'moviesdrivev2'].includes(meta.sourceId)) {
+    if (['fourkhdhubone', 'moviesdrivev2', 'katdrama'].includes(meta.sourceId)) {
       parts.push('📥');
     }
 

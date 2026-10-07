@@ -41,9 +41,9 @@ const j = async (path, opts) => { const r = await fetch(BASE + path, opts); retu
   ok(m?.configURL === `${BASE}/stremio/${uuid}/configure`, 'P3 account manifest configURL uuid-scoped', m?.configURL);
   const r = await fetch(`${BASE}/stremio/${uuid}/configure`);
   const html = await r.text();
-  // Task 200: busters current (v=157/v=149 since Task 198) — the substance is
+  // Task 200: busters current (v=157/v=150 since Task 209) — the substance is
   // still the ABSOLUTE paths.
-  ok(r.status === 200 && html.includes('src="/public/configure.js?v=157"') && html.includes('href="/public/configure.css?v=149"'), 'P3 deep-link shell serves ABSOLUTE asset paths', String(r.status));
+  ok(r.status === 200 && html.includes('src="/public/configure.js?v=157"') && html.includes('href="/public/configure.css?v=150"'), 'P3 deep-link shell serves ABSOLUTE asset paths', String(r.status));
 }
 
 // 4. durable upload: DB-backed (durable:true) + single-slash URL + served

@@ -35,6 +35,9 @@ const SOURCE_TAGS = {
   'fourkhdhubone':  ['4K', '1080p', 'Mainstream', 'Series', 'Direct'],
   'hdhub4uv2':      ['4K', '1080p', 'Hindi', 'Dual Audio', 'WEB-DL', 'Series'],
   'moviesdrivev2':  ['4K', '1080p', 'Direct', 'Series', 'Dual Audio', 'Anime'],
+  // Task 209 — user-uploaded drafts ported live-verified
+  'katdrama':       ['4K', '1080p', 'Hindi', 'Dual Audio', 'Series', 'Direct'],
+  'animecube':      ['Anime', '4K', 'HLS', 'Subtitles', 'Dub', 'Fast'],
   'movieshuntv2':   ['4K', '1080p', 'Regional', 'Series'],
   'cinefreak':      ['4K', '1080p', 'Regional', 'Classics', 'Indie'],
   'bollyflix':      ['4K', '1080p', 'Hindi', 'Dual Audio', 'Regional'],

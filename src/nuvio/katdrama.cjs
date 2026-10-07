@@ -1,0 +1,683 @@
+// KatDrama — new.katmoviehd.top (movies) + new.katdrama.my (TV) scraper
+// =========================================================================
+// Task 209 — production port of the user-uploaded src/nuvio draft
+// (/home/z/my-project/upload/KatDrama.js), live-verified against the real
+// sites before porting. Zero-breakage: self-contained CJS module, no
+// changes to any other source's code path.
+//
+// CHAIN (SvelteKit sites — all data via __data.json NDJSON endpoints):
+//   1. TMDB title → site search  GET /__data.json?x-sveltekit-invalidated=01&q=<title>&page=1
+//   2. Devalue-unpack the NDJSON chunks → {items:[{slug, post_title}]}
+//   3. Token-match TMDB title against post titles/slugs, prefer "<title> Season N"
+//   4. Post content: GET /<slug>/__data.json… → post_content (HTML fallback)
+//   5. Link families extracted from the content:
+//        - links.kmhd.me/play?id=…   (episode PLAYLIST — per-file keys)
+//        - links.kmhd.me/file/<id>   (single files, episode-marker-attributed)
+//        - hubcloud.<tld>/drive/…    (page URLs → HubExtractor resolves)
+//        - new<g>.gdflix.<tld>/…     (page URLs → HubExtractor resolves)
+//        - mnmcloud.fun/files/<id>   (public API → proxy_url direct final)
+//        - gofile.io/d/<id>          (best-effort guest-API direct final)
+//   6. kmhd file ids → POST /api/touchme/<id>?c=hubdrive_res → hubcloud page
+//
+// LIVE MEASURED (sandbox, 2026-10-07, curl transport):
+//   - Mufasa (movie 762509): post → new4.gdflix.dad page (the uploaded draft
+//     missed gdflix and grabbed a DEAD pixeldrain link instead — pixeldrain
+//     finals on this site measured 404 {"success":false} → never shipped)
+//   - money-heist-s2 (TV 71446): posts carry gofile.io episode links
+//   - animecube-style quality tags 1080p/720p/480p/4k parsed from labels
+//
+// TRANSPORT: both sites + gofile are Cloudflare-JA3-gated — node undici gets
+// the "Just a moment…" 403 while curl passes (measured). fetchText/fetchJson
+// use plain fetch first and fall back to fetchWithCurl (utils/cf-fetch.cjs)
+// on 403/empty. The old draft's bare global fetch zero'd every request here.
+//
+// CARD CONTRACT (consumed by src/source/KatDrama.js):
+//   { url, quality: '2160p'|'1080p'|…, _label, _hubPage: true|false }
+//   - _hubPage:true  → page URL (hubcloud/gdflix) — shipped raw as a card;
+//     NuvioExtractor returns [] for HUB_HOST_PATTERN hosts and the registry
+//     hands it to HubExtractor for server-side resolution (Task 41/51/199 path).
+//   - _hubPage:false → direct final (mnmcloud proxy_url / gofile direct).
+
+'use strict';
+
+const { fetchWithCurl } = require('../utils/cf-fetch.cjs');
+const { TMDB_PRIMARY } = require('../utils/site-secrets.cjs');
+
+const PROVIDER = 'KatDrama';
+const BASE_URL = 'https://new.katmoviehd.top';   // movies (also hosts TV posts)
+const ALNT_URL = 'https://new.katdrama.my';      // TV-first site
+const KMHD_URL = 'https://links.kmhd.me';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36';
+const TMDB_API = 'https://api.themoviedb.org/3';
+
+// Whole-sweep deadline (the wrapper races at 32s; leave it 4s to enrich).
+const SWEEP_DEADLINE_MS = 28000;
+
+// hub-family PAGE hosts the addon's HubExtractor resolves server-side.
+const HUB_PAGE_RE = /hubcloud\.[a-z.]{2,6}\/drive\/[A-Za-z0-9_-]+|hubdrive\.[a-z.]{2,6}\/file\/[A-Za-z0-9_-]+|(?:[a-z0-9-]+\.)?gdflix\.[a-z.]{2,6}\/(?:file|mfile|d)\/[A-Za-z0-9_.-]+/gi;
+// gofile folder/file pages (best-effort — host was unreachable from the
+// sandbox egress (curl exit 28/000, 15s), reachable from other egresses).
+const GOFILE_RE = /gofile\.io\/d\/([A-Za-z0-9]+)/gi;
+// pixeldrain finals measured DEAD on this site (404 {"success":false}) —
+// never ship (the uploaded draft's only card was one of these).
+
+// ─── transport: plain fetch → curl fallback ────────────────────────────────
+let _transportLog = [];
+function logTransport(msg) {
+  _transportLog.push(msg);
+  if (_transportLog.length > 12) _transportLog.shift();
+}
+function resetLog() { _transportLog = []; }
+function getLog() { return _transportLog.slice(); }
+
+async function fetchText(url, extraHeaders) {
+  const headers = Object.assign({
+    'User-Agent': UA,
+    'Accept': 'text/html,application/json,*/*;q=0.8',
+    'Accept-Language': 'en-US,en;q=0.9',
+  }, extraHeaders || {});
+  try {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 12000);
+    const res = await fetch(url, { headers, signal: ctl.signal });
+    clearTimeout(t);
+    if (res.ok) return await res.text();
+    logTransport(`${truncUrl(url)} → HTTP ${res.status} (plain)`);
+  } catch (e) {
+    logTransport(`${truncUrl(url)} → ${String(e?.cause?.code || e?.name || e.message).slice(0, 40)} (plain)`);
+  }
+  // curl fallback — JA3-gated hosts (measured: katmoviehd/katdrama/gofile)
+  try {
+    const buf = await fetchWithCurl(url, { headers, maxTimeSec: 18 });
+    const text = buf.toString('utf8');
+    if (text) return text;
+    logTransport(`${truncUrl(url)} → empty (curl)`);
+  } catch (e) {
+    logTransport(`${truncUrl(url)} → ${String(e.message).slice(0, 60)} (curl)`);
+  }
+  return '';
+}
+
+async function fetchJson(url, options) {
+  const text = await fetchText(url, options?.headers);
+  try { return JSON.parse(text); } catch { return null; }
+}
+
+function truncUrl(u) { return String(u).replace(/^https?:\/\//, '').slice(0, 72); }
+
+// ─── devalue NDJSON unpacking (SvelteKit __data.json) ──────────────────────
+function unpackDevalue(encoded) {
+  const resolved = new Array(encoded.length);
+  const resolving = new Set();
+  function resolveValue(value) {
+    if (typeof value === 'number') return get(value);
+    if (Array.isArray(value)) return value.map((item) => (typeof item === 'number' ? get(item) : item && typeof item === 'object' ? resolveValue(item) : item));
+    if (value && typeof value === 'object') {
+      const out = {};
+      for (const key in value) { const child = value[key]; out[key] = typeof child === 'number' ? get(child) : child && typeof child === 'object' ? resolveValue(child) : child; }
+      return out;
+    }
+    return value;
+  }
+  function get(index) {
+    if (index < 0 || index >= encoded.length) return index;
+    if (resolved[index] !== undefined) return resolved[index];
+    if (resolving.has(index)) return null;
+    resolving.add(index);
+    const raw = encoded[index];
+    if (typeof raw === 'number') resolved[index] = raw;
+    else if (Array.isArray(raw)) resolved[index] = raw.map((item) => (typeof item === 'number' ? get(item) : item && typeof item === 'object' ? resolveValue(item) : item));
+    else if (raw && typeof raw === 'object') {
+      const out = {};
+      for (const key in raw) { const child = raw[key]; out[key] = typeof child === 'number' ? get(child) : child && typeof child === 'object' ? resolveValue(child) : child; }
+      resolved[index] = out;
+    } else resolved[index] = raw;
+    resolving.delete(index);
+    return resolved[index];
+  }
+  for (let i = 0; i < encoded.length; i++) if (resolved[i] === undefined) get(i);
+  return resolved;
+}
+
+function parseNdjsonChunks(text) {
+  const results = [];
+  for (const line of String(text || '').split('\n')) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const obj = JSON.parse(trimmed);
+      if (obj && obj.type === 'chunk' && obj.data) results.push(unpackDevalue(obj.data));
+    } catch { }
+  }
+  return results;
+}
+
+function extractSearchItems(chunks) {
+  for (const chunk of chunks) {
+    for (const entry of chunk) {
+      if (!entry) continue;
+      if (entry.items && Array.isArray(entry.items)) return entry;
+      if (entry.data && entry.data.items) return entry.data;
+    }
+  }
+  return null;
+}
+
+function extractPostContent(chunks) {
+  for (const chunk of chunks) {
+    for (const entry of chunk) {
+      if (!entry) continue;
+      if (entry.post_content && typeof entry.post_content === 'string') return entry.post_content;
+      if (entry.data && entry.data.post_content) return entry.data.post_content;
+    }
+  }
+  return null;
+}
+
+function extractPlaylistEntry(chunks) {
+  for (const chunk of chunks) {
+    for (const entry of chunk) {
+      if (entry && entry._id && entry.info) return entry;
+    }
+  }
+  return null;
+}
+
+// ─── helpers ────────────────────────────────────────────────────────────────
+function decodeEntities(str) {
+  return String(str == null ? '' : str)
+    .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"').replace(/&#8211;|&ndash;/g, '-').replace(/&#8212;|&mdash;/g, '-')
+    .replace(/&#8217;|&#0?39;|&apos;/g, "'").replace(/&nbsp;/g, ' ');
+}
+
+function stripTags(html) {
+  return decodeEntities(String(html || '').replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+
+function parseQuality(text) {
+  const match = String(text || '').match(/\b(2160p|1440p|1080p|720p|480p|360p)\b/i) || String(text || '').match(/\b4k\b/i);
+  if (!match) return '';
+  const q = match[1] ? match[1].toLowerCase() : match[0].toLowerCase();
+  return q === '4k' ? '2160p' : q;
+}
+
+function tokenizeTitle(str) {
+  return String(str || '').toLowerCase().replace(/&amp;/g, '&').replace(/[^a-z0-9]+/g, ' ').trim().split(' ').filter(Boolean);
+}
+
+function resWeight(quality) {
+  const q = (quality || '').toUpperCase();
+  if (q === '4K' || q === '2160P') return 5;
+  if (q === '1440P') return 4;
+  if (q === '1080P') return 3;
+  if (q === '720P') return 2;
+  if (q === '480P') return 1;
+  return 0;
+}
+
+// ─── site discovery (cached — the search contract is stable) ───────────────
+let _searchCache = new Map(); // `${base}|${q}` → items[]
+const SEARCH_TTL_MS = 10 * 60 * 1000;
+
+async function fetchSearchPage(url, baseUrl) {
+  const rawText = await fetchText(url, { Referer: baseUrl + '/' });
+  const data = extractSearchItems(parseNdjsonChunks(rawText));
+  return data || { items: [] };
+}
+
+async function searchSite(baseUrl, query) {
+  const key = `${baseUrl}|${query.toLowerCase()}`;
+  const hit = _searchCache.get(key);
+  if (hit && Date.now() - hit.at < SEARCH_TTL_MS) return hit.items;
+  const searchData = await fetchSearchPage(
+    `${baseUrl}/__data.json?x-sveltekit-invalidated=01&q=${encodeURIComponent(query)}&page=1`,
+    baseUrl
+  );
+  const items = (searchData.items || []).filter((i) => i && i.slug);
+  _searchCache.set(key, { at: Date.now(), items });
+  if (_searchCache.size > 120) _searchCache = new Map([..._searchCache.entries()].slice(-60));
+  return items;
+}
+
+async function fetchSlugContent(slug, baseUrl) {
+  const refererHeaders = { Referer: baseUrl + '/' };
+  const rawText = await fetchText(`${baseUrl}/${slug}/__data.json?x-sveltekit-invalidated=01`, refererHeaders);
+  const content = extractPostContent(parseNdjsonChunks(rawText));
+  if (content) return content;
+  try {
+    const html = await fetchText(`${baseUrl}/${slug}`, refererHeaders);
+    const match = html.match(/"post_content":"([\s\S]*?)"\},"error"/);
+    if (match) {
+      return match[1]
+        .replace(/\\u003C/g, '<').replace(/\\u003E/g, '>').replace(/\\u002F/g, '/')
+        .replace(/\\"/g, '"').replace(/\\\\/g, '\\').replace(/\\n/g, '\n').replace(/\\r/g, '\r');
+    }
+    return html;
+  } catch {
+    return '';
+  }
+}
+
+// ─── link extraction ────────────────────────────────────────────────────────
+function extractKmhdLinks(html) {
+  const links = [];
+  const pattern = /<a[^>]+href=["'](?:https?:\/\/links\.kmhd\.(?:me|eu))?\/(play|file|pack)\/?(?:\?id=|=)?([A-Za-z0-9_-]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = pattern.exec(html))) links.push({ kind: match[1], id: match[2], label: stripTags(match[3]), at: match.index });
+  return links;
+}
+
+function extractFileLinks(html) {
+  const links = [];
+  const pattern = /<a[^>]+href=["'](?:https?:\/\/links\.kmhd\.(?:me|eu))?\/file\/([A-Za-z0-9_-]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = pattern.exec(html))) links.push({ id: match[1], label: stripTags(match[2]).replace(/\s+/g, ' ').trim(), at: match.index });
+  return links;
+}
+
+function extractHubcloudLinks(html) {
+  const links = [];
+  const pattern = /<a[^>]+href=["'](?:https?:\/\/)?(hubcloud\.(?:ist|cx|art|icu|php|[a-z]{2,6})\/drive\/[A-Za-z0-9_-]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = pattern.exec(html))) links.push({ url: 'https://' + match[1], label: stripTags(match[2]).replace(/\s+/g, ' ').trim(), at: match.index });
+  return links;
+}
+
+// gdflix pages (new4.gdflix.dad measured on Mufasa; TLD-agnostic like Task 51)
+function extractGdflixLinks(html) {
+  const links = [];
+  HUB_PAGE_RE.lastIndex = 0;
+  const seen = new Set();
+  let m;
+  while ((m = HUB_PAGE_RE.exec(html))) {
+    let u = m[0].startsWith('http') ? m[0] : 'https://' + m[0];
+    u = u.replace(/&amp;/g, '&');
+    if (seen.has(u)) continue;
+    seen.add(u);
+    const at = m.index;
+    // label = the anchor text (or nearby text) — attribute by position
+    const anchorEnd = html.indexOf('</a>', at);
+    const anchorStart = html.lastIndexOf('<a', at);
+    const label = anchorStart >= 0 && anchorEnd > anchorStart ? stripTags(html.slice(anchorStart, anchorEnd)) : '';
+    if (/hubcloud|hubdrive/.test(u)) continue; // handled by the hubcloud extractor
+    if (!/gdflix/i.test(u)) continue;
+    links.push({ url: u, label, at });
+  }
+  return links;
+}
+
+function extractMnmcloudLinks(html) {
+  const links = [];
+  const pattern = /<a[^>]+href=["'](https?:\/\/mnmcloud\.fun\/files\/([A-Za-z0-9_-]+))["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let match;
+  while ((match = pattern.exec(html))) links.push({ url: match[1], id: match[2], label: stripTags(match[3]).replace(/\s+/g, ' ').trim(), at: match.index });
+  return links;
+}
+
+function extractGofileIds(html) {
+  const ids = new Set();
+  GOFILE_RE.lastIndex = 0;
+  let m;
+  while ((m = GOFILE_RE.exec(html))) ids.add(m[1]);
+  return [...ids];
+}
+
+// ─── kmhd play playlist ─────────────────────────────────────────────────────
+async function fetchPlaylistData(playId) {
+  const rawText = await fetchText(
+    `${KMHD_URL}/play/__data.json?x-sveltekit-invalidated=01&id=${encodeURIComponent(playId)}`,
+    { Referer: KMHD_URL + '/', Origin: KMHD_URL }
+  );
+  const playlistEntry = extractPlaylistEntry(parseNdjsonChunks(rawText));
+  if (playlistEntry) return playlistEntry;
+  try {
+    const html = await fetchText(`${KMHD_URL}/play?id=${playId}`, { Referer: KMHD_URL + '/' });
+    const info = {};
+    const pattern = /(\w+):\{name:"([^"]+)"((?:,[a-z_]+:"[^"]*")*)\}/g;
+    let match;
+    while ((match = pattern.exec(html))) {
+      const filename = match[2];
+      if (!/(?:\.|\s)(mkv|mp4|avi)\b/i.test(filename)) continue;
+      info[match[1]] = { name: filename };
+    }
+    if (Object.keys(info).length) return { _id: playId, name: 'Play ' + playId, info };
+  } catch { }
+  return null;
+}
+
+function parsePlaylistEpisodes(playData) {
+  const episodes = [];
+  const info = playData.info || {};
+  for (const key of Object.keys(info)) {
+    const entry = info[key];
+    if (!entry || !entry.name || !/(?:\.|\s)(mkv|mp4|avi)\b/i.test(entry.name)) continue;
+    const episodeTag = entry.name.match(/S(\d{1,2})\s?E(\d{1,3})/i);
+    episodes.push({
+      key,
+      name: entry.name,
+      season: episodeTag ? parseInt(episodeTag[1], 10) : 1,
+      episode: episodeTag ? parseInt(episodeTag[2], 10) : episodes.length + 1,
+      quality: parseQuality(entry.name),
+    });
+  }
+  return episodes;
+}
+
+function parseSeason(title, slug) {
+  const match = String(title || '').match(/Season\s*(\d+)/i) || String(slug || '').match(/-s(\d{1,2})(?:-|$)/i);
+  return match ? parseInt(match[1], 10) : 1;
+}
+
+// ─── final resolvers ────────────────────────────────────────────────────────
+const _touchmeCache = new Map(); // fileId → hubcloud page url
+async function resolveTouchmeLink(fileId, code) {
+  if (!fileId || !code) return null;
+  const hit = _touchmeCache.get(fileId);
+  if (hit) return hit;
+  try {
+    const res = await fetchJson(
+      `${KMHD_URL}/api/touchme/${encodeURIComponent(fileId)}?c=${encodeURIComponent(code)}`,
+      { headers: { Referer: KMHD_URL + '/play?id=xxx', Origin: KMHD_URL, Accept: 'application/json' } }
+    ).catch(() => null);
+    const linkId = res && res.status === 'Done' && res.linkId ? res.linkId : null;
+    if (linkId && linkId !== 'None') {
+      const url = String(linkId).startsWith('http') ? linkId : `https://hubcloud.ist/${linkId}`;
+      _touchmeCache.set(fileId, url);
+      if (_touchmeCache.size > 200) _touchmeCache.clear();
+      return url;
+    }
+  } catch { }
+  return null;
+}
+
+async function resolveMnmcloud(fileId) {
+  if (!fileId) return null;
+  try {
+    const data = await fetchJson(`https://mnmcloud.fun/api/files/${encodeURIComponent(fileId)}/public`, {
+      headers: { Referer: 'https://mnmcloud.fun/' },
+    });
+    const proxyUrl = data && data.file && data.file.proxy_url;
+    return proxyUrl || null;
+  } catch {
+    return null;
+  }
+}
+
+// gofile guest flow — best-effort. Measured UNREACHABLE from the sandbox
+// egress (curl exit 28/000 on gofile.io AND api.gofile.io) but potentially
+// fine from other networks; every step is timeout-bounded and fails honest.
+const GOFILE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+async function resolveGofile(fileId) {
+  try {
+    const accText = await fetchWithCurl('https://api.gofile.io/accounts', {
+      headers: { 'User-Agent': GOFILE_UA, 'Content-Type': 'application/json' },
+      maxTimeSec: 8,
+    }).then((b) => b.toString()).catch(() => null);
+    if (!accText) return null;
+    let token = null;
+    try { token = JSON.parse(accText)?.data?.token || null; } catch { }
+    if (!token) return null;
+    const contText = await fetchWithCurl(`https://api.gofile.io/contents/${encodeURIComponent(fileId)}`, {
+      headers: { 'User-Agent': GOFILE_UA, Authorization: `Bearer ${token}` },
+      maxTimeSec: 10,
+    }).then((b) => b.toString()).catch(() => null);
+    if (!contText) return null;
+    let data = null;
+    try { data = JSON.parse(contText)?.data || null; } catch { }
+    if (!data) return null;
+    const children = data.children ? Object.values(data.children) : [data];
+    const video = children
+      .filter((c) => c && /\.(mkv|mp4|avi)$/i.test(c.name || ''))
+      .sort((a, b) => (b.size || 0) - (a.size || 0))[0];
+    return video && video.link ? video.link : null;
+  } catch {
+    return null;
+  }
+}
+
+// ─── episode-ref assembly (uploaded draft's logic, de-zero-widthed) ────────
+async function resolveEpisodeRefs(content, slug, title) {
+  const season = parseSeason(title, slug);
+  const kmhdLinks = extractKmhdLinks(content);
+  const playLink = kmhdLinks.find((l) => l.kind === 'play') || null;
+  const fileLinks = extractFileLinks(content);
+  const hubcloudLinks = extractHubcloudLinks(content);
+  const gdflixLinks = extractGdflixLinks(content);
+  const mnmcloudLinks = extractMnmcloudLinks(content);
+  const gofileIds = extractGofileIds(content);
+
+  const episodeMarkers = [];
+  const downloadSectionOffset = content.search(/DOWNLOAD LINKS|Single Episodes? Link/i);
+  const episodePattern = /Episode\s*0*(\d{1,3})\b(?![^<]{0,6}Added)/gi;
+  let patternMatch;
+  while ((patternMatch = episodePattern.exec(content))) {
+    if (patternMatch.index > downloadSectionOffset) episodeMarkers.push({ ep: parseInt(patternMatch[1], 10), at: patternMatch.index });
+  }
+
+  const byEpisode = (list) => {
+    const map = {};
+    if (episodeMarkers.length) {
+      for (const item of list) {
+        let currentEp = null;
+        for (const marker of episodeMarkers) if (marker.at < item.at) currentEp = marker.ep;
+        if (currentEp != null) (map[currentEp] = map[currentEp] || []).push([item.id || item.url, item.label]);
+      }
+    }
+    return map;
+  };
+  const filesByEpisode = byEpisode(fileLinks);
+  const hubcloudByEpisode = byEpisode(hubcloudLinks);
+  const gdflixByEpisode = byEpisode(gdflixLinks);
+  const mnmByEpisode = byEpisode(mnmcloudLinks);
+
+  const episodes = [];
+  if (playLink) {
+    let playData = null;
+    try { playData = await fetchPlaylistData(playLink.id); } catch { }
+    const playlistEpisodes = playData && playData.info ? parsePlaylistEpisodes(playData) : [];
+
+    const hasExplicitEpisodes = playlistEpisodes.some((e) => /S\d{1,2}\s?E\d{1,3}/i.test(e.name));
+    const usePlaylist = hasExplicitEpisodes || !Object.keys(filesByEpisode).length;
+
+    if (usePlaylist) {
+      playlistEpisodes.forEach((e) => {
+        const hasSeasonEpTag = /S\d{1,2}\s?E\d{1,3}/i.test(e.name);
+        episodes.push({
+          season: hasSeasonEpTag ? e.season : season,
+          episode: e.episode,
+          name: e.name,
+          ref: {
+            p: playLink.id,
+            k: e.key,
+            q: e.quality,
+            f: filesByEpisode[e.episode] || [],
+            h: (hubcloudByEpisode[e.episode] || []),
+            g: (gdflixByEpisode[e.episode] || []),
+            m: (mnmByEpisode[e.episode] || []),
+          },
+        });
+      });
+      if (episodes.length === 1 && !Object.keys(filesByEpisode).length) {
+        episodes[0].ref.f = fileLinks.map(({ id, label }) => [id, label]);
+        episodes[0].ref.h = hubcloudLinks.map(({ url, label }) => [url, label]);
+        episodes[0].ref.g = gdflixLinks.map(({ url, label }) => [url, label]);
+        episodes[0].ref.m = mnmcloudLinks.map(({ url, label }) => [url, label]);
+      }
+    }
+  }
+
+  if (!episodes.length && Object.keys(filesByEpisode).length) {
+    Object.keys(filesByEpisode).map(Number).sort((a, b) => a - b).forEach((episodeNum) =>
+      episodes.push({
+        season,
+        episode: episodeNum,
+        name: 'Episode ' + episodeNum,
+        ref: { f: filesByEpisode[episodeNum], h: hubcloudByEpisode[episodeNum] || [], g: gdflixByEpisode[episodeNum] || [], m: mnmByEpisode[episodeNum] || [] },
+      })
+    );
+  }
+  // No episode markers at all (movies): single card with every link family.
+  if (!episodes.length && (fileLinks.length || hubcloudLinks.length || gdflixLinks.length || mnmcloudLinks.length || gofileIds.length)) {
+    episodes.push({
+      season: 1,
+      episode: 1,
+      name: title,
+      ref: {
+        f: fileLinks.map(({ id, label }) => [id, label]),
+        h: hubcloudLinks.map(({ url, label }) => [url, label]),
+        g: gdflixLinks.map(({ url, label }) => [url, label]),
+        m: mnmcloudLinks.map(({ url, label }) => [url, label]),
+        go: gofileIds,
+      },
+    });
+  }
+  return { episodes, gofileIds };
+}
+
+// ─── main sweep ─────────────────────────────────────────────────────────────
+async function streamsFromKmhdFile(fileId, labelOrQuality) {
+  const quality = parseQuality(labelOrQuality);
+  const linkId = await resolveTouchmeLink(fileId, 'hubdrive_res');
+  if (!linkId) return [];
+  // touchme returns a hubcloud page — ship it as a hub-page card
+  // (HubExtractor resolves it server-side; the uploaded draft's own final
+  // resolution picked dead pixeldrain links — measured 404).
+  return [{ url: linkId, quality, _label: labelOrQuality || '', _hubPage: true }];
+}
+
+async function streamsFromMnmcloud(fileId, labelOrQuality) {
+  const proxyUrl = await resolveMnmcloud(fileId);
+  if (!proxyUrl) return [];
+  return [{
+    url: proxyUrl,
+    quality: parseQuality(labelOrQuality) || '',
+    _label: labelOrQuality || '',
+    _hubPage: false,
+    headers: { 'User-Agent': UA },
+  }];
+}
+
+async function streamsFromGofile(fileId, labelOrQuality) {
+  const direct = await resolveGofile(fileId);
+  if (!direct) return [];
+  return [{
+    url: direct,
+    quality: parseQuality(labelOrQuality) || '',
+    _label: labelOrQuality || '',
+    _hubPage: false,
+    headers: { 'User-Agent': GOFILE_UA },
+  }];
+}
+
+async function getStreams(tmdbId, mediaType, season, episode) {
+  const t0 = Date.now();
+  resetLog();
+  try {
+    if (mediaType === 'tv' && (season == null || episode == null)) return [];
+    const remaining = () => SWEEP_DEADLINE_MS - (Date.now() - t0);
+    if (remaining() < 3000) return [];
+
+    const endpoint = mediaType === 'tv' ? 'tv' : 'movie';
+    const tmdbData = await fetchJson(`${TMDB_API}/${endpoint}/${tmdbId}?api_key=${TMDB_PRIMARY}`);
+    if (!tmdbData) return [];
+    const tmdbTitle = mediaType === 'tv'
+      ? (tmdbData.name || tmdbData.original_name || '')
+      : (tmdbData.title || tmdbData.original_title || '');
+    if (!tmdbTitle) return [];
+    const titleTokens = tokenizeTitle(tmdbTitle);
+
+    const siteUrls = mediaType === 'tv' ? [ALNT_URL, BASE_URL] : [BASE_URL];
+    for (const siteUrl of siteUrls) {
+      if (remaining() < 3000) break;
+      const searchQuery = (mediaType === 'tv' && season != null) ? `${tmdbTitle} Season ${season}` : tmdbTitle;
+      let matchedItems = [];
+      try {
+        const items = await searchSite(siteUrl, searchQuery);
+        matchedItems = items.filter((item) => {
+          const tokens = tokenizeTitle(item.post_title || item.slug);
+          return titleTokens.every((w) => tokens.some((t) => t.includes(w) || w.includes(t)));
+        });
+        if (!matchedItems.length && mediaType === 'tv') {
+          const items2 = await searchSite(siteUrl, tmdbTitle);
+          matchedItems = items2.filter((item) => {
+            const tokens = tokenizeTitle(item.post_title || item.slug);
+            return titleTokens.every((w) => tokens.some((t) => t.includes(w) || w.includes(t)));
+          });
+        }
+      } catch { }
+      if (!matchedItems.length) continue;
+
+      let targetPost = matchedItems[0];
+      if (mediaType === 'tv' && season != null) {
+        const seasonPost = matchedItems.find((item) =>
+          new RegExp(`season\\s*0*${season}\\b`, 'i').test(item.post_title || '') ||
+          new RegExp(`-s0*${season}(?:-|$)`, 'i').test(item.slug || '')
+        );
+        if (seasonPost) targetPost = seasonPost;
+      }
+
+      const content = await fetchSlugContent(targetPost.slug, siteUrl);
+      if (!content) continue;
+
+      const rawTitle = (content.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i) || [])[1] || targetPost.post_title || targetPost.slug;
+      const { episodes, gofileIds } = await resolveEpisodeRefs(content, targetPost.slug, stripTags(rawTitle) + ' ' + targetPost.slug);
+
+      let episodeRef = null;
+      if (mediaType === 'tv') {
+        const matched = episodes.find((e) => e.season === season && e.episode === episode);
+        if (matched) episodeRef = matched.ref;
+      } else if (episodes.length) {
+        episodeRef = episodes[0].ref;
+      }
+      if (episodeRef && episodeRef.go == null) episodeRef.go = gofileIds;
+      if (!episodeRef) continue;
+
+      const jobs = [];
+      if (episodeRef.p && episodeRef.k) {
+        jobs.push(streamsFromKmhdFile(episodeRef.k, episodeRef.q || ''));
+      }
+      for (const [id, label] of (episodeRef.f || []).slice(0, 6)) {
+        jobs.push(streamsFromKmhdFile(id, label));
+      }
+      for (const [url, label] of (episodeRef.h || []).slice(0, 6)) {
+        jobs.push(Promise.resolve([{ url, quality: parseQuality(label), _label: label || '', _hubPage: true }]));
+      }
+      for (const [url, label] of (episodeRef.g || []).slice(0, 6)) {
+        jobs.push(Promise.resolve([{ url, quality: parseQuality(label), _label: label || '', _hubPage: true }]));
+      }
+      for (const [url, label] of (episodeRef.m || []).slice(0, 6)) {
+        const idMatch = url.match(/mnmcloud\.fun\/files\/([A-Za-z0-9_-]+)/);
+        if (idMatch) jobs.push(streamsFromMnmcloud(idMatch[1], label));
+      }
+      for (const id of (episodeRef.go || []).slice(0, 4)) {
+        jobs.push(streamsFromGofile(id, ''));
+      }
+
+      const allStreams = (await Promise.all(jobs)).flat().filter(Boolean);
+      // dedupe by URL; drop empty urls; NEVER ship pixeldrain finals (dead class)
+      const seen = new Set();
+      const streams = allStreams.filter((s) => {
+        if (!s || !s.url || /pixeldrain/i.test(s.url)) return false;
+        const key = s.url.split('?')[0];
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+      streams.sort((a, b) => resWeight(b.quality) - resWeight(a.quality));
+      return streams;
+    }
+    return [];
+  } catch (e) {
+    console.error(`[katdrama] sweep error: ${e?.message || e}`);
+    return [];
+  }
+}
+
+module.exports = {
+  getStreams,
+  // test/probe hooks
+  parseQuality,
+  tokenizeTitle,
+  getTransportLog: getLog,
+};

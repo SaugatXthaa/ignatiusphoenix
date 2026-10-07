@@ -27,6 +27,12 @@ import { HDHub4uV2 } from './HDHub4uV2.js';
 import { MoviesHuntV2 } from './MoviesHuntV2.js';
 // MoviesDrive v2 — movies/TV via new3.moviesdrive.christmas WP API (up to 4K)
 import { MoviesDriveV2 } from './MoviesDriveV2.js';
+// Task 209 (user-uploaded drafts ported to the .cjs layer, live-verified):
+// KatDrama — new.katmoviehd.top (movies) + new.katdrama.my (TV) SvelteKit
+// sites; hubcloud/gdflix pages resolve via HubExtractor. AnimeCube —
+// animecube.live donghua/anime via Dailymotion + Rumble (4K + goodSub).
+import { KatDrama } from './KatDrama.js';
+import { AnimeCube } from './AnimeCube.js';
 // Task 178 (revives the Task 177 dormant class): Movix ONBOARDED —
 // api.movix.cash is alive (measured 7-9 player_links/movie) and the UqLoad
 // extractor (Task 178) covers its uqload.<tld> embeds (packed jwplayer →
@@ -344,6 +350,12 @@ export const createSources = (fetcher) => {
     new MoviesHuntV2(fetcher),
     // MoviesDrive v2 — movies/TV via new3.moviesdrive.christmas WP API (up to 4K)
     new MoviesDriveV2(fetcher),
+    // KatDrama — movies/TV via new.katmoviehd.top + new.katdrama.my (SvelteKit
+    // NDJSON → kmhd/hubcloud/gdflix/mnmcloud/gofile; up to 4K, Task 209)
+    new KatDrama(fetcher),
+    // AnimeCube — anime via animecube.live (Dailymotion/Rumble, 4K + goodSub,
+    // Task 209) — ANIME_ONLY: skipped on non-anime movie requests
+    new AnimeCube(fetcher),
     // VegaMovies Direct — movies/TV/anime via new2.vegamovies.futbol nexdrive→fastdl (up to 4K)
     new VegaMoviesNew(fetcher),
     // ─── Orphan sources (registered in batch — all additive) ───

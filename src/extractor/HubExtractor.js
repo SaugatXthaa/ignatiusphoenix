@@ -8,6 +8,24 @@ import { DEAD_HUBCLOUD_HOSTS, findCountryCodes, findHeight, HUB_HOST_PATTERN, HU
 import { Extractor } from './Extractor.js';
 import { HubCloud, isDirectFileUrl } from './HubCloud.js';
 
+// Task 209: gdflix 302-unwrap escape hatch. The signed instant.busycdn token
+// 302-redirects to fastdl-one.pages.dev/?url=<googleusercontent direct>; the
+// addon Fetcher follows redirects silently, so we need a redirect-bypass peek
+// to read the Location. curl one-shot (same JA3-passing transport cf-fetch
+// uses) — only runs when an instant token exists on the page.
+import { createRequire as _createRequire } from 'module';
+const _require = _createRequire(import.meta.url);
+const { execFile } = _require('child_process');
+function _curlRedirectTarget(u) {
+  return new Promise((resolve) => {
+    execFile('curl', ['-s', '-o', '/dev/null', '-w', '%{redirect_url}', '-I', '--max-time', '12', '-A',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', u],
+      { encoding: 'utf8', timeout: 15000, maxBuffer: 64 * 1024 }, (e, stdout) => {
+        resolve(e ? '' : String(stdout || '').trim());
+      });
+  });
+}
+
 /** True CDN (GDrive) vs HubCloud host that would duplicate. */
 const isCdnDirectUrl = (url) => /googleusercontent\.com/.test(url.hostname);
 
@@ -167,8 +185,81 @@ export class HubExtractor extends Extractor {
       return this.extractViaHubCloud(ctx, url, meta);
     }
 
+    // Task 209: gdflix pages (new<g>.gdflix.<tld>/file|d/<id>) — dedicated
+    // resolver. The generic hubcloud delegation returned [] for these
+    // (measured live: KatDrama's Mufasa card new4.gdflix.dad/file/z7BoWKRZ9I
+    // → "Fallback: trying hub" → 0). Page shape (measured 2026-10-07):
+    //   - instant.busycdn.xyz/<hex>::<hex>?bytes=…  signed instant token →
+    //     302 → fastdl-one.pages.dev/?url=<video-downloads.googleusercontent…>
+    //   - pixeldrain.dev/u/<id> mirrors (206 video/x-matroska measured)
+    //   - /cflare/<n>/<id> + /cloud/<n>/<id> internal routes (JS pages)
+    // googleusercontent finals get the same /range-proxy wrap as the hubcdn
+    // branch below; pixeldrain finals ship direct (Range-capable, no Referer).
+    if (/gdflix/i.test(url.hostname)) {
+      const cachedG = this.resolutionCache.get(url.href);
+      if (cachedG && Date.now() - cachedG.ts < HUBCLOUD_CACHE_TTL) {
+        return this._gdflixCards(ctx, cachedG.url, meta);
+      }
+      try {
+        const html = await this.fetcher.text(ctx, url, { headers: { Referer: url.href } });
+        if (!html || html.length < 400) return [];
+        // 1. instant.busycdn signed token → unwrap → googleusercontent direct
+        const instant = html.match(/https?:\/\/instant\.busycdn\.xyz\/[A-Za-z0-9]+::[A-Za-z0-9]+\?[^"'\s<>]+/);
+        if (instant) {
+          const target = await _curlRedirectTarget(instant[0]);
+          const gUrl = target ? decodeURIComponent((target.match(/[?&]url=(https?:[^&]+)/) || [])[1] || '') : '';
+          if (gUrl && /googleusercontent\.com/.test(gUrl)) {
+            this._cacheResolution(url.href, new URL(gUrl), meta);
+            return this._gdflixCards(ctx, new URL(gUrl), meta);
+          }
+        }
+        // 2. pixeldrain mirror → direct api link (Range-capable CDN)
+        const pd = html.match(/pixeldrain\.(?:com|dev)\/u\/([A-Za-z0-9]+)/);
+        if (pd) {
+          const pdUrl = new URL(`https://pixeldrain.com/api/file/${pd[1]}?download`);
+          this._cacheResolution(url.href, pdUrl, meta);
+          return this._gdflixCards(ctx, pdUrl, meta);
+        }
+        return [];
+      } catch {
+        return [];
+      }
+    }
+
     // HubCloud → delegate directly
     return await this.hubCloud.extractInternal(ctx, url, meta);
+  }
+
+  // Task 209: card builders for gdflix finals (shared by fresh + cached paths)
+  _cacheResolution(href, url, _meta) {
+    if (this.resolutionCache.size >= DEFAULT_EVICTION_THRESHOLD) {
+      const oldest = this.resolutionCache.keys().next().value;
+      this.resolutionCache.delete(oldest);
+    }
+    this.resolutionCache.set(href, { url, ts: Date.now(), meta: {} });
+  }
+
+  async _gdflixCards(ctx, finalUrl, meta) {
+    if (/googleusercontent\.com/.test(finalUrl.hostname)) {
+      // Google's CDN doesn't support HTTP Range — /range-proxy translates
+      // (same contract as the hubcdn branch and Task 199)
+      const proxyUrl = new URL('/range-proxy', ctx.hostUrl);
+      proxyUrl.searchParams.set('url', finalUrl.href);
+      return [{
+        url: proxyUrl,
+        format: Format.mp4,
+        meta: { ...meta, extractorId: `gdflix_${cdnHash(finalUrl)}` },
+        label: 'GDFlix (CDN)',
+      }];
+    }
+    // pixeldrain api link — direct play, Range-capable (206 measured),
+    // NO Referer (pixeldrain 403s Referer'd requests — NO_REFERER_HOSTS class)
+    return [{
+      url: finalUrl,
+      format: Format.unknown,
+      meta: { ...meta, extractorId: `gdflix_${cdnHash(finalUrl)}` },
+      label: 'GDFlix',
+    }];
   }
 
   // Resolve HubDrive page to HubCloud URL + page metadata

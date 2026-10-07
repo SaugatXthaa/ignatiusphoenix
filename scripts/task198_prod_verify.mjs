@@ -39,7 +39,7 @@ let page = await newPage(ctx, errs);
   ok(man && man.version === expectedV, `P1 prod converged on v${expectedV} (${man && man.version})`);
   const html = await (await fetch(BASE + '/configure')).text();
   ok(html.includes('configure.js?v=157'), 'P1 html serves configure.js?v=157');
-  ok(html.includes('configure.css?v=149'), 'P1 html serves configure.css?v=149');
+  ok(html.includes('configure.css?v=150'), 'P1 html serves configure.css?v=150');
 }
 await page.addInitScript(() => {
   // A previous uuid's legacy libraries — must be purged on boot.
