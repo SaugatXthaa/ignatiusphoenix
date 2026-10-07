@@ -29,6 +29,15 @@
 
 const { fetchWithCurl } = require('../utils/cf-fetch.cjs');
 const { TMDB_PRIMARY } = require('../utils/site-secrets.cjs');
+// Task 209b: got-scraping middle step (repo's proven Render CF bypass —
+// measured passing animecube.live where undici 403s; cf-fetch §4.4 order).
+let _gsHelper;
+function getGsHelper() {
+  if (_gsHelper !== undefined) return _gsHelper;
+  try { _gsHelper = require('./got_scraping_helper.cjs'); }
+  catch { try { _gsHelper = require(require('path').join(__dirname, 'got_scraping_helper.cjs')); } catch { _gsHelper = null; } }
+  return _gsHelper;
+}
 
 const BASE_URL = 'https://animecube.live';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/151.0 Safari/537.36';
@@ -46,6 +55,14 @@ async function fetchText(url, referer, timeoutMs = 12000) {
     clearTimeout(t);
     if (res.ok) return await res.text();
   } catch { }
+  // got-scraping — Chrome-TLS CF bypass (animecube.live is JA3-gated)
+  const gs = getGsHelper();
+  if (gs && typeof gs.httpGet === 'function') {
+    try {
+      const body = await gs.httpGet(url, { headers, timeout: 20000 });
+      if (body && String(body).length > 0 && !String(body).includes('Just a moment')) return String(body);
+    } catch { }
+  }
   try {
     const buf = await fetchWithCurl(url, { headers, maxTimeSec: Math.ceil(timeoutMs / 1000) + 3 });
     return buf.toString('utf8');

@@ -42,6 +42,18 @@
 
 const { fetchWithCurl } = require('../utils/cf-fetch.cjs');
 const { TMDB_PRIMARY } = require('../utils/site-secrets.cjs');
+// Task 209b: got-scraping middle step — the repo's proven CF bypass on Render
+// (cf-fetch.cjs decision order §4.4: got-scraping first for CF hosts). Measured
+// from sandbox: got-scraping passes BOTH katmoviehd + katdrama NDJSON endpoints
+// where undici 403s; curl passes sandbox-side but Render-egress 403s are
+// IP-reputation-tier — got-scraping (Chrome TLS) is the strongest Render bet.
+let _gsHelper;
+function getGsHelper() {
+  if (_gsHelper !== undefined) return _gsHelper;
+  try { _gsHelper = require('./got_scraping_helper.cjs'); }
+  catch { try { _gsHelper = require(require('path').join(__dirname, 'got_scraping_helper.cjs')); } catch { _gsHelper = null; } }
+  return _gsHelper;
+}
 
 const PROVIDER = 'KatDrama';
 const BASE_URL = 'https://new.katmoviehd.top';   // movies (also hosts TV posts)
@@ -86,7 +98,18 @@ async function fetchText(url, extraHeaders) {
   } catch (e) {
     logTransport(`${truncUrl(url)} → ${String(e?.cause?.code || e?.name || e.message).slice(0, 40)} (plain)`);
   }
-  // curl fallback — JA3-gated hosts (measured: katmoviehd/katdrama/gofile)
+  // got-scraping — Chrome-TLS CF bypass (works where undici is JA3-gated)
+  const gs = getGsHelper();
+  if (gs && typeof gs.httpGet === 'function') {
+    try {
+      const body = await gs.httpGet(url, { headers, timeout: 20000 });
+      if (body && String(body).length > 0 && !String(body).includes('Just a moment')) return String(body);
+      logTransport(`${truncUrl(url)} → ${body ? 'CF-challenge' : 'empty'} (got-scraping)`);
+    } catch (e) {
+      logTransport(`${truncUrl(url)} → ${String(e.message).slice(0, 50)} (got-scraping)`);
+    }
+  }
+  // curl fallback — last-resort JA3 pass
   try {
     const buf = await fetchWithCurl(url, { headers, maxTimeSec: 18 });
     const text = buf.toString('utf8');
