@@ -23,7 +23,7 @@ const j = async (path, opts) => { const r = await fetch(BASE + path, opts); retu
 {
   const { body: m } = await j('/manifest.json');
   // Task 200: version-current assertion (was hard-coded 1.7.0).
-  ok(m?.version === '1.7.5', 'P1 manifest version 1.7.5', `got ${m?.version}`);
+  ok(m?.version === '1.7.8', 'P1 manifest version 1.7.8', `got ${m?.version}`);
   ok(typeof m?.logo === 'string' && m.logo.startsWith(BASE + '/public/logo.png'), 'P1 logo single-slash request-derived', m?.logo);
   ok(m?.configURL === `${BASE}/configure`, 'P1 generic configURL', m?.configURL);
 }
@@ -41,9 +41,9 @@ const j = async (path, opts) => { const r = await fetch(BASE + path, opts); retu
   ok(m?.configURL === `${BASE}/stremio/${uuid}/configure`, 'P3 account manifest configURL uuid-scoped', m?.configURL);
   const r = await fetch(`${BASE}/stremio/${uuid}/configure`);
   const html = await r.text();
-  // Task 200: busters current (v=157/v=150 since Task 209) — the substance is
+  // Task 200: busters current (v=159/v=150 since Task 209b) — the substance is
   // still the ABSOLUTE paths.
-  ok(r.status === 200 && html.includes('src="/public/configure.js?v=157"') && html.includes('href="/public/configure.css?v=150"'), 'P3 deep-link shell serves ABSOLUTE asset paths', String(r.status));
+  ok(r.status === 200 && html.includes('src="/public/configure.js?v=159"') && html.includes('href="/public/configure.css?v=150"'), 'P3 deep-link shell serves ABSOLUTE asset paths', String(r.status));
 }
 
 // 4. durable upload: DB-backed (durable:true) + single-slash URL + served
@@ -60,8 +60,13 @@ const j = async (path, opts) => { const r = await fetch(BASE + path, opts); retu
 }
 
 // 5. reference screenshots re-uploaded durably (old URLs died with the wipe)
+// Task 209b: this checkout no longer carries research/task195_imgs/ (the bytes
+// were made durable in Neon during Task 195's own run) — SKIP cleanly instead
+// of crashing, so the suite survives repo re-clones.
 for (const [name, file] of REF_IMGS) {
-  const buf = (await import('fs')).readFileSync(file);
+  let buf;
+  try { buf = (await import('fs')).readFileSync(file); }
+  catch { console.log(`  SKIP P5 ${name} — local copy absent (already durable in Neon)`); continue; }
   const up = await fetch(`${BASE}/api/upload?name=${encodeURIComponent(name)}`, { method: 'POST', body: buf, headers: { 'Content-Type': name.endsWith('.png') ? 'image/png' : 'image/jpeg' } });
   const ub = await up.json().catch(() => null);
   ok(up.status === 200 && ub?.durable === true, `P5 ${name} re-uploaded durable`, ub?.url);
