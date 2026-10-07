@@ -6,7 +6,7 @@ const BASE = 'http://localhost:7100';
 
 // Pull the exact preset templates the UI would send (from public/configure.js)
 import { readFileSync } from 'node:fs';
-const js = readFileSync('/home/z/my-project/phoenix-analysis/public/configure.js', 'utf8');
+const js = readFileSync('/home/z/my-project/phoenix-206/public/configure.js', 'utf8');
 const start = js.indexOf('const FORMATTER_PRESETS = {');
 const end = js.indexOf('const DEFAULT_FORMATTER_TEMPLATES');
 const code = js.slice(start, end) + '\nreturn FORMATTER_PRESETS;';

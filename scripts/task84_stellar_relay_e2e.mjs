@@ -16,7 +16,7 @@ global.fetch = async function (url, opts = {}) {
   return REAL_FETCH(url, opts);
 };
 
-const mod = await import('/home/z/my-project/phoenix-analysis/src/nuvio/stellarrip.cjs');
+const mod = await import('/home/z/my-project/phoenix-206/src/nuvio/stellarrip.cjs');
 const titles = [
   ['27205', 'movie', null, null, 'Inception'],
   ['693134', 'movie', null, null, 'Dune2'],

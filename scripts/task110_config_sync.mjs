@@ -15,14 +15,14 @@ const ok = (name, cond, extra = '') => {
 };
 
 console.log('── 1. sourceRegistry seed integrity (legacy sets byte-equivalent) ──');
-const registry = require_('/home/z/my-project/phoenix-analysis/src/utils/sourceRegistry.cjs');
+const registry = require_('/home/z/my-project/phoenix-206/src/utils/sourceRegistry.cjs');
 const legacyNuvio = ['cineby','hindmoviez','movies4u','playimdb','videasy','anikototv','animesalt','animesdigital','anichan','zinkmovies','oneembed','uhdmovies','moviesdrive','framextv','cinejoyaio','nikastream','animesuge','streamxtv','atlantic','cinebyrocks','stellar','desiflix','hindmovie','hdhub4uv2','movieshuntv2','moviesdrivev2','vixsrc','persianstremio','videasyto','imdbplay','animotvslash'];
 ok('NUVIO routed seed complete (31 legacy ids)', legacyNuvio.every(id => registry.isNuvioRouted(id)), `${registry.NUVIO_ROUTED_SOURCE_IDS.size} ids in set`);
 const legacyAnime = ['animeflix','anikoto','anikage','anibd','2dhive','anidoor','animegg','hianime','animekai','animesdigital','itachi','anikototv','animotvslash','allwish','animesuge','reanime','nikastream','anichan'];
 ok('anime-only seed complete (19 legacy ids)', legacyAnime.every(id => registry.isAnimeOnly(id)), `${registry.ANIME_ONLY_SOURCE_IDS.size} ids in set`);
 
 console.log('── 2. Task 111 removals + Task 112 nxsha re-add: registry truth ──');
-const { createSources } = await import('/home/z/my-project/phoenix-analysis/src/source/index.js');
+const { createSources } = await import('/home/z/my-project/phoenix-206/src/source/index.js');
 const sources = createSources({});
 ok('sources boot = registry length (auto-sync contract)', sources.length >= 60, `got ${sources.length}`);
 ok('purstream absent from registry', !registry.isNuvioRouted('purstream'));
@@ -43,23 +43,23 @@ ok('registry never gates unrelated hosts', !registry.isGatedSourceHost('example.
 
 console.log('── 4. source-gated IP-class carve-out (synthetic declaration) ──');
 registry.registerSourceCapabilities({ id: 'zz_test_gated', gatedHosts: ['Example-Gated.Host'] });
-const gate = require_('/home/z/my-project/phoenix-analysis/src/utils/streamGate.cjs');
+const gate = require_('/home/z/my-project/phoenix-206/src/utils/streamGate.cjs');
 ok('declared host + subdomains gated (suffix semantics)', registry.isGatedSourceHost('a.example-gated.host') && registry.isGatedSourceHost('example-gated.host'));
 ok('isSourceGatedHost matches declared only', gate.isSourceGatedHost('a.example-gated.host') && !gate.isSourceGatedHost('pixeldrain.com'));
 ok('legacy GATED_HOST_RE still enforced (pixeldrain)', gate.isGatedHost('pixeldrain.com') && !gate.isSourceGatedHost('pixeldrain.com'));
 
 console.log('── 5. Castle crypto known-answer (probe-verified vectors) ──');
-const castle = require_('/home/z/my-project/phoenix-analysis/src/nuvio/castle.cjs');
+const castle = require_('/home/z/my-project/phoenix-206/src/nuvio/castle.cjs');
 const keyIv = castle.deriveKeyIv('ZkpBVG0qa2dmSg==');
 ok('keyIv derivation (base64 key + salt, 16B)', keyIv.length === 16 && keyIv.toString('utf8') === 'fJATm*kgfJT!BgJB', keyIv.toString('utf8'));
 
 console.log('── 6. SubtitleCat wiring (Task 111 unified subs) ──');
-const siteSubs = require_('/home/z/my-project/phoenix-analysis/src/utils/siteSubtitles.cjs');
+const siteSubs = require_('/home/z/my-project/phoenix-206/src/utils/siteSubtitles.cjs');
 ok('fetchSubtitleCatSubs exported', typeof siteSubs.fetchSubtitleCatSubs === 'function');
 // fail-open + wrong-content: an unmatched title must return [] (no rows ship)
 const wrong = await siteSubs.fetchSubtitleCatSubs({ title: 'Zq9x7 No Such Title Ever Qq3', year: 1888, tv: false, season: 0, episode: 0 });
 ok('subtitlecat fail-open on unmatched title', Array.isArray(wrong) && wrong.length === 0);
-const { orderSourcesForRequest } = await import('/home/z/my-project/phoenix-analysis/src/utils/StreamResolver.js');
+const { orderSourcesForRequest } = await import('/home/z/my-project/phoenix-206/src/utils/StreamResolver.js');
 const ordered = orderSourcesForRequest(sources, 'movie');
 const firstWaveIndex = (id) => ordered.findIndex(s => s.id === id);
 const wave2Probe = firstWaveIndex('vidzee');
@@ -68,7 +68,7 @@ ok('nxsha scheduled in wave-0 block (with castle)', firstWaveIndex('nxsha') !== 
 
 console.log('── 7. Saved label: count suffix removed (Task 109 contract) ──');
 import { readFileSync } from 'fs';
-const cfgJs = readFileSync('/home/z/my-project/phoenix-analysis/public/configure.js', 'utf8');
+const cfgJs = readFileSync('/home/z/my-project/phoenix-206/public/configure.js', 'utf8');
 ok('sub-tab renders plain "Saved" always', cfgJs.includes('["saved", "Saved"]'));
 ok('old count template gone', !cfgJs.includes('`Saved (${savedTemplates.length})`'));
 

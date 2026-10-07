@@ -2,7 +2,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const R = '/home/z/my-project/phoenix-analysis';
+const R = '/home/z/my-project/phoenix-206';
 let issues = 0;
 const bad = (m) => { console.log('ISSUE:', m); issues++; };
 

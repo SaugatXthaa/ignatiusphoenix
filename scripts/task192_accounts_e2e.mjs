@@ -11,7 +11,7 @@
 import fs from 'fs';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:7322';
-const STATE = '/home/z/my-project/phoenix-analysis/scripts/task192_state.json';
+const STATE = '/home/z/my-project/phoenix-206/scripts/task192_state.json';
 const phase = process.argv.includes('--phase2') ? 2 : 1;
 
 let pass = 0, fail = 0;

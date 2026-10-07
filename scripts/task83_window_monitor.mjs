@@ -15,11 +15,11 @@
 import { createRequire } from 'module';
 import fs from 'fs';
 const require = createRequire(import.meta.url);
-const { getStreams } = require('/home/z/my-project/phoenix-analysis/src/nuvio/stellarrip.cjs');
+const { getStreams } = require('/home/z/my-project/phoenix-206/src/nuvio/stellarrip.cjs');
 
 const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const STATE = '/home/z/my-project/phoenix-analysis/scripts/task83_monitor_state.json';
+const STATE = '/home/z/my-project/phoenix-206/scripts/task83_monitor_state.json';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 const args = process.argv.slice(2);

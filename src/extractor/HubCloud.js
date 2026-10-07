@@ -185,7 +185,10 @@ export class HubCloud extends Extractor {
     // Task 199: 14 → 15 — 10Gbps google-finals demoted to non-seekable
     // (200-full linear + 5xx/502-on-expired-ticket class); the same-bytes
     // dedupe now drops them in favor of their seekable FSL/FSLv2 siblings.
-    this.cacheVersion = 15;
+    // Task 207: 15 → 16 — the 'Download File' category can land DIRECTLY on
+    // a googleusercontent final (no pixel chain); those now get the same
+    // range-proxy + honest-noSeek handling as the 10Gbps class.
+    this.cacheVersion = 16;
     // Short TTL (30s) — HubCloud workers.dev URLs contain session tokens
     // that expire quickly. With 5min TTL, cached URLs would be stale
     // by the time Stremio plays them, causing 403 "Access Denied".
@@ -315,6 +318,22 @@ export class HubCloud extends Extractor {
             // unresolvable pixel page was dropped by the resolver filter
             // anyway — this path only ever ADDS cards).
             let emittedUrl = finalUrl;
+            // Task 207: the 'Download File' button can land DIRECTLY on a
+            // googleusercontent final (no pixel chain — surfaced by the
+            // Task 183/199 wiring battery: "4KHDHub · HubCloud (Download)"
+            // cards shipping raw google URLs, seekable-claimed). Same
+            // linear-200 + expired-ticket-502 class as the 10Gbps one →
+            // same handling: /range-proxy wrap + honest meta.noSeek so the
+            // same-bytes dedupe can drop it for a seekable FSL/FSLv2
+            // sibling, and the liveness gate is skipped (google hard-stalls
+            // datacenter Range probes, Task 62).
+            let googleDirect = false;
+            if (!category.resolvePixelChain && /googleusercontent\.com|googlevideo\.com/i.test(new URL(emittedUrl, url.href).hostname)) {
+              const proxyUrl = new URL('/range-proxy', ctx.hostUrl);
+              proxyUrl.searchParams.set('url', emittedUrl);
+              emittedUrl = proxyUrl.href;
+              googleDirect = true;
+            }
             if (category.resolvePixelChain) {
               const resolved = await this.resolvePixelChain(finalUrl);
               if (!resolved) {
@@ -336,7 +355,8 @@ export class HubCloud extends Extractor {
             // files that flap 206↔403). Range-GET the URL with its Referer;
             // one flap-tolerant retry after a short delay; drop on persistent
             // 4xx/5xx so the user never sees a dead "can't play" card.
-            if (category.validate) {
+            // Task 207: google-direct finals skip the gate (hard-stall class).
+            if (category.validate && !googleDirect) {
               const ok = await this.validateStreamUrl(finalUrl, meta.referer ?? url.href);
               if (!ok) {
                 this.logger.warn(`[hubcloud] dropping dead Download URL: ${String(finalUrl).slice(0, 90)}`);
@@ -350,7 +370,7 @@ export class HubCloud extends Extractor {
             // probes (Task 62) and the fresh-per-resolve token makes a
             // confirmed 404 rare; the /range-proxy 302 form is the proven
             // playable shape. Sanity-guard the URL still.
-            if (category.validate && !category.resolvePixelChain && emittedUrl !== finalUrl) {
+            if (category.validate && !category.resolvePixelChain && !googleDirect && emittedUrl !== finalUrl) {
               const ok = await this.validateStreamUrl(emittedUrl, meta.referer ?? url.href);
               if (!ok) {
                 this.logger.warn(`[hubcloud] dropping dead Download URL (resolved): ${String(emittedUrl).slice(0, 90)}`);
@@ -372,6 +392,8 @@ export class HubCloud extends Extractor {
                 // 📌 tag line) so the title itself stays clean.
                 ...(title && title !== meta.title ? { releaseName: title } : {}),
                 ...(title && !meta.title ? { title } : {}),
+                // Task 207: google-direct finals ship honestly non-seekable
+                ...(googleDirect ? { noSeek: true } : {}),
                 bytes: fileSize,
                 extractorId: category.extractorId,
                 countryCodes,
@@ -395,6 +417,8 @@ export class HubCloud extends Extractor {
             // sibling.
             const entry = classified[classified.length - 1];
             if (!category.seekable && entry) {
+              // Task 207: google-direct wraps get noSeek at push time — the
+              // 10Gbps resolvePixelChain wrap is labeled here as before.
               if (category.resolvePixelChain && /\/range-proxy\?/.test(emittedUrl)) {
                 entry.meta.noSeek = true;
               } else {

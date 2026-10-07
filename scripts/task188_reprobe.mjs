@@ -7,7 +7,7 @@
 import fs from 'fs';
 
 const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
-const OUT = '/home/z/my-project/phoenix-analysis/scripts/task188_reprobe.json';
+const OUT = '/home/z/my-project/phoenix-206/scripts/task188_reprobe.json';
 const GAP_MS = 4000;
 
 // [sourceId, type, id, why]

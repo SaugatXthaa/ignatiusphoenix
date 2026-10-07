@@ -11,7 +11,7 @@
 import fs from 'fs';
 
 const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
-const OUT = '/home/z/my-project/phoenix-analysis/scripts/task187_pd_churn.json';
+const OUT = '/home/z/my-project/phoenix-206/scripts/task187_pd_churn.json';
 const CYCLES = 3;
 const GAP_MS = 30000;
 

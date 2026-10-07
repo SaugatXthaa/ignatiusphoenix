@@ -6,7 +6,7 @@ const BASE = `http://127.0.0.1:${PORT}`;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
 
 const proc = spawn('node', ['src/index.js'], {
-  cwd: '/home/z/my-project/phoenix-analysis',
+  cwd: '/home/z/my-project/phoenix-206',
   env: { ...process.env, PORT: String(PORT), STREAM_CLIENT_BUDGET_MS: '40000' },
   stdio: ['ignore', 'ignore', 'pipe'],
 });

@@ -3,7 +3,7 @@
 // streams are real/playable and completes the egress-gate A/B picture.
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
-const stellar = require('/home/z/my-project/phoenix-analysis/src/nuvio/stellarrip.cjs');
+const stellar = require('/home/z/my-project/phoenix-206/src/nuvio/stellarrip.cjs');
 
 const cards = await stellar.getStreams('693134', 'movie');
 console.log(`provider returned ${cards.length} cards`);

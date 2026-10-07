@@ -1,5 +1,5 @@
 // Task 27 — hindmoviez raw scraper timing (find the slow/broken stage)
-const { getStreams } = require('/home/z/my-project/phoenix-analysis/src/nuvio/hindmoviez.cjs');
+const { getStreams } = require('/home/z/my-project/phoenix-206/src/nuvio/hindmoviez.cjs');
 
 const t0 = Date.now();
 const tick = () => `${((Date.now() - t0) / 1000).toFixed(1)}s`;

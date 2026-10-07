@@ -7,7 +7,7 @@
 //              the whole chain delivers real video bytes.
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const { pdBypassTarget } = await import('/home/z/my-project/phoenix-analysis/src/utils/StreamResolver.js');
+const { pdBypassTarget } = await import('/home/z/my-project/phoenix-206/src/utils/StreamResolver.js');
 
 let pass = 0, fail = 0;
 const t = (name, ok, extra = '') => { if (ok) { pass++; console.log(`PASS ${name}`); } else { fail++; console.log(`FAIL ${name} ${extra}`); } };
@@ -52,7 +52,7 @@ const wait = (ms) => new Promise(r => setTimeout(r, ms));
 const { spawn } = await import('child_process');
 const PORT = 7783;
 const addon = spawn('node', ['src/index.js'], {
-  cwd: '/home/z/my-project/phoenix-analysis',
+  cwd: '/home/z/my-project/phoenix-206',
   env: { ...process.env, PORT: String(PORT), NO_PREWARM: '1' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });

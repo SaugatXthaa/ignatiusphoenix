@@ -101,6 +101,6 @@ for (const [src, rec] of sorted) {
 
 console.log(`\nPLAYABLE ${ok} / ${sorted.length} sources in real pools · flagged ${flagged}`);
 const fs = await import('fs');
-fs.writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task159c_playprobe_results.json',
+fs.writeFileSync('/home/z/my-project/phoenix-206/scripts/task159c_playprobe_results.json',
   JSON.stringify({ at: new Date().toISOString(), playable: ok, total: sorted.length, results }, null, 1));
 console.log('results → scripts/task159c_playprobe_results.json');

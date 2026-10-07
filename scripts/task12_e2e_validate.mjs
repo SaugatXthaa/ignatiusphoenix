@@ -3,8 +3,8 @@ import { createRequire } from 'module';
 import { gotScraping } from 'got-scraping';
 
 const require_ = createRequire(import.meta.url);
-const md = require_('/home/z/my-project/phoenix-analysis/src/nuvio/moviesdrive_v2.cjs');
-const mh = require_('/home/z/my-project/phoenix-analysis/src/nuvio/movieshunt_v2.cjs');
+const md = require_('/home/z/my-project/phoenix-206/src/nuvio/moviesdrive_v2.cjs');
+const mh = require_('/home/z/my-project/phoenix-206/src/nuvio/movieshunt_v2.cjs');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 

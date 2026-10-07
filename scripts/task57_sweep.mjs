@@ -75,7 +75,7 @@ const phaseA = [];
 for (const spec of TITLES) {
   console.log(`\n=== ${spec.label} — ${spec.id} ===`);
   const rows = await runPool(allSources, (id) => probeOne(id, spec));
-  writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task57_progress.json', JSON.stringify({ at: new Date().toISOString(), doneTitles: phaseA.map(r => r.title), pending: spec.key, latest: rows.map(r => ({ s: r.source, c: r.count })) }, null, 2));
+  writeFileSync('/home/z/my-project/phoenix-206/scripts/task57_progress.json', JSON.stringify({ at: new Date().toISOString(), doneTitles: phaseA.map(r => r.title), pending: spec.key, latest: rows.map(r => ({ s: r.source, c: r.count })) }, null, 2));
   rows.sort((a, b) => (b.count || 0) - (a.count || 0));
   const alive = rows.filter(r => r.count > 0);
   const zero = rows.filter(r => r.count === 0);
@@ -87,7 +87,7 @@ for (const spec of TITLES) {
   phaseA.push(...rows);
 }
 
-writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task57_sweep_results.json', JSON.stringify({ at: new Date().toISOString(), base: BASE, health_version: health.version, phaseA }, null, 2));
+writeFileSync('/home/z/my-project/phoenix-206/scripts/task57_sweep_results.json', JSON.stringify({ at: new Date().toISOString(), base: BASE, health_version: health.version, phaseA }, null, 2));
 
 // Summary matrix
 console.log('\n=== SUMMARY: sources with ZERO across ALL 4 titles ===');

@@ -68,5 +68,5 @@ try {
 }
 
 const fs = await import('fs');
-fs.writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task184_spidey_probe.json', JSON.stringify(out, null, 2));
+fs.writeFileSync('/home/z/my-project/phoenix-206/scripts/task184_spidey_probe.json', JSON.stringify(out, null, 2));
 console.log('\nsaved scripts/task184_spidey_probe.json');

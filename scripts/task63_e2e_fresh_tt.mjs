@@ -1,7 +1,7 @@
 // Task 63 E2E: fresh tt id on a fresh boot — the exact user path that died
 // (TMDB /find burst → all-0). Expect cards to land in-request now.
 import { spawn } from 'child_process';
-const REPO = '/home/z/my-project/phoenix-analysis';
+const REPO = '/home/z/my-project/phoenix-206';
 const PORT = 4699;
 const BASE = `http://127.0.0.1:${PORT}`;
 const wait = (ms) => new Promise(r => setTimeout(r, ms));

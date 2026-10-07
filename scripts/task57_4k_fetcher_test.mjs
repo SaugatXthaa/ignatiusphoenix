@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /** Task 57: validate 4khdhub_one Fetcher-transport path locally. */
 import { createRequire } from 'module';
-import { Fetcher } from '/home/z/my-project/phoenix-analysis/src/utils/Fetcher.js';
+import { Fetcher } from '/home/z/my-project/phoenix-206/src/utils/Fetcher.js';
 const require_ = createRequire(import.meta.url);
-const { getStreams } = require_('/home/z/my-project/phoenix-analysis/src/nuvio/4khdhub_one.cjs');
+const { getStreams } = require_('/home/z/my-project/phoenix-206/src/nuvio/4khdhub_one.cjs');
 
 const fetcher = new Fetcher(console);
 const ctx = { hostUrl: new URL('http://localhost:7000/'), id: 'task57-local', ip: '127.0.0.1', config: { multi: 'on', en: 'on' } };

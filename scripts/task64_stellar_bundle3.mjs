@@ -20,7 +20,7 @@ for (const s of scripts) {
     const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
     if (!r.ok) continue;
     const body = await r.text();
-    writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task64/' + fname, body);
+    writeFileSync('/home/z/my-project/phoenix-206/scripts/task64/' + fname, body);
     // Look for player-relevant code
     const keys = ['/api/encrypt', 'stream-encrypted', 'playback-init', 'playback-unavailable', 'requestToken', 'pow', 'hls', '.m3u8', 'videoUrl', 'streamUrl', 'sourceId'];
     const hits = [];

@@ -1,8 +1,8 @@
 // Task 182 (rebased) — E2E verification of the movielinkbd recovery fix:
 // movie (Inception 27205) + series (Squid Game S2E1 tmdb 93405, GoT S1E1 tmdb 1399)
 import { createRequire } from 'node:module';
-const require = createRequire('/home/z/my-project/phoenix-analysis/package.json');
-const mlbd = require('/home/z/my-project/phoenix-analysis/src/nuvio/movielinkbd.cjs');
+const require = createRequire('/home/z/my-project/phoenix-206/package.json');
+const mlbd = require('/home/z/my-project/phoenix-206/src/nuvio/movielinkbd.cjs');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
 

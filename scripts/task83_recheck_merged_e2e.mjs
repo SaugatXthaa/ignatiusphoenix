@@ -94,5 +94,5 @@ for (const m of [mv, se]) {
 const bad = results.filter(p => p.verdict !== 'PLAYABLE');
 console.log(`playprobes: ${results.length - bad.length}/${results.length} PLAYABLE${bad.length ? ' — failures: ' + bad.map(p => p.name + '(' + p.verdict + ')').join(', ') : ''}`);
 const fs = await import('fs');
-fs.writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task83_recheck_merged.json', JSON.stringify({ movie: mv, series: se, probes: results }, null, 2));
+fs.writeFileSync('/home/z/my-project/phoenix-206/scripts/task83_recheck_merged.json', JSON.stringify({ movie: mv, series: se, probes: results }, null, 2));
 console.log('saved: scripts/task83_recheck_merged.json');

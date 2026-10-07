@@ -5,10 +5,10 @@ import { chromium } from 'playwright';
 
 const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
 const REF_IMGS = [
-  ['7ae82afd-img_5032.jpg', '/home/z/my-project/phoenix-analysis/research/task195_imgs/7ae82afd-img_5032.jpg'],
-  ['b3d7de84-img_5044.png', '/home/z/my-project/phoenix-analysis/research/task195_imgs/b3d7de84-img_5044.png'],
-  ['ec4ac823-img_5045.png', '/home/z/my-project/phoenix-analysis/research/task195_imgs/ec4ac823-img_5045.png'],
-  ['a84111cc-img_5046.png', '/home/z/my-project/phoenix-analysis/research/task195_imgs/a84111cc-img_5046.png'],
+  ['7ae82afd-img_5032.jpg', '/home/z/my-project/phoenix-206/research/task195_imgs/7ae82afd-img_5032.jpg'],
+  ['b3d7de84-img_5044.png', '/home/z/my-project/phoenix-206/research/task195_imgs/b3d7de84-img_5044.png'],
+  ['ec4ac823-img_5045.png', '/home/z/my-project/phoenix-206/research/task195_imgs/ec4ac823-img_5045.png'],
+  ['a84111cc-img_5046.png', '/home/z/my-project/phoenix-206/research/task195_imgs/a84111cc-img_5046.png'],
 ];
 
 let pass = 0, fail = 0;

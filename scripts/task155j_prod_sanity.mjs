@@ -13,7 +13,7 @@ const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
 const OUT = path.join(__dirname, 'task155_sanity_results.json');
 
 // pull a TMDB key from the repo's central registry without printing it
-const secrets = fs.readFileSync('/home/z/my-project/phoenix-analysis/src/utils/site-secrets.cjs', 'utf8');
+const secrets = fs.readFileSync('/home/z/my-project/phoenix-206/src/utils/site-secrets.cjs', 'utf8');
 const m = secrets.match(/TMDB_PRIMARY\s*[:=]\s*["']([a-f0-9]{32})["']/) || secrets.match(/["']([a-f0-9]{32})["']/);
 if (!m) { console.error('no TMDB key found'); process.exit(1); }
 const KEY = m[1];

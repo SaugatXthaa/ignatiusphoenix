@@ -1,7 +1,7 @@
 // Task 125 — cinefreak end-to-end through the addon's own class after the
 // \u0026go= regex fix: search → post → generate token → cinecloud fileid →
 // direct googleusercontent URL.
-const { CineFreak } = await import('/home/z/my-project/phoenix-analysis/src/source/CineFreak.js');
+const { CineFreak } = await import('/home/z/my-project/phoenix-206/src/source/CineFreak.js');
 // minimal fetcher stub (class only uses it for getTmdbId — bypassed here)
 const cf = new CineFreak({});
 

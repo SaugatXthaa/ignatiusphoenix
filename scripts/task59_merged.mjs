@@ -87,5 +87,5 @@ for (const spec of TITLES) {
     await new Promise(res => setTimeout(res, 3000));
   }
 }
-writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task59_merged.json', JSON.stringify(report, null, 2));
+writeFileSync('/home/z/my-project/phoenix-206/scripts/task59_merged.json', JSON.stringify(report, null, 2));
 console.log('\nsaved task59_merged.json');

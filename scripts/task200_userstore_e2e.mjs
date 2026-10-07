@@ -90,7 +90,10 @@ const pgPath = require.resolve('pg');
 require.cache[pgPath] = { id: pgPath, filename: pgPath, loaded: true, exports: { Pool: FakePool } };
 process.env.DATABASE_URL = 'postgres://fake/test';
 
-const userStore = require('/home/z/my-project/phoenix-analysis/src/utils/userStore.cjs');
+// Task 207: resolve from THIS repo — the old absolute path pointed into the
+// stale phoenix-analysis clone (deleted with the task143-integration cleanup)
+// and crashed the suite with MODULE_NOT_FOUND once that directory was gone.
+const userStore = require(new URL('../src/utils/userStore.cjs', import.meta.url).pathname);
 const bcrypt = require('bcryptjs');
 
 let pass = 0, fail = 0;

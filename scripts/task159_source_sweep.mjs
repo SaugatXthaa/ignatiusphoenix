@@ -169,6 +169,6 @@ console.log(`\nPLAYBACK: ${playOk} sources verified playable, ${playBad} flagged
 for (const [sid, v] of playBad) console.log(`  FLAG ${sid}: ${v.verdict} ${v.error || ''}`);
 
 const fs = await import('fs');
-fs.writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task159_sweep_results.json',
+fs.writeFileSync('/home/z/my-project/phoenix-206/scripts/task159_sweep_results.json',
   JSON.stringify({ base: BASE, at: new Date().toISOString(), all, playback, summary: { delivering: healthy.map(h => h.sid), zero: empty.map(h => h.sid), erroring: errors.map(h => h.sid), playOk, playBad: playBad.map(([s]) => s) } }, null, 1));
 console.log('\nresults → scripts/task159_sweep_results.json');

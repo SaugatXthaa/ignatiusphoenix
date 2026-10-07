@@ -2,7 +2,7 @@
 import fs from 'fs';
 import { execSync } from 'child_process';
 
-const j = JSON.parse(fs.readFileSync('/home/z/my-project/phoenix-analysis/scripts/task155_retest_results.json', 'utf8'));
+const j = JSON.parse(fs.readFileSync('/home/z/my-project/phoenix-206/scripts/task155_retest_results.json', 'utf8'));
 const chunks = j.liveness._chunks || [];
 
 const ENDPOINT_RE = /api\/(request-token|playback-init|playback-verify|playback-unavailable|encrypt|dead-sources|stream-encrypted|verify|challenge|pow|sources)[a-z-]*/gi;

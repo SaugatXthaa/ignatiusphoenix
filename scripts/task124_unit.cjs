@@ -7,7 +7,7 @@ const {
   formatStream,
   cleanReleaseTitle,
   fieldsForStream,
-} = require('/home/z/my-project/phoenix-analysis/src/utils/formatter.cjs');
+} = require('/home/z/my-project/phoenix-206/src/utils/formatter.cjs');
 
 let pass = 0;
 let fail = 0;

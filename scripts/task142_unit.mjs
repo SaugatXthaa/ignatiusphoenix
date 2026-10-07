@@ -10,7 +10,7 @@
 // contract), so the editor preview showed the built-in format instead of
 // the user's imported one.
 import { readFileSync } from 'fs';
-import { renderTemplate, formatStream } from '/home/z/my-project/phoenix-analysis/src/utils/formatter.cjs';
+import { renderTemplate, formatStream } from '/home/z/my-project/phoenix-206/src/utils/formatter.cjs';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {

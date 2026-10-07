@@ -1,7 +1,7 @@
 // Task 87: AcerMovies canary + negative-cache E2E against a live local boot.
 import { spawn } from 'node:child_process';
 
-const REPO = '/home/z/my-project/phoenix-analysis';
+const REPO = '/home/z/my-project/phoenix-206';
 const PORT = '4599';
 const BASE = `http://127.0.0.1:${PORT}`;
 

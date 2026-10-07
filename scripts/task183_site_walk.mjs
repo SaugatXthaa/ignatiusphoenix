@@ -3,7 +3,7 @@
 // google URL class that supports Range (drive.usercontent.google.com /
 // drive.google.com/uc?id=) which would give the 4K GDrive class TRUE seek.
 import { createRequire } from 'module';
-const require = createRequire('/home/z/my-project/phoenix-analysis/package.json');
+const require = createRequire('/home/z/my-project/phoenix-206/package.json');
 const { gotScraping } = await import('got-scraping');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';

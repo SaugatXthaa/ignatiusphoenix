@@ -16,7 +16,7 @@ try {
 // ─── 2. Netlio source: real URL shapes ───
 console.log('\n===== Netlio source URLs =====');
 try {
-  const { createSources } = await import('/home/z/my-project/phoenix-analysis/src/source/index.js');
+  const { createSources } = await import('/home/z/my-project/phoenix-206/src/source/index.js');
   const mock = { json: async () => ({}), head: async () => { throw new Error('x'); } };
   const netlio = createSources(mock).find(s => s.id === 'netlio');
   if (netlio) {

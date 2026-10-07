@@ -99,7 +99,12 @@ async function streamChecks(label, id) {
   const goog4k = cards.filter((c) => {
     const m2 = /[?&]url=([^&]+)/.exec(c.url || '');
     const inner = m2 ? decodeURIComponent(m2[1]) : (c.url || '');
-    return isGoogle(inner) && /4KHDHub/i.test(c.name || '');
+    // Task 199 fail-open (Task 207 battery alignment): a 10Gbps google card
+    // SHIPS (honestly '⚠️ no seek'-labeled in its title — the ⚠️ renders in
+    // the title line, never in .name) when its seekable FSL/FSLv2 siblings
+    // are absent. The zero-tolerance ban applies to UNLABELED 4KHDHub→google
+    // finals only — same contract as the all-sources googUntagged check.
+    return isGoogle(inner) && /4KHDHub/i.test(c.name || '') && !/⚠️ no seek/i.test(c.title || '');
   });
   ok(`${label} zero untagged google finals (Task 183/199 contract)`, googUntagged.length === 0, googUntagged.length ? googUntagged[0].name : 'all tagged or clean');
   ok(`${label} zero 4KHDHub→google finals (Task 199 fix)`, goog4k.length === 0, goog4k.length ? goog4k[0].name : 'clean');

@@ -6,13 +6,13 @@ import { writeFileSync } from 'fs';
 for (const s of ['/_next/static/chunks/1l9_u9eg6c_0j.js', '/_next/static/chunks/3322ri8o_bwx2.js', '/_next/static/chunks/40px6d9m51t2m.js', '/_next/static/chunks/4128mbzj9ieov.js']) {
   const r = await fetch(BASE + s, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
   const body = await r.text();
-  writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task64/' + s.split('/').pop(), body);
+  writeFileSync('/home/z/my-project/phoenix-206/scripts/task64/' + s.split('/').pop(), body);
   console.log('saved', s, body.length);
 }
 
 // quick greps on saved bundles
 import { readFileSync } from 'fs';
-const dir = '/home/z/my-project/phoenix-analysis/scripts/task64/';
+const dir = '/home/z/my-project/phoenix-206/scripts/task64/';
 for (const f of ['1l9_u9eg6c_0j.js', '3322ri8o_bwx2.js', '40px6d9m51t2m.js']) {
   const body = readFileSync(dir + f, 'utf-8');
   console.log('\n##########', f);

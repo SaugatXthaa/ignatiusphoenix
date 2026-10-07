@@ -4,8 +4,8 @@ import fs from 'fs';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 
-const OUT = '/home/z/my-project/phoenix-analysis/scripts/task62';
-const cards = require('/home/z/my-project/phoenix-analysis/scripts/task62/cards_Obsession.json');
+const OUT = '/home/z/my-project/phoenix-206/scripts/task62';
+const cards = require('/home/z/my-project/phoenix-206/scripts/task62/cards_Obsession.json');
 
 function pick(re) { return cards.filter(s => re.test(s.behaviorHints?.bingeGroup || '')); }
 

@@ -4,7 +4,7 @@
 // commands, so boot + all suites must share one command).
 import { spawn } from 'child_process';
 
-const ROOT = '/home/z/my-project/phoenix-analysis';
+const ROOT = '/home/z/my-project/phoenix-206';
 const BASE = 'http://localhost:7100';
 
 const child = spawn('node', ['src/index.js'], {

@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 const PORT = 4596;
 const BASE = `http://127.0.0.1:${PORT}`;
 const proc = spawn('node', ['src/index.js'], {
-  cwd: '/home/z/my-project/phoenix-analysis',
+  cwd: '/home/z/my-project/phoenix-206',
   env: { ...process.env, PORT: String(PORT), STREAM_CLIENT_BUDGET_MS: '40000' },
   stdio: ['ignore', 'ignore', 'pipe'],
 });
