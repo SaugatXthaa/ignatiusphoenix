@@ -42,6 +42,11 @@ const SPAM_LINE_RE = new RegExp([
   'watch\\s+all\\s+sports',
   'to\\s+watch\\s+(all\\s+)?(sports|hd|free)',
   'stream\\s+(movies|sports|anime)\\s+(for\\s+)?free',
+  // Task 201b: OpenSubtitles' own download files open with a full-length
+  // "Become OpenSubtitles.org VIP" promo cue (measured on prod through the
+  // wrapped dl.opensubtitles.org tracks) — same random-words class.
+  'become\\s+open\\s?subtitles',
+  'open\\s?subtitles(\\.org)?\\s+vip',
   '\\bvis(it|ta)\\s+\\S+\\s+(to|for)\\s+',
   '\\bvis(it|ta)\\s+\\S*\\.(com|net|org|ru|xyz|me|tv|cc|site|online|store|top|website|buzz|cfd|sbs|cyou|info|io)\\b',
   '\\b(free|full)\\s+(movies?|streams?|series|anime|hd)\\b[^.!?]{0,40}\\b(vis(it|ta)|click|watch|download|stream)\\b',
