@@ -5,6 +5,7 @@
 // finals), pixeldrain bypass wrapper (Task 197 intact) with 206 + EBML magic
 // + deep seek, and the account sync chain sanity.
 const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+import fs from 'node:fs';
 let pass = 0, fail = 0;
 const fails = [];
 function ok(name, cond, got = '') {
@@ -14,9 +15,14 @@ function ok(name, cond, got = '') {
 const jget = async (p, opts) => { const t0 = Date.now(); const r = await fetch(BASE + p, { ...opts, signal: AbortSignal.timeout(150000) }); return { r, j: await r.json().catch(() => null), dt: Date.now() - t0 }; };
 
 console.log('=== A. manifest wiring ===');
+let manifestVersion = null;
 {
   const { j: m } = await jget('/manifest.json');
-  ok('manifest version 1.7.5', m?.version === '1.7.5', m?.version);
+  // Task 204: derive the expected version from src/index.js — hardcoded
+  // asserts went stale at every bump (1.7.5 → 1.7.8 false-FAIL class).
+  const SRC_VERSION = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8').match(/VERSION\s*=\s*'([^']+)'/)?.[1];
+  ok('manifest version matches src/index.js', m?.version === SRC_VERSION, `${m?.version} (src=${SRC_VERSION})`);
+  manifestVersion = m?.version;
   ok('manifest id', m?.id === 'community.phoenix.addon');
   ok('logo URL absolute', typeof m?.logo === 'string' && m.logo.startsWith('https://ignatiusphoenix-5zrn.onrender.com/public/logo.png'), m?.logo);
   ok('configURL generic /configure', m?.configURL === BASE + '/configure', m?.configURL);
@@ -33,14 +39,20 @@ console.log('=== B. configure shell + assets ===');
   const r = await fetch(BASE + '/configure');
   const html = await r.text();
   ok('configure 200', r.status === 200);
-  ok('absolute js buster v=157', html.includes('src="/public/configure.js?v=157"'));
-  ok('absolute css buster v=149', html.includes('href="/public/configure.css?v=149"'));
-  const js = await fetch(BASE + '/public/configure.js?v=157');
+  // Task 204: busters derived from the SERVED html — root-absolute paths
+  // (leading /public/ so they resolve under BOTH /configure and the
+  // uuid-scoped /stremio/<uuid>/configure — the Task 196/198 fix class),
+  // then re-fetched at the served values. No hardcoded v=N staleness.
+  const jsB = html.match(/src="(\/public\/configure\.js\?v=\d+)"/)?.[1];
+  const cssB = html.match(/href="(\/public\/configure\.css\?v=\d+)"/)?.[1];
+  ok('root-absolute js buster present', !!jsB, jsB);
+  ok('root-absolute css buster present', !!cssB, cssB);
+  const js = await fetch(BASE + jsB);
   ok('configure.js 200', js.status === 200);
-  const css = await fetch(BASE + '/public/configure.css?v=149');
+  const css = await fetch(BASE + cssB);
   ok('configure.css 200', css.status === 200);
   const { j: ai } = await jget('/api/config/addon-info');
-  ok('addon-info shape', ai?.success === true && typeof ai?.requiresAddonPassword === 'boolean' && ai?.version === '1.7.5');
+  ok('addon-info shape', ai?.success === true && typeof ai?.requiresAddonPassword === 'boolean' && ai?.version === manifestVersion, `v=${ai?.version}`);
 }
 console.log('=== C. durable uploads (Neon-backed) ===');
 {
