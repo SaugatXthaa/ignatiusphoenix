@@ -175,12 +175,12 @@ export class CineFreak extends Source {
     const html = await fetchPage(`${BASE_URL}/search-api.php?q=${encodeURIComponent(query)}&pg=1`, {
       headers: { Referer: `${BASE_URL}/fast-search/?q=${encodeURIComponent(query)}`, Accept: 'application/json' },
     });
-    if (!html) return null;
+    if (!html) { console.log('[cinefreak] search fetch failed for "' + query + '"'); return null; }
 
     let data;
-    try { data = JSON.parse(html); } catch { return null; }
+    try { data = JSON.parse(html); } catch { console.log('[cinefreak] search response not JSON (' + html.slice(0, 60) + ')'); return null; }
     const results = Array.isArray(data?.results) ? data.results : [];
-    if (results.length === 0) return null;
+    if (results.length === 0) { console.log('[cinefreak] search "' + query + '" → 0 results'); return null; }
 
     const yearNum = year ? parseInt(String(year), 10) : null;
     let best = null;
@@ -227,6 +227,7 @@ export class CineFreak extends Source {
     }
 
     if (best && bestScore >= 60 && best.l) return `${BASE_URL}/${best.l}/`;
+    console.log('[cinefreak] no confident match for "' + query + '" (best score ' + bestScore + ')');
     return null;
   }
 
@@ -287,6 +288,31 @@ export class CineFreak extends Source {
       links.push({ quality, height, bytes, codec, v2Token: m[1] });
     });
 
+    // Task 207 (2026-10 site update): generate.php is GONE from post pages —
+    // downloads are now DIRECT cinecloud anchors (measured live on
+    // /inception-2010/: zero generate.php refs, a.dlbtn elements carry
+    // href="https://new5.cinecloud.site/f/{fileid}"). Same fileid space as
+    // the /w/ watch page, so the existing resolveStreamUrl chain works
+    // unchanged. Legacy generate.php parsing above is kept for rollback
+    // safety (the site has flipped layouts before — Task 38/91).
+    $('a[href*="cinecloud.site/f/"]').each((_, el) => {
+      const href = $(el).attr('href') || '';
+      const m = href.match(/cinecloud\.site\/f\/([a-z0-9]+)/i);
+      if (!m) return;
+      const cinecloudId = m[1].replace(/newgo32$/i, '');
+      if (!cinecloudId || seenIds.has(cinecloudId)) return;
+      let quality = 'HD';
+      let height, bytes, codec;
+      let h4Text = '';
+      const $container = $(el).closest('.dlbtn-container');
+      if ($container.length) h4Text = $container.prev('h4.movie-title').text().trim();
+      if (!h4Text) h4Text = $(el).text().trim();
+      if (h4Text) ({ quality, height, bytes, codec } = parseH4(h4Text));
+      seenIds.add(cinecloudId);
+      links.push({ quality, height, bytes, codec, cinecloudId });
+    });
+
+    if (links.length === 0) console.log('[cinefreak] 0 download anchors on ' + detailUrl);
     return links;
   }
 
@@ -419,20 +445,25 @@ export class CineFreak extends Source {
     return null;
   }
 
-  // GET /w/{id} → direct URL if present AND the file is a video
+  // GET /w/{id} → direct URL if present AND the file is a video.
+  // Task 207: /f/{id} tried second — the new direct anchors point at /f/ so
+  // the direct URL may live there when /w/ is retired.
   async tryWatchPage(cinecloudId) {
-    const html = await fetchPage(`https://new5.cinecloud.site/w/${cinecloudId}`, {
-      headers: { Referer: BASE_URL + '/' },
-    });
-    if (!html) return null;
+    for (const path of ['w', 'f']) {
+      const html = await fetchPage(`https://new5.cinecloud.site/${path}/${cinecloudId}`, {
+        headers: { Referer: BASE_URL + '/' },
+      });
+      if (!html) continue;
 
-    // Title carries the filename: "... - Inception (2010) WEB-DL {Hin-Eng} 480p.mkv"
-    const titleMatch = html.match(/<title>([^<]*)<\/title>/i);
-    const filename = titleMatch ? titleMatch[1] : '';
-    if (filename && /\.(mkv|mp4|avi|webm)\b/i.test(filename) === false) return null; // zip packs etc.
+      // Title carries the filename: "... - Inception (2010) WEB-DL {Hin-Eng} 480p.mkv"
+      const titleMatch = html.match(/<title>([^<]*)<\/title>/i);
+      const filename = titleMatch ? titleMatch[1] : '';
+      if (filename && /\.(mkv|mp4|avi|webm)\b/i.test(filename) === false) return null; // zip packs etc.
 
-    const m = html.match(DIRECT_URL_RE);
-    return m ? m[0] : null;
+      const m = html.match(DIRECT_URL_RE);
+      if (m) return m[0];
+    }
+    return null;
   }
 
   // POST /d/{id} with CSRF; returns { statusApi, deadline } or null

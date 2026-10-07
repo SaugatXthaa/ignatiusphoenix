@@ -233,13 +233,18 @@ export class AniChan extends Source {
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
 
     // Step 1: Resolve the site's INTERNAL id (AniList IDs return episodes:0)
-    const anilistId = await resolveInternalId(name); // misleading name kept: API param is anilistId
-    if (!anilistId) return [];
+    const anilistId = await resolveInternalId(name);
+    if (!anilistId) {
+      // Task 207: the zero path was SILENT (no logging anywhere) — prod
+      // telemetry couldn't tell a search rot from a session rot. Log the gate.
+      console.log(`[AniChan] no internal id for "${name}" (search rot or score gate)`);
+      return [];
+    }
 
     // Fresh session per resolution — server tuples degrade to {"servers":[]}
     // when replayed against an already-used session (measured live, Task 162).
     let session = await mintSession();
-    if (!session) return [];
+    if (!session) { console.log('[AniChan] session mint failed (watch/session gate)'); return []; }
 
     // Step 2: Episodes + dub availability
     let epData = await apiGet(`/api/watch/episodes?anilistId=${anilistId}`, session);
@@ -247,7 +252,12 @@ export class AniChan extends Source {
       session = (await mintSession()) || session;
       epData = await apiGet(`/api/watch/episodes?anilistId=${anilistId}`, session);
     }
-    if (!epData || epData.__status) return [];
+    if (!epData || epData.__status) {
+      // Task 207: diagnose — status code + whether the envelope class moved
+      console.log(`[AniChan] episodes gate: ${epData ? 'HTTP ' + epData.__status + ' ' + String(epData.__body || '').slice(0, 80) : 'empty/parse fail'} (anilistId=${anilistId})`);
+      return [];
+    }
+    if (!epData.episodes) { console.log(`[AniChan] episodes=0 for anilistId=${anilistId} (wrong id or show delisted)`); return []; }
 
     const epNum = tmdbId.season ? (tmdbId.episode || 1) : 1;
     const dubAvailable = epData.dubAvailable === true;
@@ -266,6 +276,12 @@ export class AniChan extends Source {
           session = (await mintSession()) || session;
           data = await apiGet(`/api/watch/servers?anilistId=${anilistId}&ep=${epNum}&category=${type}&tier=${tier}`, session);
         }
+        // Task 207: surface the server-gate shape — plaintext {"servers":[]}
+        // (entitlement/session gate), 4xx body, or envelope-decrypt failure
+        // were all indistinguishable in prod telemetry before this log.
+        if (!data) console.log(`[AniChan] servers ${type}/${tier}: parse/envelope fail`);
+        else if (data.__status) console.log(`[AniChan] servers ${type}/${tier}: HTTP ${data.__status} ${String(data.__body || '').slice(0, 80)}`);
+        else if (Array.isArray(data.servers) && data.servers.length === 0) console.log(`[AniChan] servers ${type}/${tier}: empty tuple (session one-shot consumed or entitlement gate)`);
         // {"v":1,i,d} encrypted envelope → AES-GCM decrypt with session n
         if (data?.v === 1) data = await decryptServersEnvelope(data, session.n);
         const servers = Array.isArray(data?.servers) ? data.servers : [];

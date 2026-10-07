@@ -38,13 +38,48 @@
 'use strict';
 
 const PROVIDER_NAME = 'HDHub4u';
-// Task 59 (2026-09-19): site migrated new5 → new6 (verified: new5 302→new6,
-// new6 sitemap + posts live). The sitemap <loc> regex below now DERIVES from
-// ORIGIN so a future new7 migration is a one-line change here.
+// Task 59 (2026-09-19): site migrated new5 → new6 (verified: new5 302→new6).
+// Task 146 (2026-09-30): migrated AGAIN new6.hdhub4u.cl → new1.hdhub4u.free.
+// Task 207 (2026-10-08): THIRD rotation — new1.hdhub4u.free now 302s to
+// new2.hdhub4u.free (measured live). A pinned host zeroes the whole source:
+// the sitemap fetch 302'd while the <loc> regex (pinned to the old host)
+// matched nothing → "[HDHub4u] No results" on every title. resolveOrigin()
+// below follows ONE same-family redirect hop and caches 30min; the <loc>
+// regex accepts ANY newN.hdhub4u.* host so future rotations can never zero
+// the matcher again.
 const ORIGIN = 'https://new1.hdhub4u.free';
-const ORIGIN_URL_RE_SOURCE = '(https:\\/\\/' + ORIGIN.replace('https://', '').replace(/\./g, '\\.') + '\\/([a-z0-9-]+)\\/?)';
+const ORIGIN_FAMILY_RE = /^https:\/\/new\d*\.hdhub4u\.[a-z]{2,}$/;
+// <loc> host pattern — any family member (migration-proof, Task 207)
+const ORIGIN_URL_RE_SOURCE = '(https:\\/\\/(?:new\\d*\\.)?hdhub4u\\.[a-z.]+\\/([a-z0-9-]+)\\/?)';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+// Task 207: dynamic origin — follow ONE same-family redirect hop, cache 30min.
+// Probe failure keeps the last known value (never worse than the pinned host).
+let _origin = { at: 0, value: ORIGIN };
+let _originProbe = null;
+async function resolveOrigin() {
+  if (Date.now() - _origin.at < 30 * 60 * 1000) return _origin.value;
+  // concurrent callers share ONE probe (sitemap batches fire in parallel)
+  if (_originProbe) return _originProbe;
+  _originProbe = (async () => {
+    try {
+      const res = await fetch(ORIGIN + '/', { redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+      const loc = res.headers.get('location') || '';
+      const dest = loc ? new URL(loc, ORIGIN).href.replace(/\/+$/, '') : '';
+      if (res.status >= 300 && res.status < 400 && ORIGIN_FAMILY_RE.test(dest)) {
+        console.log('[HDHub4u] origin redirect ' + ORIGIN + ' → ' + dest + ' (Task 207 follow)');
+        _origin = { at: Date.now(), value: dest };
+        return dest;
+      }
+      // 2xx → configured origin alive as-is
+      if (res.ok) { _origin = { at: Date.now(), value: ORIGIN }; return ORIGIN; }
+    } catch { /* probe failure — keep last known */ }
+    if (!_origin.at) _origin = { at: Date.now(), value: ORIGIN };
+    return _origin.value;
+  })();
+  try { return await _originProbe; } finally { _originProbe = null; }
+}
 
 // got-scraping helper for Cloudflare bypass
 let _gotScraping = null;
@@ -157,7 +192,7 @@ async function searchSite(title, year) {
 
   const scanSitemap = async (n) => {
     try {
-      const xml = await fetchText(ORIGIN + '/post-sitemap' + n + '.xml', null, 6000);
+      const xml = await fetchText((await resolveOrigin()) + '/post-sitemap' + n + '.xml', null, 6000);
       const urls = [...xml.matchAll(new RegExp('<loc>' + ORIGIN_URL_RE_SOURCE + '<\\/loc>', 'g'))];
       const found = [];
       for (const m of urls) {
@@ -326,7 +361,7 @@ function b64decode(s) {
 
 async function resolveGreenmotors(href) {
   try {
-    const html = await fetchText(href, ORIGIN + '/', 12000);
+    const html = await fetchText(href, (await resolveOrigin()) + '/', 12000);
     const tokenMatch = html.match(/s\(\s*['"]o['"]\s*,\s*['"]([A-Za-z0-9+/=]+)['"]/);
     if (!tokenMatch) return null;
     let s = b64decode(tokenMatch[1]);
@@ -585,7 +620,7 @@ async function getStreams(tmdbId, type, season, episode) {
       // default + got retry:1). Production: the post page flapped >12s / 503
       // and every movie run died at the fetch ("post failed ... aborted due
       // to timeout") while the scraper itself was healthy.
-      const html = await fetchText(post.url, ORIGIN + '/', 15000);
+      const html = await fetchText(post.url, (await resolveOrigin()) + '/', 15000);
       const { links, h1 } = parsePostLinks(html);
       if (links.length === 0) { console.log('[HDHub4u] 0 links on ' + post.slug); return; }
       console.log('[HDHub4u] ' + links.length + ' links on ' + post.slug);
