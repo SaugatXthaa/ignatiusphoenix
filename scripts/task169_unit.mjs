@@ -43,20 +43,22 @@ try {
 console.log('== 2. provenance state + persistence ==');
 check('LS.editingTemplate key exists', js.includes('editingTemplate: "phoenix-editing-template"'));
 check('editingSavedId state declared', js.includes('const [editingSavedId, setEditingSavedId] = useState(null);'));
-check('rememberEditingSaved writes AND clears localStorage', /function rememberEditingSaved\(id\) \{\s*\n\s*setEditingSavedId\(id\);/.test(js) && js.includes('if (id) localStorage.setItem(LS.editingTemplate, id); else localStorage.removeItem(LS.editingTemplate);'));
-check('provenance restored on mount (reload resilience)', js.includes('const rememberedId = localStorage.getItem(LS.editingTemplate);'));
-check('stale persisted id self-cleans (entry deleted elsewhere)', js.includes('else if (rememberedId) localStorage.removeItem(LS.editingTemplate);'));
+const resIdx = js.indexOf('function rememberEditingSaved(id) {');
+const resBody = resIdx >= 0 ? js.slice(resIdx, js.indexOf('}', resIdx)) : '';
+check('rememberEditingSaved is memory-only (Task 198: localStorage mirror gone)', resIdx >= 0 && resBody.includes('setEditingSavedId(id);') && !/localStorage\.(set|get|remove)Item/.test(resBody));
+check('provenance NOT restored on mount (Task 198: no localStorage boot)', !js.includes('localStorage.getItem(LS.editingTemplate)'));
+check('boot strips legacy formatter localStorage keys (Task 201 purge)', js.includes('localStorage.removeItem(LS.editingTemplate)') && js.includes('localStorage.removeItem(LS.savedTemplates)'));
 
 console.log('== 3. every apply path re-points or clears provenance ==');
 const countAll = (re) => (js.match(re) || []).length;
 check('loadTemplate sets provenance', /function loadTemplate\(id\) \{[\s\S]*?rememberEditingSaved\(id\);/.test(js));
 check('save-new dialog hands provenance to the new entry', /persistTemplates\(\[\.\.\.savedTemplates, entry\]\);\s*\n\s*setActiveTemplateId\(entry\.id\);\s*\n\s*rememberEditingSaved\(entry\.id\);/.test(js));
-check('editor import applies provenance to the applied entry', /setActiveTemplateId\(applied\.id\);\s*\n\s*rememberEditingSaved\(applied\.id\);/.test(js));
+check('editor import is APPLY-ONLY: clears selection + provenance (Task 203)', /setActiveTemplateId\(null\); \/\/ Task 203: not a saved-library row[^\n]*\n\s*rememberEditingSaved\(null\);/.test(js));
 check('Default reset clears provenance', /function handleUseDefaultFormatter\(\) \{[\s\S]*?rememberEditingSaved\(null\);/.test(js));
 check('preset chips clear provenance', /function applyFormatterPreset\(presetKey\) \{[\s\S]*?rememberEditingSaved\(null\);/.test(js));
 check('deleting the owned format clears provenance', /if \(editingSavedId === id\) rememberEditingSaved\(null\);/.test(js));
 check('version activation clears provenance (applyServerConfig)', /rememberEditingSaved\(null\);\s*\n\s*setEditorBaseline\(\{ name: fmtName, description: fmtDesc \}\);/.test(js));
-check('exactly 7 rememberEditingSaved call sites (8 = decl + 7, no strays)', countAll(/rememberEditingSaved\(/g) === 8, String(countAll(/rememberEditingSaved\(/g)));
+check('exactly 8 rememberEditingSaved call sites (9 = decl + 8, no strays; Task 201 recount)', countAll(/rememberEditingSaved\(/g) === 9, String(countAll(/rememberEditingSaved\(/g)));
 
 console.log('== 4. dirty affordance scoped to saved formats, value-based ==');
 check('savedEditDirty = provenance AND value-compare vs the OWNED entry\'s pair', /const savedEditDirty = Boolean\(editingSaved\) && \(formatterName !== \(editingSaved\.name \|\| ""\) \|\| formatterDescription !== \(editingSaved\.description \|\| ""\)\);/.test(js));
@@ -70,7 +72,7 @@ check('primary action conditional: in-place vs dialog', js.includes('onClick: sa
 check('button label morphs (Save modified / Save)', js.includes('savedEditDirty ? "Save modified" : "Save"'));
 check('updateSavedTemplateInPlace keeps id + label, replaces templates', /persistTemplates\(savedTemplates\.map\(\(t\) => \(t\.id === entry\.id \? \{ \.\.\.t, name: formatterName, description: formatterDescription, savedAt: new Date\(\)\.toISOString\(\) \} : t\)\)\);/.test(js));
 check('in-place save re-applies + re-bases (pill hides after save)', /setActiveTemplateId\(entry\.id\);\s*\n\s*setEditorBaseline\(\{ name: formatterName, description: formatterDescription \}\);/.test(js));
-check('in-place save re-pushes the config store (sync belt-and-braces)', /setFormatterImportMsg\(`Updated "\$\{entry\.label\}"[^`]*`\);\s*\n\s*setTemplateLibraryMsg\(`Updated "\$\{entry\.label\}"[^`]*`\);\s*\n\s*queueServerSync\(\);/.test(js));
+check('in-place save does NOT POST (reaches server only via Save Configuration, Task 196)', /function updateSavedTemplateInPlace[\s\S]*?setTemplateLibraryMsg\(`Updated "\$\{entry\.label\}" with your modified templates\.`\);\s*\n\s*\/\/ Task 196: no store POST here/.test(js));
 check('empty-pair guard mirrors openSaveDialog', /function updateSavedTemplateInPlace\(\) \{[\s\S]*?"Nothing to save — both templates are empty\."/.test(js));
 
 console.log('== 6. pill is a real interactive button ==');
@@ -92,9 +94,9 @@ console.log('== 9. Task 170: edits go live ONLY on an explicit press (committed 
 check('LS.formatterDraft key exists', js.includes('formatterDraft: "phoenix-formatter-draft"'));
 check('committedFormatter state declared', js.includes('const [committedFormatter, setCommittedFormatter] = useState('));
 check('buildConfig emits the COMMITTED pair, never the live editor pair', /if \(committedFormatter\.name && committedFormatter\.name\.trim\(\)\) config\.formatter_name = committedFormatter\.name;/.test(js) && /if \(committedFormatter\.description && committedFormatter\.description\.trim\(\)\) config\.formatter_description = committedFormatter\.description;/.test(js));
-check('saveToLocalStorage keeps LS.config committed + draft on its own key', /formatter_name: committedFormatter\.name, formatter_description: committedFormatter\.description,/.test(js) && /localStorage\.setItem\(LS\.formatterDraft, JSON\.stringify\(\{ name: formatterName, description: formatterDescription \}\)\)/.test(js));
-check('boot restores an UNSAVED draft into the editor only (reload re-offers Save modified)', /const bootEditor = bootDraft && \(bootDraft\.name !== bootCommitted\.name \|\| bootDraft\.description !== bootCommitted\.description\)/.test(js));
-check('commit sites: exactly 7 apply paths (declaration destructures without a call paren)', countAll(/setCommittedFormatter\(/g) === 7, String(countAll(/setCommittedFormatter\(/g)));
+check('NO localStorage config/draft persistence (Task 201: server-only sync)', !js.includes('function saveToLocalStorage') && !js.includes('localStorage.setItem(LS.formatterDraft') && !js.includes('localStorage.setItem(LS.config'));
+check('boot does NOT restore drafts (unsaved edits are session-ephemeral, Task 201)', !/bootDraft/.test(js));
+check('commit sites: exactly 8 apply paths (Task 201 recount)', countAll(/setCommittedFormatter\(/g) === 8, String(countAll(/setCommittedFormatter\(/g)));
 check('Default reset commits', /function handleUseDefaultFormatter\(\) \{[\s\S]*?setCommittedFormatter\(\{ name: DEFAULT_FORMATTER_TEMPLATES\.name/.test(js));
 check('preset chip commits', /function applyFormatterPreset\(presetKey\) \{[\s\S]*?setCommittedFormatter\(\{ name: preset\.name/.test(js));
 check('import-apply commits', /setFormatterDescription\(applied\.description\);\s*\n\s*setCommittedFormatter\(\{ name: applied\.name/.test(js));
@@ -102,7 +104,7 @@ check('saved load commits', /function loadTemplate\(id\) \{[\s\S]*?setCommittedF
 check('save-new dialog commits', /setEditorBaseline\(\{ name: formatterName, description: formatterDescription \}\);\s*\n\s*setCommittedFormatter\(\{ name: formatterName, description: formatterDescription \}\); \/\/ Task 170: Save-new/.test(js));
 check('Save modified commits (THE press that makes the edit live)', /setEditorBaseline\(\{ name: formatterName, description: formatterDescription \}\);\s*\n\s*setCommittedFormatter\(\{ name: formatterName, description: formatterDescription \}\); \/\/ Task 170: THE press/.test(js));
 check('version activation commits the snapshot pair', /setFormatterDescription\(fmtDesc\);\s*\n\s*setCommittedFormatter\(\{ name: fmtName, description: fmtDesc \}\);/.test(js));
-check('autosync effect watches committedFormatter (commit fires the push)', /maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady\]\);/.test(js));
+check('install-URL effect watches committedFormatter (Task 124: live pair reflected, no store push)', /formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick\]\);/.test(js));
 check('version dirty compare keys off committedFormatter (drafts never mark versions dirty)', /maxSizeGb, committedFormatter, sourcesReady\]\);/.test(js) && !/maxSizeGb, formatterName, formatterDescription, sourcesReady\]\);/.test(js));
 check('no stale "keystrokes autosync" claim survives in comments', !js.includes('already autosynced to the store'));
 

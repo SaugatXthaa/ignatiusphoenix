@@ -1569,11 +1569,11 @@ function App() {
   }
 
   // Task 136: Import in the Editor — a REAL file pick from the phone/computer.
-  // Every usable format in the selected file(s) lands in the Saved library
-  // (deduped by template pair) and the FIRST one is applied to the editor
-  // immediately, so importing a shared formatter is one tap: pick file → it
-  // renders. Shapes: {name,description}, {templates:[…]}, [{…},…], several
-  // files at once.
+  // Task 203: editor import is APPLY-ONLY. The first usable format lands in
+  // the editor and goes live for streams, but the Saved library is NOT
+  // touched — only the editor's Save tool (naming dialog) adds it there.
+  // Importing from the Saved tab keeps its own auto-add path. Shapes:
+  // {name,description}, {templates:[…]}, [{…},…], several files at once.
   async function importFormatterFiles(e) {
     const files = Array.from(e.target?.files || []);
     e.target.value = ""; // allow re-picking the same file
@@ -1603,40 +1603,19 @@ function App() {
       setFormatterImportMsg(errors.join(" · ") || "Nothing usable in that file.");
       return;
     }
-    const seenKey = (t) => `${t.name}\u0000${t.description}`;
-    const idByKey = new Map(savedTemplates.map((t) => [seenKey(t), t.id]));
-    const added = [];
-    let applied = null;
-    for (const { base, templates } of imported) {
-      templates.forEach((tpl, i) => {
-        const key = seenKey(tpl);
-        const existingId = idByKey.get(key);
-        const entry = {
-          id: existingId || `t${Date.now()}f${added.length}${Math.random().toString(36).slice(2, 6)}`,
-          label: tpl.label || `${base}${templates.length > 1 ? ` ${i + 1}` : ""}`,
-          name: tpl.name, description: tpl.description,
-          savedAt: new Date().toISOString(),
-        };
-        if (!existingId) { idByKey.set(key, entry.id); added.push(entry); }
-        if (!applied) applied = entry;
-      });
-    }
-    if (added.length) persistTemplates([...savedTemplates, ...added]);
+    const applied = imported[0].templates[0];
     setFormatterName(applied.name);
     setFormatterDescription(applied.description);
     setCommittedFormatter({ name: applied.name, description: applied.description }); // Task 170: import-apply IS a press — it applies
     setFormatterPreset(null);
-    setActiveTemplateId(applied.id);
-    rememberEditingSaved(applied.id); // Task 169: the applied import IS a saved-library entry — editing it can update it in place
+    setActiveTemplateId(null); // Task 203: not a saved-library row — nothing is selected in Saved
+    rememberEditingSaved(null); // Task 203: not a saved entry — Save goes through the naming dialog
     setEditorBaseline({ name: applied.name, description: applied.description });
     scheduleFormatterPreview({ name: applied.name, description: applied.description });
+    const count = imported.reduce((n, r) => n + r.templates.length, 0);
     const failed = errors.length ? ` (${errors.length} file${errors.length === 1 ? "" : "s"} failed)` : "";
-    const msg = added.length
-      ? `Imported ${added.length} format${added.length === 1 ? "" : "s"} from ${imported.length} file${imported.length === 1 ? "" : "s"}${failed} — applied "${applied.label}".`
-      : `Already in your saved formats — applied "${applied.label}".`;
     setFormatterImportOk(true);
-    setFormatterImportMsg(msg);
-    setTemplateLibraryMsg(msg);
+    setFormatterImportMsg(`Imported ${count} format${count === 1 ? "" : "s"} from ${imported.length} file${imported.length === 1 ? "" : "s"}${failed} — applied "${applied.label}". Press Save to add them to Saved formats.`);
   }
   // Task 103: editor Export — same file shape the reference page writes
   // (pretty-printed { name, description } as formatter.json).
@@ -3111,7 +3090,7 @@ function App() {
                   // the Modified pill owns its own line below it.
                   h("div", { className: "editor-toolbar" },
                     h("div", { className: "editor-toolbar-actions" },
-                    h("button", { className: "tool-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is read and applied right away" }, h(Upload, { size: 13 }), "Import"),
+                    h("button", { className: "tool-button", type: "button", onClick: () => formatterImportRef.current?.click(), title: "Open your device's file picker and import a formatter .json file — it is applied to the editor right away; press Save to keep it in Saved formats" }, h(Upload, { size: 13 }), "Import"),
                     h("input", { ref: formatterImportRef, type: "file", multiple: true, accept: "application/json,.json", style: { display: "none" }, "aria-hidden": "true", tabIndex: -1, onChange: importFormatterFiles }),
                     h("button", { className: "tool-button", type: "button", onClick: exportFormatterFile, title: "Download the current templates as formatter.json" }, h(Download, { size: 13 }), "Export"),
                     // Task 169: when the editor pair belongs to a saved format

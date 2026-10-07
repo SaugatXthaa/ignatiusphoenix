@@ -113,8 +113,12 @@ try {
   t('P: Everything === full registry', everything.includes('true') || selectedCount() === ids.length, `${selectedCount()}/${ids.length}`);
 
   // ── formatter file import ──
+  // Task 203 semantics: EDITOR import is APPLY-ONLY — the pair lands in the
+  // editor and goes live for streams, the Saved library is untouched until
+  // the editor's Save tool is used. The SAVED tab's own Import keeps its
+  // direct-to-library auto-add path.
   navClick('Formatter');
-  abTry('wait', '--fn', `Array.from(document.querySelectorAll('button')).some(x => x.textContent.trim() === 'Import file')`, '--timeout', '10000');
+  abTry('wait', '--fn', `Array.from(document.querySelectorAll('button')).some(x => x.textContent.trim() === 'Import')`, '--timeout', '10000');
   // Editor tab is the default formatter sub-tab. The click that OPENS the
   // picker can't be automated (native dialog) — the input itself is what we
   // exercise, exactly as the change handler receives it.
@@ -124,31 +128,46 @@ try {
   const revealInput = () => ab('eval', `(() => { const i = document.querySelector('input[type="file"]'); if (!i) return 'noinput'; i.removeAttribute('aria-hidden'); i.style.display = 'block'; i.style.opacity = '0.01'; return 'ok'; })()`);
   const uploadFile = (path) => {
     const snap = ab('snapshot', '-i');
-    const ref = snap.split('\n').find((l) => /Choose Files/i.test(l))?.match(/ref=(e\d+)/)?.[1];
+    const ref = snap.split('\n').find((l) => /Choose Files?/i.test(l))?.match(/ref=(e\d+)/)?.[1];
     if (!ref) throw new Error('file input ref not found in snapshot');
     ab('upload', `@${ref}`, path);
   };
+  const gotoEditorTab = () => {
+    ab('eval', `(() => { const b = Array.from(document.querySelectorAll('.segmented-btn')).find(x => x.textContent.trim() === 'Editor'); if (b) b.click(); return 'ok'; })()`);
+    abTry('wait', '--fn', `Array.from(document.querySelectorAll('button')).some(x => x.textContent.trim() === 'Import')`, '--timeout', '5000');
+  };
+  const gotoSavedTab = () => {
+    ab('eval', `(() => { const b = Array.from(document.querySelectorAll('.segmented-btn')).find(x => x.textContent.trim() === 'Saved'); if (b) b.click(); return 'ok'; })()`);
+    abTry('wait', '--fn', `document.body.textContent.includes('Save as many formats as you like')`, '--timeout', '5000');
+    return Number(ev(`document.querySelectorAll('[role="option"]').length`));
+  };
 
-  // F1 — shared formatter shape {name, description}
+  // F1 — shared formatter shape {name, description}: apply-only
   fs.writeFileSync('/tmp/t136_shared.json', JSON.stringify({ name: '{source.name} · T136', description: '{stream.size::bytes} T136' }, null, 2));
   revealInput();
   const snapLine = ab('snapshot', '-i').split('\n').find((l) => /Choose Files/i.test(l)) || '';
   t('F: hidden file input referenceable', /ref=e\d+/.test(snapLine), snapLine.trim());
   uploadFile('/tmp/t136_shared.json');
-  const appliedName = abTry('wait', '--fn', `document.querySelectorAll('textarea')[0].value.includes('T136')`, '--timeout', '8000');
+  abTry('wait', '--fn', `document.querySelectorAll('textarea')[0].value.includes('T136')`, '--timeout', '8000');
   const nameVal = ev(`document.querySelectorAll('textarea')[0].value`);
   const descVal = ev(`document.querySelectorAll('textarea')[1].value`);
   t('F1: imported name template applied to editor', nameVal === '{source.name} · T136', nameVal);
   t('F1: imported description template applied', descVal === '{stream.size::bytes} T136', descVal);
   t('F1: import confirmation message shown', ab('eval', `document.body.textContent.includes('Imported 1 format from 1 file')`).trim() === 'true', 'message');
-  // saved rows
-  ab('eval', `(() => { const b = Array.from(document.querySelectorAll('.segmented-btn')).find(x => x.textContent.trim() === 'Saved'); b.click(); return 'ok'; })()`);
-  abTry('wait', '--fn', `document.querySelectorAll('[role="option"]').length === 1`, '--timeout', '8000');
-  const rows1 = Number(ev(`document.querySelectorAll('[role="option"]').length`));
-  t('F1: imported format lands in Saved library', rows1 === 1, `${rows1} rows`);
+  t('F1: message tells the user to press Save', ab('eval', `document.body.textContent.includes('Press Save to add them to Saved formats')`).trim() === 'true', 'message');
+  t('F1: editor import does NOT auto-add to Saved', gotoSavedTab() === 0, '0 rows expected');
 
-  // F2 — templates-library shape with two formats
-  ab('eval', `(() => { const b = Array.from(document.querySelectorAll('.segmented-btn')).find(x => x.textContent.trim() === 'Editor'); b.click(); return 'ok'; })()`);
+  // F1b — only the editor's Save tool adds the imported pair to Saved
+  gotoEditorTab();
+  ab('eval', `(() => { const b = Array.from(document.querySelectorAll('button.tool-button.is-primary')).find(x => x.textContent.trim() === 'Save'); if (!b) return 'nosave'; b.click(); return 'ok'; })()`);
+  abTry('wait', '--fn', `!!document.querySelector('input[aria-label="Format name"]')`, '--timeout', '8000');
+  ab('eval', `(() => { const i = document.querySelector('input[aria-label="Format name"]'); const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set; setter.call(i, 'T136 Saved'); i.dispatchEvent(new Event('input', { bubbles: true })); return 'ok'; })()`);
+  ab('eval', `(() => { const b = Array.from(document.querySelectorAll('button')).find(x => x.textContent.trim() === 'Save format'); if (!b) return 'noconfirm'; b.click(); return 'ok'; })()`);
+  abTry('wait', '--fn', `document.querySelectorAll('[role="option"]').length === 1`, '--timeout', '8000');
+  t('F1b: editor Save tool adds the imported pair to Saved', gotoSavedTab() === 1, '1 row expected');
+
+  // F2 — templates-library shape with two formats: still apply-only
+  gotoEditorTab();
   revealInput();
   fs.writeFileSync('/tmp/t136_multi.json', JSON.stringify({ app: 'PhoeniX', kind: 'formatter-templates', version: 1, templates: [
     { id: 'x1', label: 'T136 Format A', name: 'A{name}', description: 'Adesc' },
@@ -156,40 +175,43 @@ try {
   ] }));
   uploadFile('/tmp/t136_multi.json');
   abTry('wait', '--fn', `document.querySelectorAll('textarea')[0].value === 'A{name}'`, '--timeout', '8000');
-  ab('eval', `(() => { const b = Array.from(document.querySelectorAll('.segmented-btn')).find(x => x.textContent.trim() === 'Saved'); b.click(); return 'ok'; })()`);
-  abTry('wait', '--fn', `document.querySelectorAll('[role="option"]').length === 3`, '--timeout', '8000');
-  const rows2 = Number(ev(`document.querySelectorAll('[role="option"]').length`));
+  const editorVal = ev(`document.querySelectorAll('textarea')[0].value`);
+  const rows2 = gotoSavedTab();
   const activeRow = ev(`(document.querySelector('[role="option"][aria-selected="true"]')?.textContent || '')`);
-  t('F2: 2-template file adds both (3 rows total)', rows2 === 3, `${rows2} rows`);
-  t('F2: FIRST imported format applied (active row highlighted)', activeRow.includes('T136 Format A'), activeRow);
+  t('F2: 2-template file adds NOTHING to Saved (still 1 row)', rows2 === 1, `${rows2} rows`);
+  t('F2: no saved row is marked active after apply-only import', !activeRow.includes('T136'), activeRow || 'none');
+  t('F2: imported pair still applied in the editor', editorVal === 'A{name}', editorVal);
 
-  // F3 — re-import the SAME file: dedupe, no new rows
-  ab('eval', `(() => { const b = Array.from(document.querySelectorAll('.segmented-btn')).find(x => x.textContent.trim() === 'Editor'); b.click(); return 'ok'; })()`);
+  // F3 — re-import the SAME file: applies again, library unchanged
+  gotoEditorTab();
   revealInput();
   uploadFile('/tmp/t136_multi.json');
-  abTry('wait', '--fn', `document.body.textContent.includes('Already in your saved formats')`, '--timeout', '8000');
-  ab('eval', `(() => { const b = Array.from(document.querySelectorAll('.segmented-btn')).find(x => x.textContent.trim() === 'Saved'); b.click(); return 'ok'; })()`);
-  abTry('wait', '--fn', `document.querySelectorAll('[role="option"]').length === 3`, '--timeout', '8000');
-  const rows3 = Number(ev(`document.querySelectorAll('[role="option"]').length`));
-  t('F3: re-import dedupes (still 3 rows)', rows3 === 3, `${rows3} rows`);
+  abTry('wait', '--fn', `document.body.textContent.includes('Imported 2 formats from 1 file')`, '--timeout', '8000');
+  t('F3: re-import applies again without adding rows', gotoSavedTab() === 1, '1 row expected');
 
   // F4 — bad file: error message, no crash, rows unchanged
-  ab('eval', `(() => { const b = Array.from(document.querySelectorAll('.segmented-btn')).find(x => x.textContent.trim() === 'Editor'); b.click(); return 'ok'; })()`);
+  gotoEditorTab();
   revealInput();
   fs.writeFileSync('/tmp/t136_bad.txt', 'this is not json {{{');
   uploadFile('/tmp/t136_bad.txt');
   const badMsg = abTry('wait', '--fn', `document.body.textContent.includes('not valid JSON')`, '--timeout', '8000');
   t('F4: invalid file shows error message', badMsg.includes('true') || ev(`document.body.textContent.includes('not valid JSON')`) === 'true', 'message');
-  ab('eval', `(() => { const b = Array.from(document.querySelectorAll('.segmented-btn')).find(x => x.textContent.trim() === 'Saved'); b.click(); return 'ok'; })()`);
-  abTry('wait', '--fn', `document.querySelectorAll('[role="option"]').length === 3`, '--timeout', '8000');
-  const rows4 = Number(ev(`document.querySelectorAll('[role="option"]').length`));
-  t('F4: bad file adds nothing', rows4 === 3, `${rows4} rows`);
+  t('F4: bad file adds nothing', gotoSavedTab() === 1, '1 row expected');
   const pageAlive = ev(`(() => { const b = Array.from(document.querySelectorAll('.nav-item')).find(x => (x.querySelector('span')?.textContent || '').trim() === 'Sources'); return b ? 'alive' : 'dead'; })()`) === 'alive';
   t('F4: page still interactive after bad file', pageAlive, 'page state');
 
-  // F5 — imported format rides the autosave (config persisted for installs)
+  // F5 — Task 203/201: an editor import persists NOTHING until the user
+  // presses Save — no localStorage config carry, no server write.
   const lsCfg = ev(`(function(){ for (const k of Object.keys(localStorage)) { try { const v = JSON.parse(localStorage.getItem(k)); if (v && typeof v === 'object' && v.formatter_name === 'A{name}') return 'carried'; } catch {} } return 'missing'; })()`);
-  t('F5: imported templates reach the persisted config', lsCfg === 'carried', lsCfg);
+  t('F5: imported templates are NOT auto-persisted', lsCfg === 'missing', lsCfg);
+
+  // F6 — the Saved tab's OWN Import keeps the direct-to-library auto-add
+  // path (importTemplatesFile): the file lands in the library immediately.
+  revealInput();
+  fs.writeFileSync('/tmp/t136_saved_import.json', JSON.stringify({ name: 'S{name}', description: 'Sdesc' }, null, 2));
+  uploadFile('/tmp/t136_saved_import.json');
+  abTry('wait', '--fn', `document.body.textContent.includes('Imported 1 template')`, '--timeout', '8000');
+  t('F6: Saved-tab import auto-adds to the library', Number(ev(`document.querySelectorAll('[role="option"]').length`)) === 2, '2 rows expected');
 
   // no console errors during the whole session
   const errs = abTry('errors');
