@@ -42,6 +42,6 @@ for (let round = 1; round <= ROUNDS; round++) {
   }
   if (Object.values(results).filter(Boolean).length >= 3 && round >= 2) break;
 }
-fs.writeFileSync('/home/z/my-project/phoenix-206/scripts/task62/prod_verify_v2.json', JSON.stringify(results, null, 1));
+fs.writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task62/prod_verify_v2.json', JSON.stringify(results, null, 1));
 const pass = Object.values(results).filter(Boolean).length;
 console.log(`\nRESULT: ${pass}/${Object.keys(results).length} card classes PLAY OK on production`);

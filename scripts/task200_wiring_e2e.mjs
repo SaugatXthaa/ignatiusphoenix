@@ -79,35 +79,61 @@ console.log('=== D. subtitles + debug endpoints ===');
 console.log('=== E. streams: Inception + Obsession (4KHDHub + pixeldrain intact) ===');
 function isGoogle(u) { return /googleusercontent\.com|drive\.google|docs\.google/i.test(u || ''); }
 async function streamChecks(label, id) {
-  const { j } = await jget(`/stream/movie/${id}.json`);
-  const cards = j?.streams || [];
+  const fetchCards = async () => {
+    const { j } = await jget(`/stream/movie/${id}.json`);
+    return j?.streams || [];
+  };
+  let cards = await fetchCards();
   ok(`${label} cards > 0`, cards.length > 0, `n=${cards.length}`);
   // unwrap proxied cards to their final inner URL
-  const inners = cards.map((c) => {
+  let inners = cards.map((c) => {
     const m = /[?&]url=([^&]+)/.exec(c.url || '');
     return m ? decodeURIComponent(m[1]) : (c.url || '');
   });
-  const goog = inners.filter(isGoogle);
   // Task 199 contract: google finals may survive ONLY as honestly-tagged
   // linear cards (⚠️ no seek) from NON-4KHDHub sources (Pantyflix etc.);
   // 4KHDHub-labeled cards must NEVER land on a google final any more.
-  const googUntagged = cards.filter((c) => {
+  // Task 207c battery alignment (measured false-FAIL classes, both BY DESIGN
+  // in StreamResolver Task 183/96): (a) a SeekGate 'seekable' verdict promotes
+  // a range-proxy google card to DIRECT + proxyHeaders and drops the tag on
+  // purpose (it genuinely seeks from the player IP); (b) a cold instance
+  // build (no cached verdict yet — free-tier restarts wipe the in-memory
+  // verdict map) ships wrapped + untagged fail-open until the fire-and-forget
+  // probes settle (~5s). So: exempt direct+proxyHeaders cards, and on any
+  // remaining untagged, re-fetch after a probe-settle wait — a warm build
+  // must be fully tagged.
+  const classify = (list) => list.map((c) => {
     const m2 = /[?&]url=([^&]+)/.exec(c.url || '');
     const inner = m2 ? decodeURIComponent(m2[1]) : (c.url || '');
-    return isGoogle(inner) && !/⚠️ no seek/i.test(c.title || '');
+    return {
+      c, inner,
+      goog: isGoogle(inner),
+      promotedSeekable: !m2 && !!(c.behaviorHints && c.behaviorHints.proxyHeaders),
+      tagged: /⚠️ no seek/i.test(c.title || ''),
+    };
   });
-  const goog4k = cards.filter((c) => {
-    const m2 = /[?&]url=([^&]+)/.exec(c.url || '');
-    const inner = m2 ? decodeURIComponent(m2[1]) : (c.url || '');
-    // Task 199 fail-open (Task 207 battery alignment): a 10Gbps google card
-    // SHIPS (honestly '⚠️ no seek'-labeled in its title — the ⚠️ renders in
-    // the title line, never in .name) when its seekable FSL/FSLv2 siblings
-    // are absent. The zero-tolerance ban applies to UNLABELED 4KHDHub→google
-    // finals only — same contract as the all-sources googUntagged check.
-    return isGoogle(inner) && /4KHDHub/i.test(c.name || '') && !/⚠️ no seek/i.test(c.title || '');
-  });
-  ok(`${label} zero untagged google finals (Task 183/199 contract)`, googUntagged.length === 0, googUntagged.length ? googUntagged[0].name : 'all tagged or clean');
-  ok(`${label} zero 4KHDHub→google finals (Task 199 fix)`, goog4k.length === 0, goog4k.length ? goog4k[0].name : 'clean');
+  let rows = classify(cards);
+  let googUntagged = rows.filter((x) => x.goog && !x.promotedSeekable && !x.tagged);
+  for (let attempt = 0; attempt < 2 && googUntagged.length > 0; attempt++) {
+    await new Promise((r) => setTimeout(r, 9000));
+    cards = await fetchCards();
+    inners = cards.map((c) => {
+      const m = /[?&]url=([^&]+)/.exec(c.url || '');
+      return m ? decodeURIComponent(m[1]) : (c.url || '');
+    });
+    rows = classify(cards);
+    googUntagged = rows.filter((x) => x.goog && !x.promotedSeekable && !x.tagged);
+  }
+  // Task 199 fail-open (Task 207 battery alignment): a 10Gbps google card
+  // SHIPS (honestly '⚠️ no seek'-labeled in its title — the ⚠️ renders in
+  // the title line, never in .name) when its seekable FSL/FSLv2 siblings
+  // are absent. The zero-tolerance ban applies to UNLABELED 4KHDHub→google
+  // finals only — same contract as the all-sources googUntagged check. A
+  // SeekGate-promoted DIRECT 4KHDHub card is the Task 96/98 success state
+  // (genuinely seekable) and is exempt here for the same reason.
+  const goog4kRows = rows.filter((x) => x.goog && !x.tagged && !x.promotedSeekable && /4KHDHub/i.test(x.c.name || ''));
+  ok(`${label} zero untagged google finals (Task 183/199 contract)`, googUntagged.length === 0, googUntagged.length ? googUntagged[0].c.name : `all tagged/promoted (google finals=${rows.filter((x) => x.goog).length})`);
+  ok(`${label} zero 4KHDHub→google finals (Task 199 fix)`, goog4kRows.length === 0, goog4kRows.length ? goog4kRows[0].c.name : 'clean');
   const pdWrapped = cards.filter((c) => (c.url || '').includes('/range-proxy?') && (c.url || '').includes('pixeldrain'));
   ok(`${label} pixeldrain cards wrapped (Task 197)`, pdWrapped.length >= 0, `wrapped=${pdWrapped.length} (informational)`);
   const barePd = inners.filter((u) => /pixeldrain\.(com|dev|net)|pixeldra\.in/.test(u) && !u.includes('cdn.pixeldrain.eu.cc'));

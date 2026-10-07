@@ -12,7 +12,7 @@ const CASES = [
 
 (async () => {
   for (const c of CASES) {
-    const file = path.join('/home/z/my-project/phoenix-206/src/nuvio', c.mod);
+    const file = path.join('/home/z/my-project/phoenix-analysis/src/nuvio', c.mod);
     let mod;
     try { mod = require(file); } catch (e) { console.log(`\n=== ${c.label}: LOAD FAIL ${e.message.slice(0, 80)}`); continue; }
     if (!c.args || typeof mod.getStreams !== 'function') {

@@ -89,10 +89,10 @@ for (const [src, cards] of [...bySrc.entries()].sort()) {
     if (ok) { pass++; srcPass.add(src); } else srcFail.add(src);
     console.log(`${ok ? 'OK  ' : 'FAIL'} ${src.padEnd(16)} ${detail.slice(0, 90)}`);
     results.push({ src, url: c.url.slice(0, 100), ok, detail });
-    fs.writeFileSync('/home/z/my-project/phoenix-206/scripts/task61/final_probe_results.json', JSON.stringify(results, null, 1));
+    fs.writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task61/final_probe_results.json', JSON.stringify(results, null, 1));
   }
 }
-fs.writeFileSync('/home/z/my-project/phoenix-206/scripts/task61/final_probe_results.json', JSON.stringify(results, null, 1));
+fs.writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task61/final_probe_results.json', JSON.stringify(results, null, 1));
 console.log('='.repeat(70));
 console.log(`FINAL PLAYABILITY: ${pass}/${total} cards OK | sources with >=1 playable: ${srcPass.size}/${bySrc.size}`);
 console.log('all-fail sources:', [...srcFail].filter(s => !srcPass.has(s)).join(', ') || 'NONE');

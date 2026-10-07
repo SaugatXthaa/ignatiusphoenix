@@ -1,7 +1,7 @@
 // Task 182 (rebased) — local reproduction of the movielinkbd pipeline (search → page → blob → jobs)
 import { createRequire } from 'node:module';
-const require = createRequire('/home/z/my-project/phoenix-206/package.json');
-const mlbd = require('/home/z/my-project/phoenix-206/src/nuvio/movielinkbd.cjs');
+const require = createRequire('/home/z/my-project/phoenix-analysis/package.json');
+const mlbd = require('/home/z/my-project/phoenix-analysis/src/nuvio/movielinkbd.cjs');
 
 const TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
 

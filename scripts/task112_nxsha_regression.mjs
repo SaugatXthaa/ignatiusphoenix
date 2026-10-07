@@ -5,7 +5,7 @@
 // SUB/DUB anime semantics, subtitle attach), source class contract,
 // registry auto-sync, and fail-open against a hostile BASE.
 import { createRequire } from 'module';
-const require_ = createRequire('/home/z/my-project/phoenix-206/package.json');
+const require_ = createRequire('/home/z/my-project/phoenix-analysis/package.json');
 
 let pass = 0, fail = 0;
 const ok = (name, cond, info = '') => {
@@ -13,7 +13,7 @@ const ok = (name, cond, info = '') => {
   else { fail++; console.log(`  FAIL ${name}${info ? ` — ${info}` : ''}`); }
 };
 
-const nxsha = require_('/home/z/my-project/phoenix-206/src/nuvio/nxsha.cjs');
+const nxsha = require_('/home/z/my-project/phoenix-analysis/src/nuvio/nxsha.cjs');
 const { encodeData, decodeData, parseLabel, classify } = nxsha;
 
 console.log('── 1. AES protocol roundtrip (OpenSSL-salted CryptoJS + URL-safe b64) ──');
@@ -73,11 +73,11 @@ for (const [url, want] of cls) ok(`classify ${String(url).slice(0, 58)}`, classi
 
 console.log('── 4. OpenSubtitles language mapping (incl. odd OS codes) ──');
 const LANG_NAMES_OK = ['en', 'pt', 'pb', 'zt', 'ea', 'ja', 'ko', 'te', 'am', 'az'];
-const srcJs = await (async () => { const fs = await import('fs'); return fs.readFileSync('/home/z/my-project/phoenix-206/src/nuvio/nxsha.cjs', 'utf8'); })();
+const srcJs = await (async () => { const fs = await import('fs'); return fs.readFileSync('/home/z/my-project/phoenix-analysis/src/nuvio/nxsha.cjs', 'utf8'); })();
 for (const c of LANG_NAMES_OK) ok(`LANG_NAMES has OS code "${c}"`, new RegExp(`${c}:\\s*'`).test(srcJs));
 
 console.log('── 5. Source class contract (Nxsha.js) ──');
-const { Nxsha } = await import('/home/z/my-project/phoenix-206/src/source/Nxsha.js');
+const { Nxsha } = await import('/home/z/my-project/phoenix-analysis/src/source/Nxsha.js');
 const src = new Nxsha({});
 ok('id = nxsha', src.id === 'nxsha');
 ok('label = NxSHA', src.label === 'NxSHA');
@@ -117,8 +117,8 @@ console.log('── 7. Anime sub+dub semantics (JJK S1E1) ──');
 
 console.log('── 8. Fail-open: hostile BASE returns [] without throwing ──');
 process.env.NXSHA_BASE = 'https://nxsha-hostile-does-not-exist.invalid';
-delete require_.cache[require_.resolve('/home/z/my-project/phoenix-206/src/nuvio/nxsha.cjs')];
-const nxsha2 = require_('/home/z/my-project/phoenix-206/src/nuvio/nxsha.cjs');
+delete require_.cache[require_.resolve('/home/z/my-project/phoenix-analysis/src/nuvio/nxsha.cjs')];
+const nxsha2 = require_('/home/z/my-project/phoenix-analysis/src/nuvio/nxsha.cjs');
 {
   const t0 = Date.now();
   const streams = await Promise.race([

@@ -8,7 +8,7 @@ const GEN = `${BASE}/generate.php?id=${encodeURIComponent(TOKEN)}`;
 const GO_RE = /\bgo=(\d{9,12}\.[0-9a-fA-F]{8,40})/;
 
 async function rungCurl() {
-  const { fetchWithCurlStatus } = await import('/home/z/my-project/phoenix-206/src/utils/cf-fetch.cjs');
+  const { fetchWithCurlStatus } = await import('/home/z/my-project/phoenix-analysis/src/utils/cf-fetch.cjs');
   const t0 = Date.now();
   try {
     const r = await fetchWithCurlStatus(GEN, { headers: { Referer: `${BASE}/` }, maxTimeSec: 12, userAgent: UA });
@@ -20,7 +20,7 @@ async function rungCurl() {
 async function rungGot() {
   const t0 = Date.now();
   try {
-    const { gotScraping } = await import('/home/z/my-project/phoenix-206/node_modules/got-scraping/dist/index.js');
+    const { gotScraping } = await import('/home/z/my-project/phoenix-analysis/node_modules/got-scraping/dist/index.js');
     const res = await gotScraping(GEN, {
       headers: { 'User-Agent': UA, Referer: `${BASE}/` },
       timeout: { request: 12000 }, throwHttpErrors: false, followRedirect: true,
@@ -52,7 +52,7 @@ async function goStep(goValue) {
     return { step: 'go-redirect', ms: Date.now() - t0, status: res.status, location: loc.slice(0, 80), fileId: m ? m[1] : null };
   } catch (e) {
     try {
-      const { gotScraping } = await import('/home/z/my-project/phoenix-206/node_modules/got-scraping/dist/index.js');
+      const { gotScraping } = await import('/home/z/my-project/phoenix-analysis/node_modules/got-scraping/dist/index.js');
       const res = await gotScraping(url, { headers: { 'User-Agent': UA, Referer: `${BASE}/` }, timeout: { request: 12000 }, throwHttpErrors: false, followRedirect: false });
       const loc = String(res.headers.location || '');
       const m = loc.match(/cinecloud\.site\/f\/([a-z0-9]+)/i);

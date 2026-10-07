@@ -1,6 +1,6 @@
 // Task 63: local A/B for acermovies + verhdlink + hindmoviez (prod zeros)
 import { spawn } from 'child_process';
-const REPO = '/home/z/my-project/phoenix-206';
+const REPO = '/home/z/my-project/phoenix-analysis';
 const PORT = 4698;
 const BASE = `http://127.0.0.1:${PORT}`;
 const wait = (ms) => new Promise(r => setTimeout(r, ms));

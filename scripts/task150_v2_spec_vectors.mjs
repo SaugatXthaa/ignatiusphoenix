@@ -2,7 +2,7 @@
 // Task 150 — Task 142 closure: render the OFFICIAL AIOStreams v2 docs' own
 // examples through OUR engine (spec vectors, verbatim from the fetched
 // reference page). If the implementation is exact-spec, every vector matches.
-import { renderTemplate } from '/home/z/my-project/phoenix-206/src/utils/formatter.cjs';
+import { renderTemplate } from '/home/z/my-project/phoenix-analysis/src/utils/formatter.cjs';
 
 let pass = 0, fail = 0;
 const ok = (label, got, want) => {

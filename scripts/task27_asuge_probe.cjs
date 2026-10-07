@@ -1,5 +1,5 @@
 // Task 27 — direct probe of animesuge scraper chain (why 0 cards in ground truth?)
-const { getStreams, searchAnimeSuge } = require('/home/z/my-project/phoenix-206/src/nuvio/animesuge.cjs');
+const { getStreams, searchAnimeSuge } = require('/home/z/my-project/phoenix-analysis/src/nuvio/animesuge.cjs');
 
 const t0 = Date.now();
 const targets = [

@@ -6,7 +6,7 @@
 import { readFileSync } from 'fs';
 
 const ref = readFileSync('/home/z/my-project/scripts/task150_v2_reference.txt', 'utf8');
-const src = readFileSync('/home/z/my-project/phoenix-206/src/utils/formatter.cjs', 'utf8');
+const src = readFileSync('/home/z/my-project/phoenix-analysis/src/utils/formatter.cjs', 'utf8');
 
 // documented tokens from the reference text
 const documented = new Set();

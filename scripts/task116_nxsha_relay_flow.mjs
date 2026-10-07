@@ -1,7 +1,7 @@
 // Task 116 — full nxsha API flow through the cors-lol relay (sandbox egress).
 // Measures rate-limit shape + end-to-end feasibility: servers -> sources -> subtitles.
 import { createRequire } from 'node:module';
-const CryptoJS = createRequire(import.meta.url)('/home/z/my-project/phoenix-206/node_modules/crypto-js');
+const CryptoJS = createRequire(import.meta.url)('/home/z/my-project/phoenix-analysis/node_modules/crypto-js');
 
 const PASSPHRASE = String.fromCharCode(83,56,120,33,74,107,52,90,80,49,117,71,56,36,109,121);
 function encodeData(e) {

@@ -179,7 +179,7 @@ for (const [src, cards] of bySource) {
   }
 }
 
-writeFileSync(`/home/z/my-project/phoenix-206/scripts/task57_final_${titleKey}.json`, JSON.stringify({ at: new Date().toISOString(), title: spec.label, streams: streams.length, sources: bySource.size, results }, null, 2));
+writeFileSync(`/home/z/my-project/phoenix-analysis/scripts/task57_final_${titleKey}.json`, JSON.stringify({ at: new Date().toISOString(), title: spec.label, streams: streams.length, sources: bySource.size, results }, null, 2));
 
 const byVerdict = {};
 for (const r of results) byVerdict[r.verdict] = (byVerdict[r.verdict] || 0) + 1;

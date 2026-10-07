@@ -6,8 +6,8 @@ process.env.DISABLED_SOURCES = process.env.DISABLED_SOURCES || '';
 
 import { createRequire } from 'module';
 const require_ = createRequire(import.meta.url);
-const registry = require_('/home/z/my-project/phoenix-206/src/utils/sourceRegistry.cjs');
-const { createSources } = await import('/home/z/my-project/phoenix-206/src/source/index.js');
+const registry = require_('/home/z/my-project/phoenix-analysis/src/utils/sourceRegistry.cjs');
+const { createSources } = await import('/home/z/my-project/phoenix-analysis/src/source/index.js');
 
 // Minimal fetcher stand-in (sources don't fetch at boot)
 const fetcher = {};
@@ -53,7 +53,7 @@ for (const id of ['hianime', 'nikastream', 'anichan', 'allwish']) { // animezey 
 }
 
 // 3. Gated host check via streamGate (legacy RE + negative)
-const gate = require_('/home/z/my-project/phoenix-206/src/utils/streamGate.cjs');
+const gate = require_('/home/z/my-project/phoenix-analysis/src/utils/streamGate.cjs');
 console.log('\n── gated hosts ──');
 console.log('pixeldrain gated (regression):', gate.isGatedHost('pixeldrain.com'));
 console.log('example.com gated (negative):', gate.isGatedHost('example.com'));
@@ -62,7 +62,7 @@ console.log('a.111477.xyz source-gated (dahmer gone → expect false):', gate.is
 // 4. Boot the real server and hit /sources.json + /manifest.json
 console.log('\n── live server probes ──');
 process.env.PORT = '7155';
-await import('/home/z/my-project/phoenix-206/src/index.js');
+await import('/home/z/my-project/phoenix-analysis/src/index.js');
 await new Promise(r => setTimeout(r, 3500));
 
 const src = await (await fetch('http://127.0.0.1:7155/sources.json')).json();
@@ -86,7 +86,7 @@ console.log('manifest:', man.name, '| resources:', (man.resources || []).map(r =
 
 // 5. Derived-tags fallback proof: a fake source class without curated tags
 console.log('\n── derived tags fallback ──');
-const { Source } = await import('/home/z/my-project/phoenix-206/src/source/Source.js');
+const { Source } = await import('/home/z/my-project/phoenix-analysis/src/source/Source.js');
 class FakeSource extends Source {
   constructor() { super(); this.id = 'zz_fake_movie_only'; this.label = 'Fake'; this.contentTypes = ['movie']; }
 }

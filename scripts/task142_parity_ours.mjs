@@ -2,7 +2,7 @@
 // fixture carrying the SAME field values (via our meta/stream shape).
 import { createRequire } from 'module';
 const require_ = createRequire(import.meta.url);
-const formatter = require_('/home/z/my-project/phoenix-206/src/utils/formatter.cjs');
+const formatter = require_('/home/z/my-project/phoenix-analysis/src/utils/formatter.cjs');
 
 const parsedFile = {
   filename: 'Inception.2010.2160p.BluRay.x265.HDR.DTS-HD.MA.5.1-GROUP',

@@ -1,7 +1,7 @@
 // Task 181: live smoke of the upgraded pixeldrain gate (info-verdict paths)
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const gate = require('/home/z/my-project/phoenix-206/src/utils/streamGate.cjs');
+const gate = require('/home/z/my-project/phoenix-analysis/src/utils/streamGate.cjs');
 
 let pass = 0, fail = 0;
 const t = (name, ok, extra = '') => { if (ok) { pass++; console.log(`PASS ${name}`); } else { fail++; console.log(`FAIL ${name} ${extra}`); } };

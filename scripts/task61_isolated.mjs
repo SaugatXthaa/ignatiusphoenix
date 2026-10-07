@@ -6,7 +6,7 @@
 import fs from 'fs';
 
 const BASE = 'https://ignatiusphoenix.onrender.com';
-const OUT = '/home/z/my-project/phoenix-206/scripts/task61';
+const OUT = '/home/z/my-project/phoenix-analysis/scripts/task61';
 const batch = process.argv[2] || 'm';
 
 // Inception (tt1375666) for movies/series sources; Frieren S2E1 for anime-only.

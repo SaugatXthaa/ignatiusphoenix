@@ -1,7 +1,7 @@
 // Task 61: local E2E — persianstremio wave-2 landing + budget echo fix.
 import { spawn } from 'child_process';
 
-const REPO = '/home/z/my-project/phoenix-206';
+const REPO = '/home/z/my-project/phoenix-analysis';
 const PORT = 4701;
 const BASE = `http://127.0.0.1:${PORT}`;
 

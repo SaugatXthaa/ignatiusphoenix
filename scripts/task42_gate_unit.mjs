@@ -1,7 +1,7 @@
 // Task 42: streamGate unit test — known-dead and known-alive targets
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const gate = require('/home/z/my-project/phoenix-206/src/utils/streamGate.cjs');
+const gate = require('/home/z/my-project/phoenix-analysis/src/utils/streamGate.cjs');
 
 const CASES = [
   ['dead?', 'https://fetch.nexabloom.top/anime/bb6d2babd7797d94d8f4a8600bc9b44e/b7d51fb7e838ee9b60dcdb34b953bc07/master.m3u8', 'nexabloom CF-403 html'],

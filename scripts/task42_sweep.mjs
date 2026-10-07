@@ -107,7 +107,7 @@ async function waitReady(proc) {
 
 console.log(`[task42] booting addon for ${MODE} (${title.label}) ...`);
 const proc = spawn('node', ['src/index.js'], {
-  cwd: '/home/z/my-project/phoenix-206',
+  cwd: '/home/z/my-project/phoenix-analysis',
   env: { ...process.env, PORT: String(PORT), STREAM_CLIENT_BUDGET_MS: '40000' },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -184,7 +184,7 @@ try {
   const totals = rows.reduce((a, r) => ({ total: a.total + r.total, ok: a.ok + r.ok }), { total: 0, ok: 0 });
   console.log(`\nTOTAL: ${totals.ok}/${totals.total} cards playable (${rows.filter(r => r.ok === 0 && r.total > 0).length} fully-dead sources, ${rows.filter(r => r.ok !== r.total).length} with any bad card)`);
 
-  fs.writeFileSync(`/home/z/my-project/phoenix-206/scripts/task42_report_${MODE}.json`, JSON.stringify(report, null, 1));
+  fs.writeFileSync(`/home/z/my-project/phoenix-analysis/scripts/task42_report_${MODE}.json`, JSON.stringify(report, null, 1));
 } finally {
   proc.kill('SIGKILL');
 }

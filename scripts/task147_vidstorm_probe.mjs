@@ -6,10 +6,10 @@ import { createRequire as cr } from 'module';
 const req = cr(import.meta.url);
 let vidstormDecrypt;
 try {
-  ({ vidstormDecrypt } = await import('/home/z/my-project/phoenix-206/src/utils/vidstorm-decrypt.cjs'));
+  ({ vidstormDecrypt } = await import('/home/z/my-project/phoenix-analysis/src/utils/vidstorm-decrypt.cjs'));
 } catch (e) {
   console.log('import fail:', e.message);
-  const m = req('/home/z/my-project/phoenix-206/src/utils/vidstorm-decrypt.cjs');
+  const m = req('/home/z/my-project/phoenix-analysis/src/utils/vidstorm-decrypt.cjs');
   console.log('cjs keys:', Object.keys(m));
   vidstormDecrypt = m.vidstormDecrypt || m.decrypt || m.default;
 }

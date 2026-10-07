@@ -3,7 +3,7 @@
 // drive.usercontent.google.com/download?id=<FILE_ID> form (hubcloud standard)
 // — the google host class that answers 206 + Content-Range (TRUE seek).
 import { createRequire } from 'module';
-const require = createRequire('/home/z/my-project/phoenix-206/package.json');
+const require = createRequire('/home/z/my-project/phoenix-analysis/package.json');
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const HUBCLOUD = 'https://hubcloud.cx';

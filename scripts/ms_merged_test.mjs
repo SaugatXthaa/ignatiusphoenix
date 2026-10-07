@@ -1,9 +1,9 @@
 // Local merged-flow test: provider + fallback (shared page machinery), then
 // mimic MultiShows.js merge. Project Hail Mary — a title the site carries.
 import { createRequire } from 'module';
-import { multiShowsFallbackCards } from '/home/z/my-project/phoenix-206/src/source/multishowsAzona.js';
+import { multiShowsFallbackCards } from '/home/z/my-project/phoenix-analysis/src/source/multishowsAzona.js';
 
-const provider = createRequire('/home/z/my-project/phoenix-206/src/nuvio/')('./multishows.cjs');
+const provider = createRequire('/home/z/my-project/phoenix-analysis/src/nuvio/')('./multishows.cjs');
 
 const NAME = process.argv[2] || 'Project Hail Mary';
 const YEAR = process.argv[3] || '2026';

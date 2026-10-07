@@ -1,5 +1,5 @@
 // Task 87: merged-flow regression — one Inception round through the real /stream endpoint.
-const REPO = '/home/z/my-project/phoenix-206';
+const REPO = '/home/z/my-project/phoenix-analysis';
 const PORT = '4601';
 const BASE = `http://127.0.0.1:${PORT}`;
 import { spawn } from 'node:child_process';

@@ -1,6 +1,6 @@
 // Task 84 — unit test of the AcerMovies relay path (forces cooldown, mocks fetcher)
-import { AcerMovies } from '/home/z/my-project/phoenix-206/src/source/AcerMovies.js';
-import { TooManyRequestsError } from '/home/z/my-project/phoenix-206/src/error/index.js';
+import { AcerMovies } from '/home/z/my-project/phoenix-analysis/src/source/AcerMovies.js';
+import { TooManyRequestsError } from '/home/z/my-project/phoenix-analysis/src/error/index.js';
 
 // Mock fetcher: textPost throws the REAL TooManyRequestsError so instanceof
 // checks in _apiPost behave exactly like production.

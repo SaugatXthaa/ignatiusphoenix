@@ -1,7 +1,7 @@
 // Task 49: smoke-test the shared subtitle module + the merge helper locally.
 import { createRequire } from 'module';
 const require_ = createRequire(import.meta.url);
-const { fetchUnifiedSubs, mergeSubtitleTracks } = require_('/home/z/my-project/phoenix-206/src/utils/siteSubtitles.cjs');
+const { fetchUnifiedSubs, mergeSubtitleTracks } = require_('/home/z/my-project/phoenix-analysis/src/utils/siteSubtitles.cjs');
 
 const t0 = Date.now();
 // Inception (movie, tmdb 27205) — granite+natsuki verified live in Task 48

@@ -43,7 +43,7 @@ async function driveseed() {
 // ---------- B. kmmovies: resolve one magiclinks with the repo resolver ----------
 async function magiclinks() {
   console.log('=== KMMOVIES magiclinks resolve (repo resolver) ===');
-  const { resolveMagiclinks } = await import('/home/z/my-project/phoenix-206/src/nuvio/kmmovies.cjs');
+  const { resolveMagiclinks } = await import('/home/z/my-project/phoenix-analysis/src/nuvio/kmmovies.cjs');
   const t0 = Date.now();
   try {
     const res = await resolveMagiclinks('https://w3.magiclinks.lol/80485601-2/');

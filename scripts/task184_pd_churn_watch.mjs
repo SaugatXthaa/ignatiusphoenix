@@ -10,7 +10,7 @@
 import fs from 'fs';
 
 const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
-const OUT = '/home/z/my-project/phoenix-206/scripts/task184_pd_churn.json';
+const OUT = '/home/z/my-project/phoenix-analysis/scripts/task184_pd_churn.json';
 // Live ids harvested from prod cards 2026-10-05 (movieshuntv2 Frieren-era files)
 // + one known DMCA decoy (negn6f) as a negative control.
 const IDS = JSON.parse(process.env.PD_IDS || JSON.stringify(['AfTp464t', 'vnvpqDkS', 'yZPAF4To', 'negn6f']));

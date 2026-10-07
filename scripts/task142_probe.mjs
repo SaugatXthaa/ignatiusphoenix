@@ -2,7 +2,7 @@
 // Task 142 probe — render the user's uploaded formatter (2).json through the
 // engine exactly as formatStream does, and surface EVERY failing token.
 import { readFileSync } from 'fs';
-import { renderTemplate, fieldsForStream } from '/home/z/my-project/phoenix-206/src/utils/formatter.cjs';
+import { renderTemplate, fieldsForStream } from '/home/z/my-project/phoenix-analysis/src/utils/formatter.cjs';
 
 const cfg = JSON.parse(readFileSync('/home/z/my-project/upload/formatter (2).json', 'utf8'));
 console.log('keys:', Object.keys(cfg), 'name len:', cfg.name?.length, 'desc len:', cfg.description?.length);

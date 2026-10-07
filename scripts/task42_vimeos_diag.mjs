@@ -2,12 +2,12 @@
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const gate = require('/home/z/my-project/phoenix-206/src/utils/streamGate.cjs');
+const gate = require('/home/z/my-project/phoenix-analysis/src/utils/streamGate.cjs');
 
 const PORT = 4596;
 const BASE = `http://127.0.0.1:${PORT}`;
 const proc = spawn('node', ['src/index.js'], {
-  cwd: '/home/z/my-project/phoenix-206',
+  cwd: '/home/z/my-project/phoenix-analysis',
   env: { ...process.env, PORT: String(PORT), STREAM_CLIENT_BUDGET_MS: '40000' },
   stdio: ['ignore', 'ignore', 'pipe'],
 });

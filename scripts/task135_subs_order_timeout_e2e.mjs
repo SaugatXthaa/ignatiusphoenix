@@ -74,7 +74,7 @@ async function getDebugBudget(seg) {
 }
 
 const server = spawn('node', ['src/index.js'], {
-  cwd: '/home/z/my-project/phoenix-206',
+  cwd: '/home/z/my-project/phoenix-analysis',
   env: { ...process.env, PORT: String(PORT) },
   stdio: ['ignore', 'pipe', 'pipe'],
 });

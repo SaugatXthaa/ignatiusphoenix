@@ -9,7 +9,7 @@
 import https from 'https';
 import fs from 'fs';
 
-const OUT = '/home/z/my-project/phoenix-206/scripts/task61';
+const OUT = '/home/z/my-project/phoenix-analysis/scripts/task61';
 const titles = ['Inception', 'Obsession', 'GoTS1E1', 'SquidGameS1E1', 'FrierenS2E1'];
 
 const wait = (ms) => new Promise(r => setTimeout(r, ms));

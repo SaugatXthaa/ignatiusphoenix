@@ -11,10 +11,10 @@
 import assert from 'assert';
 import { createRequire } from 'module';
 
-const require_ = createRequire('/home/z/my-project/phoenix-206/package.json');
+const require_ = createRequire('/home/z/my-project/phoenix-analysis/package.json');
 
-const { disableDirectDrops } = await import('/home/z/my-project/phoenix-206/src/utils/StreamResolver.js');
-const seekGateMod = require_('/home/z/my-project/phoenix-206/src/utils/seekGate.cjs');
+const { disableDirectDrops } = await import('/home/z/my-project/phoenix-analysis/src/utils/StreamResolver.js');
+const seekGateMod = require_('/home/z/my-project/phoenix-analysis/src/utils/seekGate.cjs');
 const seekGate = seekGateMod.default || seekGateMod;
 
 let pass = 0, fail = 0;

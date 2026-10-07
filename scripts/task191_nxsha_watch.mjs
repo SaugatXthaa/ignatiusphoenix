@@ -19,7 +19,7 @@ process.on('uncaughtException', e => { try { console.log('[task191] uncaught', S
 process.on('unhandledRejection', e => { try { console.log('[task191] unhandledRejection', String(e).slice(0, 120)); } catch {} });
 
 const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
-const OUT = '/home/z/my-project/phoenix-206/scripts/task191_nxsha_watch.json';
+const OUT = '/home/z/my-project/phoenix-analysis/scripts/task191_nxsha_watch.json';
 const GAP_MS = 5000;
 const CYCLE_MS = 10 * 60 * 1000;
 const MAX_CYCLES = 200; // ~33h at 10 min

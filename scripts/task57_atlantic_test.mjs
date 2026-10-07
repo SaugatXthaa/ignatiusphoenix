@@ -2,7 +2,7 @@
 /** Task 57: local test of the hls.lol migration (atlantic + natsuki). */
 import { createRequire } from 'module';
 const require_ = createRequire(import.meta.url);
-const { getStreams } = require_('/home/z/my-project/phoenix-206/src/nuvio/atlantic.cjs');
+const { getStreams } = require_('/home/z/my-project/phoenix-analysis/src/nuvio/atlantic.cjs');
 
 const TMDB_API = process.env.TMDB_API_KEY || '439c478a771f35c05022f9feabcca01c';
 async function meta(tmdbId, type) {

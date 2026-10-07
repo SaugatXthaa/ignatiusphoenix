@@ -90,5 +90,5 @@ for (const src of FLAGS) {
 }
 
 const fs = await import('fs');
-fs.writeFileSync('/home/z/my-project/phoenix-206/scripts/task159d_flag_reprobe_results.json', JSON.stringify(out, null, 1));
+fs.writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task159d_flag_reprobe_results.json', JSON.stringify(out, null, 1));
 console.log('\nresults → scripts/task159d_flag_reprobe_results.json');

@@ -1,5 +1,5 @@
 // Task 28 — verify final animotvslash URLs play like a player would
-const { getStreams } = require('/home/z/my-project/phoenix-206/src/nuvio/animotvslash.cjs');
+const { getStreams } = require('/home/z/my-project/phoenix-analysis/src/nuvio/animotvslash.cjs');
 
 const cases = [
   ['Frieren S2E1', 209867, 'tv', 2, 1],

@@ -6,12 +6,12 @@ import { readFileSync } from 'fs';
 import { execSync } from 'child_process';
 
 // pull FORMATTER_SAMPLES straight out of src/index.js without booting the server
-const src = readFileSync('/home/z/my-project/phoenix-206/src/index.js', 'utf8');
+const src = readFileSync('/home/z/my-project/phoenix-analysis/src/index.js', 'utf8');
 const m = src.match(/const FORMATTER_SAMPLES = (\[[\s\S]*?\n\]);/);
 if (!m) { console.error('FORMATTER_SAMPLES not found'); process.exit(1); }
 const samples = eval(m[1]);
 
-const { formatStream } = await import('/home/z/my-project/phoenix-206/src/utils/formatter.cjs');
+const { formatStream } = await import('/home/z/my-project/phoenix-analysis/src/utils/formatter.cjs');
 const cfg = JSON.parse(readFileSync('/home/z/my-project/upload/formatter (2).json', 'utf8'));
 
 const MARK = /\{(?:stream|addon|source|service|metadata|user|config|debug|tools)\.|invalid_expression|unknown_variableType|unknown_propertyName|unknown_(?:string|number|array|boolean|object)_modifier|cannot_coerce_boolean|unrenderable_list|unable_to_compare/;

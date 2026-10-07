@@ -3,7 +3,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 
-const REPO = '/home/z/my-project/phoenix-206';
+const REPO = '/home/z/my-project/phoenix-analysis';
 const PORT = 4599;
 const child = spawn('node', ['src/index.js'], {
   cwd: REPO, env: { ...process.env, PORT: String(PORT) }, stdio: ['ignore', 'pipe', 'pipe'],

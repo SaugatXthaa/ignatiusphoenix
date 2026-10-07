@@ -19,4 +19,4 @@ const cfg = html.match(/(?:sources?|file|src|hls)\s*[:=]\s*["'\[][^;]{0,300}/gi)
 if (cfg) cfg.slice(0, 10).forEach(c => console.log('cfg:', c.slice(0, 200)));
 // save full html
 import { writeFileSync } from 'fs';
-writeFileSync('/home/z/my-project/phoenix-206/scripts/task64/mfw_embed.html', html);
+writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task64/mfw_embed.html', html);

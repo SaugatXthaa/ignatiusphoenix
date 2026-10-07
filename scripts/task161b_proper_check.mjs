@@ -21,7 +21,7 @@
 
 const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const OUT = '/home/z/my-project/phoenix-206/scripts/task161b_proper_check.json';
+const OUT = '/home/z/my-project/phoenix-analysis/scripts/task161b_proper_check.json';
 const results = { at: new Date().toISOString(), sections: {} };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

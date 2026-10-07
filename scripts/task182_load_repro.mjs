@@ -1,6 +1,6 @@
 // Task 182 — reproduce mlbd page-fetch hang under concurrent load (merged-round simulation)
 import { createRequire } from 'node:module';
-const require = createRequire('/home/z/my-project/phoenix-206/package.json');
+const require = createRequire('/home/z/my-project/phoenix-analysis/package.json');
 
 const MLBD_PAGE = 'https://4njk4c.movielinkbd.pw/movie/mKs_333qd2atdh4v3rqft2bjgit5ee';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';

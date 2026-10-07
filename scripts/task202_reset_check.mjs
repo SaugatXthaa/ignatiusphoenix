@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const pgPath = require.resolve('pg');
-const userStorePath = '/home/z/my-project/phoenix-206/src/utils/userStore.cjs';
+const userStorePath = '/home/z/my-project/phoenix-analysis/src/utils/userStore.cjs';
 
 async function runScenario(name, shape) {
   const calls = [];

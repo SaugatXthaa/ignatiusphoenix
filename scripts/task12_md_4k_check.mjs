@@ -2,7 +2,7 @@
 import { createRequire } from 'module';
 import { execSync } from 'child_process';
 const require_ = createRequire(import.meta.url);
-const md = require_('/home/z/my-project/phoenix-206/src/nuvio/moviesdrive_v2.cjs');
+const md = require_('/home/z/my-project/phoenix-analysis/src/nuvio/moviesdrive_v2.cjs');
 
 const streams = await md.getStreams('299534', 'movie', null, null);
 console.log(`MoviesDrive Endgame: ${streams.length} streams`);

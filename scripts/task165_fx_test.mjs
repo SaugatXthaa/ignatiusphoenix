@@ -3,7 +3,7 @@ import { createRequire } from 'module';
 const require_ = createRequire(import.meta.url);
 
 // FrameX
-const fx = require_('/home/z/my-project/phoenix-206/src/nuvio/framextv.cjs');
+const fx = require_('/home/z/my-project/phoenix-analysis/src/nuvio/framextv.cjs');
 const fxKey = Object.keys(fx);
 console.log('framextv exports:', fxKey.join(','));
 const getStreams = fx.getStreams || fx.fetchStreams || fx.fetch;

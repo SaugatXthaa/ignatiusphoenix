@@ -12,7 +12,7 @@ global.fetch = async function (url, opts = {}) {
   return REAL_FETCH(url, opts);
 };
 
-const mod = await import('/home/z/my-project/phoenix-206/src/nuvio/stellarrip.cjs');
+const mod = await import('/home/z/my-project/phoenix-analysis/src/nuvio/stellarrip.cjs');
 
 for (let round = 1; round <= 4; round++) {
   mode = round % 2 === 1 ? 'direct' : 'relay';

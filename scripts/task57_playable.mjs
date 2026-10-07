@@ -174,7 +174,7 @@ async function probeCard(card) {
 }
 
 // ---- main ----
-const sweep = JSON.parse(readFileSync('/home/z/my-project/phoenix-206/scripts/task57_sweep_results.json', 'utf8'));
+const sweep = JSON.parse(readFileSync('/home/z/my-project/phoenix-analysis/scripts/task57_sweep_results.json', 'utf8'));
 const rows = sweep.phaseA.filter(r => r.count > 0 && r.cards?.length);
 
 console.log(`Phase B: ${rows.length} source-title rows with cards; probing ≤${MAX_CARDS_PER_ROW}/row, ≤${MAX_CARDS_PER_SOURCE}/source`);
@@ -209,7 +209,7 @@ async function lane() {
 }
 await Promise.all(Array.from({ length: 4 }, lane));
 
-writeFileSync('/home/z/my-project/phoenix-206/scripts/task57_playable_results.json', JSON.stringify({ at: new Date().toISOString(), results }, null, 2));
+writeFileSync('/home/z/my-project/phoenix-analysis/scripts/task57_playable_results.json', JSON.stringify({ at: new Date().toISOString(), results }, null, 2));
 
 // ---- aggregate ----
 const byVerdict = {};

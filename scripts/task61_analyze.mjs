@@ -3,7 +3,7 @@
 import fs from 'fs';
 import https from 'https';
 
-const OUT = '/home/z/my-project/phoenix-206/scripts/task61';
+const OUT = '/home/z/my-project/phoenix-analysis/scripts/task61';
 const BASE = 'https://ignatiusphoenix.onrender.com';
 
 const ALL_SOURCES = ('4khdhub cinefreak moviebox cinewave watchseries necro vidsrcsbs vidlink2 vidking vidfast ' +

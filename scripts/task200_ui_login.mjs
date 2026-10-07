@@ -5,7 +5,7 @@ import { chromium } from 'playwright';
 import fs from 'node:fs';
 
 const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
-const cred = JSON.parse(fs.readFileSync('/home/z/my-project/phoenix-206/scripts/task200_test_account.json.fresh', 'utf8'));
+const cred = JSON.parse(fs.readFileSync('/home/z/my-project/phoenix-analysis/scripts/task200_test_account.json.fresh', 'utf8'));
 const errs = [];
 let pass = 0, fail = 0;
 const ok = (n, c, g = '') => { if (c) { pass++; console.log(`  PASS ${n}${g ? ' — ' + g : ''}`); } else { fail++; console.log(`  FAIL ${n}${g ? ' — ' + g : ''}`); } };

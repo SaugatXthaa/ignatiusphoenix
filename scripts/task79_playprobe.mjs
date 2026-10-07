@@ -2,7 +2,7 @@
 // through the addon /proxy (validates the browser-header injection at play time)
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
-const mod = require('/home/z/my-project/phoenix-206/src/nuvio/atlantic.cjs');
+const mod = require('/home/z/my-project/phoenix-analysis/src/nuvio/atlantic.cjs');
 const PORT = process.env.PORT || 7081;
 const BASE = `http://127.0.0.1:${PORT}`;
 

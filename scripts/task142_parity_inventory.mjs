@@ -4,7 +4,7 @@ import { createRequire } from 'module';
 const require_ = createRequire(import.meta.url);
 import fs from 'fs';
 
-const ourSrc = fs.readFileSync('/home/z/my-project/phoenix-206/src/utils/formatter.cjs', 'utf8');
+const ourSrc = fs.readFileSync('/home/z/my-project/phoenix-analysis/src/utils/formatter.cjs', 'utf8');
 const realFields = JSON.parse(fs.readFileSync('/tmp/aio_fields.json', 'utf8'));
 
 // ── OUR inventory ──────────────────────────────────────────────────────────

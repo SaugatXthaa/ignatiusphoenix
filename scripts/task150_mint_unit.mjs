@@ -16,8 +16,8 @@
 //       chains SHIP in-round instead of empty-locking the cache ladder)
 //   c5  null/falsy chain results flow through (downstream filters them)
 //   c6  both sources export identical helper semantics + their classes
-import * as AnimoMod from '/home/z/my-project/phoenix-206/src/source/Animo.js';
-import * as AniKageMod from '/home/z/my-project/phoenix-206/src/source/AniKage.js';
+import * as AnimoMod from '/home/z/my-project/phoenix-analysis/src/source/Animo.js';
+import * as AniKageMod from '/home/z/my-project/phoenix-analysis/src/source/AniKage.js';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {

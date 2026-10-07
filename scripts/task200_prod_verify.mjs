@@ -14,7 +14,7 @@ import crypto from 'node:crypto';
 
 const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
 const H = { 'Content-Type': 'application/json' };
-const credPath = '/home/z/my-project/phoenix-206/scripts/task200_test_account.json';
+const credPath = '/home/z/my-project/phoenix-analysis/scripts/task200_test_account.json';
 
 async function timed(label, path, opts, expect = 200) {
   const t0 = Date.now();

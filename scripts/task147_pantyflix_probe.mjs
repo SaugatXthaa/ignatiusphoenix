@@ -4,7 +4,7 @@ import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 
 // Fetcher from the addon (https.request h1 family:4 — Task 49 transport)
-const { Fetcher } = await import('/home/z/my-project/phoenix-206/src/utils/Fetcher.js');
+const { Fetcher } = await import('/home/z/my-project/phoenix-analysis/src/utils/Fetcher.js');
 const fetcher = new Fetcher();
 console.log('Fetcher instantiated');
 

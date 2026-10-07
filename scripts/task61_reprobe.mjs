@@ -5,7 +5,7 @@ import http from 'http';
 import fs from 'fs';
 import { URL } from 'url';
 
-const OUT = '/home/z/my-project/phoenix-206/scripts/task61';
+const OUT = '/home/z/my-project/phoenix-analysis/scripts/task61';
 const wait = (ms) => new Promise(r => setTimeout(r, ms));
 
 const get = (u, headers = {}, timeout = 30000, onHeaders = null) => new Promise((resolve) => {

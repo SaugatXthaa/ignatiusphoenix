@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
-const SRC = '/home/z/my-project/phoenix-206/src';
+const SRC = '/home/z/my-project/phoenix-analysis/src';
 const files = [];
 (function walk(dir) {
   for (const f of readdirSync(dir)) {

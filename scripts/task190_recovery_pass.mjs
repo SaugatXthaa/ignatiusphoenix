@@ -14,7 +14,7 @@
 import fs from 'fs';
 
 const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
-const OUT = '/home/z/my-project/phoenix-206/scripts/task190_recovery.json';
+const OUT = '/home/z/my-project/phoenix-analysis/scripts/task190_recovery.json';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const results = { tierA: [], tierB: [], trace: null, at: new Date().toISOString() };
