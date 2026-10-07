@@ -25,6 +25,8 @@
 
 'use strict';
 
+const zlib = require('zlib');
+
 const SUBS_FETCH_TIMEOUT_MS = 8000;
 const CLEAN_CACHE_TTL = 6 * 60 * 60 * 1000;   // subtitle sets are stable
 const CLEAN_CACHE_MAX = 500;                  // hard cap (512MB Render tier)
@@ -148,14 +150,32 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
 
   const p = (async () => {
     let ct = 'text/vtt; charset=utf-8';
-    let body = null;
+    // Task 201: transports collect a BUFFER + upstream content-encoding so a
+    // GZIPPED subtitle file (OpenSubtitles SubDownloadLink ships .gz by
+    // design; measured 200 with binary garbage served before this fix) is
+    // decompressed BEFORE sanitizing — players can never parse raw gzip.
+    let bodyBuf = null;
+    let upstreamEnc = '';
     const headers = { 'User-Agent': UA, ...(referer ? { Referer: referer } : {}), ...(origin ? { Origin: origin } : {}) };
     // Transport ladder mirrors siteSubtitles.transportGet: Fetcher first
     // (Render-storm safe), bare fetch fallback for local tooling.
     if (fetcher && ctx) {
       try {
         const r = await fetcher.fetchWithTimeout(ctx, new URL(url), { timeout: SUBS_FETCH_TIMEOUT_MS, headers });
-        if (r.status >= 200 && r.status < 300 && r.data) body = r.data;
+        if (r.status >= 200 && r.status < 300 && r.data) {
+          // The Fetcher stringifies responses (utf8). A GZIPPED subtitle file
+          // arrives MANGLED (0x8b → U+FFFD) — the magic bytes are destroyed
+          // and no later rung can recover them. Discard binary-looking reads
+          // so the byte-safe got-scraping rung below re-fetches instead of
+          // serving garbage (measured: OpenSubtitles dl URLs hit exactly this).
+          const head = String(r.data).slice(0, 64);
+          if (/[\uFFFD\u0000-\u0008\u000E-\u001F]/.test(head)) {
+            bodyBuf = null; // fall through — binary-safe transports handle it
+          } else {
+            bodyBuf = Buffer.from(String(r.data), 'utf8');
+            upstreamEnc = String(r.headers?.['content-encoding'] || r.headers?.get?.('content-encoding') || '');
+          }
+        }
       } catch { /* fall through */ }
     }
     // Task 178: got-scraping step — the Chrome-TLS transport /proxy uses.
@@ -167,28 +187,50 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
     // granite/subtitlecat track dropped → user sees 2-3 subtitles. The same
     // host through /proxy (got-scraping) measured 200 in the very same
     // window — so that transport belongs in this ladder.
-    if (body == null) {
+    if (bodyBuf == null) {
       try {
         const { gotScraping } = await import('got-scraping');
         const resp = await gotScraping.get(url, {
           headers,
           timeout: { request: SUBS_FETCH_TIMEOUT_MS },
           throwHttpErrors: false,
+          // Task 201: got-scraping defaults to responseType 'text' — a gzipped
+          // subtitle file arrives as an utf8-mangled string and the magic
+          // bytes are unrecoverable. Buffer mode keeps the bytes intact so
+          // the gunzip below can actually run.
+          responseType: 'buffer',
         });
-        if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.body) body = resp.body;
+        if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.body) {
+          bodyBuf = Buffer.from(resp.body);
+          upstreamEnc = String(resp.headers?.['content-encoding'] || '');
+        }
       } catch { /* fall through to bare fetch */ }
     }
-    if (body == null) {
+    if (bodyBuf == null) {
       try {
         const res = await fetch(url, { headers, signal: AbortSignal.timeout(SUBS_FETCH_TIMEOUT_MS) });
-        if (res.ok) body = await res.text();
-        else { try { res.body?.cancel().catch(() => {}); } catch {} } // Task 189: release the socket
+        if (res.ok) {
+          bodyBuf = Buffer.from(await res.arrayBuffer()); // bytes — text() would mangle gzip
+          upstreamEnc = String(res.headers.get('content-encoding') || '');
+        } else { try { res.body?.cancel().catch(() => {}); } catch {} } // Task 189: release the socket
       } catch { /* all transports failed */ }
     }
-    if (body == null) return { status: 502, ct, body: 'Upstream subtitle fetch failed' };
+    if (bodyBuf == null) return { status: 502, ct, body: 'Upstream subtitle fetch failed' };
 
-    // content-type is URL-derived for every transport (srt vs vtt)
+    // Task 201: decompress gzip — either by the declared content-encoding or
+    // by magic bytes (1f 8b: OpenSubtitles serves a .gz FILE without a
+    // content-encoding header).
+    let body;
+    if (/gzip/i.test(upstreamEnc) || (bodyBuf.length > 2 && bodyBuf[0] === 0x1f && bodyBuf[1] === 0x8b)) {
+      try { bodyBuf = zlib.gunzipSync(bodyBuf); } catch { /* not gzip after all */ }
+    }
+    body = bodyBuf.toString('utf8');
+
+    // content-type is URL-derived for every transport (srt vs vtt); a
+    // decompressed SRT with a non-.srt URL (the src-api download path) is
+    // sniffed so players get the right parser.
     if (/\.srt(\?|$)/i.test(url)) ct = 'application/x-subrip; charset=utf-8';
+    else if (/^\s*\d+\s*\r?\n\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->/.test(body)) ct = 'application/x-subrip; charset=utf-8';
 
     const { body: clean } = sanitizeSubtitle(body, url);
     const entry = { ts: Date.now(), ct, body: clean };

@@ -29,7 +29,18 @@
 //   The caller MUST treat the result as best-effort — never let subtitle
 //   fetching break the stream pipeline.
 
+import { createRequire } from 'node:module';
 import { getImdbIdFromTmdbId } from './tmdb.js';
+
+const require_ = createRequire(import.meta.url);
+// Task 201: OpenSubtitles SubDownloadLink URLs (dl.opensubtitles.org, the
+// src-api path) are session-signed AND serve the SRT GZIPPED — measured on
+// prod: direct player fetch → 403 Cloudflare "Just a moment", and even a
+// server-side 200 hands the player raw gzip bytes. Both = dead track in
+// Stremio. Every OS track URL is therefore wrapped through the addon's own
+// /subfix (server fetch passes CF via the got-scraping rung, decompresses
+// gzip, strips spam, caches the clean text — see subSanitize.cjs).
+const { toSubfixUrl } = require_('./subSanitize.cjs');
 
 const OPENSUBS_XMLRPC_URL = 'https://api.opensubtitles.org/xml-rpc';
 const USER_AGENT = 'PhoeniXStremio v1.0';
@@ -486,7 +497,7 @@ function scoreSubtitle(item) {
 // top MAX_SUBTITLES languages by priority, and for each language, the
 // highest-scored subtitle. This ensures English is never accidentally cut
 // when other languages happen to have higher scores.
-function parseSubtitles(items) {
+function parseSubtitles(items, ctx) {
   if (!Array.isArray(items) || items.length === 0) return [];
 
   // Step 1: Score every item
@@ -508,6 +519,11 @@ function parseSubtitles(items) {
   // Step 3: Convert to array and sort by LANGUAGE PRIORITY (English first,
   // then Spanish, French, German, etc.). Within each language, the best-
   // scored subtitle is already selected.
+  // Task 201: ctx (for hostUrl) rides along so every dl.opensubtitles.org
+  // URL is /subfix-wrapped — direct player fetches are CF-challenged (403)
+  // and the payload is gzipped (both measured); the wrap is the difference
+  // between "15 dead tracks" and 15 working ones.
+  const hostUrl = ctx?.hostUrl;
   const langEntries = [...byLanguage.values()].map(({ item, score }) => {
     const lang3 = String(item.SubLanguageID).toLowerCase();
     const lang2 = ISO_639_2B_TO_1[lang3] || lang3;
@@ -515,7 +531,7 @@ function parseSubtitles(items) {
     const priority = LANG_PRIORITY.indexOf(lang3);
     return {
       id: lang2,
-      url: item.SubDownloadLink,
+      url: toSubfixUrl(item.SubDownloadLink, hostUrl),
       lang: langName,
       score,
       priority: priority !== -1 ? priority : 999, // unknown languages sort last
@@ -700,7 +716,7 @@ export const SubtitleFetcher = {
       }
 
       // Score and pick best per language
-      subs = parseSubtitles(validItems);
+      subs = parseSubtitles(validItems, ctx);
     } catch (e) {
       // Silent failure — subtitles are best-effort
       if (process.env.DEBUG_SUBTITLES) {

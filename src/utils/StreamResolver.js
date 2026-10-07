@@ -29,10 +29,35 @@ import { createRequire } from 'module';
 // and animes carry the same subtitle set on every card (user requirement).
 const require_ = createRequire(import.meta.url);
 const { fetchUnifiedSubs, mergeSubtitleTracks } = require_('./siteSubtitles.cjs');
+const { toSubfixUrl } = require_('./subSanitize.cjs');
 // Task 110: anime-only classification lives in the shared sourceRegistry
 // (seeded with this file's previous hardcoded set; future sources declaring
 // `animeOnly: true` self-register at boot — no edit needed here).
 const sourceRegistry = require_('./sourceRegistry.cjs');
+
+// Task 201: generic gate-check safety net for source-provided subtitle URLs.
+// dl.opensubtitles.org (the src-api SubDownloadLink shape) is session-signed
+// AND serves the SRT GZIPPED — measured on prod: a direct player fetch gets
+// a 403 Cloudflare challenge (dead track in Stremio), and even server-side
+// fetches must be gunzipped. Upstream APIs (measured: nxsha's) hand these
+// URLs over as their own "subtitle" tracks, so ANY card can carry them.
+// Rewriting through /subfix gives the player a cached, clean, DECOMPRESSED
+// text track (the /subfix ladder passes CF via got-scraping — measured 200
+// in a window where the direct fetch was challenged). Unknown hosts pass
+// through untouched.
+const GATED_SUB_HOSTS = /(^|\.)opensubtitles\.org$/i;
+function wrapGatedSubs(tracks, ctx) {
+  if (!Array.isArray(tracks) || tracks.length === 0 || !ctx?.hostUrl) return tracks;
+  return tracks.map((t) => {
+    if (!t || typeof t.url !== 'string') return t;
+    try {
+      if (GATED_SUB_HOSTS.test(new URL(t.url).hostname)) {
+        return { ...t, url: toSubfixUrl(t.url, ctx.hostUrl) };
+      }
+    } catch { /* keep original */ }
+    return t;
+  });
+}
 // Task 98: custom stream name/description template engine (configure UI's
 // "Custom formatter"). Only invoked when a configured install ships
 // formatter_name / formatter_description.
@@ -2100,7 +2125,7 @@ export class StreamResolver {
           const primarySubs = (Array.isArray(ownSubs) && ownSubs.length > 0)
             ? ownSubs
             : (osBaseState.settled ? osBaseState.value : null);
-          const merged = mergeSubtitleTracks(primarySubs, universalSubs);
+          const merged = wrapGatedSubs(mergeSubtitleTracks(primarySubs, universalSubs), ctx);
           return merged.length > 0 ? { subtitles: merged } : {};
         })(),
       };
