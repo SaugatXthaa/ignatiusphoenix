@@ -55,7 +55,7 @@ const HEADERS = {
   'Referer': `${ATLANTIC_ORIGIN}/`,
 };
 
-const SUBS_TIMEOUT_MS = 6000;
+const SUBS_TIMEOUT_MS = 4500; // Task 201: 6s→4.5s — the unified fetch must settle DURING the source resolves (~20-40s) so round-1 cards carry tracks; a slower window starves them
 const MAX_SUBS = 48;
 const MAX_GRANITE_SUBS = 32;
 
@@ -452,9 +452,9 @@ function mergeSubs(granite, natsuki, subtitlecat) {
 //   3. VARIANT CAP — keep ≤2 tracks per base language ("Arabic 10" ≡
 //      "Arabic"), preferring the duration-closest; granite emitted 12
 //      same-language variants and the wrong ones sorted first.
-const TRACK_TIMEOUT_MS = 8000;
+const TRACK_TIMEOUT_MS = 6000; // Task 201: 8s→6s
 const TRACK_MAX_BYTES = 262144; // 256KB — subtitle files are far smaller
-const TRACK_PARALLEL = 6;
+const TRACK_PARALLEL = 8; // Task 201: 6→8 — Render's 0.1 CPU still fine for text reads
 
 let _runtimeCache = new Map(); // `${type}:${tmdbId}:${s}:${e}` → minutes
 async function getRuntimeMinutes(fetcher, ctx, tmdbId, tv, season, episode) {
@@ -517,25 +517,45 @@ async function validateTrackFile(url, fetcher, ctx) {
   } catch { return { ok: false }; }
 }
 
-// Returns the validated, de-spammed, language-capped subset of `tracks`.
+// Returns { tracks, allFetchFailed, anyFetched }:
+//   tracks         — the validated, de-spammed, language-capped subset
+//   anyFetched     — at least one validation fetch ANSWERED (ok or content-verdict)
+//   allFetchFailed — every validation fetch failed at the NETWORK level
+//                    (transient egress/proxy window) — no content verdicts
+//                    were possible at all.
 async function guardSubtitleTracks(tracks, { fetcher, ctx, tmdbId, tv, season, episode }) {
-  if (!Array.isArray(tracks) || tracks.length === 0) return tracks;
+  if (!Array.isArray(tracks) || tracks.length === 0) return { tracks, anyFetched: true, allFetchFailed: false };
   const runtimeMin = await getRuntimeMinutes(fetcher, ctx, tmdbId, tv, season, episode);
 
-  // Fetch + judge every track (bounded parallel).
-  const judged = [];
-  let idx = 0;
-  const workers = Array.from({ length: Math.min(TRACK_PARALLEL, tracks.length) }, async () => {
-    while (idx < tracks.length) {
-      const i = idx++;
-      const t = tracks[i];
-      if (!t || typeof t.url !== 'string') continue;
-      const v = await validateTrackFile(t.url, fetcher, ctx);
-      judged[i] = { t, v };
-    }
-  });
-  const deadline = new Promise(r => setTimeout(r, 20000));
-  await Promise.race([Promise.all(workers), deadline]);
+  // Task 201: ONE validation retry round when every fetch failed at the
+  // network level — a flapped window (measured: entire validation pass
+  // EPROTO against the self-hosted /subfix wrap) must not zero out a
+  // healthy merged set. A single bounded re-probe costs ≤6s in the worst
+  // case and runs only in the all-fail case.
+  const judgeAll = async () => {
+    const judged = [];
+    let idx = 0;
+    const workers = Array.from({ length: Math.min(TRACK_PARALLEL, tracks.length) }, async () => {
+      while (idx < tracks.length) {
+        const i = idx++;
+        const t = tracks[i];
+        if (!t || typeof t.url !== 'string') continue;
+        const v = await validateTrackFile(t.url, fetcher, ctx);
+        judged[i] = { t, v };
+      }
+    });
+    const deadline = new Promise(r => setTimeout(r, 14000)); // Task 201: 20s→14s — the guard must not dominate the unified fetch window
+    await Promise.race([Promise.all(workers), deadline]);
+    return judged;
+  };
+
+  let judged = await judgeAll();
+  let anyFetched = judged.some(j => j && j.v && j.v.ok);
+  if (!anyFetched && judged.length > 0) {
+    await new Promise(r => setTimeout(r, 1200));
+    judged = await judgeAll();
+    anyFetched = judged.some(j => j && j.v && j.v.ok);
+  }
 
   const baseLang = (l) => String(l || '').toLowerCase().replace(/\s*\(hi\)$/i, '').replace(/\s+\d+$/, '').trim();
   const passed = [];
@@ -571,7 +591,7 @@ async function guardSubtitleTracks(tracks, { fetcher, ctx, tmdbId, tv, season, e
   if (out.length < tracks.length) {
     console.log(`[UnifiedSubs] content guard: ${tracks.length} → ${out.length} tracks (runtime ${runtimeMin || 'unknown'}min)`);
   }
-  return out;
+  return { tracks: out, anyFetched, allFetchFailed: !anyFetched && out.length === 0 };
 }
 
 // Task 178: run a provider fetch; on an EMPTY result give it one more attempt
@@ -584,6 +604,26 @@ async function withRetryOnEmpty(fn) {
   await new Promise(r => setTimeout(r, RETRY_ON_EMPTY_DELAY_MS));
   const second = await fn();
   return Array.isArray(second) && second.length > 0 ? second : (first || []);
+}
+
+// Task 201: background refresh bookkeeping — a POVERTY/EMPTY cached set is
+// refreshed at most once per BG_REFRESH_MIN_MS per title (bounded upstream
+// cost), so a fail window self-heals in seconds instead of poisoning the
+// title for the full 5/10min TTL while the user is literally staring at the
+// subtitle picker.
+const BG_REFRESH_MIN_MS = 2 * 60 * 1000;
+const lastBgRefresh = new Map(); // key → ts
+function maybeBackgroundRefresh(key, args, tv, s, e) {
+  if (!args.imdbId) return; // Task 62: only GUARDED fetches may write the cache
+  if (subsInflight.has(key)) return; // a live fetch already refreshes it
+  const now = Date.now();
+  if (now - (lastBgRefresh.get(key) || 0) < BG_REFRESH_MIN_MS) return;
+  if (lastBgRefresh.size > 600) lastBgRefresh.clear();
+  lastBgRefresh.set(key, now);
+  const p = computeUnifiedSubs(args, tv, s, e, key)
+    .catch(() => { /* background — nothing to propagate */ })
+    .finally(() => { subsInflight.delete(key); });
+  subsInflight.set(key, p);
 }
 
 // ─── Public API ──────────────────────────────────────────────────────────────
@@ -604,37 +644,17 @@ async function withRetryOnEmpty(fn) {
  * @param {string|URL} [p.hostUrl]  addon origin for /proxy-wrapped natsuki URLs
  * @returns {Promise<Array<{id,url,lang}>>}
  */
-async function fetchUnifiedSubs({ tmdbId, imdbId, type, season, episode, hostUrl, fetcher, ctx }) {
-  const tv = (type === 'tv' || type === 'series');
-  const s = tv ? (season || 1) : 0;
-  const e = tv ? (episode || 1) : 0;
-  const key = `${tv ? 'tv' : 'movie'}:${tmdbId}:${s}:${e}`;
-
-  const cached = subsCache.get(key);
-  if (cached) {
-    // Task 178 tiered TTL: the TTL is a property of the SET QUALITY, decided
-    // at read time from the cached value itself (a frozen poverty set expires
-    // in 10min instead of poisoning the title for 6h; rich sets keep 6h).
-    const len = Array.isArray(cached.value) ? cached.value.length : 0;
-    const ttl = len >= RICH_TRACK_COUNT ? CACHE_TTL : (len > 0 ? POOR_CACHE_TTL : NEG_CACHE_TTL);
-    if (Date.now() - cached.ts < ttl) return cached.value;
-    subsCache.delete(key);
-  }
-
-  const running = subsInflight.get(key);
-  if (running) return running;
-
-  const p = (async () => {
-    // Task 111: subtitlecat is TITLE-keyed (granite/natsuki are TMDB-keyed).
-    // Resolve the display name + year once through the shared tmdb helper
-    // (module-level cache; failure → subtitlecat returns [] silently).
-    let subcatTitle = null, subcatYear = null;
-    try {
-      const { getTmdbNameAndYear } = await import('./tmdb.js');
-      const pseudo = { id: tmdbId, ...(tv ? { season: s } : {}) };
-      const [n, y] = await getTmdbNameAndYear(fetcher, ctx, pseudo);
-      if (n) { subcatTitle = n; subcatYear = y; }
-    } catch { /* no TMDB mapping — subtitlecat skipped, granite+natsuki still run */ }
+async function computeUnifiedSubs({ tmdbId, imdbId, type, season, episode, hostUrl, fetcher, ctx }, tv, s, e, key) {
+  // Task 111: subtitlecat is TITLE-keyed (granite/natsuki are TMDB-keyed).
+  // Resolve the display name + year once through the shared tmdb helper
+  // (module-level cache; failure → subtitlecat returns [] silently).
+  let subcatTitle = null, subcatYear = null;
+  try {
+    const { getTmdbNameAndYear } = await import('./tmdb.js');
+    const pseudo = { id: tmdbId, ...(tv ? { season: s } : {}) };
+    const [n, y] = await getTmdbNameAndYear(fetcher, ctx, pseudo);
+    if (n) { subcatTitle = n; subcatYear = y; }
+  } catch { /* no TMDB mapping — subtitlecat skipped, granite+natsuki still run */ }
 
     // Task 178: each provider wrapped in withRetryOnEmpty — a flapped window
     // gets one immediate second chance before the (tiered-TTL) cache freezes.
@@ -648,21 +668,73 @@ async function fetchUnifiedSubs({ tmdbId, imdbId, type, season, episode, hostUrl
     const merged = mergeSubs(granite, natsuki, subtitlecat);
     // Task 146: content guard — drop wrong-content / spam / duplicate-variant
     // tracks BEFORE caching, so the 6h cache only ever holds verified tracks.
-    const guarded = await guardSubtitleTracks(merged, { fetcher, ctx, tmdbId, tv, season: s, episode: e });
+    const guardRes = await guardSubtitleTracks(merged, { fetcher, ctx, tmdbId, tv, season: s, episode: e });
+    const guarded = guardRes.tracks;
+    // Task 201: best-effort freeze guard — when EVERY validation fetch failed
+    // at the network level (transient egress window; zero content verdicts
+    // were possible), caching [] would freeze the title to "no subtitles"
+    // for the neg TTL while the user is watching. Cache a bounded (≤10)
+    // best-effort slice of the merged set instead, flagged `poor` so the
+    // read-side TTL keeps it at the 10min poverty tier (never 6h) and the
+    // background refresh re-validates. A REAL all-dropped verdict (files
+    // answered but wrong duration/spam) stays an honest empty set.
+    let cacheValue = guarded;
+    let forcePoor = false;
+    if (guarded.length === 0 && guardRes.allFetchFailed && merged.length > 0) {
+      cacheValue = merged.slice(0, 10);
+      forcePoor = true;
+      console.log(`[UnifiedSubs] guard network-fail window — best-effort ${cacheValue.length}/${merged.length} tracks (poor TTL)`);
+    }
     // Task 62: cache only GUARDED fetches (imdbId present). An unguarded
     // fetch (tmdb:-keyed debug calls) cannot wrong-content-check natsuki,
     // and its cached tracks would bypass the guard for every later tt-
     // request of the same title for the full 6h TTL (observed locally:
     // /debug/subs poisoned the shared cache with another show's tracks).
-    if (imdbId) subsCache.set(key, { ts: Date.now(), value: guarded });
+    if (imdbId) subsCache.set(key, { ts: Date.now(), value: cacheValue, poor: forcePoor || undefined });
     // Hard cap to prevent unbounded growth on long-lived instances.
     if (subsCache.size > 300) {
       const entries = [...subsCache.entries()].sort((a, b) => a[1].ts - b[1].ts);
       for (let i = 0; i < 60; i++) subsCache.delete(entries[i][0]);
     }
-    return guarded;
-  })().finally(() => { subsInflight.delete(key); });
+    // Task 201: return what was CACHED (best-effort slice in the network-fail
+    // window) — returning `guarded` would hand the first caller an empty set
+    // while the cache holds the fallback.
+    return cacheValue;
+}
 
+// Task 201: public entry — cache/in-flight wrapper around computeUnifiedSubs.
+// Same tiered-TTL contract as Task 178, plus the background poverty refresh:
+// a cached set below RICH_TRACK_COUNT schedules ONE bounded recompute so a
+// fail window (empty/poverty freeze) self-heals in seconds instead of
+// starving the installed addon for the full 5/10min TTL.
+async function fetchUnifiedSubs(args) {
+  const { tmdbId, imdbId, type, season, episode } = args;
+  const tv = (type === 'tv' || type === 'series');
+  const s = tv ? (season || 1) : 0;
+  const e = tv ? (episode || 1) : 0;
+  const key = `${tv ? 'tv' : 'movie'}:${tmdbId}:${s}:${e}`;
+
+  const cached = subsCache.get(key);
+  if (cached) {
+    // Task 178 tiered TTL: the TTL is a property of the SET QUALITY, decided
+    // at read time from the cached value itself (a frozen poverty set expires
+    // in 10min instead of poisoning the title for 6h; rich sets keep 6h).
+    // Task 201: `poor` entries (best-effort network-fail fallback) always
+    // read at the poverty tier regardless of their track count.
+    const len = Array.isArray(cached.value) ? cached.value.length : 0;
+    const ttl = cached.poor ? POOR_CACHE_TTL : (len >= RICH_TRACK_COUNT ? CACHE_TTL : (len > 0 ? POOR_CACHE_TTL : NEG_CACHE_TTL));
+    if (Date.now() - cached.ts < ttl) {
+      if (len < RICH_TRACK_COUNT || cached.poor) maybeBackgroundRefresh(key, args, tv, s, e);
+      return cached.value;
+    }
+    subsCache.delete(key);
+  }
+
+  const running = subsInflight.get(key);
+  if (running) return running;
+
+  const p = computeUnifiedSubs(args, tv, s, e, key)
+    .finally(() => { subsInflight.delete(key); });
   subsInflight.set(key, p);
   return p;
 }

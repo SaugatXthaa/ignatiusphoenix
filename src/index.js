@@ -77,7 +77,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.7.6';
+const VERSION = '1.7.7';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -2699,6 +2699,29 @@ app.get('/status', (req, res) => {
 // Advertised in the manifest; a configured install with subtitles_disabled=on
 // never sees cards carry tracks (resolver skips the merge), so the toggle is
 // real end-to-end.
+//
+// Task 201 — the installed-addon starvation root cause (user: "only max 2 or
+// 3 subtitles … don't only get real subtitles in your sandbox, also get for
+// installed addon"). TWO measured defects on this route:
+//   ① tt ids were passed to fetchUnifiedSubs with parsedId.id = "tt1375666"
+//      as tmdbId — granite answers tt-strings with 200 [] (Task 62 evidence),
+//      subtitlecat was skipped (no TMDB name/year for a tt "id"), and the
+//      cache key became `movie:tt1375666:0:0` — a DIFFERENT key than the
+//      resolver's numeric `movie:27205:0:0`, so this resource could never
+//      reuse the warm set the cards already had. The picker fell back to
+//      Stremio's builtin entries (2-3) while sandbox probes with numeric
+//      ids looked perfectly healthy.
+//   ② The 12s race: a cold unified fetch (providers ~6-15s + content guard)
+//      exceeded it → [] served, and Cache-Control max-age=600 pinned that
+//      empty result. Stremio's picker then showed no addon subtitles for
+//      the whole session even after the cache had warmed.
+// Fixes: ① convert tt→numeric TMDB through the shared cached converter
+// (same module+cache the resolver uses) and pass BOTH ids so the cache key
+// matches the resolver's; ② cache-first responses (a warm fetchUnifiedSubs
+// hits the 6h/10min/5min tiered cache in ~0ms), a 5.5s bounded race on cold
+// titles whose underlying fetch CONTINUES and fills the shared cache (the
+// next picker open is instant+rich), and short cacheability for empty
+// results so an empty answer is never pinned.
 app.get('/subtitles/:type/:id.json', async (req, res) => {
   const { type, id } = req.params;
   if (type !== 'movie' && type !== 'series') return res.json({ subtitles: [] });
@@ -2719,20 +2742,41 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
     else if (id.startsWith('tt')) parsedId = ImdbId.fromString(id);
     else return res.status(400).json({ error: `Unsupported ID: ${id}` });
 
+    // Task 201 ①: resolve the NUMERIC TMDB id for tt requests (cached,
+    // in-flight deduped — shared with the resolver so both paths converge on
+    // the same cache key). Conversion failure (unknown tt) degrades to
+    // imdbId-only (natsuki + its wrong-content guard still work); numeric
+    // tmdb ids keep their fast path untouched.
+    let tmdbId = typeof parsedId.id === 'number' ? parsedId.id : null;
+    const imdbId = /^tt\d+$/i.test(String(parsedId.id)) ? String(parsedId.id) : null;
+    if (!tmdbId && imdbId) {
+      try {
+        const { getTmdbIdFromImdbId } = await import('./utils/tmdb.js');
+        const converted = await getTmdbIdFromImdbId(fetcher, { hostUrl: hostUrlFromReq(req) }, { id: imdbId, season: parsedId.season, episode: parsedId.episode });
+        if (converted?.id) tmdbId = converted.id;
+      } catch { /* converter miss → imdbId-only below */ }
+    }
+    if (!tmdbId && !imdbId) return res.json({ subtitles: [] });
+
     const subs = await Promise.race([
       fetchUnifiedSubs({
-        tmdbId: parsedId.id,
-        imdbId: /^tt\d+$/.test(String(parsedId.id)) ? parsedId.id : null,
+        tmdbId,
+        imdbId,
         type,
         season: parsedId.season,
         episode: parsedId.episode,
         hostUrl: hostUrlFromReq(req),
         fetcher,
-        ctx: { id: 'subs-route' },
+        ctx: { id: 'subs-route', hostUrl: hostUrlFromReq(req) },
       }),
-      new Promise(resolve => setTimeout(() => resolve([]), 12_000)),
+      // Task 201 ②: 5.5s bounded race — the shared promise keeps running and
+      // caches the set (in-flight dedupe means the resolver's parallel fetch
+      // and this route share ONE upstream pass), so the next picker open is
+      // served from cache instantly.
+      new Promise(resolve => setTimeout(() => resolve(null), 5_500)),
     ]);
-    const out = (Array.isArray(subs) ? subs : [])
+    const list = Array.isArray(subs) ? subs : [];
+    const out = list
       .slice(0, 48)
       .map((s, i) => ({
         id: `phoenix-${i}`,
@@ -2740,7 +2784,9 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         ...(s?.url ? { url: s.url } : {}),
       }))
       .filter(s => s.url);
-    res.setHeader('Cache-Control', 'public, max-age=600');
+    // Task 201 ②: never pin an empty/timeout answer — a short TTL lets the
+    // warmed cache win the next request; rich sets stay cacheable 10min.
+    res.setHeader('Cache-Control', `public, max-age=${out.length > 0 ? 600 : 30}`);
     res.json({ subtitles: out });
   } catch (e) {
     logger.error(`[${ADDON_NAME}] subtitles error: ${e?.message || e}`);
@@ -3221,6 +3267,11 @@ app.post('/api/config/save', async (req, res) => {
     // Use existing UUID if provided, otherwise generate a new one (AIOMetadata:
     // saveConfig hashes the given password and upserts without a verify — the
     // creation/re-save flow; updateConfig below is the verified path).
+    // Task 202: the v2 store's uuid column rejects malformed strings at the
+    // driver — validate here for a clean 400 instead of a 500.
+    if (existingUUID && !userStore.isUuid(existingUUID)) {
+      return res.status(400).json({ error: 'Invalid UUID format' });
+    }
     const userUUID = existingUUID || userStore.generateUserUUID();
     // Task 200: hash and the stale-read are independent — run concurrently
     // (the cost-10 hash is the single biggest chunk of this route's latency).

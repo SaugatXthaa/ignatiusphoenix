@@ -1279,6 +1279,19 @@ function App() {
   // here — ABOVE the render-phase memos — because the configDirty memo
   // reads it (Task 193 placement lesson).
   const [savedBaseline, setSavedBaseline] = useState(null);
+  // Task 201 (img 5060): when the login path baselines a LOADED server
+  // config, the raw server JSON is NOT the same shape buildConfig() emits
+  // (schema drift: keys the current build always emits but an older save
+  // lacked — max_timeout; per-source keys for sources added after the
+  // config was saved; JSONB key-order noise). Comparing the rebuilt live
+  // config against the RAW server JSON lit "Unsaved changes" the moment the
+  // user logged in, before they touched anything. The pending flag schedules
+  // ONE post-settle re-baseline below: after applyServerConfig's state
+  // commits, the baseline is recomputed as stableConfigJson(buildConfig()) —
+  // the IDENTICAL canonicalization on the IDENTICAL state — so a fresh
+  // login always reads "All changes saved" and only a REAL settings edit
+  // (which changes buildConfig() output) flips it to "Unsaved changes".
+  const pendingBaselineRef = useRef(false);
   // ── Task 194: AIO-metadata-parity save/login flow (dialogs) ──
   // Same hook block as the account state ON PURPOSE (Task 193 lesson): every
   // hook lives ABOVE any render-phase consumer, and none of the new states is
@@ -1403,6 +1416,25 @@ function App() {
       .catch(() => { if (!cancelled) setSourcesReady(true); });
     return () => { cancelled = true; };
   }, []);
+
+  // Task 201: post-settle baseline rebuild — see pendingBaselineRef above.
+  // Runs AFTER applyServerConfig's setStates (and the registry merge effect
+  // above) have committed: effects read the committed render's state, so
+  // buildConfig() here sees the fully-loaded settings. accountTick is in the
+  // deps because accountApplyAuth bumps it on every login/sign-out — that
+  // guarantees the effect re-runs even when the applied config happens to
+  // equal the pre-login state (deps unchanged). The interim RAW baseline set
+  // in loadConfiguration covers the one-commit window; this effect then
+  // replaces it with the rebuilt form. saveToAccount/createConfiguration
+  // already baseline from buildConfig() output and never set the flag.
+  useEffect(() => {
+    if (!pendingBaselineRef.current) return;
+    if (!sourcesReady || !selectedSources) return;
+    pendingBaselineRef.current = false;
+    try {
+      setSavedBaseline(stableConfigJson(buildConfig()));
+    } catch { /* keep the interim baseline */ }
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId]);
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -2207,9 +2239,13 @@ function App() {
       applyServerConfig(j.config || {}, { libraries: true });
       accountBaseRef.current = Number(j.config?.configVersion) || null;
       accountApplyAuth(j.userUUID || uuid, loginPw);
-      // Task 196: baseline from the SERVER copy (transport keys stripped by
-      // stableConfigJson) — the loaded settings are the saved truth; the
-      // server also bridged them into the store already.
+      // Task 196 + 201: interim baseline from the SERVER copy (transport
+      // keys stripped by stableConfigJson) covers the one-commit window
+      // until the pendingBaselineRef effect re-baselines from the REBUILT
+      // live config — the raw server JSON is not byte-comparable with
+      // buildConfig() output (schema drift), and comparing across shapes
+      // lit a false "Unsaved changes" on every fresh login (img 5060).
+      pendingBaselineRef.current = true;
       setSavedBaseline(stableConfigJson(j.config || {}));
       setLoginOpen(false); setLoginPw("");
       setAccountMsg({ kind: "ok", text: "Configuration loaded — this device now syncs with that UUID." });

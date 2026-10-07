@@ -14,12 +14,17 @@ class FakePool {
   async query(sql, params = []) {
     const s = String(sql).toLowerCase();
     if (s === 'select 1') return { rows: [{ ok: 1 }], rowCount: 1 };
-    if (s.includes('information_schema')) return { rows: [], rowCount: 0 };
+    if (s.includes('information_schema')) {
+      // Task 202 v2 shape probe — report uuid/bytea so the one-time reset
+      // path never fires on the fake pool.
+      return { rows: [{ uuid_type: 'uuid', cfg_type: 'bytea' }], rowCount: 1 };
+    }
+    if (s.startsWith('drop table')) return { rows: [], rowCount: 0 };
     if (s.startsWith('create table') || s.startsWith('create index')) return { rows: [], rowCount: 0 };
     if (s.includes('alter table')) return { rows: [], rowCount: 0 };
     if (s.includes('insert into user_configs')) {
-      const [uuid, hash, json] = params;
-      users.set(uuid, { user_uuid: uuid, password_hash: hash, config_data: json });
+      const [uuid, hash, blob] = params;
+      users.set(uuid, { user_uuid: uuid, password_hash: hash, config_data: blob });
       return { rows: [], rowCount: 1 };
     }
     if (s.includes('update user_configs set password_hash')) {
