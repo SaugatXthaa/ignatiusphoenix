@@ -1,0 +1,570 @@
+[
+ {
+  "id": "animecube",
+  "label": "AnimeCube",
+  "animeOnly": true,
+  "verdict": "DEAD(0)",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "animekai",
+  "label": "AnimeKai",
+  "animeOnly": true,
+  "verdict": "DEAD(0)",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "anisnatch",
+  "label": "AniSnatch",
+  "animeOnly": false,
+  "verdict": "DEAD(0)",
+  "counts": "Inception(m)=0 Dune2(m)=null(null) BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=null(null)",
+  "totalStreams": 0
+ },
+ {
+  "id": "cineby",
+  "label": "Cineby",
+  "animeOnly": false,
+  "verdict": "DEAD(0)",
+  "counts": "Inception(m)=0 Dune2(m)=0 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "cinebyrocks",
+  "label": "CinebyRocks",
+  "animeOnly": false,
+  "verdict": "DEAD(0)",
+  "counts": "Inception(m)=0 Dune2(m)=0 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "katdrama",
+  "label": "KatDrama",
+  "animeOnly": false,
+  "verdict": "DEAD(0)",
+  "counts": "Inception(m)=0 Dune2(m)=0 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "movielinkbd",
+  "label": "MovieLinkBD",
+  "animeOnly": false,
+  "verdict": "DEAD(0)",
+  "counts": "Inception(m)=0 Dune2(m)=0 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "multishows",
+  "label": "MultiShows",
+  "animeOnly": false,
+  "verdict": "DEAD(0)",
+  "counts": "Inception(m)=0 Dune2(m)=0 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "nikastream",
+  "label": "NikaStream",
+  "animeOnly": true,
+  "verdict": "DEAD(0)",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "persianstremio",
+  "label": "PersianStremio",
+  "animeOnly": false,
+  "verdict": "DEAD(0)",
+  "counts": "Inception(m)=0 Dune2(m)=0 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "stellar",
+  "label": "Stellar",
+  "animeOnly": false,
+  "verdict": "DEAD(0)",
+  "counts": "Inception(m)=0 Dune2(m)=0 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "videasy",
+  "label": "VidEasy",
+  "animeOnly": false,
+  "verdict": "DEAD(0)",
+  "counts": "Inception(m)=0 Dune2(m)=0 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "videasyto",
+  "label": "Videasy.to",
+  "animeOnly": false,
+  "verdict": "DEAD(0)",
+  "counts": "Inception(m)=0 Dune2(m)=0 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 0
+ },
+ {
+  "id": "anibd",
+  "label": "AniBD",
+  "animeOnly": true,
+  "verdict": "1-STREAM-ONLY",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=1",
+  "totalStreams": 1
+ },
+ {
+  "id": "anikototv",
+  "label": "AnikotoTV",
+  "animeOnly": true,
+  "verdict": "1-STREAM-ONLY",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=1",
+  "totalStreams": 1
+ },
+ {
+  "id": "cinehdplus",
+  "label": "CineHDPlus",
+  "animeOnly": false,
+  "verdict": "1-STREAM-ONLY",
+  "counts": "Inception(m)=1 Dune2(m)=1 BrBad(s)=1 HeistS2E1(s)=1 Frieren(a)=1",
+  "totalStreams": 5
+ },
+ {
+  "id": "vegamovies",
+  "label": "VegaMovies",
+  "animeOnly": false,
+  "verdict": "1-STREAM-ONLY",
+  "counts": "Inception(m)=1 Dune2(m)=1 BrBad(s)=1 HeistS2E1(s)=1 Frieren(a)=1",
+  "totalStreams": 5
+ },
+ {
+  "id": "vidfast",
+  "label": "VidFast",
+  "animeOnly": false,
+  "verdict": "1-STREAM-ONLY",
+  "counts": "Inception(m)=1 Dune2(m)=1 BrBad(s)=1 HeistS2E1(s)=1 Frieren(a)=1",
+  "totalStreams": 5
+ },
+ {
+  "id": "vixsrc",
+  "label": "VixSrc",
+  "animeOnly": false,
+  "verdict": "1-STREAM-ONLY",
+  "counts": "Inception(m)=1 Dune2(m)=1 BrBad(s)=1 HeistS2E1(s)=1 Frieren(a)=1",
+  "totalStreams": 5
+ },
+ {
+  "id": "acermovies",
+  "label": "AcerMovies",
+  "animeOnly": false,
+  "verdict": "DEGRADED(nearly-dead)",
+  "counts": "Inception(m)=1 Dune2(m)=2 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 3
+ },
+ {
+  "id": "nxsha",
+  "label": "NxSHA",
+  "animeOnly": false,
+  "verdict": "DEGRADED(nearly-dead)",
+  "counts": "Inception(m)=0 Dune2(m)=0 BrBad(s)=2 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 2
+ },
+ {
+  "id": "2dhive",
+  "label": "2Dhive",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=2",
+  "totalStreams": 2
+ },
+ {
+  "id": "allwish",
+  "label": "AllWish",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=null(null) HeistS2E1(s)=0 Frieren(a)=2",
+  "totalStreams": 2
+ },
+ {
+  "id": "anichan",
+  "label": "AniChan",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=10",
+  "totalStreams": 10
+ },
+ {
+  "id": "anidoor",
+  "label": "AniDoor",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=4",
+  "totalStreams": 4
+ },
+ {
+  "id": "anikage",
+  "label": "AniKage",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=4",
+  "totalStreams": 4
+ },
+ {
+  "id": "anikoto",
+  "label": "Anikoto",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=6",
+  "totalStreams": 6
+ },
+ {
+  "id": "animeflix",
+  "label": "AnimeFlix",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=2",
+  "totalStreams": 2
+ },
+ {
+  "id": "animegg",
+  "label": "AnimeGG",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=8",
+  "totalStreams": 8
+ },
+ {
+  "id": "animesdigital",
+  "label": "AnimesDigital",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=2",
+  "totalStreams": 2
+ },
+ {
+  "id": "animesuge",
+  "label": "AnimeSuge",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=2",
+  "totalStreams": 2
+ },
+ {
+  "id": "animo",
+  "label": "Animo",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=8",
+  "totalStreams": 8
+ },
+ {
+  "id": "animotvslash",
+  "label": "AniMoTVSlash",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=2",
+  "totalStreams": 2
+ },
+ {
+  "id": "anipm",
+  "label": "AniPm",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=2",
+  "totalStreams": 2
+ },
+ {
+  "id": "atlantic",
+  "label": "Atlantic",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=2* Dune2(m)=2* BrBad(s)=2* HeistS2E1(s)=2* Frieren(a)=2*",
+  "totalStreams": 10
+ },
+ {
+  "id": "bollyflix",
+  "label": "BollyFlix",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=5 Dune2(m)=6 BrBad(s)=5 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 16
+ },
+ {
+  "id": "castle",
+  "label": "Castle",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=3 Dune2(m)=4 BrBad(s)=1 HeistS2E1(s)=1 Frieren(a)=0",
+  "totalStreams": 9
+ },
+ {
+  "id": "cinefreak",
+  "label": "CineFreak",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=3 Dune2(m)=6* BrBad(s)=3 HeistS2E1(s)=3 Frieren(a)=0",
+  "totalStreams": 15
+ },
+ {
+  "id": "cinejoyaio",
+  "label": "CineJoy",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=2* Dune2(m)=2* BrBad(s)=2* HeistS2E1(s)=1* Frieren(a)=2*",
+  "totalStreams": 9
+ },
+ {
+  "id": "cinewave",
+  "label": "CineWave",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=43* Dune2(m)=27* BrBad(s)=27 HeistS2E1(s)=34 Frieren(a)=27",
+  "totalStreams": 158
+ },
+ {
+  "id": "desiflix",
+  "label": "DesiFlix",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=3 Dune2(m)=4 BrBad(s)=3 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 10
+ },
+ {
+  "id": "devideosrc",
+  "label": "DeVideoSRC",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=4 Dune2(m)=5 BrBad(s)=1 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 10
+ },
+ {
+  "id": "dexter",
+  "label": "Dexter",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=3 Dune2(m)=3 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=2",
+  "totalStreams": 8
+ },
+ {
+  "id": "fourkhdhubone",
+  "label": "4KHDHub",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=6* Dune2(m)=5* BrBad(s)=4* HeistS2E1(s)=1 Frieren(a)=3",
+  "totalStreams": 19
+ },
+ {
+  "id": "framextv",
+  "label": "FrameX",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=37* Dune2(m)=63* BrBad(s)=25* HeistS2E1(s)=61* Frieren(a)=10",
+  "totalStreams": 196
+ },
+ {
+  "id": "hdhub4uv2",
+  "label": "HDHub4u",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=6* Dune2(m)=4 BrBad(s)=21 HeistS2E1(s)=10 Frieren(a)=0",
+  "totalStreams": 41
+ },
+ {
+  "id": "hianime",
+  "label": "HiAnime",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=2",
+  "totalStreams": 2
+ },
+ {
+  "id": "hindmovie",
+  "label": "HindMovie",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=3 Dune2(m)=3 BrBad(s)=3 HeistS2E1(s)=1 Frieren(a)=0",
+  "totalStreams": 10
+ },
+ {
+  "id": "hindmoviez",
+  "label": "HindMoviez",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=3 Dune2(m)=16 BrBad(s)=15 HeistS2E1(s)=8 Frieren(a)=12",
+  "totalStreams": 54
+ },
+ {
+  "id": "imdbplay",
+  "label": "IMDBPlay",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=3 Dune2(m)=2 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 5
+ },
+ {
+  "id": "itachi",
+  "label": "Itachi",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=14",
+  "totalStreams": 14
+ },
+ {
+  "id": "movieblast",
+  "label": "MovieBlast",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=4 Dune2(m)=3 BrBad(s)=0 HeistS2E1(s)=1 Frieren(a)=0",
+  "totalStreams": 8
+ },
+ {
+  "id": "moviebox",
+  "label": "MovieBox",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=1 Dune2(m)=0 BrBad(s)=4 HeistS2E1(s)=4 Frieren(a)=3",
+  "totalStreams": 12
+ },
+ {
+  "id": "moviesdrivev2",
+  "label": "MoviesDrive",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=8* Dune2(m)=8* BrBad(s)=6 HeistS2E1(s)=0 Frieren(a)=2",
+  "totalStreams": 24
+ },
+ {
+  "id": "movieshuntv2",
+  "label": "MoviesHunt",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=5* Dune2(m)=5 BrBad(s)=1 HeistS2E1(s)=1 Frieren(a)=1",
+  "totalStreams": 13
+ },
+ {
+  "id": "movix",
+  "label": "Movix",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=7 Dune2(m)=0 BrBad(s)=9 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 16
+ },
+ {
+  "id": "necro",
+  "label": "Necro",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=5 Dune2(m)=5 BrBad(s)=5 HeistS2E1(s)=5 Frieren(a)=5",
+  "totalStreams": 25
+ },
+ {
+  "id": "pantyflix",
+  "label": "Pantyflix",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=4 Dune2(m)=0 BrBad(s)=3 HeistS2E1(s)=3 Frieren(a)=0",
+  "totalStreams": 10
+ },
+ {
+  "id": "peckle",
+  "label": "2Peckle",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=9 Dune2(m)=9* BrBad(s)=9* HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 27
+ },
+ {
+  "id": "playimdb",
+  "label": "PlayIMDb",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=3 Dune2(m)=3 BrBad(s)=3 HeistS2E1(s)=3 Frieren(a)=3",
+  "totalStreams": 15
+ },
+ {
+  "id": "primeshows",
+  "label": "PrimeShows",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=52 Dune2(m)=52 BrBad(s)=52 HeistS2E1(s)=52 Frieren(a)=52",
+  "totalStreams": 260
+ },
+ {
+  "id": "reanime",
+  "label": "ReAnime",
+  "animeOnly": true,
+  "verdict": "ALIVE",
+  "counts": "BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=3",
+  "totalStreams": 3
+ },
+ {
+  "id": "rivestream",
+  "label": "RiveStream",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=null(null) Dune2(m)=11 BrBad(s)=8 HeistS2E1(s)=14 Frieren(a)=9",
+  "totalStreams": 42
+ },
+ {
+  "id": "streamxtv",
+  "label": "StreamXTV",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=37* Dune2(m)=62* BrBad(s)=23* HeistS2E1(s)=61* Frieren(a)=14",
+  "totalStreams": 197
+ },
+ {
+  "id": "uhdmovies",
+  "label": "UHDMovies",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=4* Dune2(m)=4* BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 8
+ },
+ {
+  "id": "vegamovies2",
+  "label": "VegaMovies Direct",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=2 Dune2(m)=4* BrBad(s)=3 HeistS2E1(s)=3 Frieren(a)=0",
+  "totalStreams": 12
+ },
+ {
+  "id": "verhdlink",
+  "label": "VerHdLink",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=6 Dune2(m)=6 BrBad(s)=0 HeistS2E1(s)=0 Frieren(a)=0",
+  "totalStreams": 12
+ },
+ {
+  "id": "vidlink2",
+  "label": "VidLink",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=3 Dune2(m)=2 BrBad(s)=4 HeistS2E1(s)=4 Frieren(a)=3",
+  "totalStreams": 16
+ },
+ {
+  "id": "vidsrcsbs",
+  "label": "VidSrcSbs",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=3* Dune2(m)=3* BrBad(s)=3* HeistS2E1(s)=3* Frieren(a)=3*",
+  "totalStreams": 15
+ },
+ {
+  "id": "vidzee",
+  "label": "VidZee",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=2 Dune2(m)=2 BrBad(s)=2 HeistS2E1(s)=2 Frieren(a)=2",
+  "totalStreams": 10
+ },
+ {
+  "id": "watchseries",
+  "label": "WatchSeries",
+  "animeOnly": false,
+  "verdict": "ALIVE",
+  "counts": "Inception(m)=11 Dune2(m)=11 BrBad(s)=11 HeistS2E1(s)=11 Frieren(a)=11",
+  "totalStreams": 55
+ }
+]

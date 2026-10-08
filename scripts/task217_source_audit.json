@@ -1,0 +1,6254 @@
+{
+ "multishows::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 32003,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MultiShows] Request: name=\"Inception\" year=2010 type=movie | [multishows] movie Inception (2010) → 0 card(s)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "multishows::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 32107,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MultiShows] Request: name=\"Breaking Bad\" year=2008 type=series S1E1 | [multishows] series Breaking Bad S01E01 → 0 card(s)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "multishows::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 32111,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MultiShows] Request: name=\"Dune: Part Two\" year=2024 type=movie | [multishows] movie Dune: Part Two (2024) → 0 card(s)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "multishows::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 32098,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MultiShows] Request: name=\"Money Heist\" year=2017 type=series S2E1 | [multishows] series Money Heist S02E01 → 0 card(s)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cinefreak::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 6298,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "CineFreak",
+    "t": "Breaking Bad S01E01 (1080p)"
+   },
+   {
+    "h": 720,
+    "label": "CineFreak",
+    "t": "Breaking Bad S01E01 (720p)"
+   },
+   {
+    "h": 480,
+    "label": "CineFreak",
+    "t": "Breaking Bad S01E01 (480p)"
+   }
+  ]
+ },
+ "cinefreak::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 6623,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "CineFreak",
+    "t": "Inception (2010) (1080p)"
+   },
+   {
+    "h": 720,
+    "label": "CineFreak",
+    "t": "Inception (2010) (720p)"
+   },
+   {
+    "h": 480,
+    "label": "CineFreak",
+    "t": "Inception (2010) (480p)"
+   }
+  ]
+ },
+ "cinefreak::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 486,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[cinefreak] no confident match for \"Frieren: Beyond Journey's End season 1\" (best score 0)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cinefreak::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 6,
+  "durationMs": 8299,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "CineFreak",
+    "t": "Dune: Part Two (2024) (4K)"
+   },
+   {
+    "h": 1080,
+    "label": "CineFreak",
+    "t": "Dune: Part Two (2024) (1080p)"
+   },
+   {
+    "h": 1080,
+    "label": "CineFreak",
+    "t": "Dune: Part Two (2024) (1080p)"
+   }
+  ]
+ },
+ "moviebox::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 884,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "moviebox::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 1999,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "MovieBox",
+    "t": "Inception (2010) (1080p)"
+   }
+  ]
+ },
+ "cinefreak::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 3553,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "CineFreak",
+    "t": "Money Heist S02E01 (1080p)"
+   },
+   {
+    "h": 720,
+    "label": "CineFreak",
+    "t": "Money Heist S02E01 (720p)"
+   },
+   {
+    "h": 480,
+    "label": "CineFreak",
+    "t": "Money Heist S02E01 (480p)"
+   }
+  ]
+ },
+ "moviebox::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 615,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 360,
+    "label": "MovieBox",
+    "t": "Breaking Bad S01E01 (360p)"
+   },
+   {
+    "h": 480,
+    "label": "MovieBox",
+    "t": "Breaking Bad S01E01 (480p)"
+   },
+   {
+    "h": 720,
+    "label": "MovieBox",
+    "t": "Breaking Bad S01E01 (720p)"
+   }
+  ]
+ },
+ "moviebox::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 633,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 360,
+    "label": "MovieBox",
+    "t": "Money Heist S02E01 (360p)"
+   },
+   {
+    "h": 480,
+    "label": "MovieBox",
+    "t": "Money Heist S02E01 (480p)"
+   },
+   {
+    "h": 720,
+    "label": "MovieBox",
+    "t": "Money Heist S02E01 (720p)"
+   }
+  ]
+ },
+ "cinewave::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 43,
+  "durationMs": 218,
+  "fourK": 4,
+  "http4k": 0.8,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "CineWave",
+    "t": "4KHDHub 4K [HubDrive] [💾 65.95 GB] Inception (2010) 2160p UHD BluRay "
+   },
+   {
+    "h": 2160,
+    "label": "CineWave",
+    "t": "4KHDHub 4K [HubDrive] [💾 35.55 GB] Inception (2010) 2160p UHD BluRay "
+   },
+   {
+    "h": 2160,
+    "label": "CineWave",
+    "t": "4KHDHub 4K [HubDrive] [💾 30.05 GB] Inception (2010) 2160p MA WEB-DL S"
+   }
+  ]
+ },
+ "cinewave::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 27,
+  "durationMs": 187,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "CineWave",
+    "t": "4KHDHub 1080p [PixelDrain] [💾 8.12 GB] Dune - Part Two (2024) 1080p B"
+   },
+   {
+    "h": 1080,
+    "label": "CineWave",
+    "t": "4KHDHub 1080p [10Gbps Download Only] [💾 30.1 GB] Dune - Part Two (202"
+   },
+   {
+    "h": 1080,
+    "label": "CineWave",
+    "t": "4KHDHub 1080p [10Gbps Download Only] [💾 17.59 GB] Dune - Part Two (20"
+   }
+  ]
+ },
+ "cinewave::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 27,
+  "durationMs": 152,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "CineWave",
+    "t": "4KHDHub 1080p [PixelDrain] [💾 8.94 GB] Breaking Bad S01E01 1080p BluR"
+   },
+   {
+    "h": 1080,
+    "label": "CineWave",
+    "t": "4KHDHub 1080p [PixelDrain] [💾 2.25 GB] Breaking Bad S01E01 1080p 10bi"
+   },
+   {
+    "h": 1080,
+    "label": "CineWave",
+    "t": "4KHDHub 1080p [10Gbps Download Only] [💾 11.4 GB] Breaking Bad S01E01 "
+   }
+  ]
+ },
+ "moviebox::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 751,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 360,
+    "label": "MovieBox",
+    "t": "Frieren: Beyond Journey's End S01E01 (360p)"
+   },
+   {
+    "h": 480,
+    "label": "MovieBox",
+    "t": "Frieren: Beyond Journey's End S01E01 (480p)"
+   },
+   {
+    "h": 1080,
+    "label": "MovieBox",
+    "t": "Frieren: Beyond Journey's End S01E01 (1080p)"
+   }
+  ]
+ },
+ "cinewave::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 34,
+  "durationMs": 208,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "CineWave",
+    "t": "VM 720p [PixelDrain] [💾 2.29 GB] Money Heist S02 Dual Audio {Hindi-En"
+   },
+   {
+    "h": 720,
+    "label": "CineWave",
+    "t": "VM 720p [FSL] [💾 261.92 MB] Money Heist S02E09 Dual Audio {Hindi-Engl"
+   },
+   {
+    "h": 720,
+    "label": "CineWave",
+    "t": "VM 720p [FSL] [💾 251.87 MB] Money Heist S02E01 Dual Audio {Hindi-Engl"
+   }
+  ]
+ },
+ "watchseries::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 11,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010) (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010) (VidSrc.fyi)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010) (VidRock)"
+   }
+  ]
+ },
+ "watchseries::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 11,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Dune: Part Two (2024) (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Dune: Part Two (2024) (VidSrc.fyi)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Dune: Part Two (2024) (VidRock)"
+   }
+  ]
+ },
+ "cinewave::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 27,
+  "durationMs": 154,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "CineWave",
+    "t": "4KHDHub 1080p [PixelDrain] [💾 7.4 GB] Frieren - Beyond Journey's End "
+   },
+   {
+    "h": 1080,
+    "label": "CineWave",
+    "t": "4KHDHub 1080p [FSL] [💾 3.77 GB] Frieren - Beyond Journey's End S01E01"
+   },
+   {
+    "h": 1080,
+    "label": "CineWave",
+    "t": "4KHDHub 1080p [PixelDrain] [💾 3.77 GB] Frieren - Beyond Journey's End"
+   }
+  ]
+ },
+ "watchseries::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 11,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01 (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01 (VidSrc.fyi)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01 (VidRock)"
+   }
+  ]
+ },
+ "watchseries::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 11,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Money Heist S02E01 (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Money Heist S02E01 (VidSrc.fyi)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Money Heist S02E01 (VidRock)"
+   }
+  ]
+ },
+ "watchseries::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 11,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01 (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01 (VidSrc.fyi)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01 (VidRock)"
+   }
+  ]
+ },
+ "necro::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 5,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010) (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010) (2Embed)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010) (VidSrcTo)"
+   }
+  ]
+ },
+ "necro::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 5,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Dune: Part Two (2024) (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Dune: Part Two (2024) (2Embed)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Dune: Part Two (2024) (VidSrcTo)"
+   }
+  ]
+ },
+ "necro::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 5,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01 (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01 (2Embed)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01 (VidSrcTo)"
+   }
+  ]
+ },
+ "necro::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 5,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Money Heist S02E01 (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Money Heist S02E01 (2Embed)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Money Heist S02E01 (VidSrcTo)"
+   }
+  ]
+ },
+ "necro::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 5,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01 (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01 (2Embed)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01 (VidSrcTo)"
+   }
+  ]
+ },
+ "vidsrcsbs::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 1,
+  "fourK": 1,
+  "http4k": 0.33,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010) (Pro Multi)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010) (Cinesrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010) (4K)"
+   }
+  ]
+ },
+ "vidsrcsbs::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 0,
+  "fourK": 1,
+  "http4k": 0.33,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Dune: Part Two (2024) (Pro Multi)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Dune: Part Two (2024) (Cinesrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Dune: Part Two (2024) (4K)"
+   }
+  ]
+ },
+ "vidsrcsbs::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 1,
+  "fourK": 1,
+  "http4k": 0.33,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01 (Pro Multi)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01 (Cinesrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01 (4K)"
+   }
+  ]
+ },
+ "vidsrcsbs::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 0,
+  "fourK": 1,
+  "http4k": 0.33,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Money Heist S02E01 (Pro Multi)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Money Heist S02E01 (Cinesrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Money Heist S02E01 (4K)"
+   }
+  ]
+ },
+ "vidsrcsbs::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 1,
+  "fourK": 1,
+  "http4k": 0.33,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01 (Pro Multi)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01 (Cinesrc)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01 (4K)"
+   }
+  ]
+ },
+ "vidlink2::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 2893,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Vidlink] Fetching streams for TMDB ID: 693134, Type: movie | [Vidlink] TMDB Info: \"Dune: Part Two\" (2024) | [Vidlink] Encrypting TMDB ID: 693134 | [Vidlink] Successfully encrypted TMDB ID | [Vidlink] Requesting: https://vidlink.pro/api/b/movie/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEctEwiclgqGztLFI6WGK48aKC89-dFYZ2cQgT1J9 | [Vidlink] Received response from Vidlink API | [Vidlink] Processing response data | [Vidlink] Processing qualities from stream object | [Vidlink] Extracted 2 streams from response | [Vidlink] Successfully processed 2 streams",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 480,
+    "label": "VidLink",
+    "t": "Dune: Part Two (2024) (VidLink 480p)"
+   },
+   {
+    "h": 360,
+    "label": "VidLink",
+    "t": "Dune: Part Two (2024) (VidLink 360p)"
+   }
+  ]
+ },
+ "vidlink2::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 3138,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Vidlink] Fetching streams for TMDB ID: 27205, Type: movie | [Vidlink] TMDB Info: \"Inception\" (2010) | [Vidlink] Encrypting TMDB ID: 27205 | [Vidlink] Successfully encrypted TMDB ID | [Vidlink] Requesting: https://vidlink.pro/api/b/movie/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAO0j6AXB7cRdoS-Q_EmRgtcKECs54QFYZ2a6NfOM | [Vidlink] Received response from Vidlink API | [Vidlink] Processing response data | [Vidlink] Processing qualities from stream object | [Vidlink] Extracted 3 streams from response | [Vidlink] Successfully processed 3 streams",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "VidLink",
+    "t": "Inception (2010) (VidLink 1080p)"
+   },
+   {
+    "h": 480,
+    "label": "VidLink",
+    "t": "Inception (2010) (VidLink 480p)"
+   },
+   {
+    "h": 360,
+    "label": "VidLink",
+    "t": "Inception (2010) (VidLink 360p)"
+   }
+  ]
+ },
+ "vidlink2::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 3002,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Vidlink] Fetching streams for TMDB ID: 1396, Type: tv, S:1E:1 | [Vidlink] TMDB Info: \"Breaking Bad\" (2008) | [Vidlink] Encrypting TMDB ID: 1396 | [Vidlink] Successfully encrypted TMDB ID | [Vidlink] Requesting: https://vidlink.pro/api/b/tv/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGSmHgi7s4sRev_AJIXX7-sGAAchNQFYZswO-zQ/1/1 | [Vidlink] Received response from Vidlink API | [Vidlink] Processing response data | [Vidlink] Processing qualities from stream object | [Vidlink] Extracted 4 streams from response | [Vidlink] Successfully processed 4 streams",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "VidLink",
+    "t": "Breaking Bad S01E01 (VidLink 1080p)"
+   },
+   {
+    "h": 720,
+    "label": "VidLink",
+    "t": "Breaking Bad S01E01 (VidLink 720p)"
+   },
+   {
+    "h": 480,
+    "label": "VidLink",
+    "t": "Breaking Bad S01E01 (VidLink 480p)"
+   }
+  ]
+ },
+ "vidfast::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010)"
+   }
+  ]
+ },
+ "vidfast::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Dune: Part Two (2024)"
+   }
+  ]
+ },
+ "vidfast::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01"
+   }
+  ]
+ },
+ "vidlink2::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 459,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Vidlink] Fetching streams for TMDB ID: 209867, Type: tv, S:1E:1 | [Vidlink] TMDB Info: \"Frieren: Beyond Journey's End\" (2023) | [Vidlink] Encrypting TMDB ID: 209867 | [Vidlink] Successfully encrypted TMDB ID | [Vidlink] Requesting: https://vidlink.pro/api/b/tv/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGvHT2Yu_V7yCkVBiUDQz-MKDAcZ7d1YZ2cQgT1J_/1/1 | [Vidlink] Received response from Vidlink API | [Vidlink] Processing response data | [Vidlink] Processing qualities from stream object | [Vidlink] Extracted 3 streams from response | [Vidlink] Successfully processed 3 streams",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "VidLink",
+    "t": "Frieren: Beyond Journey's End S01E01 (VidLink 1080p)"
+   },
+   {
+    "h": 480,
+    "label": "VidLink",
+    "t": "Frieren: Beyond Journey's End S01E01 (VidLink 480p)"
+   },
+   {
+    "h": 360,
+    "label": "VidLink",
+    "t": "Frieren: Beyond Journey's End S01E01 (VidLink 360p)"
+   }
+  ]
+ },
+ "vidlink2::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 668,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Vidlink] Fetching streams for TMDB ID: 71446, Type: tv, S:2E:1 | [Vidlink] TMDB Info: \"Money Heist\" (2017) | [Vidlink] Encrypting TMDB ID: 71446 | [Vidlink] Successfully encrypted TMDB ID | [Vidlink] Requesting: https://vidlink.pro/api/b/tv/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAABRLjbIkI2IhP7YA-5lfceceCDMp7QFYZ2a6NfOE/2/1 | [Vidlink] Received response from Vidlink API | [Vidlink] Processing response data | [Vidlink] Processing qualities from stream object | [Vidlink] Extracted 4 streams from response | [Vidlink] Successfully processed 4 streams",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "VidLink",
+    "t": "Money Heist S02E01 (VidLink 1080p)"
+   },
+   {
+    "h": 720,
+    "label": "VidLink",
+    "t": "Money Heist S02E01 (VidLink 720p)"
+   },
+   {
+    "h": 480,
+    "label": "VidLink",
+    "t": "Money Heist S02E01 (VidLink 480p)"
+   }
+  ]
+ },
+ "vidfast::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Money Heist S02E01"
+   }
+  ]
+ },
+ "vidfast::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01"
+   }
+  ]
+ },
+ "vegamovies::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "VegaMovies",
+    "t": "Inception (2010)"
+   }
+  ]
+ },
+ "vegamovies::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "VegaMovies",
+    "t": "Dune: Part Two (2024)"
+   }
+  ]
+ },
+ "vegamovies::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "VegaMovies",
+    "t": "Breaking Bad S01E01"
+   }
+  ]
+ },
+ "vegamovies::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "VegaMovies",
+    "t": "Money Heist S02E01"
+   }
+  ]
+ },
+ "vegamovies::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "VegaMovies",
+    "t": "Frieren: Beyond Journey's End S01E01"
+   }
+  ]
+ },
+ "primeshows::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 52,
+  "durationMs": 2362,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Inception (2010) (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Inception (2010) (VidSrc.fyi)"
+   },
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Inception (2010) (vip)"
+   }
+  ]
+ },
+ "primeshows::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 52,
+  "durationMs": 2329,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[PrimeShows] quick-check: seed=d7a906c6… bits=16 pow=26850 | [PrimeShows] quick-check SOLVED in 1467ms, cookies cached 6h",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Dune: Part Two (2024) (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Dune: Part Two (2024) (VidSrc.fyi)"
+   },
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Dune: Part Two (2024) (vip)"
+   }
+  ]
+ },
+ "primeshows::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 52,
+  "durationMs": 2204,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Breaking Bad S01E01 (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Breaking Bad S01E01 (VidSrc.fyi)"
+   },
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Breaking Bad S01E01 (vip)"
+   }
+  ]
+ },
+ "primeshows::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 52,
+  "durationMs": 552,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Frieren: Beyond Journey's End S01E01 (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Frieren: Beyond Journey's End S01E01 (VidSrc.fyi)"
+   },
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Frieren: Beyond Journey's End S01E01 (vip)"
+   }
+  ]
+ },
+ "primeshows::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 52,
+  "durationMs": 887,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Money Heist S02E01 (VidSrc)"
+   },
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Money Heist S02E01 (VidSrc.fyi)"
+   },
+   {
+    "h": null,
+    "label": "PrimeShows",
+    "t": "Money Heist S02E01 (vip)"
+   }
+  ]
+ },
+ "animeflix::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2335,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "multishows::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 21598,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MultiShows] Request: name=\"Frieren: Beyond Journey's End\" year=2023 type=series S1E1 | [MultiShows] matched series/frieren-beyond-journey-s-end (Frieren: Beyond Journey's End) | [MultiShows] no server embeds on page | [multishows] series Frieren: Beyond Journey's End S01E01 → 0 card(s)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animeflix::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3266,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animeflix::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2498,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animeflix::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 5212,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "verhdlink::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 6,
+  "durationMs": 2616,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[verhdlink] embed-links API: 6 candidate(s) from 6 source(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   }
+  ]
+ },
+ "verhdlink::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 6,
+  "durationMs": 2097,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[verhdlink] embed-links API: 6 candidate(s) from 6 source(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   }
+  ]
+ },
+ "verhdlink::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2187,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[verhdlink] embed-links API: 0 candidate(s) from 0 source(s) | [verhdlink] legacy scrape: 0 candidate(s)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animeflix::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 8215,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Beyond Journey's End S01E01 (Dub)"
+   }
+  ]
+ },
+ "verhdlink::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2099,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[verhdlink] embed-links API: 0 candidate(s) from 0 source(s) | [verhdlink] legacy scrape: 0 candidate(s)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "acermovies::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[acermovies] definitive miss (fromCache:false / unsupported) — honest zero, negative-cached 30min",
+  "dnsDead": false,
+  "streams": []
+ },
+ "verhdlink::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2222,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[verhdlink] embed-links API: 0 candidate(s) from 0 source(s) | [verhdlink] legacy scrape: 0 candidate(s)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "acermovies::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[acermovies] definitive miss (fromCache:false / unsupported) — honest zero, negative-cached 30min",
+  "dnsDead": false,
+  "streams": []
+ },
+ "acermovies::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[acermovies] definitive miss (fromCache:false / unsupported) — honest zero, negative-cached 30min",
+  "dnsDead": false,
+  "streams": []
+ },
+ "acermovies::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 1857,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 480,
+    "label": "AcerMovies",
+    "t": "Dune: Part Two (2024) (480p)"
+   },
+   {
+    "h": 720,
+    "label": "AcerMovies",
+    "t": "Dune: Part Two (2024) (720p)"
+   }
+  ]
+ },
+ "acermovies::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 6468,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 480,
+    "label": "AcerMovies",
+    "t": "Inception (2010) (480p)"
+   }
+  ]
+ },
+ "streamxtv::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 37,
+  "durationMs": 23770,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "[StreamXTV] Request: tmdb=27205 type=movie | [StreamXTV]   barbarian: 1 source(s) | [StreamXTV]   20 unique-language subtitle(s) | [StreamXTV]   goblin: 7 source(s) | [StreamXTV]   super_barbarian: 1 source(s) | [StreamXTV]   electro_wizard: API returned failure | [StreamXTV]   lavahound: 7 source(s) | [StreamXTV]   headhunter: API returned failure | [StreamXTV]   pekka: 7 source(s) | [StreamXTV]   super_pekka: 7 source(s) | [StreamXTV]   valkyrie: 7 source(s) | [StreamXTV]   dragon: 7 source(s) | [StreamXTV] Deadline approaching — stopping after 10 provider(s) | [StreamXTV] 37 stream(s) total in 23764ms",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "StreamXTV",
+    "t": "Inception (2010) — StreamXTV barbarian 4K Super Barbarian (Lisbon) WEB"
+   },
+   {
+    "h": 720,
+    "label": "StreamXTV",
+    "t": "Inception (2010) — StreamXTV dragon 720p Bowler XVIII (Citadel) WEB-DL"
+   },
+   {
+    "h": 720,
+    "label": "StreamXTV",
+    "t": "Inception (2010) — StreamXTV dragon 720p Bowler XVIII (Citadel) WEB-DL"
+   }
+  ]
+ },
+ "streamxtv::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 62,
+  "durationMs": 23705,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "[StreamXTV] Request: tmdb=693134 type=movie | [StreamXTV]   barbarian: 1 source(s) | [StreamXTV]   20 unique-language subtitle(s) | [StreamXTV]   goblin: 11 source(s) | [StreamXTV]   super_barbarian: 1 source(s) | [StreamXTV]   electro_wizard: API returned failure | [StreamXTV]   lavahound: 11 source(s) | [StreamXTV]   headhunter: 2 source(s) | [StreamXTV]   pekka: 11 source(s) | [StreamXTV]   super_pekka: 13 source(s) | [StreamXTV]   valkyrie: 11 source(s) | [StreamXTV]   dragon: 13 source(s) | [StreamXTV] Deadline approaching — stopping after 10 provider(s) | [StreamXTV] 62 stream(s) total in 23701ms",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "StreamXTV",
+    "t": "Dune: Part Two (2024) — StreamXTV barbarian 4K Super Barbarian (Lisbon"
+   },
+   {
+    "h": 720,
+    "label": "StreamXTV",
+    "t": "Dune: Part Two (2024) — StreamXTV dragon 720p Bowler XVIII (Citadel) W"
+   },
+   {
+    "h": 720,
+    "label": "StreamXTV",
+    "t": "Dune: Part Two (2024) — StreamXTV dragon 720p Bowler XVIII (Citadel) W"
+   }
+  ]
+ },
+ "streamxtv::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 23,
+  "durationMs": 22481,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "[StreamXTV] Request: tmdb=1396 type=tv S1E1 | [StreamXTV]   barbarian: 1 source(s) | [StreamXTV]   20 unique-language subtitle(s) | [StreamXTV]   goblin: 5 source(s) | [StreamXTV]   super_barbarian: 1 source(s) | [StreamXTV]   electro_wizard: API returned failure | [StreamXTV]   lavahound: 5 source(s) | [StreamXTV]   headhunter: API returned failure | [StreamXTV]   pekka: 5 source(s) | [StreamXTV]   super_pekka: 5 source(s) | [StreamXTV]   valkyrie: 4 source(s) | [StreamXTV]   dragon: 5 source(s) | [StreamXTV] Deadline approaching — stopping after 10 provider(s) | [StreamXTV] 23 stream(s) total in 22481ms",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "StreamXTV",
+    "t": "Breaking Bad S01E01 — StreamXTV barbarian 4K Super Barbarian (Lisbon) "
+   },
+   {
+    "h": 720,
+    "label": "StreamXTV",
+    "t": "Breaking Bad S01E01 — StreamXTV dragon 720p Bowler XVIII (Citadel) WEB"
+   },
+   {
+    "h": 720,
+    "label": "StreamXTV",
+    "t": "Breaking Bad S01E01 — StreamXTV dragon 720p Bowler XVIII (Citadel) WEB"
+   }
+  ]
+ },
+ "anikoto::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1138,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikoto::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 801,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikoto::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3805,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikoto::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 512,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "streamxtv::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 61,
+  "durationMs": 24686,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "[StreamXTV] Request: tmdb=71446 type=tv S2E1 | [StreamXTV]   barbarian: 1 source(s) | [StreamXTV]   20 unique-language subtitle(s) | [StreamXTV]   goblin: 11 source(s) | [StreamXTV]   super_barbarian: 1 source(s) | [StreamXTV]   electro_wizard: API returned failure | [StreamXTV]   lavahound: 11 source(s) | [StreamXTV]   headhunter: API returned failure | [StreamXTV]   pekka: 11 source(s) | [StreamXTV]   super_pekka: 11 source(s) | [StreamXTV]   valkyrie: 11 source(s) | [StreamXTV]   dragon: 11 source(s) | [StreamXTV] Deadline approaching — stopping after 10 provider(s) | [StreamXTV] 61 stream(s) total in 24486ms",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "StreamXTV",
+    "t": "Money Heist S02E01 — StreamXTV barbarian 4K Super Barbarian (Lisbon) W"
+   },
+   {
+    "h": 720,
+    "label": "StreamXTV",
+    "t": "Money Heist S02E01 — StreamXTV dragon 720p Bowler XVIII (Citadel) WEB-"
+   },
+   {
+    "h": 720,
+    "label": "StreamXTV",
+    "t": "Money Heist S02E01 — StreamXTV dragon 720p Bowler XVIII (Citadel) WEB-"
+   }
+  ]
+ },
+ "anikoto::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 6,
+  "durationMs": 1608,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "Anikoto",
+    "t": "Frieren: Beyond Journey's End S01E01 (Sub · HD-1)"
+   },
+   {
+    "h": null,
+    "label": "Anikoto",
+    "t": "Frieren: Beyond Journey's End S01E01 (Sub · Vidstream-2)"
+   },
+   {
+    "h": null,
+    "label": "Anikoto",
+    "t": "Frieren: Beyond Journey's End S01E01 (Sub · Vidstream-1)"
+   }
+  ]
+ },
+ "anikage::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1441,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikage::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1467,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikage::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 879,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikage::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1388,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animo::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1490,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animo::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1407,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animo::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2241,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikage::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 5124,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "AniKage",
+    "t": "Frieren: Beyond Journey's End S01E01 (Sub · koto · HD-1)"
+   },
+   {
+    "h": 720,
+    "label": "AniKage",
+    "t": "Frieren: Beyond Journey's End S01E01 (Dub · koto · HD-1)"
+   },
+   {
+    "h": null,
+    "label": "AniKage",
+    "t": "Frieren: Beyond Journey's End S01E01 (Sub · wave · Vidplay)"
+   }
+  ]
+ },
+ "anipm::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 480,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anipm::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 194,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animo::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3238,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anipm::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 401,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anipm::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 854,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anibd::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1161,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[anibd] no servers via AniList candidates AND text-search fallback empty (upstream animeapps API drifting — 404s measured 2026-10-01)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anipm::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 1800,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "AniPm",
+    "t": "Frieren: Beyond Journey's End S01E01 — [AniPm SUB] 1080p Japanese (SUB"
+   },
+   {
+    "h": 1080,
+    "label": "AniPm",
+    "t": "Frieren: Beyond Journey's End S01E01 — [AniPm DUB] 1080p English (DUB)"
+   }
+  ]
+ },
+ "anibd::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 438,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[anibd] no servers via AniList candidates AND text-search fallback empty (upstream animeapps API drifting — 404s measured 2026-10-01)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anibd::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 385,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[anibd] no servers via AniList candidates AND text-search fallback empty (upstream animeapps API drifting — 404s measured 2026-10-01)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anibd::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1351,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[anibd] no servers via AniList candidates AND text-search fallback empty (upstream animeapps API drifting — 404s measured 2026-10-01)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "2dhive::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 446,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anibd::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 789,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "AniBD",
+    "t": "Frieren: Beyond Journey's End S01E01 (Sub · S-sub)"
+   }
+  ]
+ },
+ "2dhive::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 290,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "2dhive::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 560,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "2dhive::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 537,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "2dhive::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 695,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "2Dhive",
+    "t": "Frieren: Beyond Journey's End S01E01 (Sub)"
+   },
+   {
+    "h": null,
+    "label": "2Dhive",
+    "t": "Frieren: Beyond Journey's End S01E01 (Dub)"
+   }
+  ]
+ },
+ "streamxtv::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 14,
+  "durationMs": 20026,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[StreamXTV] Request: tmdb=209867 type=tv S1E1 | [StreamXTV]   barbarian: Timeout awaiting 'request' for 9000ms | [StreamXTV]   goblin: 5 source(s) | [StreamXTV]   20 unique-language subtitle(s) | [StreamXTV]   super_barbarian: Timeout awaiting 'request' for 9000ms | [StreamXTV]   electro_wizard: API returned failure | [StreamXTV]   lavahound: 5 source(s) | [StreamXTV] Deadline approaching — stopping after 5 provider(s) | [StreamXTV] 10 stream(s) total in 20025ms",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "StreamXTV",
+    "t": "Frieren: Beyond Journey's End S01E01 — StreamXTV goblin 1080p Bowler X"
+   },
+   {
+    "h": 1080,
+    "label": "StreamXTV",
+    "t": "Frieren: Beyond Journey's End S01E01 — StreamXTV lavahound 1080p Bowle"
+   },
+   {
+    "h": 720,
+    "label": "StreamXTV",
+    "t": "Frieren: Beyond Journey's End S01E01 — StreamXTV goblin 720p Bowler XV"
+   }
+  ]
+ },
+ "anidoor::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 997,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anidoor::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 689,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anidoor::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 307,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "AniDoor",
+    "t": "Frieren: Beyond Journey's End S01E01 (Sub · S2)"
+   },
+   {
+    "h": null,
+    "label": "AniDoor",
+    "t": "Frieren: Beyond Journey's End S01E01 (Dub · D2)"
+   },
+   {
+    "h": null,
+    "label": "AniDoor",
+    "t": "Frieren: Beyond Journey's End S01E01 (Sub · S2(alt))"
+   }
+  ]
+ },
+ "anidoor::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 592,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animo::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 8,
+  "durationMs": 9601,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "Animo",
+    "t": "Frieren: Beyond Journey's End S01E01 — [Animo A-1] 1080p Japanese (SUB"
+   },
+   {
+    "h": 1080,
+    "label": "Animo",
+    "t": "Frieren: Beyond Journey's End S01E01 — [Animo S-1] 1080p Japanese (SUB"
+   },
+   {
+    "h": 1080,
+    "label": "Animo",
+    "t": "Frieren: Beyond Journey's End S01E01 — [Animo HD-1] 1080p Japanese (SU"
+   }
+  ]
+ },
+ "anidoor::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 484,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "pantyflix::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 26691,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[pantyflix] streamrip API failed: Error",
+  "dnsDead": false,
+  "streams": []
+ },
+ "pantyflix::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 26799,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "Pantyflix",
+    "t": "Money Heist S02E01 (Goojara 720p)"
+   },
+   {
+    "h": null,
+    "label": "Pantyflix",
+    "t": "Money Heist S02E01 (Bollyflix HD)"
+   },
+   {
+    "h": null,
+    "label": "Pantyflix",
+    "t": "Money Heist S02E01 (Bollyflix HD)"
+   }
+  ]
+ },
+ "pantyflix::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 27446,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "Pantyflix",
+    "t": "Inception (2010) (Bollyflix 1080p)"
+   },
+   {
+    "h": 1080,
+    "label": "Pantyflix",
+    "t": "Inception (2010) (Bollyflix 1080p)"
+   },
+   {
+    "h": 1080,
+    "label": "Pantyflix",
+    "t": "Inception (2010) (Bollyflix 1080p)"
+   }
+  ]
+ },
+ "pantyflix::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 28693,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "Pantyflix",
+    "t": "Breaking Bad S01E01 (Goojara 720p)"
+   },
+   {
+    "h": null,
+    "label": "Pantyflix",
+    "t": "Breaking Bad S01E01 (Bollyflix HD)"
+   },
+   {
+    "h": null,
+    "label": "Pantyflix",
+    "t": "Breaking Bad S01E01 (Bollyflix HD)"
+   }
+  ]
+ },
+ "animegg::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1706,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animegg::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2287,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animegg::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 940,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animegg::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 754,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "pantyflix::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3368,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animegg::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 8,
+  "durationMs": 1829,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 360,
+    "label": "AnimeGG",
+    "t": "Frieren: Beyond Journey's End S01E01 (AnimeGG 360p SUB)"
+   },
+   {
+    "h": 480,
+    "label": "AnimeGG",
+    "t": "Frieren: Beyond Journey's End S01E01 (AnimeGG 480p SUB)"
+   },
+   {
+    "h": 720,
+    "label": "AnimeGG",
+    "t": "Frieren: Beyond Journey's End S01E01 (AnimeGG 720p SUB)"
+   }
+  ]
+ },
+ "peckle::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 9,
+  "durationMs": 2393,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "2Peckle",
+    "t": "Inception (2010) (2Peckle Original)"
+   },
+   {
+    "h": 1080,
+    "label": "2Peckle",
+    "t": "Inception (2010) (2Peckle 1080p)"
+   },
+   {
+    "h": 720,
+    "label": "2Peckle",
+    "t": "Inception (2010) (2Peckle 720p)"
+   }
+  ]
+ },
+ "peckle::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 9,
+  "durationMs": 1891,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "2Peckle",
+    "t": "Dune: Part Two (2024) (2Peckle Original)"
+   },
+   {
+    "h": 2160,
+    "label": "2Peckle",
+    "t": "Dune: Part Two (2024) (2Peckle 4K)"
+   },
+   {
+    "h": 1080,
+    "label": "2Peckle",
+    "t": "Dune: Part Two (2024) (2Peckle 1080p)"
+   }
+  ]
+ },
+ "peckle::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 9,
+  "durationMs": 1862,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "2Peckle",
+    "t": "Breaking Bad S01E01 (2Peckle Original)"
+   },
+   {
+    "h": 2160,
+    "label": "2Peckle",
+    "t": "Breaking Bad S01E01 (2Peckle 4K)"
+   },
+   {
+    "h": 1080,
+    "label": "2Peckle",
+    "t": "Breaking Bad S01E01 (2Peckle 1080p)"
+   }
+  ]
+ },
+ "peckle::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1100,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "hianime::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2214,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "hianime::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3165,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "hianime::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3906,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "hianime::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1499,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "peckle::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 5632,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animekai::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 4696,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Inception | [AnimeKai] search \"Inception\" → candidate \"\" → 0 hits",
+  "dnsDead": false,
+  "streams": []
+ },
+ "hianime::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 6014,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HiAnime",
+    "t": "Frieren: Beyond Journey's End S01E01 (HiAnime ZokoAnime SUB)"
+   },
+   {
+    "h": 1080,
+    "label": "HiAnime",
+    "t": "Frieren: Beyond Journey's End S01E01 (HiAnime ZokoAnime DUB)"
+   }
+  ]
+ },
+ "animekai::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 6504,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Breaking%20Bad | [AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Breaking | [AnimeKai] search \"Breaking Bad\" → candidate \"\" → 0 hits",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animekai::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3609,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Money%20Heist | [AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Money | [AnimeKai] search \"Money Heist\" → candidate \"\" → 0 hits",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animekai::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 9995,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Dune%3A%20Part%20Two | [AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Dune | [AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Dune%3A%20Part | [AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Dune%3A | [AnimeKai] search \"Dune: Part Two\" → candidate \"\" → 0 hits",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cineby::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3214,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Cineby] Request: tmdb=27205 type=movie imdb=tt1375666 origLang=en | [Cineby] speedracelight edge 5xx — marked down 120s, skipping retries | [Cineby] provider returned 0 streams",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cineby::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cineby::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2333,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Cineby] Request: tmdb=693134 type=movie imdb=tt15239678 origLang=en | [Cineby] speedracelight edge 5xx — marked down 120s, skipping retries | [Cineby] provider returned 0 streams",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cineby::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animekai::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 6348,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Frieren%3A%20Beyond%20Journey's%20End | [AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Frieren | [AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Frieren%3A%20Beyond | [AnimeKai] got(h2) 200 len=7810 for https://animekai.at/?s=Frieren%3A | [AnimeKai] search \"Frieren: Beyond Journey's End\" → candidate \"\" → 0 hits",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cineby::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1513,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Cineby] Request: tmdb=1396 type=tv S1E1 imdb=tt0903747 origLang=en | [Cineby] speedracelight edge 5xx — marked down 120s, skipping retries | [Cineby] provider returned 0 streams",
+  "dnsDead": false,
+  "streams": []
+ },
+ "hindmoviez::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 9527,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[🔵 HindMovie] request: id=27205 type=movie s=null e=null | [🔵 HindMovie] resolved: \"Inception\" (2010) | [🔵 HindMovie] Searching WP-JSON by IMDB ID: tt1375666 | [🔵 HindMovie] Matched via IMDB ID! | [🔵 HindMovie] Matched Post: Inception 2010 Dual Audio Hindi-English 480p 720p 1080p | [🔵 HindMovie] Found 3 MvLink domains. | [🔵 HindMovie] Skipping 480p link | [🔵 HindMovie] Processing MvLink: https://mvlink.blog/892 | [🔵 HindMovie] Processing MvLink: https://mvlink.blog/1287 | [🔵 HindMovie] Found 1 HShare IDs in mvlink page. | [🔵 HindMovie] Bypassing HShare via admin-ajax for ID: Inception.(2010).1080p.Dual.Au... | [🔵 HindMovie] Bypass Success! f.php URL: https://hshare.ink/?id=Incept",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Inception (2010) — 🎬 Inception - 2010\n💎 1080p | 🌍 English • Hindi |"
+   },
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Inception (2010) — 🎬 Inception - 2010\n💎 1080p | 🌍 English • Hindi |"
+   },
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Inception (2010) — 🎬 Inception - 2010\n💎 1080p | 🌍 English • Hindi |"
+   }
+  ]
+ },
+ "hindmoviez::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 8,
+  "durationMs": 14922,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[🔵 HindMovie] request: id=71446 type=tv s=2 e=1 | [🔵 HindMovie] resolved: \"Money Heist\" (2017) | [🔵 HindMovie] Searching WP-JSON by IMDB ID: tt6468322 | [🔵 HindMovie] Matched via IMDB ID! | [🔵 HindMovie] Matched Post: Money Heist Season 1-5 Dual Audio Hindi-English 480p 720p 1080p 4K | [🔵 HindMovie] Found 3 MvLink domains. | [🔵 HindMovie] Skipping 480p link | [🔵 HindMovie] Processing MvLink: https://mvlink.blog/web/960 | [🔵 HindMovie] Found 10 HShare IDs in mvlink page. | [🔵 HindMovie] Fast Path Guessing Episode 1 at index 0 | [🔵 HindMovie] Bypassing HShare via admin-ajax for ID: Money.Heist.S02.E01.720p.Hindi... | [🔵 HindMovie] Bypass Success! f.php URL: https://hshare.ink/?id=M",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Money Heist S02E01 — 🎬 Money Heist - S02E01 (2017)\n💎 1080p | 🌍 Hind"
+   },
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Money Heist S02E01 — 🎬 Money Heist - S02E01 (2017)\n💎 1080p | 🌍 Hind"
+   },
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Money Heist S02E01 — 🎬 Money Heist - S02E01 (2017)\n💎 1080p | 🌍 Hind"
+   }
+  ]
+ },
+ "playimdb::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 470,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[🟡 PlayIMDb] Fetching stream data from API: https://streamdata.vaplayer.ru/api.php?tmdb=27205&type=movie",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Inception (2010) — 🎬 Inception - 2010\n💎 1080P | 🌍 Original-Audio\n🎞"
+   },
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Inception (2010) — 🎬 Inception - 2010\n💎 1080P | 🌍 Original-Audio\n🎞"
+   },
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Inception (2010) — 🎬 Inception - 2010\n💎 1080P | 🌍 Original-Audio\n🎞"
+   }
+  ]
+ },
+ "playimdb::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 353,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[🟡 PlayIMDb] Fetching stream data from API: https://streamdata.vaplayer.ru/api.php?tmdb=693134&type=movie",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Dune: Part Two (2024) — 🎬 Dune: Part Two - 2024\n💎 1080P | 🌍 Origina"
+   },
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Dune: Part Two (2024) — 🎬 Dune: Part Two - 2024\n💎 1080P | 🌍 Origina"
+   },
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Dune: Part Two (2024) — 🎬 Dune: Part Two - 2024\n💎 1080P | 🌍 Origina"
+   }
+  ]
+ },
+ "playimdb::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 302,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[🟡 PlayIMDb] Fetching stream data from API: https://streamdata.vaplayer.ru/api.php?tmdb=1396&type=tv&season=1&episode=1",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Breaking Bad S01E01 — 🎬 Breaking Bad - S1E1 (2008)\n💎 1080P | 🌍 Orig"
+   },
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Breaking Bad S01E01 — 🎬 Breaking Bad - S1E1 (2008)\n💎 1080P | 🌍 Orig"
+   },
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Breaking Bad S01E01 — 🎬 Breaking Bad - S1E1 (2008)\n💎 1080P | 🌍 Orig"
+   }
+  ]
+ },
+ "playimdb::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 431,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[🟡 PlayIMDb] Fetching stream data from API: https://streamdata.vaplayer.ru/api.php?tmdb=71446&type=tv&season=2&episode=1",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Money Heist S02E01 — 🎬 Money Heist - S2E1 (2017)\n💎 1080P | 🌍 Origin"
+   },
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Money Heist S02E01 — 🎬 Money Heist - S2E1 (2017)\n💎 1080P | 🌍 Origin"
+   },
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Money Heist S02E01 — 🎬 Money Heist - S2E1 (2017)\n💎 1080P | 🌍 Origin"
+   }
+  ]
+ },
+ "playimdb::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 439,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[🟡 PlayIMDb] Fetching stream data from API: https://streamdata.vaplayer.ru/api.php?tmdb=209867&type=tv&season=1&episode=1",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Frieren: Beyond Journey's End S01E01 — 🎬 Frieren: Beyond Journey's En"
+   },
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Frieren: Beyond Journey's End S01E01 — 🎬 Frieren: Beyond Journey's En"
+   },
+   {
+    "h": 1080,
+    "label": "PlayIMDb",
+    "t": "Frieren: Beyond Journey's End S01E01 — 🎬 Frieren: Beyond Journey's En"
+   }
+  ]
+ },
+ "movieblast::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 523,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MovieBlast] Fetching streams for TMDB ID: 27205, Type: movie | [MovieBlast] Searching for: \"Inception\" (2010) | [MovieBlast] Match Found: \"Inception\" (ID: 875) | [MovieBlast] Successfully found 4 streams.",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "MovieBlast",
+    "t": "Inception (2010) — MovieBlast - 1080P (English) — Inception%20%282010%"
+   },
+   {
+    "h": 720,
+    "label": "MovieBlast",
+    "t": "Inception (2010) — MovieBlast - 720P (English) — Inception%20%282010%2"
+   },
+   {
+    "h": 720,
+    "label": "MovieBlast",
+    "t": "Inception (2010) — MovieBlast - 720P - HEVC (English) — Inception%20%2"
+   }
+  ]
+ },
+ "movieblast::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 115,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MovieBlast] Fetching streams for TMDB ID: 693134, Type: movie | [MovieBlast] Searching for: \"Dune: Part Two\" (2024) | [MovieBlast] Match Found: \"Dune: Part Two\" (ID: 644) | [MovieBlast] Successfully found 3 streams.",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "MovieBlast",
+    "t": "Dune: Part Two (2024) — MovieBlast - 1080P (Telugu) — fp4qwc0008vw"
+   },
+   {
+    "h": 720,
+    "label": "MovieBlast",
+    "t": "Dune: Part Two (2024) — MovieBlast - 720P (Telugu) — fp4qwc000n5r"
+   },
+   {
+    "h": 360,
+    "label": "MovieBlast",
+    "t": "Dune: Part Two (2024) — MovieBlast - 360P (Telugu) — fp4qwc000ghf"
+   }
+  ]
+ },
+ "movieblast::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 42,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MovieBlast] Fetching streams for TMDB ID: 1396, Type: tv | [MovieBlast] Searching for: \"Breaking Bad\" (2008) | [MovieBlast] No confident matches found in MovieBlast.",
+  "dnsDead": false,
+  "streams": []
+ },
+ "movieblast::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 1208,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MovieBlast] Fetching streams for TMDB ID: 71446, Type: tv | [MovieBlast] Searching for: \"Money Heist\" (2017) | [MovieBlast] Match Found: \"Money Heist\" (ID: 56) | [MovieBlast] Successfully found 1 streams.",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "MovieBlast",
+    "t": "Money Heist S02E01 — MovieBlast - 720P (Telugu) — fp4b7k004phw"
+   }
+  ]
+ },
+ "movieblast::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 658,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MovieBlast] Fetching streams for TMDB ID: 209867, Type: tv | [MovieBlast] Searching for: \"Frieren: Beyond Journey's End\" (2023) | [err] [MovieBlast] Search failed with status: 500",
+  "dnsDead": false,
+  "streams": []
+ },
+ "hindmoviez::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 16,
+  "durationMs": 23792,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[🔵 HindMovie] request: id=693134 type=movie s=null e=null | [🔵 HindMovie] resolved: \"Dune: Part Two\" (2024) | [🔵 HindMovie] Searching WP-JSON by IMDB ID: tt15239678 | [🔵 HindMovie] Matched via IMDB ID! | [🔵 HindMovie] Matched Post: Dune: Part Two 2024 Dual Audio Hindi-English 480p 720p 1080p | [🔵 HindMovie] Found 5 MvLink domains. | [🔵 HindMovie] Skipping 480p link | [🔵 HindMovie] Processing MvLink: https://mvlink.blog/19364 | [🔵 HindMovie] Found 1 HShare IDs in mvlink page. | [🔵 HindMovie] Bypassing HShare via admin-ajax for ID: Dune.Part.Two.2024.720p.10Bit.... | [🔵 HindMovie] Bypass Success! f.php URL: https://hshare.ink/?id=Dune.Part.Two.2024.720p.10Bit.WEB-DL.Hindi.English.Ms",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Dune: Part Two (2024) — 🎬 Dune: Part Two - 2024\n💎 1080p | 🌍 English"
+   },
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Dune: Part Two (2024) — 🎬 Dune: Part Two - 2024\n💎 1080p | 🌍 English"
+   },
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Dune: Part Two (2024) — 🎬 Dune: Part Two - 2024\n💎 1080p | 🌍 English"
+   }
+  ]
+ },
+ "hindmoviez::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 15,
+  "durationMs": 25980,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[🔵 HindMovie] request: id=1396 type=tv s=1 e=1 | [🔵 HindMovie] resolved: \"Breaking Bad\" (2008) | [🔵 HindMovie] Searching WP-JSON by IMDB ID: tt0903747 | [🔵 HindMovie] Matched via IMDB ID! | [🔵 HindMovie] Matched Post: Breaking Bad Season 1-5 Dual Audio Hindi-English 480p 720p 1080p | [🔵 HindMovie] Found 5 MvLink domains. | [🔵 HindMovie] Skipping 480p link | [🔵 HindMovie] Processing MvLink: https://mvlink.blog/web/6972 | [🔵 HindMovie] Found 8 HShare IDs in mvlink page. | [🔵 HindMovie] Fast Path Guessing Episode 1 at index 0 | [🔵 HindMovie] Bypassing HShare via admin-ajax for ID: Breaking.Bad.S01E01.720p.10Bit... | [🔵 HindMovie] Bypass Success! f.php URL: https://hshare.ink/?id=Bre",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Breaking Bad S01E01 — 🎬 Breaking Bad - S01E01 (2008)\n💎 1080p | 🌍 En"
+   },
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Breaking Bad S01E01 — 🎬 Breaking Bad - S01E01 (2008)\n💎 1080p | 🌍 En"
+   },
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Breaking Bad S01E01 — 🎬 Breaking Bad - S01E01 (2008)\n💎 1080p | 🌍 En"
+   }
+  ]
+ },
+ "uhdmovies::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "uhdmovies::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "uhdmovies::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "videasy::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail",
+  "dnsDead": false,
+  "streams": []
+ },
+ "videasy::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail",
+  "dnsDead": false,
+  "streams": []
+ },
+ "videasy::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail",
+  "dnsDead": false,
+  "streams": []
+ },
+ "hindmoviez::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 12,
+  "durationMs": 17606,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[🔵 HindMovie] request: id=209867 type=tv s=1 e=1 | [🔵 HindMovie] resolved: \"Frieren: Beyond Journey's End\" (2023) | [🔵 HindMovie] Searching WP-JSON by IMDB ID: tt22248376 | [🔵 HindMovie] Matched via IMDB ID! | [🔵 HindMovie] Matched Post: Frieren: Beyond Journey&#8217;s End Season 1-2 Multi Audio Hindi-Japanese-English 480p 720p 1080p Episode S02E10 Added | [🔵 HindMovie] Found 4 MvLink domains. | [🔵 HindMovie] Skipping 480p link | [🔵 HindMovie] Processing MvLink: https://mvlink.blog/web/8644 | [🔵 HindMovie] Found 29 HShare IDs in mvlink page. | [🔵 HindMovie] Fast Path Guessing Episode 1 at index 0 | [🔵 HindMovie] Bypassing HShare via admin-ajax for ID: Frieren.Beyond.Journeys.End.S",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Frieren: Beyond Journey's End S01E01 — 🎬 Frieren: Beyond Journey's En"
+   },
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Frieren: Beyond Journey's End S01E01 — 🎬 Frieren: Beyond Journey's En"
+   },
+   {
+    "h": 1080,
+    "label": "HindMoviez",
+    "t": "Frieren: Beyond Journey's End S01E01 — 🎬 Frieren: Beyond Journey's En"
+   }
+  ]
+ },
+ "videasy::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail",
+  "dnsDead": false,
+  "streams": []
+ },
+ "videasy::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikototv::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikototv::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikototv::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 601,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikototv::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 495,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animesdigital::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animesdigital::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animesdigital::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 304,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimesDigital] skipping non-anime: Breaking Bad (lang=en, origin=US)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "uhdmovies::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 8131,
+  "fourK": 2,
+  "http4k": 0.5,
+  "logsHead": "[UHDMovies] looking up movie 27205 | [UHDMovies] found 1 matching post(s) | [UHDMovies] found 5 release(s) | [UHDMovies] returning 4 stream(s) in 8127ms",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "UHDMovies",
+    "t": "Inception (2010) — 🎬 Inception (2010) ✨ 4K | 📦 17.5GB | 🗣️ Multi-Au"
+   },
+   {
+    "h": 2160,
+    "label": "UHDMovies",
+    "t": "Inception (2010) — 🎬 Inception (2010) ✨ 4K | 📦 17.5GB | 🗣️ Multi-Au"
+   },
+   {
+    "h": 1080,
+    "label": "UHDMovies",
+    "t": "Inception (2010) — 🎬 Inception (2010) 🖥️ 1080p | 📦 5.84GB | 🗣️ Mul"
+   }
+  ]
+ },
+ "animesdigital::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 220,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimesDigital] skipping non-anime: La casa de papel (lang=es, origin=ES)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "itachi::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 10,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "itachi::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 12,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "itachi::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 82,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "itachi::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 9,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anikototv::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 2148,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "AnikotoTV",
+    "t": "Frieren: Beyond Journey's End S01E01 — 🎦 Frieren: Beyond Journey's En"
+   }
+  ]
+ },
+ "uhdmovies::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 8554,
+  "fourK": 1,
+  "http4k": 0.25,
+  "logsHead": "[UHDMovies] looking up movie 693134 | [UHDMovies] found 2 matching post(s) | [UHDMovies] found 10 release(s) | [UHDMovies] returning 4 stream(s) in 8554ms",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "UHDMovies",
+    "t": "Dune: Part Two (2024) — 🎬 Dune: Part Two (2024) ✨ 4K | 📦 64.04GB | \ud83d"
+   },
+   {
+    "h": 1080,
+    "label": "UHDMovies",
+    "t": "Dune: Part Two (2024) — 🎬 Dune: Part Two (2024) 🖥️ 1080p | 📦 29.21G"
+   },
+   {
+    "h": 1080,
+    "label": "UHDMovies",
+    "t": "Dune: Part Two (2024) — 🎬 Dune: Part Two (2024) 🖥️ 1080p | 📦 18.29G"
+   }
+  ]
+ },
+ "itachi::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 14,
+  "durationMs": 1965,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[itachi] 14 stream(s) for anilistId=154587 ep=1",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "Itachi",
+    "t": "Frieren: Beyond Journey's End S01E01 — [Itachi VidHawk Kari] Japanese "
+   },
+   {
+    "h": 1080,
+    "label": "Itachi",
+    "t": "Frieren: Beyond Journey's End S01E01 — [Itachi VidHawk Kari] English ("
+   },
+   {
+    "h": 1080,
+    "label": "Itachi",
+    "t": "Frieren: Beyond Journey's End S01E01 — [Itachi VidHawk Kari] Japanese "
+   }
+  ]
+ },
+ "imdbplay::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2307,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[imdbplay] IMDB: tt0903747 | [imdbplay] Embed: https://stellarconductornexus.com/embed/tv/tt0903747/1/1?vs=... | [imdbplay] no api url in player page — falling back to legacy API | [imdbplay] API failed",
+  "dnsDead": false,
+  "streams": []
+ },
+ "imdbplay::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 5784,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[imdbplay] IMDB: tt1375666 | [imdbplay] Embed: https://stellarconductornexus.com/embed/movie/tt1375666?vs=b... | [imdbplay] File: Inception (2010) [1080p]/Inception.2010.1080p.BrRi... | 1080p x264 | [imdbplay] Decrypted: 3 stream URL(s) | [imdbplay] ✓ peregrinepalaver.space (token: eyJ0eXAiOiJKV1QiLCJh...) | [imdbplay] ✓ peregrinepalaver.space (token: eyJ0eXAiOiJKV1QiLCJh...) | [imdbplay] ✓ peregrinepalaver.space (token: eyJ0eXAiOiJKV1QiLCJh...) | [imdbplay] 3 direct playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "IMDBPlay",
+    "t": "Inception (2010) — [IMDBPlay 1080p BluRay x264 English]"
+   },
+   {
+    "h": 1080,
+    "label": "IMDBPlay",
+    "t": "Inception (2010) — [IMDBPlay 1080p BluRay x264 English]"
+   },
+   {
+    "h": 1080,
+    "label": "IMDBPlay",
+    "t": "Inception (2010) — [IMDBPlay 1080p BluRay x264 English]"
+   }
+  ]
+ },
+ "imdbplay::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 4400,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[imdbplay] IMDB: tt15239678 | [imdbplay] Embed: https://stellarconductornexus.com/embed/movie/tt15239678?vs=... | [imdbplay] File: Dune Part Two (2024) [1080p] [WEBRip] [YTS.MX]/Dun... | 1080p x264 | [imdbplay] Decrypted: 3 stream URL(s) | [imdbplay] ✓ welkinwanderer.space (token: eyJ0eXAiOiJKV1QiLCJh...) | [imdbplay] ✓ welkinwanderer.space (token: eyJ0eXAiOiJKV1QiLCJh...) | [imdbplay] ship-time validation failed 404 for welkinwanderer.space — dropping | [imdbplay] 2 direct playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "IMDBPlay",
+    "t": "Dune: Part Two (2024) — [IMDBPlay 1080p WebRip x264 English]"
+   },
+   {
+    "h": 1080,
+    "label": "IMDBPlay",
+    "t": "Dune: Part Two (2024) — [IMDBPlay 1080p WebRip x264 English]"
+   }
+  ]
+ },
+ "hindmovie::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 7269,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[HindMovie] Request: tmdb=27205 type=movie | [HindMovie] TMDB: Inception IMDB: tt1375666 | [HindMovie] Trying iqsmartgames API for movie... | [HindMovie] iqsmart: 0 stream(s) | [HindMovie] Trying GDShine API... | [HindMovie] Searching GDShine for: \"inception\" | [HindMovie] Found 3 files on GDShine | [HindMovie] GDShine: Inception.(2010).1080p.Dual.Audio.(Hin-Eng).mkv... (1080p, 3.22GB) | [HindMovie] GDShine: Inception.(2010).720p.Dual.Audio.(Hin-Eng).mkv... (720p, 1.23GB) | [HindMovie] GDShine: Inception.(2010).480p.Dual.Audio.(Hin-Eng).mkv... (480p, 474MB) | [HindMovie] GDShine: 3 stream(s) | [HindMovie] 3 stream(s) total | [hindmovie] 3 playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HindMovie",
+    "t": "Inception (2010) — [HindMovie 1080p WebDL x264 English]"
+   },
+   {
+    "h": 720,
+    "label": "HindMovie",
+    "t": "Inception (2010) — [HindMovie 720p WebDL x264 English]"
+   },
+   {
+    "h": 480,
+    "label": "HindMovie",
+    "t": "Inception (2010) — [HindMovie 480p WebDL x264 English]"
+   }
+  ]
+ },
+ "imdbplay::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 9327,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[imdbplay] IMDB: tt6468322 | [imdbplay] Embed: https://stellarconductornexus.com/embed/tv/tt6468322/2/1?vs=... | [imdbplay] no api url in player page — falling back to legacy API | [imdbplay] API failed",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animesdigital::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 15973,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimesDigital v1.2.0] tv Frieren e a Jornada para o Além (2023) S1E1 | [AnimesDigital] 2 candidate pages: sousou-no-frieren, sousou-no-frieren-dublado | [AnimesDigital] OK slug=sousou-no-frieren ep=1 url=https://cdn-sv01.maximaimg.online/stream/s/sousou-no-frieren/01.mp4/index.m3u8 rel=100 | [AnimesDigital] OK slug=sousou-no-frieren-dublado ep=1 url=https://cdn-sv01.maximaimg.online/stream/s/sousou-no-frieren-dublado/01.mp4/index.m3u8 rel=100 | [AnimesDigital] total streams: 2",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "AnimesDigital",
+    "t": "Frieren: Beyond Journey's End S01E01 — Frieren e a Jornada para o Além"
+   },
+   {
+    "h": null,
+    "label": "AnimesDigital",
+    "t": "Frieren: Beyond Journey's End S01E01 — Frieren e a Jornada para o Além"
+   }
+  ]
+ },
+ "hindmovie::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 6100,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[HindMovie] Request: tmdb=1396 type=tv S1E1 | [HindMovie] TMDB: Breaking Bad IMDB: tt0903747 | [HindMovie] Trying GDShine API... | [HindMovie] Searching GDShine for: \"Breaking.Bad.S01E01\" | [HindMovie] GDShine: Breaking.Bad.S01E01.1080p.10Bit.Bluray.Hindi.English.Esubs.m... (1080p, 1.02GB) | [HindMovie] GDShine: Breaking.Bad.S01E01.720p.10Bit.Bluray.Hindi.English.Esubs.mk... (720p, 370MB) | [HindMovie] GDShine: Breaking.Bad.S01E01.480p.x264.Bluray.Hindi.English.Esubs.mkv... (480p, 226MB) | [HindMovie] GDShine: 3 stream(s) | [HindMovie] 3 stream(s) total | [hindmovie] 3 playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HindMovie",
+    "t": "Breaking Bad S01E01 — [HindMovie 1080p WebDL x264 English]"
+   },
+   {
+    "h": 720,
+    "label": "HindMovie",
+    "t": "Breaking Bad S01E01 — [HindMovie 720p WebDL x264 English]"
+   },
+   {
+    "h": 480,
+    "label": "HindMovie",
+    "t": "Breaking Bad S01E01 — [HindMovie 480p WebDL x264 English]"
+   }
+  ]
+ },
+ "hindmovie::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 12951,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[HindMovie] Request: tmdb=693134 type=movie | [HindMovie] TMDB: Dune: Part Two IMDB: tt15239678 | [HindMovie] Trying iqsmartgames API for movie... | [HindMovie] iqsmart: 0 stream(s) | [HindMovie] Trying GDShine API... | [HindMovie] Searching GDShine for: \"dune.part.two\" | [HindMovie] Found 5 files on GDShine | [HindMovie] GDShine: Dune.Part.Two.2024.1080p.x264.WEB-DL.Hindi.English.Msubs..mk... (1080p, 3.51GB) | [HindMovie] GDShine: Dune.Part.Two.2024.720p.10Bit.WEB-DL.Hindi.English.Msubs..mk... (720p, 1.10GB) | [HindMovie] GDShine: Dune.Part.Two.2024.480p.x264.WEB-DL.Hindi.English.Msubs..mkv... (480p, 546MB) | [HindMovie] GDShine: 3 stream(s) | [HindMovie] 3 stream(s) total | [hindmovie] 3 p",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HindMovie",
+    "t": "Dune: Part Two (2024) — [HindMovie 1080p WebDL x264 English]"
+   },
+   {
+    "h": 720,
+    "label": "HindMovie",
+    "t": "Dune: Part Two (2024) — [HindMovie 720p WebDL x264 English]"
+   },
+   {
+    "h": 480,
+    "label": "HindMovie",
+    "t": "Dune: Part Two (2024) — [HindMovie 480p WebDL x264 English]"
+   }
+  ]
+ },
+ "hindmovie::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 6571,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[HindMovie] Request: tmdb=71446 type=tv S2E1 | [HindMovie] TMDB: Money Heist IMDB: tt6468322 | [HindMovie] Trying GDShine API... | [HindMovie] Searching GDShine for: \"Money.Heist.S02E01\" | [HindMovie] GDShine: Money.Heist.S02E01.1080p.NF.WEB-DL.HIN-ENG.DD+5.1.x264.mkv... (1080p, 1.29GB) | [HindMovie] GDShine: 1 stream(s) | [HindMovie] 1 stream(s) total | [hindmovie] 1 playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HindMovie",
+    "t": "Money Heist S02E01 — [HindMovie 1080p WebDL x264 English]"
+   }
+  ]
+ },
+ "hindmovie::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 10701,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[HindMovie] Request: tmdb=209867 type=tv S1E1 | [HindMovie] TMDB: Frieren: Beyond Journey's End IMDB: tt22248376 | [HindMovie] Trying GDShine API... | [HindMovie] Searching GDShine for: \"Frieren.Beyond.Journey's.End.S01E01\" | [HindMovie] Trying: \"frieren.S01E01\" | [HindMovie] Trying broad search: \"frieren\" | [HindMovie] No matching files found on GDShine | [HindMovie] GDShine: 0 stream(s) | [HindMovie] 0 stream(s) total",
+  "dnsDead": false,
+  "streams": []
+ },
+ "imdbplay::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 32346,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[imdbplay] IMDB: tt22248376 [ANIME] | [imdbplay] Embed: https://stellarconductornexus.com/embed/tv/tt22248376/1/1?vs... | [imdbplay] no api url in player page — falling back to legacy API | [imdbplay] API failed",
+  "dnsDead": false,
+  "streams": []
+ },
+ "rivestream::inception": {
+  "ok": true,
+  "status": 200,
+  "count": null,
+  "durationMs": 35001,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[RiveStream] Request: tmdb=27205 type=movie | [RiveStream] TMDB: Inception (2010) | [RiveStream] >>> APEX <<< | [RiveStream]   got 1 source(s) | [RiveStream]   apex/Apex [HLS]: HTTP 403 from https://proxy.valhallastream.com/m3u8?url=https%3A%2F%2Fonlinevisi | [RiveStream] >>> CITADEL <<< | [RiveStream]   got 6 source(s) | [RiveStream]   citadel/Citadel [720p | English]: media playlist (720p English) | [RiveStream]   citadel/Citadel [720p | English]: media playlist (720p English) | [RiveStream]   citadel/Citadel [720p | Tamil]: media playlist (720p Tamil) | [RiveStream]   citadel/Citadel [480p | English]: media playlist (480p English) | [RiveStream]   citadel/Citadel [480p | English]: media p",
+  "dnsDead": false,
+  "streams": []
+ },
+ "rivestream::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 8,
+  "durationMs": 25738,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[RiveStream] Request: tmdb=1396 type=tv S1E1 | [RiveStream] TMDB: Breaking Bad (2008) | [RiveStream] >>> APEX <<< | [RiveStream]   got 1 source(s) | [RiveStream]   apex/Apex [HLS]: HTTP 403 from https://proxy.valhallastream.com/m3u8?url=https%3A%2F%2Fquietmidni | [RiveStream] >>> CITADEL <<< | [RiveStream]   got 4 source(s) | [RiveStream]   citadel/Citadel [720p | English]: media playlist (720p English) | [RiveStream]   citadel/Citadel [720p | Hindi]: media playlist (720p Hindi) | [RiveStream]   citadel/Citadel [480p | English]: media playlist (480p English) | [RiveStream]   citadel/Citadel [480p | Hindi]: media playlist (480p Hindi) | [RiveStream] >>> PRIMEVIDS <<< | [RiveStream]   got 1 so",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "RiveStream",
+    "t": "Breaking Bad S01E01 — [RiveStream RiveStream] 720p English"
+   },
+   {
+    "h": 720,
+    "label": "RiveStream",
+    "t": "Breaking Bad S01E01 — [RiveStream RiveStream] 720p English"
+   },
+   {
+    "h": 720,
+    "label": "RiveStream",
+    "t": "Breaking Bad S01E01 — [RiveStream RiveStream] 720p English"
+   }
+  ]
+ },
+ "reanime::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 759,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[ReAnime] Request: tmdb=27205 type=movie | [ReAnime] TMDB: Inception (2010) | [reanime] curl transport: HTTP 403 for https://reanime.to/api/v1/search?q=Inception&limit=10 — trying got-scraping | [ReAnime] No matching anime found on reanime.to",
+  "dnsDead": false,
+  "streams": []
+ },
+ "rivestream::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 14,
+  "durationMs": 27746,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[RiveStream] Request: tmdb=71446 type=tv S2E1 | [RiveStream] TMDB: Money Heist (2017) | [RiveStream] >>> APEX <<< | [RiveStream]   got 1 source(s) | [RiveStream]   apex/Apex [HLS]: HTTP 403 from https://proxy.valhallastream.com/m3u8?url=https%3A%2F%2Fclaritybus | [RiveStream] >>> CITADEL <<< | [RiveStream]   got 10 source(s) | [RiveStream]   citadel/Citadel [720p | English]: media playlist (720p English) | [RiveStream]   citadel/Citadel [720p | Hindi]: media playlist (720p Hindi) | [RiveStream]   citadel/Citadel [720p | Spanish]: media playlist (720p Spanish) | [RiveStream]   citadel/Citadel [720p | Tamil]: media playlist (720p Tamil) | [RiveStream]   citadel/Citadel [720p | Telugu]: media p",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "RiveStream",
+    "t": "Money Heist S02E01 — [RiveStream RiveStream] 720p English"
+   },
+   {
+    "h": 720,
+    "label": "RiveStream",
+    "t": "Money Heist S02E01 — [RiveStream RiveStream] 720p English"
+   },
+   {
+    "h": 720,
+    "label": "RiveStream",
+    "t": "Money Heist S02E01 — [RiveStream RiveStream] 720p English"
+   }
+  ]
+ },
+ "reanime::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1447,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[ReAnime] Request: tmdb=693134 type=movie | [ReAnime] TMDB: Dune: Part Two (2024) | [reanime] curl transport: HTTP 403 for https://reanime.to/api/v1/search?q=Dune%3A%20Part%20Two&limit=10 — trying got-scraping | [reanime] curl transport: HTTP 403 for https://reanime.to/api/v1/search?q=Dune&limit=10 — trying got-scraping | [ReAnime] No matching anime found on reanime.to",
+  "dnsDead": false,
+  "streams": []
+ },
+ "reanime::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1459,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[ReAnime] Request: tmdb=1396 type=tv S1E1 | [ReAnime] TMDB: Breaking Bad (2008) | [reanime] curl transport: HTTP 403 for https://reanime.to/api/v1/search?q=Breaking%20Bad&limit=10 — trying got-scraping | [ReAnime] No matching anime found on reanime.to",
+  "dnsDead": false,
+  "streams": []
+ },
+ "reanime::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1441,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[ReAnime] Request: tmdb=71446 type=tv S2E1 | [ReAnime] TMDB: Money Heist (2017) | [reanime] curl transport: HTTP 403 for https://reanime.to/api/v1/search?q=Money%20Heist&limit=10 — trying got-scraping | [ReAnime] No matching anime found on reanime.to",
+  "dnsDead": false,
+  "streams": []
+ },
+ "rivestream::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 11,
+  "durationMs": 30993,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[RiveStream] Request: tmdb=693134 type=movie | [RiveStream] TMDB: Dune: Part Two (2024) | [RiveStream] >>> APEX <<< | [RiveStream]   got 1 source(s) | [RiveStream]   apex/Apex [HLS]: HTTP 403 from https://proxy.valhallastream.com/m3u8?url=https%3A%2F%2Fscalableim | [RiveStream] >>> CITADEL <<< | [RiveStream]   got 10 source(s) | [RiveStream]   citadel/Citadel [720p | English]: media playlist (720p English) | [RiveStream]   citadel/Citadel [720p | Hindi]: media playlist (720p Hindi) | [RiveStream]   citadel/Citadel [720p | Kannada]: media playlist (720p Kannada) | [RiveStream]   citadel/Citadel [720p | Tamil]: media playlist (720p Tamil) | [RiveStream]   citadel/Citadel [720p | Telugu]: media",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "RiveStream",
+    "t": "Dune: Part Two (2024) — [RiveStream RiveStream] 720p English"
+   },
+   {
+    "h": 720,
+    "label": "RiveStream",
+    "t": "Dune: Part Two (2024) — [RiveStream RiveStream] 720p English"
+   },
+   {
+    "h": 720,
+    "label": "RiveStream",
+    "t": "Dune: Part Two (2024) — [RiveStream RiveStream] 720p English"
+   }
+  ]
+ },
+ "desiflix::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 1819,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[DesiFlix] Request: tmdb=27205 type=movie | [DesiFlix] TMDB: Inception (2010) IMDB: tt1375666 | [DesiFlix] ✅ 3 streams from https://desiflix.stremioaddon.workers.dev | [DesiFlix] + 1080p DesiFlix 1080p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/lLuGQMdHL8b8VtlqoRigPmr5wDpUzMWuj... | [DesiFlix] + 720p DesiFlix 720p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/lLuGQMdHL8b8VtlqoRigPmr5wDpUzMWuj... | [DesiFlix] + 480p DesiFlix 480p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyI... | [DesiFlix] 3 stream(s) ",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "DesiFlix",
+    "t": "Inception (2010) — Inception (2010) [DesiFlix 1080p Multi-Audio]"
+   },
+   {
+    "h": 720,
+    "label": "DesiFlix",
+    "t": "Inception (2010) — Inception (2010) [DesiFlix 720p Multi-Audio] — Ince"
+   },
+   {
+    "h": 480,
+    "label": "DesiFlix",
+    "t": "Inception (2010) — Inception (2010) [DesiFlix 480p Multi-Audio]"
+   }
+  ]
+ },
+ "desiflix::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 408,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[DesiFlix] Request: tmdb=693134 type=movie | [DesiFlix] TMDB: Dune: Part Two (2024) IMDB: tt15239678 | [DesiFlix] ✅ 4 streams from https://desiflix.stremioaddon.workers.dev | [DesiFlix] + 1080p DesiFlix 1080p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5v... | [DesiFlix] + 720p DesiFlix 720p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5v... | [DesiFlix] + 480p DesiFlix 480p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5v... | [DesiFlix] + 360",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "DesiFlix",
+    "t": "Dune: Part Two (2024) — Dune: Part Two (2024) [DesiFlix 1080p Multi-Au"
+   },
+   {
+    "h": 720,
+    "label": "DesiFlix",
+    "t": "Dune: Part Two (2024) — Dune: Part Two (2024) [DesiFlix 720p Multi-Aud"
+   },
+   {
+    "h": 480,
+    "label": "DesiFlix",
+    "t": "Dune: Part Two (2024) — Dune: Part Two (2024) [DesiFlix 480p Multi-Aud"
+   }
+  ]
+ },
+ "desiflix::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 398,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[DesiFlix] Request: tmdb=1396 type=tv S1E1 | [DesiFlix] TMDB: Breaking Bad (2008) IMDB: tt0903747 | [DesiFlix] ✅ 3 streams from https://desiflix.stremioaddon.workers.dev | [DesiFlix] + 1080p DesiFlix 1080p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5v... | [DesiFlix] + 720p DesiFlix 720p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5v... | [DesiFlix] + 480p DesiFlix 480p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/lLuGQMdHL8b8VtlqoRigPmr5wDpUzMWuj... | [DesiFlix] 3 stream",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "DesiFlix",
+    "t": "Breaking Bad S01E01 — Breaking Bad (2008) [DesiFlix 1080p Multi-Audio]"
+   },
+   {
+    "h": 720,
+    "label": "DesiFlix",
+    "t": "Breaking Bad S01E01 — Breaking Bad (2008) [DesiFlix 720p Multi-Audio] "
+   },
+   {
+    "h": 480,
+    "label": "DesiFlix",
+    "t": "Breaking Bad S01E01 — Breaking Bad (2008) [DesiFlix 480p Multi-Audio] "
+   }
+  ]
+ },
+ "desiflix::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2303,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[DesiFlix] Request: tmdb=71446 type=tv S2E1 | [DesiFlix] TMDB: Money Heist (2017) IMDB: tt6468322 | [DesiFlix] Path /stream/series/tt6468322:2:1.json failed: Empty streams (addon responded but no streams avai | [DesiFlix] Path /stream/series/tmdb:71446:2:1.json failed: Empty streams (addon responded but no streams avai | [DesiFlix] Path /stream/series/71446:2:1.json failed: Empty streams (addon responded but no streams avai | [DesiFlix] No streams found for this title (addon responded but no upstream provider has it)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "desiflix::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1827,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[DesiFlix] Request: tmdb=209867 type=tv S1E1 | [DesiFlix] TMDB: Frieren: Beyond Journey's End (2023) IMDB: tt22248376 | [DesiFlix] Path /stream/series/tt22248376:1:1.json failed: Empty streams (addon responded but no streams avai | [DesiFlix] Path /stream/series/tmdb:209867:1:1.json failed: Empty streams (addon responded but no streams avai | [DesiFlix] Path /stream/series/209867:1:1.json failed: Empty streams (addon responded but no streams avai | [DesiFlix] No streams found for this title (addon responded but no upstream provider has it)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "reanime::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 4723,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[ReAnime] Request: tmdb=209867 type=tv S1E1 | [ReAnime] TMDB: Frieren: Beyond Journey's End (2023) | [reanime] curl transport: HTTP 403 for https://reanime.to/api/v1/search?q=Frieren%3A%20Beyond%20Journey's%20E — trying got-scraping | [ReAnime] Matched: Frieren: Beyond Journey’s End (2023) anilist=154587 slug=frieren-beyond-journey-s-end-yw2a3j | [ReAnime] Fetching /api/flix/154587/1 | [reanime] curl transport: HTTP 403 for https://reanime.to/api/flix/154587/1 — trying got-scraping | [ReAnime] FlixCloud: fetching /e/rjyccuaq8h5n?v=2 | [reanime] node transport: HTTP 403 for https://flixcloud.cc/e/rjyccuaq8h5n?v=2 — trying got-scraping | [ReAnime] FlixCloud: fetching /api/m3u8/fdbad4e35efd2974",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "ReAnime",
+    "t": "Frieren: Beyond Journey's End S01E01 — [ReAnime ReAnime [HD-1] | 1080p"
+   },
+   {
+    "h": 1080,
+    "label": "ReAnime",
+    "t": "Frieren: Beyond Journey's End S01E01 — [ReAnime ReAnime [HD-2] | 1080p"
+   },
+   {
+    "h": 1080,
+    "label": "ReAnime",
+    "t": "Frieren: Beyond Journey's End S01E01 — [ReAnime ReAnime [HD-2] | 1080p"
+   }
+  ]
+ },
+ "dexter::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1601,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[dexter] empty resolve (attempt 1/2), retrying | [dexter] series Breaking Bad S01E01 → 0 card(s)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "dexter::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3187,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[dexter] empty resolve (attempt 1/2), retrying | [dexter] series Money Heist S02E01 → 0 card(s)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "dexter::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 4107,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[fetcher] got-scraping fallback dexter.pw → 502 (not 2xx) | [dexter] master https://dexter.pw/api/s/2/tv/209867/1/1 failed: Error 403 | [fetcher] got-scraping fallback dexter.pw → 404 (not 2xx) | [dexter] series Frieren: Beyond Journey's End S01E01 → 2 card(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "Dexter",
+    "t": "Frieren: Beyond Journey's End S01E01 — Dexter SUB (Japanese audio) · 1"
+   },
+   {
+    "h": 1080,
+    "label": "Dexter",
+    "t": "Frieren: Beyond Journey's End S01E01 — Dexter DUB (English) · 1080p · "
+   }
+  ]
+ },
+ "dexter::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 9803,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[dexter] movie Dune: Part Two (2024) → 3 card(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "Dexter",
+    "t": "Dune: Part Two (2024) — Dexter · 1080p"
+   },
+   {
+    "h": 720,
+    "label": "Dexter",
+    "t": "Dune: Part Two (2024) — Dexter · 720p"
+   },
+   {
+    "h": 480,
+    "label": "Dexter",
+    "t": "Dune: Part Two (2024) — Dexter · 480p"
+   }
+  ]
+ },
+ "dexter::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 10120,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[dexter] movie Inception (2010) → 3 card(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "Dexter",
+    "t": "Inception (2010) — Dexter · 1080p"
+   },
+   {
+    "h": 720,
+    "label": "Dexter",
+    "t": "Inception (2010) — Dexter · 720p"
+   },
+   {
+    "h": 480,
+    "label": "Dexter",
+    "t": "Inception (2010) — Dexter · 480p"
+   }
+  ]
+ },
+ "movix::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 7,
+  "durationMs": 636,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Inception (2010)"
+   }
+  ]
+ },
+ "movix::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 532,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "movix::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 9,
+  "durationMs": 547,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01"
+   }
+  ]
+ },
+ "movix::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 191,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "movix::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 188,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "persianstremio::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 993,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[PersianStremio] Request: tmdbId=27205 type=movie s=null e=null | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt1375666.json | [err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt1375666.json -> HTTP 503 | [PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/27205.json | [PersianStremio] No streams returned from PersianStremio | [persianstremio] empty resolve (attempt 1/2), retrying | [PersianStremio] Request: tmdbId=27205 type=movie s=null e=null | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt1375666.json | [err] [PersianStremio",
+  "dnsDead": false,
+  "streams": []
+ },
+ "persianstremio::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1097,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[PersianStremio] Request: tmdbId=693134 type=movie s=null e=null | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt15239678.json | [err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt15239678.json -> HTTP 503 | [PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/693134.json | [PersianStremio] No streams returned from PersianStremio | [persianstremio] empty resolve (attempt 1/2), retrying | [PersianStremio] Request: tmdbId=693134 type=movie s=null e=null | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt15239678.json | [err] [PersianS",
+  "dnsDead": false,
+  "streams": []
+ },
+ "persianstremio::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 744,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[PersianStremio] Request: tmdbId=71446 type=tv s=2 e=1 | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt6468322:2:1.json | [err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/series/tt6468322:2:1.json -> HTTP 503 | [PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/series/71446:2:1.json | [PersianStremio] No streams returned from PersianStremio | [persianstremio] empty resolve (attempt 1/2), retrying | [PersianStremio] Request: tmdbId=71446 type=tv s=2 e=1 | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt6468322:2:1.json | [err] [PersianStrem",
+  "dnsDead": false,
+  "streams": []
+ },
+ "persianstremio::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 756,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[PersianStremio] Request: tmdbId=209867 type=tv s=1 e=1 | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt22248376:1:1.json | [err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/series/tt22248376:1:1.json -> HTTP 503 | [PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/series/209867:1:1.json | [PersianStremio] No streams returned from PersianStremio | [persianstremio] empty resolve (attempt 1/2), retrying | [PersianStremio] Request: tmdbId=209867 type=tv s=1 e=1 | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt22248376:1:1.json | [err] [Persia",
+  "dnsDead": false,
+  "streams": []
+ },
+ "persianstremio::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2421,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[PersianStremio] Request: tmdbId=1396 type=tv s=1 e=1 | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt0903747:1:1.json | [err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/series/tt0903747:1:1.json -> HTTP 503 | [PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/series/1396:1:1.json | [PersianStremio] No streams returned from PersianStremio | [persianstremio] empty resolve (attempt 1/2), retrying | [PersianStremio] Request: tmdbId=1396 type=tv s=1 e=1 | [PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt0903747:1:1.json | [err] [PersianStremio]",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anichan::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1173,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AniChan] no internal id for \"Inception\" (search rot or score gate)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anichan::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1137,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AniChan] no internal id for \"Dune: Part Two\" (search rot or score gate)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anichan::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 694,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AniChan] no internal id for \"Breaking Bad\" (search rot or score gate)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anichan::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 535,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AniChan] no internal id for \"Money Heist\" (search rot or score gate)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "rivestream::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 9,
+  "durationMs": 25919,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[RiveStream] Request: tmdb=209867 type=tv S1E1 | [RiveStream] TMDB: Frieren: Beyond Journey's End (2023) | [RiveStream] >>> APEX <<< | [RiveStream]   got 1 source(s) | [RiveStream]   apex/Apex [HLS]: HTTP 403 from https://proxy.valhallastream.com/m3u8?url=https%3A%2F%2Furbansolar | [RiveStream] >>> CITADEL <<< | [RiveStream]   got 5 source(s) | [RiveStream]   citadel/Citadel [1080p | Japanese]: media playlist (1080p Japanese) | [RiveStream]   citadel/Citadel [720p | English]: media playlist (720p English) | [RiveStream]   citadel/Citadel [720p | Hindi]: media playlist (720p Hindi) | [RiveStream]   citadel/Citadel [720p | Japanese]: media playlist (720p Japanese) | [RiveStream]   citadel/Cita",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "RiveStream",
+    "t": "Frieren: Beyond Journey's End S01E01 — [RiveStream RiveStream] 1080p E"
+   },
+   {
+    "h": 720,
+    "label": "RiveStream",
+    "t": "Frieren: Beyond Journey's End S01E01 — [RiveStream RiveStream] 720p En"
+   },
+   {
+    "h": 720,
+    "label": "RiveStream",
+    "t": "Frieren: Beyond Journey's End S01E01 — [RiveStream RiveStream] 720p En"
+   }
+  ]
+ },
+ "animesuge::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1864,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimeSuge] getStreams: 27205 movie S?E? | [AnimeSuge] Title: Inception (2010) | [AnimeSuge] Search: https://animesuge.at/api/animesuge/anime/search?keyword=Inception | [AnimeSuge] Found 2 results (2 guesses) | [AnimeSuge] No exact title+year match for \"Inception\" (2010) — returning zero streams (exactness policy)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animesuge::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 917,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimeSuge] getStreams: 1396 tv S1E1 | [AnimeSuge] Title: Breaking Bad (2008) | [AnimeSuge] Search: https://animesuge.at/api/animesuge/anime/search?keyword=Breaking%20Bad | [AnimeSuge] Found 2 results (2 guesses) | [AnimeSuge] No exact title+year match for \"Breaking Bad\" (2008) — returning zero streams (exactness policy)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animesuge::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1515,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimeSuge] getStreams: 693134 movie S?E? | [AnimeSuge] Title: Dune: Part Two (2024) | [AnimeSuge] Search: https://animesuge.at/api/animesuge/anime/search?keyword=Dune%3A%20Part%20Two | [AnimeSuge] Found 2 results (2 guesses) | [AnimeSuge] No exact title+year match for \"Dune: Part Two\" (2024) — returning zero streams (exactness policy)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animesuge::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 723,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimeSuge] getStreams: 71446 tv S2E1 | [AnimeSuge] Title: Money Heist (2017) | [AnimeSuge] Search: https://animesuge.at/api/animesuge/anime/search?keyword=Money%20Heist | [AnimeSuge] Found 2 results (2 guesses) | [AnimeSuge] No exact title+year match for \"Money Heist\" (2017) — returning zero streams (exactness policy)",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animotvslash::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 584,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AniMoTVSlash] getStreams: 27205 movie S?E? | [AniMoTVSlash] TMDB: \"Inception\" (2010) S-E- | [AniMoTVSlash] no search results",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animesuge::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 1340,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AnimeSuge] getStreams: 209867 tv S1E1 | [AnimeSuge] Title: Frieren: Beyond Journey's End (2023) | [AnimeSuge] Search: https://animesuge.at/api/animesuge/anime/search?keyword=Frieren%3A%20Beyond%20Journey's%20End | [AnimeSuge] Found 4 results (2 guesses) | [AnimeSuge] Candidate: \"Frieren: Beyond Journey's End\" slug=frieren-beyond-journey-s-end year=2023 score=100 | [AnimeSuge] Best match: frieren-beyond-journey-s-end (score: 100) | [AnimeSuge] Servers (episode/list hop, ep 1/28 → id 99816): https://animesuge.at/api/animesuge/server/list?id=99816 | [AnimeSuge] Found 4 servers (sub: 2, dub: 2) | [AnimeSuge] Returning 2 stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "AnimeSuge",
+    "t": "Frieren: Beyond Journey's End S01E01 (AnimeSuge SUB)"
+   },
+   {
+    "h": 1080,
+    "label": "AnimeSuge",
+    "t": "Frieren: Beyond Journey's End S01E01 (AnimeSuge DUB)"
+   }
+  ]
+ },
+ "animotvslash::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 470,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AniMoTVSlash] getStreams: 1396 tv S1E1 | [AniMoTVSlash] TMDB: \"Breaking Bad\" (2008) S1E1 | [AniMoTVSlash] no search results",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animotvslash::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1432,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AniMoTVSlash] getStreams: 693134 movie S?E? | [AniMoTVSlash] TMDB: \"Dune: Part Two\" (2024) S-E- | [AniMoTVSlash] no search results",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animotvslash::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 466,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AniMoTVSlash] getStreams: 71446 tv S2E1 | [AniMoTVSlash] TMDB: \"Money Heist\" (2017) S2E1 | [AniMoTVSlash] no search results",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anichan::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 10,
+  "durationMs": 5449,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "AniChan",
+    "t": "Frieren: Beyond Journey's End S01E01 (AniChan SUB · vidstream)"
+   },
+   {
+    "h": 1080,
+    "label": "AniChan",
+    "t": "Frieren: Beyond Journey's End S01E01 (AniChan SUB · zoko)"
+   },
+   {
+    "h": 1080,
+    "label": "AniChan",
+    "t": "Frieren: Beyond Journey's End S01E01 (AniChan SUB · HD-1)"
+   }
+  ]
+ },
+ "animotvslash::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 7207,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[AniMoTVSlash] getStreams: 209867 tv S1E1 | [AniMoTVSlash] TMDB: \"Frieren: Beyond Journey's End\" (2023) S1E1 | [AniMoTVSlash] ranked: frieren-beyond-journeys-end(100), frieren-beyond-journeys-end-season-2(55), frieren-beyond-journeys-end-season-2-dub(55) | [AniMoTVSlash] 10 server options on https://animotvslash.org/frieren-beyond-journeys-end-episode-1-2/ | [AniMoTVSlash] skip HD0: site own-platform player — unresolvable | [AniMoTVSlash] skip HD1: server-side request signature — unresolvable | [AniMoTVSlash] skip HD2: VidNest SPA — unresolvable (chunked app) | [AniMoTVSlash] skip HD3: VidNest SPA — unresolvable (chunked app) | [AniMoTVSlash] skip HD0: site own-platform player — unresolvable",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "AniMoTVSlash",
+    "t": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey’s End -"
+   },
+   {
+    "h": 1080,
+    "label": "AniMoTVSlash",
+    "t": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey’s End -"
+   }
+  ]
+ },
+ "bollyflix::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3990,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[BollyFlix] Request: tmdb=71446 type=tv S2E1 | [BollyFlix] TMDB: Money Heist (2017) | [BollyFlix] Searching: https://new.bollyflix.vote/search/Money+Heist | [BollyFlix] Page title: You searched for Money Heist | BollyFlixBollyflix | [BollyFlix] Found 15 search results | [BollyFlix] Matched: Money Heist S02 Dual Audio {Hindi-English} NetFlix WEB Series 480p | 720p | 1080p WEB-DL ESub (?) score=140 | [BollyFlix] Extracted 3 download links from post | [BollyFlix] 0 links resolved to direct streams | [bollyflix] empty resolve (attempt 1/2), retrying | [BollyFlix] Request: tmdb=71446 type=tv S2E1 | [BollyFlix] TMDB: Money Heist (2017) | [BollyFlix] Searching: https://new.bollyflix.vote/search/Mon",
+  "dnsDead": false,
+  "streams": []
+ },
+ "bollyflix::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 5,
+  "durationMs": 10199,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[BollyFlix] Request: tmdb=1396 type=tv S1E1 | [BollyFlix] TMDB: Breaking Bad (2008) | [BollyFlix] Searching: https://new.bollyflix.vote/search/Breaking+Bad | [BollyFlix] Page title: You searched for Breaking Bad | BollyFlixBollyflix | [BollyFlix] Found 16 search results | [BollyFlix] Matched: Breaking Bad (Season 1 – 5) Dual Audio {Hindi-English} AMC WEB Series 480p | 720p | 1080p BluRay ESub (?) score=140 | [BollyFlix] Extracted 5 download links from post | [BollyFlix] Resolved 5 direct stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "BollyFlix",
+    "t": "Breaking Bad S01E01 (BollyFlix 720p 10bit Direct)"
+   },
+   {
+    "h": 480,
+    "label": "BollyFlix",
+    "t": "Breaking Bad S01E01 (BollyFlix 480p Direct)"
+   },
+   {
+    "h": 720,
+    "label": "BollyFlix",
+    "t": "Breaking Bad S01E01 (BollyFlix 720p Direct)"
+   }
+  ]
+ },
+ "bollyflix::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 5,
+  "durationMs": 14773,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[BollyFlix] Request: tmdb=27205 type=movie | [BollyFlix] TMDB: Inception (2010) | [BollyFlix] Searching: https://new.bollyflix.vote/search/Inception | [BollyFlix] Page title: You searched for Inception | BollyFlixBollyflix | [BollyFlix] Found 4 search results | [BollyFlix] Matched: Inception (2010) score=135 | [BollyFlix] Extracted 7 download links from post | [BollyFlix] Resolved 5 direct stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "BollyFlix",
+    "t": "Inception (2010) (BollyFlix 1080p Direct)"
+   },
+   {
+    "h": 720,
+    "label": "BollyFlix",
+    "t": "Inception (2010) (BollyFlix 720p Direct)"
+   },
+   {
+    "h": 480,
+    "label": "BollyFlix",
+    "t": "Inception (2010) (BollyFlix 480p Direct)"
+   }
+  ]
+ },
+ "bollyflix::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 6,
+  "durationMs": 14304,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[BollyFlix] Request: tmdb=693134 type=movie | [BollyFlix] TMDB: Dune: Part Two (2024) | [BollyFlix] Searching: https://new.bollyflix.vote/search/Dune%3A+Part+Two | [BollyFlix] Page title: You searched for Dune: Part Two | BollyFlixBollyflix | [BollyFlix] Found 1 search results | [BollyFlix] Matched: Dune: Part Two (2024) score=135 | [BollyFlix] Extracted 7 download links from post | [BollyFlix] Resolved 6 direct stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 480,
+    "label": "BollyFlix",
+    "t": "Dune: Part Two (2024) (BollyFlix 480p Direct)"
+   },
+   {
+    "h": 720,
+    "label": "BollyFlix",
+    "t": "Dune: Part Two (2024) (BollyFlix 720p Direct)"
+   },
+   {
+    "h": 720,
+    "label": "BollyFlix",
+    "t": "Dune: Part Two (2024) (BollyFlix 720p 10bit Direct)"
+   }
+  ]
+ },
+ "fourkhdhubone::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 6,
+  "durationMs": 4096,
+  "fourK": 3,
+  "http4k": 0.6,
+  "logsHead": "[4KHDHubOne] Request: tmdb=27205 type=movie (Fetcher transport) | [4KHDHubOne] TMDB: Inception (2010) | [4KHDHubOne] Searching: https://4khdhub.one/?s=Inception | [4KHDHubOne] Found 1 results | [4KHDHubOne] Matched: inception-movie-509 (year=2010, score=100) | [4KHDHubOne] Reusing cached post page (89776 chars) | [4KHDHubOne] Found 7 file blocks (movie) | [4KHDHubOne] Resolved 6 file URLs",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "4KHDHub",
+    "t": "Inception (2010) (4KHDHub 2160p ) [65.95 GB]"
+   },
+   {
+    "h": 2160,
+    "label": "4KHDHub",
+    "t": "Inception (2010) (4KHDHub 2160p ) [35.55 GB]"
+   },
+   {
+    "h": 2160,
+    "label": "4KHDHub",
+    "t": "Inception (2010) (4KHDHub 2160p ) [30.05 GB]"
+   }
+  ]
+ },
+ "fourkhdhubone::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 5,
+  "durationMs": 4396,
+  "fourK": 2,
+  "http4k": 0.4,
+  "logsHead": "[4KHDHubOne] Request: tmdb=693134 type=movie (Fetcher transport) | [4KHDHubOne] TMDB: Dune: Part Two (2024) | [4KHDHubOne] Searching: https://4khdhub.one/?s=Dune%3A%20Part%20Two | [4KHDHubOne] Found 1 results | [4KHDHubOne] Matched: dune-part-two-movie-199 (year=2024, score=100) | [4KHDHubOne] Reusing cached post page (85028 chars) | [4KHDHubOne] Found 6 file blocks (movie) | [4KHDHubOne] Resolved 5 file URLs",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "4KHDHub",
+    "t": "Dune: Part Two (2024) (4KHDHub 2160p ) [64.89 GB]"
+   },
+   {
+    "h": 2160,
+    "label": "4KHDHub",
+    "t": "Dune: Part Two (2024) (4KHDHub 2160p ) [33.8 GB]"
+   },
+   {
+    "h": 1080,
+    "label": "4KHDHub",
+    "t": "Dune: Part Two (2024) (4KHDHub 1080p ) [30.1 GB]"
+   }
+  ]
+ },
+ "bollyflix::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 8338,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[BollyFlix] Request: tmdb=209867 type=tv S1E1 | [BollyFlix] TMDB: Frieren: Beyond Journey's End (2023) | [BollyFlix] Searching: https://new.bollyflix.vote/search/Frieren%3A+Beyond+Journey's+End | [BollyFlix] Page title: You searched for Frieren: Beyond Journey's End | BollyFlixBollyflix | [BollyFlix] Found 1 search results | [BollyFlix] Matched: Frieren: Beyond Journey’s End (Season 1-2) Multi Audio {Hindi-English-Japanese} Anime Series 480p | 720p | 1080p WEB-DL ESub [S02E10 Added] (?) score=140 | [BollyFlix] Extracted 5 download links from post | [BollyFlix] 0 links resolved to direct streams | [bollyflix] empty resolve (attempt 1/2), retrying | [BollyFlix] Request: tmdb=209867 type=tv S1E",
+  "dnsDead": false,
+  "streams": []
+ },
+ "fourkhdhubone::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 4492,
+  "fourK": 1,
+  "http4k": 0.25,
+  "logsHead": "[4KHDHubOne] Request: tmdb=1396 type=tv (Fetcher transport) | [4KHDHubOne] TMDB: Breaking Bad (2008) | [4KHDHubOne] Searching: https://4khdhub.one/?s=Breaking%20Bad | [4KHDHubOne] Found 2 results | [4KHDHubOne] Matched: breaking-bad-series-1385 (score=100) | [4KHDHubOne] Post page: https://4khdhub.one/breaking-bad-series-1385/ (592304 chars) | [4KHDHubOne] Found 4 file blocks (S01E01) | [4KHDHubOne] Resolved 4 file URLs",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "4KHDHub",
+    "t": "Breaking Bad S01E01 (4KHDHub 2160p ) [9.45 GB]"
+   },
+   {
+    "h": 1080,
+    "label": "4KHDHub",
+    "t": "Breaking Bad S01E01 (4KHDHub 1080p ) [11.4 GB]"
+   },
+   {
+    "h": 1080,
+    "label": "4KHDHub",
+    "t": "Breaking Bad S01E01 (4KHDHub 1080p ) [8.94 GB]"
+   }
+  ]
+ },
+ "fourkhdhubone::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 3703,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[4KHDHubOne] Request: tmdb=71446 type=tv (Fetcher transport) | [4KHDHubOne] TMDB: Money Heist (2017) | [4KHDHubOne] Searching: https://4khdhub.one/?s=Money%20Heist | [4KHDHubOne] Found 2 results | [4KHDHubOne] Matched: money-heist-series-347 (score=100) | [4KHDHubOne] Post page: https://4khdhub.one/money-heist-series-347/ (292328 chars) | [4KHDHubOne] Found 1 file blocks (S02E01) | [4KHDHubOne] Resolved 1 file URLs",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "4KHDHub",
+    "t": "Money Heist S02E01 (4KHDHub 1080p ) [2.08 GB]"
+   }
+  ]
+ },
+ "fourkhdhubone::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 3575,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[4KHDHubOne] Request: tmdb=209867 type=tv (Fetcher transport) | [4KHDHubOne] TMDB: Frieren: Beyond Journey's End (2023) | [4KHDHubOne] Searching: https://4khdhub.one/?s=Frieren%3A%20Beyond%20Journey's%20End | [4KHDHubOne] Found 1 results | [4KHDHubOne] Matched: frieren-beyond-journeys-end-series-1561 (score=90) | [4KHDHubOne] Post page: https://4khdhub.one/frieren-beyond-journeys-end-series-1561/ (364905 chars) | [4KHDHubOne] Found 3 file blocks (S01E01) | [4KHDHubOne] Resolved 3 file URLs",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "4KHDHub",
+    "t": "Frieren: Beyond Journey's End S01E01 (4KHDHub 1080p ) [7.4 GB]"
+   },
+   {
+    "h": 1080,
+    "label": "4KHDHub",
+    "t": "Frieren: Beyond Journey's End S01E01 (4KHDHub 1080p ) [3.77 GB]"
+   },
+   {
+    "h": 1080,
+    "label": "4KHDHub",
+    "t": "Frieren: Beyond Journey's End S01E01 (4KHDHub 1080p ) [1.41 GB]"
+   }
+  ]
+ },
+ "framextv::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 25,
+  "durationMs": 20956,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "[StreamXTV] Request: tmdb=1396 type=tv S1E1 | [StreamXTV]   barbarian: 1 source(s) | [StreamXTV]   20 unique-language subtitle(s) | [StreamXTV]   goblin: 5 source(s) | [StreamXTV]   super_barbarian: 1 source(s) | [StreamXTV]   electro_wizard: API returned failure | [StreamXTV]   lavahound: 5 source(s) | [StreamXTV]   headhunter: API returned failure | [StreamXTV]   pekka: 5 source(s) | [StreamXTV]   super_pekka: 5 source(s) | [StreamXTV]   valkyrie: 5 source(s) | [StreamXTV]   dragon: 5 source(s) | [StreamXTV] Deadline approaching — stopping after 10 provider(s) | [StreamXTV] 25 stream(s) total in 20861ms | [FrameX] delegated to shared StreamXTV sweep: 25 stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "FrameX",
+    "t": "Breaking Bad S01E01 — FrameX barbarian 4K Super Barbarian (Lisbon) WEB"
+   },
+   {
+    "h": 720,
+    "label": "FrameX",
+    "t": "Breaking Bad S01E01 — FrameX dragon 720p Bowler XVIII (Citadel) WEB-DL"
+   },
+   {
+    "h": 720,
+    "label": "FrameX",
+    "t": "Breaking Bad S01E01 — FrameX dragon 720p Bowler XVIII (Citadel) WEB-DL"
+   }
+  ]
+ },
+ "framextv::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 37,
+  "durationMs": 24712,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "[StreamXTV] Request: tmdb=27205 type=movie | [StreamXTV]   barbarian: 1 source(s) | [StreamXTV]   20 unique-language subtitle(s) | [StreamXTV]   goblin: 7 source(s) | [StreamXTV]   super_barbarian: 1 source(s) | [StreamXTV]   electro_wizard: API returned failure | [StreamXTV]   lavahound: 7 source(s) | [StreamXTV]   headhunter: API returned failure | [StreamXTV]   pekka: 7 source(s) | [StreamXTV]   super_pekka: 7 source(s) | [StreamXTV]   valkyrie: 7 source(s) | [StreamXTV]   dragon: 7 source(s) | [StreamXTV] Deadline approaching — stopping after 10 provider(s) | [StreamXTV] 37 stream(s) total in 22890ms | [FrameX] delegated to shared StreamXTV sweep: 37 stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "FrameX",
+    "t": "Inception (2010) — FrameX barbarian 4K Super Barbarian (Lisbon) WEB-DL"
+   },
+   {
+    "h": 720,
+    "label": "FrameX",
+    "t": "Inception (2010) — FrameX dragon 720p Bowler XVIII (Citadel) WEB-DL x2"
+   },
+   {
+    "h": 720,
+    "label": "FrameX",
+    "t": "Inception (2010) — FrameX dragon 720p Bowler XVIII (Citadel) WEB-DL x2"
+   }
+  ]
+ },
+ "framextv::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 63,
+  "durationMs": 24893,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "[StreamXTV] Request: tmdb=693134 type=movie | [StreamXTV]   barbarian: 1 source(s) | [StreamXTV]   20 unique-language subtitle(s) | [StreamXTV]   goblin: 13 source(s) | [StreamXTV]   super_barbarian: 1 source(s) | [StreamXTV]   electro_wizard: 2 source(s) | [StreamXTV]   lavahound: 13 source(s) | [StreamXTV]   headhunter: 2 source(s) | [StreamXTV]   pekka: 13 source(s) | [StreamXTV]   super_pekka: 13 source(s) | [StreamXTV]   valkyrie: 13 source(s) | [StreamXTV]   dragon: 13 source(s) | [StreamXTV] Deadline approaching — stopping after 10 provider(s) | [StreamXTV] 63 stream(s) total in 22992ms | [FrameX] delegated to shared StreamXTV sweep: 63 stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "FrameX",
+    "t": "Dune: Part Two (2024) — FrameX barbarian 4K Super Barbarian (Lisbon) W"
+   },
+   {
+    "h": 720,
+    "label": "FrameX",
+    "t": "Dune: Part Two (2024) — FrameX dragon 720p Bowler XVIII (Citadel) WEB-"
+   },
+   {
+    "h": 720,
+    "label": "FrameX",
+    "t": "Dune: Part Two (2024) — FrameX dragon 720p Bowler XVIII (Citadel) WEB-"
+   }
+  ]
+ },
+ "framextv::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 61,
+  "durationMs": 23361,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "[StreamXTV] Request: tmdb=71446 type=tv S2E1 | [StreamXTV]   barbarian: 1 source(s) | [StreamXTV]   20 unique-language subtitle(s) | [StreamXTV]   goblin: 10 source(s) | [StreamXTV]   super_barbarian: 1 source(s) | [StreamXTV]   electro_wizard: API returned failure | [StreamXTV]   lavahound: 11 source(s) | [StreamXTV]   headhunter: API returned failure | [StreamXTV]   pekka: 11 source(s) | [StreamXTV]   super_pekka: 11 source(s) | [StreamXTV]   valkyrie: 11 source(s) | [StreamXTV]   dragon: 11 source(s) | [StreamXTV] Deadline approaching — stopping after 10 provider(s) | [StreamXTV] 61 stream(s) total in 23190ms | [FrameX] delegated to shared StreamXTV sweep: 61 stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "FrameX",
+    "t": "Money Heist S02E01 — FrameX barbarian 4K Super Barbarian (Lisbon) WEB-"
+   },
+   {
+    "h": 720,
+    "label": "FrameX",
+    "t": "Money Heist S02E01 — FrameX dragon 720p Bowler XVIII (Citadel) WEB-DL "
+   },
+   {
+    "h": 720,
+    "label": "FrameX",
+    "t": "Money Heist S02E01 — FrameX dragon 720p Bowler XVIII (Citadel) WEB-DL "
+   }
+  ]
+ },
+ "framextv::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 10,
+  "durationMs": 20170,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[StreamXTV] Request: tmdb=209867 type=tv S1E1 | [StreamXTV]   barbarian: Timeout awaiting 'request' for 9000ms | [StreamXTV]   goblin: 5 source(s) | [StreamXTV]   20 unique-language subtitle(s) | [StreamXTV]   super_barbarian: Timeout awaiting 'request' for 9000ms | [StreamXTV]   electro_wizard: API returned failure | [StreamXTV]   lavahound: 5 source(s) | [StreamXTV] Deadline approaching — stopping after 5 provider(s) | [StreamXTV] 10 stream(s) total in 20109ms | [FrameX] delegated to shared StreamXTV sweep: 10 stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "FrameX",
+    "t": "Frieren: Beyond Journey's End S01E01 — FrameX goblin 1080p Bowler XVII"
+   },
+   {
+    "h": 1080,
+    "label": "FrameX",
+    "t": "Frieren: Beyond Journey's End S01E01 — FrameX lavahound 1080p Bowler X"
+   },
+   {
+    "h": 720,
+    "label": "FrameX",
+    "t": "Frieren: Beyond Journey's End S01E01 — FrameX goblin 720p Bowler XVIII"
+   }
+  ]
+ },
+ "cinejoyaio::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 20712,
+  "fourK": 1,
+  "http4k": 0.5,
+  "logsHead": "[CineJoy] Request: tmdb=27205 type=movie | [CineJoy] Downloaded fresh crush.wasm (67222 bytes) | [CineJoy] TMDB: Inception (2010) | [CineJoy] Fetching from 4 servers in parallel... | [CineJoy] 2 streams from 4 servers |   Nebula: 1 streams |   Lisbon: 1 streams |   Solara: ERROR (The operation was aborted due to timeout) |   Athens: Athens: empty mirror list for /e/movie/27205?autostart=true",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "CineJoy",
+    "t": "Inception (2010) — Inception (2010) [Nebula] 1080p WEB-DL x264 English"
+   },
+   {
+    "h": 2160,
+    "label": "CineJoy",
+    "t": "Inception (2010) — Inception (2010) [Lisbon] 2160p WEB-DL HEVC HDR Eng"
+   }
+  ]
+ },
+ "cinejoyaio::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 20743,
+  "fourK": 1,
+  "http4k": 0.5,
+  "logsHead": "[CineJoy] Request: tmdb=693134 type=movie | [CineJoy] Downloaded fresh crush.wasm (67222 bytes) | [CineJoy] TMDB: Dune: Part Two (2024) | [CineJoy] Fetching from 4 servers in parallel... | [CineJoy] 2 streams from 4 servers |   Nebula: 1 streams |   Lisbon: 1 streams |   Solara: ERROR (The operation was aborted due to timeout) |   Athens: Athens: empty mirror list for /e/movie/693134?autostart=true",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "CineJoy",
+    "t": "Dune: Part Two (2024) — Dune: Part Two (2024) [Nebula] 1080p WEB-DL x2"
+   },
+   {
+    "h": 2160,
+    "label": "CineJoy",
+    "t": "Dune: Part Two (2024) — Dune: Part Two (2024) [Lisbon] 2160p WEB-DL HE"
+   }
+  ]
+ },
+ "cinejoyaio::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 20198,
+  "fourK": 1,
+  "http4k": 0.5,
+  "logsHead": "[CineJoy] Request: tmdb=1396 type=tv S1E1 | [CineJoy] TMDB: Breaking Bad (2008) | [CineJoy] Fetching from 4 servers in parallel... | [CineJoy] 2 streams from 4 servers |   Nebula: 1 streams |   Lisbon: 1 streams |   Solara: ERROR (The operation was aborted due to timeout) |   Athens: Athens: empty mirror list for /e/tv/1396/1/1?autostart=true",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "CineJoy",
+    "t": "Breaking Bad S01E01 — Breaking Bad S01E01 [Nebula] 1080p WEB-DL x264 E"
+   },
+   {
+    "h": 2160,
+    "label": "CineJoy",
+    "t": "Breaking Bad S01E01 — Breaking Bad S01E01 [Lisbon] 2160p WEB-DL HEVC H"
+   }
+  ]
+ },
+ "nikastream::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1960,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[NikaStream] Request: tmdb=27205 type=movie | [NikaStream] TMDB: Inception (2010) | [NikaStream] Only MAL ID available (AniList was down) — Anivexa API requires anilistId, skipping",
+  "dnsDead": false,
+  "streams": []
+ },
+ "nikastream::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 748,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[NikaStream] Request: tmdb=1396 type=tv S1E1 | [NikaStream] TMDB: Breaking Bad (2008) | [NikaStream] Only MAL ID available (AniList was down) — Anivexa API requires anilistId, skipping",
+  "dnsDead": false,
+  "streams": []
+ },
+ "nikastream::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1064,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[NikaStream] Request: tmdb=693134 type=movie | [NikaStream] TMDB: Dune: Part Two (2024) | [NikaStream] Only MAL ID available (AniList was down) — Anivexa API requires anilistId, skipping",
+  "dnsDead": false,
+  "streams": []
+ },
+ "nikastream::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 947,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[NikaStream] Request: tmdb=71446 type=tv S2E1 | [NikaStream] TMDB: Money Heist (2017) | [NikaStream] Only MAL ID available (AniList was down) — Anivexa API requires anilistId, skipping",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cinebyrocks::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1055,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Cineby] Request: tmdb=27205 type=movie | [Cineby] TMDB: Inception (2010) | [Cineby] Fetching VidRock direct streams from vidbolt (Cipher)... | [Cineby] FastVa API HTTP 404 | [Cineby] VidRock API HTTP 404 | [Cineby] VidRock API returned 0 sources | [Cineby] Added 0 direct playable streams from Cipher | [Cineby] Adding iframe embed streams for all 8 servers... | [Cineby]   Cipher (vidbolt): iframe added | [Cineby]   Nova (cinesrc): iframe added | [Cineby]   Crimson (vidcore): iframe added | [Cineby]   Helix (vidnest): iframe added | [Cineby]   Astra (vidlink): iframe added | [Cineby]   Ironclad (vidsrc): iframe added | [Cineby]   Vale (vidgod): iframe added | [Cineby]   Lumen (filmu): iframe ",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cinebyrocks::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 674,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Cineby] Request: tmdb=693134 type=movie | [Cineby] TMDB: Dune: Part Two (2024) | [Cineby] Fetching VidRock direct streams from vidbolt (Cipher)... | [Cineby] FastVa API HTTP 404 | [Cineby] VidRock API HTTP 404 | [Cineby] VidRock API returned 0 sources | [Cineby] Added 0 direct playable streams from Cipher | [Cineby] Adding iframe embed streams for all 8 servers... | [Cineby]   Cipher (vidbolt): iframe added | [Cineby]   Nova (cinesrc): iframe added | [Cineby]   Crimson (vidcore): iframe added | [Cineby]   Helix (vidnest): iframe added | [Cineby]   Astra (vidlink): iframe added | [Cineby]   Ironclad (vidsrc): iframe added | [Cineby]   Vale (vidgod): iframe added | [Cineby]   Lumen (filmu): i",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cinebyrocks::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 700,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Cineby] Request: tmdb=1396 type=tv S1E1 | [Cineby] TMDB: Breaking Bad (2008) | [Cineby] Fetching VidRock direct streams from vidbolt (Cipher)... | [Cineby] FastVa API HTTP 404 | [Cineby] VidRock API HTTP 404 | [Cineby] VidRock API returned 0 sources | [Cineby] Added 0 direct playable streams from Cipher | [Cineby] Adding iframe embed streams for all 8 servers... | [Cineby]   Cipher (vidbolt): iframe added | [Cineby]   Nova (cinesrc): iframe added | [Cineby]   Crimson (vidcore): iframe added | [Cineby]   Helix (vidnest): iframe added | [Cineby]   Astra (vidlink): iframe added | [Cineby]   Ironclad (vidsrc): iframe added | [Cineby]   Vale (vidgod): iframe added | [Cineby]   Lumen (filmu): ifr",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cinebyrocks::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 613,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Cineby] Request: tmdb=71446 type=tv S2E1 | [Cineby] TMDB: Money Heist (2017) | [Cineby] Fetching VidRock direct streams from vidbolt (Cipher)... | [Cineby] FastVa API HTTP 404 | [Cineby] VidRock API HTTP 404 | [Cineby] VidRock API returned 0 sources | [Cineby] Added 0 direct playable streams from Cipher | [Cineby] Adding iframe embed streams for all 8 servers... | [Cineby]   Cipher (vidbolt): iframe added | [Cineby]   Nova (cinesrc): iframe added | [Cineby]   Crimson (vidcore): iframe added | [Cineby]   Helix (vidnest): iframe added | [Cineby]   Astra (vidlink): iframe added | [Cineby]   Ironclad (vidsrc): iframe added | [Cineby]   Vale (vidgod): iframe added | [Cineby]   Lumen (filmu): ifr",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cinebyrocks::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 679,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Cineby] Request: tmdb=209867 type=tv S1E1 | [Cineby] TMDB: Frieren: Beyond Journey's End (2023) | [Cineby] Fetching VidRock direct streams from vidbolt (Cipher)... | [Cineby] FastVa API HTTP 404 | [Cineby] VidRock API HTTP 404 | [Cineby] VidRock API returned 0 sources | [Cineby] Added 0 direct playable streams from Cipher | [Cineby] Adding iframe embed streams for all 8 servers... | [Cineby]   Cipher (vidbolt): iframe added | [Cineby]   Nova (cinesrc): iframe added | [Cineby]   Crimson (vidcore): iframe added | [Cineby]   Helix (vidnest): iframe added | [Cineby]   Astra (vidlink): iframe added | [Cineby]   Ironclad (vidsrc): iframe added | [Cineby]   Vale (vidgod): iframe added | [Cineby]  ",
+  "dnsDead": false,
+  "streams": []
+ },
+ "stellar::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1088,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Stellar] Request: tmdb=27205 type=movie | [Stellar] TMDB: Inception (2010) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404 | [stellar] empty resolve (attempt 1/2), retrying | [Stellar] Request: tmdb=27205 type=movie | [Stellar] TMDB: Inception (2010) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404",
+  "dnsDead": false,
+  "streams": []
+ },
+ "stellar::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 801,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Stellar] Request: tmdb=693134 type=movie | [Stellar] TMDB: Dune: Part Two (2024) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404 | [stellar] empty resolve (attempt 1/2), retrying | [Stellar] Request: tmdb=693134 type=movie | [Stellar] TMDB: Dune: Part Two (2024) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404",
+  "dnsDead": false,
+  "streams": []
+ },
+ "stellar::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1030,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Stellar] Request: tmdb=1396 type=tv S1E1 | [Stellar] TMDB: Breaking Bad (2008) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404 | [stellar] empty resolve (attempt 1/2), retrying | [Stellar] Request: tmdb=1396 type=tv S1E1 | [Stellar] TMDB: Breaking Bad (2008) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404",
+  "dnsDead": false,
+  "streams": []
+ },
+ "stellar::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 802,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Stellar] Request: tmdb=71446 type=tv S2E1 | [Stellar] TMDB: Money Heist (2017) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404 | [stellar] empty resolve (attempt 1/2), retrying | [Stellar] Request: tmdb=71446 type=tv S2E1 | [Stellar] TMDB: Money Heist (2017) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404",
+  "dnsDead": false,
+  "streams": []
+ },
+ "stellar::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 794,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[Stellar] Request: tmdb=209867 type=tv S1E1 | [Stellar] TMDB: Frieren: Beyond Journey's End (2023) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404 | [stellar] empty resolve (attempt 1/2), retrying | [Stellar] Request: tmdb=209867 type=tv S1E1 | [Stellar] TMDB: Frieren: Beyond Journey's End (2023) | [Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)... | [Stellar] Resolve failed: Challenge HTTP 404",
+  "dnsDead": false,
+  "streams": []
+ },
+ "nikastream::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 12387,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[NikaStream] Request: tmdb=209867 type=tv S1E1 | [NikaStream] TMDB: Frieren: Beyond Journey's End (2023) | [NikaStream] AniList: 154587 (MAL: 52991, title: Frieren: Beyond Journey’s End) | [NikaStream] Fetching episode lists from all 11 providers in parallel... | [NikaStream] Providers with episodes:  | [NikaStream] No providers have this anime",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cinejoyaio::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 17803,
+  "fourK": 1,
+  "http4k": 1,
+  "logsHead": "[CineJoy] Request: tmdb=71446 type=tv S2E1 | [CineJoy] TMDB: Money Heist (2017) | [CineJoy] Fetching from 4 servers in parallel... | [CineJoy] 1 streams from 4 servers |   Nebula: Nebula: title not carried |   Lisbon: 1 streams |   Solara: Solara: Get \"https://cinesrc.st/api/stream?apiKey=392948&episode=1&id=71446&provider=thunder&season=2&type=show\": unexpected EOF |   Athens: Athens: empty mirror list for /e/tv/71446/2/1?autostart=true",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "CineJoy",
+    "t": "Money Heist S02E01 — Money Heist S02E01 [Lisbon] 2160p WEB-DL HEVC HDR"
+   }
+  ]
+ },
+ "cinejoyaio::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 16803,
+  "fourK": 1,
+  "http4k": 0.5,
+  "logsHead": "[CineJoy] Request: tmdb=209867 type=tv S1E1 | [CineJoy] TMDB: Frieren: Beyond Journey's End (2023) | [CineJoy] Fetching from 4 servers in parallel... | [CineJoy] 2 streams from 4 servers |   Nebula: 1 streams |   Lisbon: 1 streams |   Solara: Solara: Get \"https://cinesrc.st/api/stream?apiKey=392948&episode=1&id=209867&provider=thunder&season=1&type=show\": unexpected EOF |   Athens: Athens: empty mirror list for /e/tv/209867/1/1?autostart=true",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "CineJoy",
+    "t": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey's End S"
+   },
+   {
+    "h": 2160,
+    "label": "CineJoy",
+    "t": "Frieren: Beyond Journey's End S01E01 — Frieren: Beyond Journey's End S"
+   }
+  ]
+ },
+ "hdhub4uv2::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 6,
+  "durationMs": 12515,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "[HDHub4u] Request: tmdb=27205 type=movie | [HDHub4u] TMDB: Inception (2010) | [HDHub4u] origin redirect https://new1.hdhub4u.free → https://new2.hdhub4u.free (Task 207 follow) | [HDHub4u] Found 1 results: inception-2010-hindi-bluray-full-movie | [HDHub4u] 6 links on inception-2010-hindi-bluray-full-movie | [HDHub4u] + 720p 1.4GB: https://hblinks.lol/archives/80704 | [HDHub4u] + 720p 1.4GB: https://hblinks.lol/archives/80703 | [HDHub4u] + 720p 1.4GB: https://hblinks.lol/archives/80702 | [HDHub4u] + 480p 540MB: https://hblinks.lol/archives/80705 | [HDHub4u] + 2160p: https://WPvsAhSVL0YO.dramiyos-cdn.com/hls2/01/03193/q01l0qwza8gd_,l,n, | [HDHub4u] + 480p 540MB: https://video-downloads.googleus",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "HDHub4u",
+    "t": "Inception (2010) — [HDHub4u 2160p BluRay HEVC Hindi + English]"
+   },
+   {
+    "h": 720,
+    "label": "HDHub4u",
+    "t": "Inception (2010) — [HDHub4u 720p BluRay x264 Hindi + English] — 80704"
+   },
+   {
+    "h": 720,
+    "label": "HDHub4u",
+    "t": "Inception (2010) — [HDHub4u 720p BluRay x264 Hindi + English] — 80703"
+   }
+  ]
+ },
+ "hdhub4uv2::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1904,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[HDHub4u] Request: tmdb=209867 type=tv S1E1 | [HDHub4u] TMDB: Frieren: Beyond Journey's End (2023) | [HDHub4u] No results | [hdhub4uv2] empty resolve (attempt 1/2), retrying | [HDHub4u] Request: tmdb=209867 type=tv S1E1 | [HDHub4u] TMDB: Frieren: Beyond Journey's End (2023) | [HDHub4u] No results",
+  "dnsDead": false,
+  "streams": []
+ },
+ "hdhub4uv2::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 21,
+  "durationMs": 12214,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[HDHub4u] Request: tmdb=1396 type=tv S1E1 | [HDHub4u] TMDB: Breaking Bad (2008) | [HDHub4u] Found 11 results: breaking-bad-season-1-hindi-bluray-all-episodes | breaking-bad-season-2-hindi-bluray-all-episodes | breaking-bad-season-3-hindi-bluray-all-episodes | [HDHub4u] 30 links on breaking-bad-season-3-hindi-bluray-all-episodes | [HDHub4u] 29 links on breaking-bad-season-2-hindi-bluray-all-episodes | [HDHub4u] 17 links on breaking-bad-season-1-hindi-bluray-all-episodes | [HDHub4u] + 1080p: https://hblinks.lol/archives/67250 | [HDHub4u] + 1080p 11GB: https://hblinks.lol/archives/67245 | [HDHub4u] + 1080p: https://hblinks.lol/archives/66354 | [HDHub4u] + 1080p: https://hblinks.lol/archives/664",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HDHub4u",
+    "t": "Breaking Bad S01E01 — [HDHub4u 1080p BluRay HEVC Hindi + English] — 67"
+   },
+   {
+    "h": 1080,
+    "label": "HDHub4u",
+    "t": "Breaking Bad S01E01 — [HDHub4u 1080p BluRay HEVC Hindi + English] — 67"
+   },
+   {
+    "h": 1080,
+    "label": "HDHub4u",
+    "t": "Breaking Bad S01E01 — [HDHub4u 1080p BluRay HEVC Hindi + English] — 66"
+   }
+  ]
+ },
+ "hdhub4uv2::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 13943,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[HDHub4u] Request: tmdb=693134 type=movie | [HDHub4u] TMDB: Dune: Part Two (2024) | [HDHub4u] Found 3 results: dune-part-two-2024-hindi-webrip-full-movie | dune-prophecy-season-1-hindi-webrip-all-episodes | dune-2021-hindi-webrip-full-movie | [HDHub4u] 8 links on dune-part-two-2024-hindi-webrip-full-movie | [HDHub4u] + 480p 600MB: https://hblinks.lol/archives/73447 | [HDHub4u] + 480p 600MB: https://hblinks.lol/archives/73446 | [HDHub4u] + 480p 600MB: https://hblinks.lol/archives/73445 | [HDHub4u] + 480p 600MB: https://hblinks.lol/archives/73444 | [HDHub4u] 4 streams total",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 480,
+    "label": "HDHub4u",
+    "t": "Dune: Part Two (2024) — [HDHub4u 480p WebDL HEVC Hindi + English] — 73"
+   },
+   {
+    "h": 480,
+    "label": "HDHub4u",
+    "t": "Dune: Part Two (2024) — [HDHub4u 480p WebDL HEVC Hindi + English] — 73"
+   },
+   {
+    "h": 480,
+    "label": "HDHub4u",
+    "t": "Dune: Part Two (2024) — [HDHub4u 480p WebDL HEVC Hindi + English] — 73"
+   }
+  ]
+ },
+ "movieshuntv2::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 10198,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MoviesHunt] Request: tmdb=1396 type=tv | [MoviesHunt] TMDB: Breaking Bad (2008) | [MoviesHunt] Found 3 results, using: 18-breaking-bad-2008-2013-season-1-5-dual-audio-hindi-org-english-web-series | [MoviesHunt] Found 20 download links | [MoviesHunt] Season filter: 4/20 links for season 1 | [MoviesHunt] 1 streams total",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 480,
+    "label": "MoviesHunt",
+    "t": "Breaking Bad S01E01 — [MoviesHunt 480p WebRip Hindi + English] — AP1Gc"
+   }
+  ]
+ },
+ "movieshuntv2::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 5,
+  "durationMs": 12531,
+  "fourK": 1,
+  "http4k": 0.2,
+  "logsHead": "[MoviesHunt] Request: tmdb=27205 type=movie | [MoviesHunt] TMDB: Inception (2010) | [MoviesHunt] Found 1 results, using: inception-2010-bluray-dual-audio-hindi-org-english-full-movie | [MoviesHunt] Found 1 download links | [MoviesHunt] 5 streams total",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "MoviesHunt",
+    "t": "Inception (2010) — [MoviesHunt 2160p BluRay Hindi + English] — AfTp464"
+   },
+   {
+    "h": 1080,
+    "label": "MoviesHunt",
+    "t": "Inception (2010) — [MoviesHunt 1080p BluRay Hindi + English] — vnvpqDk"
+   },
+   {
+    "h": 720,
+    "label": "MoviesHunt",
+    "t": "Inception (2010) — [MoviesHunt 720p BluRay HEVC Hindi + English] — yZP"
+   }
+  ]
+ },
+ "movieshuntv2::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 5,
+  "durationMs": 12627,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MoviesHunt] Request: tmdb=693134 type=movie | [MoviesHunt] TMDB: Dune: Part Two (2024) | [MoviesHunt] Found 2 results, using: dune-part-two-2024-web-dl-dual-audio-hindi-org-english-full-movie | [MoviesHunt] Found 1 download links | [MoviesHunt] 5 streams total",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "MoviesHunt",
+    "t": "Dune: Part Two (2024) — [MoviesHunt 1080p WebRip Hindi + English] — Mo"
+   },
+   {
+    "h": 1080,
+    "label": "MoviesHunt",
+    "t": "Dune: Part Two (2024) — [MoviesHunt 1080p WebRip Hindi + English] — SL"
+   },
+   {
+    "h": 720,
+    "label": "MoviesHunt",
+    "t": "Dune: Part Two (2024) — [MoviesHunt 720p WebRip 10-bit Hindi + English"
+   }
+  ]
+ },
+ "hdhub4uv2::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 10,
+  "durationMs": 28328,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[HDHub4u] Request: tmdb=71446 type=tv S2E1 | [HDHub4u] TMDB: Money Heist (2017) | [HDHub4u] Found 26 results: all-the-money-in-the-world-2017-english-movie-720p-brrip-esubs-950mb | all-the-money-in-the-world-2017-english-movie-480p-brrip-esubs-350mb | money-heist-berlin-season-1-hindi-webrip-all-episo | [HDHub4u] 16 links on money-heist-season-5-vol-2-hindi-webrip-all-episodes | [HDHub4u] 21 links on money-heist-berlin-season-1-hindi-webrip-all-episodes | [HDHub4u] + 1080p 5.1GB: https://hblinks.lol/archives/70080 | [HDHub4u] + 1080p 8.1GB: https://hblinks.lol/archives/70059 | [HDHub4u] + 720p 2.3GB: https://hblinks.lol/archives/70081 | [HDHub4u] + 720p 3.5GB: https://hblinks.lol/archives/70",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "HDHub4u",
+    "t": "Money Heist S02E01 — [HDHub4u 1080p WebDL HEVC 10-bit Hindi + English]"
+   },
+   {
+    "h": 1080,
+    "label": "HDHub4u",
+    "t": "Money Heist S02E01 — [HDHub4u 1080p WebDL HEVC Hindi + English] — 7005"
+   },
+   {
+    "h": 720,
+    "label": "HDHub4u",
+    "t": "Money Heist S02E01 — [HDHub4u 720p WebDL HEVC 10-bit Hindi + English] "
+   }
+  ]
+ },
+ "movieshuntv2::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 5402,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MoviesHunt] Request: tmdb=71446 type=tv | [MoviesHunt] TMDB: Money Heist (2017) | [MoviesHunt] Found 10 results, using: money-heist-season-1-5-multi-audio-complete-netflix-series-web-dl | [MoviesHunt] Found 20 download links | [MoviesHunt] Season filter: 4/20 links for season 2 | [MoviesHunt] 1 streams total",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "MoviesHunt",
+    "t": "Money Heist S02E01 — [MoviesHunt 1080p WebRip] — AP1GczPvuSJv__IfKHEWz"
+   }
+  ]
+ },
+ "movieshuntv2::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 9491,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MoviesHunt] Request: tmdb=209867 type=tv | [MoviesHunt] TMDB: Frieren: Beyond Journey's End (2023) | [MoviesHunt] Found 1 results, using: frieren-beyond-journeys-end-2023-2026-season-1-2-complete-hindi-multi-audio-anime-web-series | [MoviesHunt] Found 3 download links | [MoviesHunt] Season filter: 2/3 links for season 1 | [fetcher] got-scraping fallback new5.gdflix.io → 429 (not 2xx) | [fetcher] new5.gdflix.io: 6 fallback-confirmed CF challenges in window — caching host for 60min | [MoviesHunt] 1 streams total",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "MoviesHunt",
+    "t": "Frieren: Beyond Journey's End S01E01 — [MoviesHunt 1080p WebRip Hindi]"
+   }
+  ]
+ },
+ "moviesdrivev2::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 8,
+  "durationMs": 10423,
+  "fourK": 2,
+  "http4k": 0.4,
+  "logsHead": "[MoviesDrive] Request: tmdb=27205 type=movie | [MoviesDrive] TMDB: Inception (2010) IMDB: tt1375666 | [MoviesDrive] Best match: Inception (2010) BluRay [Hindi (ORG 5.1) &#038; English] 4K  (https://new1.moviesdrive.beer/inception-2010/) | [MoviesDrive] Found 6 download link(s) | [MoviesDrive] Resolving 2160p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive] Resolving 1080p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive] Resolving 720p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive]   ⚠ No episode marker found, using first file on page | [MoviesDrive]   ✓ File ID: zajclnszn2f6eaz | [Mo",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "MoviesDrive",
+    "t": "Inception (2010) — [MoviesDrive 2160p WebDL HEVC Dual-Audio] — 9XEEpY9"
+   },
+   {
+    "h": 2160,
+    "label": "MoviesDrive",
+    "t": "Inception (2010) — [MoviesDrive 2160p WebDL HEVC Dual-Audio]"
+   },
+   {
+    "h": 1080,
+    "label": "MoviesDrive",
+    "t": "Inception (2010) — [MoviesDrive 1080p WebDL x264 Dual-Audio] — PzC8Mvx"
+   }
+  ]
+ },
+ "moviesdrivev2::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 6,
+  "durationMs": 6778,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MoviesDrive] Request: tmdb=1396 type=tv S1E1 | [MoviesDrive] TMDB: Breaking Bad (2008) IMDB: tt0903747 | [MoviesDrive] Best match: Download Breaking Bad (Season 1 – 5) Complete Dual Audio [Hi (https://new1.moviesdrive.beer/breaking-bad-season-1-5/) | [MoviesDrive] Found 30 download link(s) | [MoviesDrive] Resolving 1080p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive] Resolving 720p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive] Resolving 480p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive]   ✓ File ID: z_jij1zhzifia_a | [MoviesDrive]   ✓ File ID: 4a4r_ibup55m1ap | [MoviesDrive]  ",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "MoviesDrive",
+    "t": "Breaking Bad S01E01 — [MoviesDrive 1080p WebDL x264 Dual-Audio] — AmDX"
+   },
+   {
+    "h": 1080,
+    "label": "MoviesDrive",
+    "t": "Breaking Bad S01E01 — [MoviesDrive 1080p WebDL x264 Dual-Audio]"
+   },
+   {
+    "h": 720,
+    "label": "MoviesDrive",
+    "t": "Breaking Bad S01E01 — [MoviesDrive 720p WebDL x264 Dual-Audio] — wcq4u"
+   }
+  ]
+ },
+ "moviesdrivev2::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 8,
+  "durationMs": 9059,
+  "fourK": 2,
+  "http4k": 0.4,
+  "logsHead": "[MoviesDrive] Request: tmdb=693134 type=movie | [MoviesDrive] TMDB: Dune: Part Two (2024) IMDB: tt15239678 | [MoviesDrive] Best match: Download Dune: Part Two (2024) AMZN WEB-DL Dual Audio {Hindi (https://new1.moviesdrive.beer/dune-part-two-2024/) | [MoviesDrive] Found 6 download link(s) | [MoviesDrive] Resolving 2160p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive] Resolving 1080p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive] Resolving 720p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive]   ⚠ No episode marker found, using first file on page | [MoviesDrive]   ✓ File ID: 22813ro8h7",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "MoviesDrive",
+    "t": "Dune: Part Two (2024) — [MoviesDrive 2160p WebDL HEVC Dual-Audio] — [M"
+   },
+   {
+    "h": 2160,
+    "label": "MoviesDrive",
+    "t": "Dune: Part Two (2024) — [MoviesDrive 2160p WebDL HEVC Dual-Audio]"
+   },
+   {
+    "h": 1080,
+    "label": "MoviesDrive",
+    "t": "Dune: Part Two (2024) — [MoviesDrive 1080p WebDL x264 Dual-Audio] — Fm"
+   }
+  ]
+ },
+ "katdrama::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1359,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "katdrama::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 530,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "katdrama::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2264,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "katdrama::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1753,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animecube::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1259,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "katdrama::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 5672,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[err] [katdrama] NO episodeRef S2E1 in money-heist-korea-joint-economic-area-s01 (episodes=0 markers=6) | [err] [katdrama] match new.katmoviehd.top/money-heist-s2-4rb S2E1 episodes=9 goRefs=1 kmhd=0 hub=0 | [err] [katdrama] gofile contents 0WZ7wy: no video child (?[?])",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animecube::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 54,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animecube::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 242,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animecube::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 207,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "animecube::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 107,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "moviesdrivev2::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 10823,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MoviesDrive] Request: tmdb=71446 type=tv S2E1 | [MoviesDrive] TMDB: Money Heist (2017) IMDB: tt6468322 | [MoviesDrive] Best match: Money Heist (Season 4) Dual Audio [Hindi-English] Complete N (https://new1.moviesdrive.beer/money-heist-season-4-dual-audio-hindi-english-complete-netflix-web-series-480p-150mb-720p-300mb/) | [MoviesDrive] Found 5 download link(s) | [MoviesDrive] Resolving 1080p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive] Resolving 720p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive] Resolving 480p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive]   ⚠ No episode marke",
+  "dnsDead": false,
+  "streams": []
+ },
+ "vegamovies2::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 4029,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VegaMovies] Request: tmdb=1396 type=tv S1E1 | [VegaMovies] TMDB: Breaking Bad (2008) IMDB: tt0903747 | [VegaMovies] Best match: Download [18+] Breaking Bad (Season 1 - 5) Complete Dual Aud (/download-breaking-bad-season-5-complete-hindi-org-dubbed-web-dl-480p-720p-1080p/) | [VegaMovies] 30 nexdrive link(s) on post | [VegaMovies] Qualities: 480p,720p,1080p | [VegaMovies]   ✓ 720p resolved (fastdl r0Px6yAU…) | [VegaMovies]   ✓ 480p resolved (fastdl mu1dBHTp…) | [VegaMovies]   ✓ 1080p resolved (fastdl bUtYAqHa…) | [VegaMovies] ✅ 3 playable stream(s) total | [vegamovies2] 3 playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "VegaMovies Direct",
+    "t": "Breaking Bad S01E01 — [VegaMovies 1080p BluRay x264 Hindi + English]"
+   },
+   {
+    "h": 720,
+    "label": "VegaMovies Direct",
+    "t": "Breaking Bad S01E01 — [VegaMovies 720p BluRay x264 Hindi + English]"
+   },
+   {
+    "h": 480,
+    "label": "VegaMovies Direct",
+    "t": "Breaking Bad S01E01 — [VegaMovies 480p BluRay x264 Hindi + English]"
+   }
+  ]
+ },
+ "vegamovies2::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 4641,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VegaMovies] Request: tmdb=27205 type=movie | [VegaMovies] TMDB: Inception (2010) IMDB: tt1375666 | [VegaMovies] Best match: Download Inception (2010) Dual Audio {Hindi-English} 480p [4 (/inception-2010-hindi-dubbed-full-hd/) | [VegaMovies] 3 nexdrive link(s) on post | [VegaMovies] Qualities: 480p,720p,1080p | [VegaMovies]   ✗ 1080p: no usable fastdl mirror | [VegaMovies]   ✓ 480p resolved (fastdl aXDp4WW6…) | [VegaMovies]   ✓ 720p resolved (fastdl yZBpRiFi…) | [VegaMovies] ✅ 2 playable stream(s) total | [vegamovies2] 2 playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "VegaMovies Direct",
+    "t": "Inception (2010) — [VegaMovies 720p WebDL x264 Hindi + English]"
+   },
+   {
+    "h": 480,
+    "label": "VegaMovies Direct",
+    "t": "Inception (2010) — [VegaMovies 480p WebDL x264 Hindi + English]"
+   }
+  ]
+ },
+ "vegamovies2::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 1187,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VegaMovies] Request: tmdb=209867 type=tv S1E1 | [VegaMovies] TMDB: Frieren: Beyond Journey's End (2023) IMDB: tt22248376 [ANIME] | [VegaMovies] Best match: Download Frieren: Beyond Journey’s End (Season 1) Multi Audi (/download-frieren-beyond-journeys-end-season-1-hindi-dubbed-anime-series-1080p-720p-web-dl/) | [VegaMovies] 2 nexdrive link(s) on post | [VegaMovies] Qualities: 720p,1080p | [VegaMovies]   1080p: episode 1 not on fastdl pack (hosts: …) — trying vegadrive mirrors | [VegaMovies]   ✗ 1080p: no usable fastdl mirror | [VegaMovies]   720p: episode 1 not on fastdl pack (hosts: …) — trying vegadrive mirrors | [VegaMovies]   ✗ 720p: no usable fastdl mirror | [VegaMovies] ✅ 0 playable s",
+  "dnsDead": false,
+  "streams": []
+ },
+ "vegamovies2::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 6304,
+  "fourK": 1,
+  "http4k": 0.25,
+  "logsHead": "[VegaMovies] Request: tmdb=693134 type=movie | [VegaMovies] TMDB: Dune: Part Two (2024) IMDB: tt15239678 | [VegaMovies] Best match: Download Dune: Part Two (2024) Dual Audio {Hindi-English} 48 (/download-dune-part-two-2024-hindi-dubbed-org-5-1-english-480p-720p-1080p-2160p-4k-sdr-web-dl/) | [VegaMovies] 10 nexdrive link(s) on post | [VegaMovies] Qualities: 480p,720p,1080p,2160p | [VegaMovies]   ✓ 720p resolved (fastdl xU0HedKE…) | [VegaMovies]   ✓ 2160p resolved (fastdl 2ehoz0ZJ…) | [VegaMovies]   ✓ 1080p resolved (fastdl hCuYizPs…) | [VegaMovies]   ✓ 480p resolved (fastdl OpTr6XbT…) | [VegaMovies] ✅ 4 playable stream(s) total | [vegamovies2] 4 playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "VegaMovies Direct",
+    "t": "Dune: Part Two (2024) — [VegaMovies 2160p WebDL HEVC Hindi + English]"
+   },
+   {
+    "h": 1080,
+    "label": "VegaMovies Direct",
+    "t": "Dune: Part Two (2024) — [VegaMovies 1080p WebDL HEVC Hindi + English]"
+   },
+   {
+    "h": 720,
+    "label": "VegaMovies Direct",
+    "t": "Dune: Part Two (2024) — [VegaMovies 720p WebDL HEVC Hindi + English]"
+   }
+  ]
+ },
+ "vegamovies2::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 2874,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VegaMovies] Request: tmdb=71446 type=tv S2E1 | [VegaMovies] TMDB: Money Heist (2017) IMDB: tt6468322 | [VegaMovies] Best match: Download Money Heist - Berlin and the Lady with an Ermine (2 (/download-berlin-and-the-lady-with-an-ermine-2026-season-2/) | [VegaMovies] 11 nexdrive link(s) on post | [VegaMovies] Qualities: 480p,720p,1080p | [VegaMovies]   ✓ 720p resolved (fastdl wka5wO6p…) | [VegaMovies]   ✓ 1080p resolved (fastdl VC3bnduy…) | [VegaMovies]   ✓ 480p resolved (fastdl 7mQm2fcN…) | [VegaMovies] ✅ 3 playable stream(s) total | [vegamovies2] 3 playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "VegaMovies Direct",
+    "t": "Money Heist S02E01 — [VegaMovies 1080p WebDL x264 Hindi]"
+   },
+   {
+    "h": 720,
+    "label": "VegaMovies Direct",
+    "t": "Money Heist S02E01 — [VegaMovies 720p WebDL x264 Hindi]"
+   },
+   {
+    "h": 480,
+    "label": "VegaMovies Direct",
+    "t": "Money Heist S02E01 — [VegaMovies 480p WebDL x264 Hindi]"
+   }
+  ]
+ },
+ "moviesdrivev2::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 16799,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MoviesDrive] Request: tmdb=209867 type=tv S1E1 | [MoviesDrive] TMDB: Frieren: Beyond Journey's End (2023) IMDB: tt22248376 [ANIME] | [MoviesDrive] Best match: Download Frieren: Beyond Journey’s End (Season 1) Multi Audi (https://new1.moviesdrive.beer/frieren-beyond-journeys-end-season-1/) | [MoviesDrive] Found 4 download link(s) | [MoviesDrive] Resolving 1080p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive] Resolving 720p Dual-Audio... | [MoviesDrive]   Resolving from mdrive.lol archive... | [MoviesDrive]   ✓ File ID: lcst7vxclvoq2nq | [MoviesDrive]   ✓ File ID: 1gsyc7shysezhsz | [MoviesDrive]     Following gamerxyt bridge... | [MoviesDrive]     Followin",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 1080,
+    "label": "MoviesDrive",
+    "t": "Frieren: Beyond Journey's End S01E01 — [MoviesDrive 1080p WebDL x264 D"
+   },
+   {
+    "h": 720,
+    "label": "MoviesDrive",
+    "t": "Frieren: Beyond Journey's End S01E01 — [MoviesDrive 720p WebDL x264 Du"
+   }
+  ]
+ },
+ "cinehdplus::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 3732,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[cinehdplus] search imdb: matched via tt15239678 → https://cinehdplus.surf/peliculas/12161-duna-parte-2-ver-online-hd.html | [cinehdplus] verhdlink serial: 0 mirror(s) for tt15239678",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Dune: Parte dos · UnlimPlay"
+   }
+  ]
+ },
+ "cinehdplus::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 2203,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[cinehdplus] search imdb: matched via tt6468322 → https://cinehdplus.surf/peliculas/15556-la-casa-de-papel-corea-ver-online-hd.html | [cinehdplus] verhdlink serial: 0 mirror(s) for tt6468322",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "La casa de papel S02E01 · UnlimPlay"
+   }
+  ]
+ },
+ "vidzee::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Achilles (US)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Drag (US)"
+   }
+  ]
+ },
+ "vidzee::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Achilles (US)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Drag (US)"
+   }
+  ]
+ },
+ "cinehdplus::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 3049,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[cinehdplus] search imdb: matched via tt0903747 → https://cinehdplus.surf/peliculas/21771-breaking-bad-ver-online-hd.html | [cinehdplus] verhdlink serial: 0 mirror(s) for tt0903747",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Breaking Bad S01E01 · UnlimPlay"
+   }
+  ]
+ },
+ "vidzee::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Achilles (US)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Drag (US)"
+   }
+  ]
+ },
+ "vidzee::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Achilles (US)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Drag (US)"
+   }
+  ]
+ },
+ "vidzee::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Achilles (US)"
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": "Drag (US)"
+   }
+  ]
+ },
+ "vixsrc::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 1,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "VixSrc",
+    "t": "Inception (2010)"
+   }
+  ]
+ },
+ "vixsrc::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "VixSrc",
+    "t": "Dune: Part Two (2024)"
+   }
+  ]
+ },
+ "vixsrc::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "VixSrc",
+    "t": "Breaking Bad S01E01"
+   }
+  ]
+ },
+ "vixsrc::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "VixSrc",
+    "t": "Money Heist S02E01"
+   }
+  ]
+ },
+ "vixsrc::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "VixSrc",
+    "t": "Frieren: Beyond Journey's End S01E01"
+   }
+  ]
+ },
+ "allwish::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 803,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "allwish::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": null,
+  "durationMs": 501,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cinehdplus::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 7845,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[cinehdplus] search imdb: matched via tt1375666 → https://cinehdplus.surf/peliculas/7817-origen-ver-online-hd.html | [cinehdplus] verhdlink serial: 0 mirror(s) for tt1375666",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Origen · UnlimPlay"
+   }
+  ]
+ },
+ "allwish::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 409,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "allwish::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2818,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "cinehdplus::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 6816,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[cinehdplus] search imdb: matched via tt22248376 → https://cinehdplus.surf/peliculas/11865-frieren-mas-alla-del-final-del-viaje-ver-online-hd.html | [cinehdplus] verhdlink serial: 0 mirror(s) for tt22248376",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": "Frieren: Tras finalizar el viaje S01E01 · UnlimPlay"
+   }
+  ]
+ },
+ "allwish::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 4091,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "AllWish",
+    "t": "Frieren: Beyond Journey's End S01E01 (Sub · Mega)"
+   },
+   {
+    "h": null,
+    "label": "AllWish",
+    "t": "Frieren: Beyond Journey's End S01E01 (Dub · Mega)"
+   }
+  ]
+ },
+ "videasyto::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 12456,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VidEasy] Starting extraction for TMDB ID: 693134, Type: movie | [VidEasy] Media Details: \"Dune: Part Two\" (2024) | Duration: 167 min | [VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=693134 | [err] [VidEasy] Error in getStreams: Seed HTTP 502 | [VidEasy] Starting extraction for TMDB ID: 693134, Type: movie | [VidEasy] Media Details: \"Dune: Part Two\" (2024) | Duration: 167 min | [VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=693134 | [err] [VidEasy] Error in getStreams: Seed HTTP 502 | [VidEasy] Starting extraction for TMDB ID: 693134, Type: movie | [VidEasy] Media Details: \"Dune: Part Two\" (2024) | Duration: 167 min | [VidEasy] Fetching s",
+  "dnsDead": false,
+  "streams": []
+ },
+ "videasyto::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 13100,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VidEasy] Starting extraction for TMDB ID: 27205, Type: movie | [VidEasy] Media Details: \"Inception\" (2010) | Duration: 148 min | [VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=27205 | [err] [VidEasy] Error in getStreams: Seed HTTP 502 | [VidEasy] Starting extraction for TMDB ID: 27205, Type: movie | [VidEasy] Media Details: \"Inception\" (2010) | Duration: 148 min | [VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=27205 | [err] [VidEasy] Error in getStreams: Seed HTTP 502 | [VidEasy] Starting extraction for TMDB ID: 27205, Type: movie | [VidEasy] Media Details: \"Inception\" (2010) | Duration: 148 min | [VidEasy] Fetching seed from: https://ap",
+  "dnsDead": false,
+  "streams": []
+ },
+ "videasyto::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 8962,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VidEasy] Starting extraction for TMDB ID: 71446, Type: tv, S:2E:1 | [VidEasy] Media Details: \"Money Heist\" (2017) | Duration: 50 min | [VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=71446 | [err] [VidEasy] Error in getStreams: Seed HTTP 502 | [VidEasy] Starting extraction for TMDB ID: 71446, Type: tv, S:2E:1 | [VidEasy] Media Details: \"Money Heist\" (2017) | Duration: 50 min | [VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=71446 | [err] [VidEasy] Error in getStreams: Seed HTTP 502 | [VidEasy] Starting extraction for TMDB ID: 71446, Type: tv, S:2E:1 | [VidEasy] Media Details: \"Money Heist\" (2017) | Duration: 50 min | [VidEasy] Fetching see",
+  "dnsDead": false,
+  "streams": []
+ },
+ "videasyto::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 9931,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[VidEasy] Starting extraction for TMDB ID: 1396, Type: tv, S:1E:1 | [VidEasy] Media Details: \"Breaking Bad\" (2008) | Duration: 59 min | [VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=1396 | [err] [VidEasy] Error in getStreams: Seed HTTP 502 | [VidEasy] Starting extraction for TMDB ID: 1396, Type: tv, S:1E:1 | [VidEasy] Media Details: \"Breaking Bad\" (2008) | Duration: 59 min | [VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=1396 | [err] [VidEasy] Error in getStreams: Seed HTTP 502 | [VidEasy] Starting extraction for TMDB ID: 1396, Type: tv, S:1E:1 | [VidEasy] Media Details: \"Breaking Bad\" (2008) | Duration: 59 min | [VidEasy] Fetching seed ",
+  "dnsDead": false,
+  "streams": []
+ },
+ "videasyto::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 0,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail",
+  "dnsDead": false,
+  "streams": []
+ },
+ "atlantic::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 4572,
+  "fourK": 1,
+  "http4k": 0.5,
+  "logsHead": "[Atlantic] Request: tmdb=693134 type=movie imdb=tt15239678 (origLang pending) | [Atlantic] gate[a] bootstrap unavailable (gate bootstrap HTTP 403 code=tsv) — unsigned fallback | [Atlantic] aphrodite: ok +1631ms | [Atlantic] helios: ok +1847ms | [Atlantic] artemis top-child validation: ok +4226ms | [Atlantic] getStreams done: 2 cards in 4572ms (deadline 10500ms) | [Atlantic] provider returned 2 streams (origLang=en)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "Atlantic",
+    "t": "Dune: Part Two (2024) — Helios · Moscow — Auto (up to 2160p), 1 audio "
+   },
+   {
+    "h": 1080,
+    "label": "Atlantic",
+    "t": "Dune: Part Two (2024) — Aphrodite — 1080p"
+   }
+  ]
+ },
+ "atlantic::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 5007,
+  "fourK": 1,
+  "http4k": 0.5,
+  "logsHead": "[Atlantic] Request: tmdb=71446 type=tv S2E1 imdb=tt6468322 (origLang pending) | [Atlantic] gate[a] bootstrap unavailable (gate bootstrap HTTP 403 code=tsv) — unsigned fallback | [Atlantic] aphrodite: ok +1453ms | [Atlantic] helios: ok +2300ms | [Atlantic] artemis top-child validation: ok +4298ms | [Atlantic] getStreams done: 2 cards in 5005ms (deadline 10500ms) | [Atlantic] provider returned 2 streams (origLang=es)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "Atlantic",
+    "t": "Money Heist S02E01 — Helios · Moscow — Auto (up to 2160p), 1 audio tra"
+   },
+   {
+    "h": 1080,
+    "label": "Atlantic",
+    "t": "Money Heist S02E01 — Aphrodite — 1080p"
+   }
+  ]
+ },
+ "atlantic::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 5317,
+  "fourK": 1,
+  "http4k": 0.5,
+  "logsHead": "[Atlantic] Request: tmdb=1396 type=tv S1E1 imdb=tt0903747 (origLang pending) | [Atlantic] gate[a] bootstrap unavailable (gate bootstrap HTTP 403 code=tsv) — unsigned fallback | [Atlantic] aphrodite: ok +1563ms | [Atlantic] helios: ok +2577ms | [Atlantic] artemis top-child validation: ok +5101ms | [Atlantic] getStreams done: 2 cards in 5315ms (deadline 10500ms) | [Atlantic] provider returned 2 streams (origLang=en)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "Atlantic",
+    "t": "Breaking Bad S01E01 — Helios · Moscow — Auto (up to 2160p), 1 audio tr"
+   },
+   {
+    "h": 1080,
+    "label": "Atlantic",
+    "t": "Breaking Bad S01E01 — Aphrodite — 1080p"
+   }
+  ]
+ },
+ "atlantic::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 5941,
+  "fourK": 1,
+  "http4k": 0.5,
+  "logsHead": "[Atlantic] Request: tmdb=27205 type=movie imdb=tt1375666 (origLang pending) | [Atlantic] gate[a] bootstrap unavailable (gate bootstrap HTTP 403 code=tsv) — unsigned fallback | [Atlantic] aphrodite: ok +1855ms | [Atlantic] helios: ok +2108ms | [Atlantic] artemis top-child validation: ok +5749ms | [Atlantic] getStreams done: 2 cards in 5936ms (deadline 10500ms) | [Atlantic] provider returned 2 streams (origLang=en)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "Atlantic",
+    "t": "Inception (2010) — Helios · Moscow — Auto (up to 2160p), 1 audio track"
+   },
+   {
+    "h": 1080,
+    "label": "Atlantic",
+    "t": "Inception (2010) — Aphrodite — 1080p"
+   }
+  ]
+ },
+ "atlantic::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 3693,
+  "fourK": 1,
+  "http4k": 0.5,
+  "logsHead": "[Atlantic] Request: tmdb=209867 type=tv S1E1 imdb=tt22248376 (origLang pending) | [Atlantic] gate[a] bootstrap unavailable (gate bootstrap HTTP 403 code=tsv) — unsigned fallback | [Atlantic] aphrodite: ok +1009ms | [Atlantic] helios: ok +1206ms | [Atlantic] artemis top-child validation: ok +3494ms | [Atlantic] getStreams done: 2 cards in 3691ms (deadline 10500ms) | [Atlantic] provider returned 2 streams (origLang=ja)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 2160,
+    "label": "Atlantic",
+    "t": "Frieren: Beyond Journey's End S01E01 — Helios · Moscow — Auto (up to 2"
+   },
+   {
+    "h": 1080,
+    "label": "Atlantic",
+    "t": "Frieren: Beyond Journey's End S01E01 — Aphrodite — 1080p"
+   }
+  ]
+ },
+ "movielinkbd::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 9321,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MovieLinkBD] Request: tmdb=1396 type=tv S1E1 (Fetcher transport) | [MovieLinkBD] TMDB: Breaking Bad (2008) | [fetcher] got-scraping fallback w23gdv.movielinkbd.pw → 403 (not 2xx) | [fetcher] w23gdv.movielinkbd.pw: 2 fallback-confirmed CF challenges in window — caching host for 60min | [fetcher] got-scraping fallback vpha33.movielinkbd.pw → 403 (not 2xx) | [fetcher] vpha33.movielinkbd.pw: 3 fallback-confirmed CF challenges in window — caching host for 60min | [fetcher] got-scraping fallback 4njk4c.movielinkbd.pw → 403 (not 2xx) | [fetcher] got-scraping fallback 7wjhad.movielinkbd.pw → 403 (not 2xx) | [fetcher] got-scraping fallback movielinkbd.pw → 403 (not 2xx) | [fetcher] got-scraping fall",
+  "dnsDead": false,
+  "streams": []
+ },
+ "movielinkbd::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 9899,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MovieLinkBD] Request: tmdb=27205 type=movie (Fetcher transport) | [MovieLinkBD] TMDB: Inception (2010) | [fetcher] got-scraping fallback w23gdv.movielinkbd.pw → 403 (not 2xx) | [fetcher] got-scraping fallback vpha33.movielinkbd.pw → 403 (not 2xx) | [fetcher] got-scraping fallback 4njk4c.movielinkbd.pw → 403 (not 2xx) | [fetcher] 4njk4c.movielinkbd.pw: 3 fallback-confirmed CF challenges in window — caching host for 60min | [fetcher] got-scraping fallback 7wjhad.movielinkbd.pw → 403 (not 2xx) | [fetcher] 7wjhad.movielinkbd.pw: 2 fallback-confirmed CF challenges in window — caching host for 60min | [fetcher] got-scraping fallback movielinkbd.pw → 403 (not 2xx) | [fetcher] movielinkbd.pw: 2 fal",
+  "dnsDead": false,
+  "streams": []
+ },
+ "movielinkbd::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 9887,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MovieLinkBD] Request: tmdb=693134 type=movie (Fetcher transport) | [MovieLinkBD] TMDB: Dune: Part Two (2024) | [fetcher] got-scraping fallback w23gdv.movielinkbd.pw → 403 (not 2xx) | [fetcher] w23gdv.movielinkbd.pw: 3 fallback-confirmed CF challenges in window — caching host for 60min | [fetcher] got-scraping fallback vpha33.movielinkbd.pw → 403 (not 2xx) | [fetcher] vpha33.movielinkbd.pw: 2 fallback-confirmed CF challenges in window — caching host for 60min | [fetcher] got-scraping fallback 4njk4c.movielinkbd.pw → 403 (not 2xx) | [fetcher] 4njk4c.movielinkbd.pw: 2 fallback-confirmed CF challenges in window — caching host for 60min | [fetcher] got-scraping fallback 7wjhad.movielinkbd.pw → 4",
+  "dnsDead": false,
+  "streams": []
+ },
+ "movielinkbd::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 7050,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MovieLinkBD] Request: tmdb=71446 type=tv S2E1 (Fetcher transport) | [MovieLinkBD] TMDB: Money Heist (2017) | [fetcher] got-scraping fallback w23gdv.movielinkbd.pw → 403 (not 2xx) | [fetcher] w23gdv.movielinkbd.pw: 4 fallback-confirmed CF challenges in window — caching host for 60min | [fetcher] got-scraping fallback vpha33.movielinkbd.pw → 403 (not 2xx) | [fetcher] vpha33.movielinkbd.pw: 4 fallback-confirmed CF challenges in window — caching host for 60min | [fetcher] got-scraping fallback 4njk4c.movielinkbd.pw → 403 (not 2xx) | [fetcher] 4njk4c.movielinkbd.pw: 4 fallback-confirmed CF challenges in window — caching host for 60min | [fetcher] got-scraping fallback 7wjhad.movielinkbd.pw → 403",
+  "dnsDead": false,
+  "streams": []
+ },
+ "movielinkbd::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2504,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[MovieLinkBD] Request: tmdb=209867 type=tv S1E1 (Fetcher transport) | [MovieLinkBD] TMDB: Frieren: Beyond Journey's End (2023) | [err] [MovieLinkBD] search error: unknown error | [MovieLinkBD] no search results",
+  "dnsDead": false,
+  "streams": []
+ },
+ "castle::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 1804,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[castle] 1 playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "Castle",
+    "t": "Breaking Bad S01E01 — Breaking Bad S01E01 — 720p · 350 MB · 1 subtitle"
+   }
+  ]
+ },
+ "castle::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 3,
+  "durationMs": 2947,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[castle] 3 playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "Castle",
+    "t": "Inception (2010) — Inception (2010) — 720p · 599 MB · 2 subtitle track"
+   },
+   {
+    "h": 720,
+    "label": "Castle",
+    "t": "Inception (2010) — Inception (2010) — 720p · 1.39 GB · 2 subtitle trac"
+   },
+   {
+    "h": 720,
+    "label": "Castle",
+    "t": "Inception (2010) — Inception (2010) — 720p · 786 MB · 3 subtitle track"
+   }
+  ]
+ },
+ "castle::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 3694,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[castle] 4 playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "Castle",
+    "t": "Dune: Part Two (2024) — Dune: Part Two (2024) — 720p · 501 MB · 1 subt"
+   },
+   {
+    "h": 720,
+    "label": "Castle",
+    "t": "Dune: Part Two (2024) — Dune: Part Two (2024) — 720p · 685 MB · 1 subt"
+   },
+   {
+    "h": 720,
+    "label": "Castle",
+    "t": "Dune: Part Two (2024) — Dune: Part Two (2024) — 720p · 686 MB · 1 subt"
+   }
+  ]
+ },
+ "castle::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3309,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[castle] empty resolve (attempt 1/2), retrying",
+  "dnsDead": false,
+  "streams": []
+ },
+ "castle::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 4590,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[castle] 1 playable stream(s)",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "Castle",
+    "t": "Money Heist S02E01 — Money Heist S02E01 — 720p · 314 MB · 26 subtitle "
+   }
+  ]
+ },
+ "nxsha::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 27537,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[warn] [nxsha] curl 403 on /api/servers | [warn] [nxsha] curl 403 on /api/subtitles | [warn] [nxsha] fetch 403 on /api/servers | [warn] [nxsha] fetch 403 on /api/subtitles | [warn] [nxsha] mirror 429 on /api/servers — cooldown 15min | [warn] [nxsha] direct egress blocked for https://nxsha.space — latched to mirror transports | [warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout | [warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout | [warn] [nxsha] mirror 403 on /api/servers",
+  "dnsDead": false,
+  "streams": []
+ },
+ "nxsha::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 27794,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[warn] [nxsha] curl 403 on /api/subtitles | [warn] [nxsha] fetch 403 on /api/subtitles | [warn] [nxsha] curl 403 on /api/servers | [warn] [nxsha] fetch 403 on /api/servers | [warn] [nxsha] mirror 429 on /api/servers — cooldown 15min | [warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout | [warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout | [warn] [nxsha] mirror 403 on /api/servers",
+  "dnsDead": false,
+  "streams": []
+ },
+ "nxsha::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 28106,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[warn] [nxsha] curl 403 on /api/servers | [warn] [nxsha] curl 403 on /api/subtitles | [warn] [nxsha] fetch 403 on /api/subtitles | [warn] [nxsha] fetch 403 on /api/servers | [warn] [nxsha] mirror 429 on /api/subtitles — cooldown 15min | [warn] [nxsha] mirror 429 on /api/servers — cooldown 15min | [warn] [nxsha] mirror error on /api/subtitles: The operation was aborted due to timeout | [warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout | [warn] [nxsha] mirror error on /api/subtitles: The operation was aborted due to timeout | [warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout | [warn] [nxsha] mirror 403 on /api/subtitles | ",
+  "dnsDead": false,
+  "streams": []
+ },
+ "nxsha::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 2,
+  "durationMs": 29505,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[warn] [nxsha] curl 403 on /api/servers | [warn] [nxsha] curl 403 on /api/subtitles | [warn] [nxsha] fetch 403 on /api/subtitles | [warn] [nxsha] fetch 403 on /api/servers | [warn] [nxsha] mirror 429 on /api/subtitles — cooldown 15min | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": 720,
+    "label": "NxSHA",
+    "t": "Breaking Bad S01E01 — CastVid · English, Hindi · 720p — index_396.m3u8"
+   },
+   {
+    "h": 480,
+    "label": "NxSHA",
+    "t": "Breaking Bad S01E01 — CastVid · English, Hindi · 480p — index_383.m3u8"
+   }
+  ]
+ },
+ "nxsha::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 22207,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] mirror 429 on /api/sources — cooldown 15min | [warn] [nxsha] mirror 429 on /api/sources — cooldown 15min | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/sources | [warn] [nxsha] POST 403 on /api/",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anisnatch::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 32502,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[warn] [anisnatch] session ok (got): serverTime=1791489425 charset=62",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anisnatch::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 32604,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anisnatch::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": null,
+  "durationMs": 36001,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "devideosrc::inception": {
+  "ok": true,
+  "status": 200,
+  "count": 4,
+  "durationMs": 4992,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   }
+  ]
+ },
+ "devideosrc::dune2": {
+  "ok": true,
+  "status": 200,
+  "count": 5,
+  "durationMs": 3799,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   },
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   }
+  ]
+ },
+ "anisnatch::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 23793,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ },
+ "devideosrc::bbad": {
+  "ok": true,
+  "status": 200,
+  "count": 1,
+  "durationMs": 2390,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": [
+   {
+    "h": null,
+    "label": "",
+    "t": ""
+   }
+  ]
+ },
+ "devideosrc::heist": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 2388,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[err] [DeVideoSRC] resolve tt6468322: Error",
+  "dnsDead": false,
+  "streams": []
+ },
+ "devideosrc::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": 0,
+  "durationMs": 3198,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "[err] [DeVideoSRC] resolve tt22248376: Error",
+  "dnsDead": false,
+  "streams": []
+ },
+ "anisnatch::frieren": {
+  "ok": true,
+  "status": 200,
+  "count": null,
+  "durationMs": 35096,
+  "fourK": 0,
+  "http4k": 0,
+  "logsHead": "",
+  "dnsDead": false,
+  "streams": []
+ }
+}
