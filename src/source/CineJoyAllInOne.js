@@ -159,7 +159,13 @@ export class CineJoyAllInOne extends Source {
 
       const height = parseHeight(s.quality);
       const isHls = s.type === 'application/vnd.apple.mpegurl' || rawUrl.includes('.m3u8');
-      const serverName = s.name?.split(' - ')[1]?.split(' ')[0] || 'CineJoy';
+      // Task 215: keep the RAW nuvio server tag — the parsed server name
+      // (Lisbon/Nebula/Solara/Athens/Joy/Castle/Sakura/Canarias) is the REAL
+      // server identity; the bare source label told the user nothing. Only a
+      // genuinely parsed tag stamps (the 'CineJoy' fallback is NOT a server —
+      // stamping it would mask the URL-derived fallback with the source name).
+      const serverTag = s.name?.split(' - ')[1]?.split(' ')[0] || '';
+      const serverName = serverTag || '';
 
       // Build enriched title with metadata markers
       let markers = [];
@@ -170,7 +176,9 @@ export class CineJoyAllInOne extends Source {
       if (isAnime) markers.push('Japanese');
       else markers.push('English');
 
-      const displayTitle = `${title} [${serverName}] ${markers.join(' ')}`;
+      const displayTitle = serverTag
+        ? `${title} [${serverTag}] ${markers.join(' ')}`
+        : `${title} ${markers.join(' ')}`;
 
       results.push({
         url: new URL(rawUrl),
@@ -182,6 +190,12 @@ export class CineJoyAllInOne extends Source {
           title: displayTitle,
           sourceId: this.id,
           sourceLabel: this.label,
+          // Task 215: {stream.server}/{stream.indexer} — the wrapper PARSED
+          // the per-server tag (the nuvio name is "<provider> - <server> …")
+          // but only ever rendered it into the title text, never into meta —
+          // so {stream.server} rendered EMPTY on every CineJoy card while the
+          // user's formatter showed the source line only. Stamp it.
+          ...(serverName && { serverName }),
           ...(height && { height }),
           sourceType: 'WebDL',
           nuvioProvider: true,

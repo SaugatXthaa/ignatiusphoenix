@@ -139,6 +139,31 @@ export class CineWave extends Source {
 
           const nameTitle = `${stream.name || ''} ${stream.description || ''}`;
 
+          // Task 215: per-host SERVER name — {stream.server}/{stream.indexer}
+          // rendered VOID on every CineWave card (meta stamped only sourceLabel
+          // — verified live: /debug/source/cinewave rows carry nothing the
+          // formatter's server chain reads). The API layer knows the real CDN
+          // family per URL; map it the same way the DirectStream extractor's
+          // per-host server names do (Task 213), so both tokens render the
+          // actual server: Pixeldrain / R2 / FSL / FSLv2 / HubCDN — and any
+          // future host keeps a meaningful pretty-label instead of void.
+          let serverName = null;
+          try {
+            const h = new URL(url).hostname.toLowerCase();
+            if (/pixeldrain\./.test(h)) serverName = 'Pixeldrain';
+            else if (/(^|\.)r2\.dev$|r2\.cloudflarestorage\.com$/.test(h)) serverName = 'R2';
+            else if (/fileshub\./.test(h)) serverName = 'FSL';
+            else if (/files\.jiomovies\./.test(h)) serverName = 'FSLv2';
+            else if (/googleusercontent\.com$/.test(h)) serverName = 'HubCDN';
+            else {
+              const short = h.replace(/^www\./, '').split('.')[0];
+              if (short && short.length > 2 && !/^[a-f0-9]{12,}$/.test(short)) {
+                serverName = short.charAt(0).toUpperCase() + short.slice(1);
+              }
+            }
+          } catch { /* not a URL — leave serverName unset */ }
+
+
           // Filter out streams that clearly belong to a different movie.
           // Only apply filter when the stream text is long enough to contain
           // a movie title (not just "HdHub VM 1080p" which is a server label).
