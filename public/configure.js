@@ -1619,13 +1619,21 @@ function App() {
   }
   // Task 103: editor Export — same file shape the reference page writes
   // (pretty-printed { name, description } as formatter.json).
+  // Task 213: the download name carries a timestamp (formatter-<ts>.json) —
+  // repeated exports overwrote one "formatter.json" in the Downloads folder
+  // and a STALE earlier download kept being re-opened (the reported "export
+  // drops {addon.name}" could never reproduce on the wire: the exported
+  // bytes are the raw editor state, verified live). A unique name makes the
+  // fresh file unmissable. Import accepts any file name — shape is what
+  // matters, unchanged.
   function exportFormatterFile() {
     const data = { name: formatterName, description: formatterDescription };
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "formatter.json";
+    a.download = `formatter-${stamp}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1660,11 +1668,12 @@ function App() {
       templates: [{ id: entry.id, label: entry.label, name: entry.name, description: entry.description, savedAt: entry.savedAt }],
     };
     const safe = (entry.label || "format").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "format";
+    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15); // Task 213: unique per export
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `phoenix-format-${safe}.json`;
+    a.download = `phoenix-format-${safe}-${stamp}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -3124,7 +3133,7 @@ function App() {
                     h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 10, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
                   ),
                   h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
-                    "Type {debug.jsonf} to see all available variables. Template syntax: {stream.resolution}, {config.addonName}, {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format."),
+                    "Type {debug.jsonf} to see all available variables. Template syntax: {stream.resolution}, {addon.name} / {config.addonName} (addon name), {stream.server} / {stream.indexer} (FSL, Pixeldrain, R2, MegaPlay…), {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format."),
                   formatterPreviewLoading ? h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.76rem" }, role: "status", "aria-live": "polite" }, "Rendering preview…") : null,
                   formatterPreview != null && typeof formatterPreview === "object" && formatterPreview.ok && Array.isArray(formatterPreview.samples)
                     ? h("div", { className: "formatter-preview" },

@@ -143,6 +143,25 @@ function isNoRangeHost(hostname) {
          NO_RANGE_HOSTS.some(h => hostname.endsWith('.' + h));
 }
 
+// Task 213: per-host SERVER names for the formatter tokens. {stream.server} /
+// {stream.indexer} render the extractor label on real cards — the old generic
+// 'Direct' told the user nothing (their ask: show WHICH server — FSL /
+// Pixeldrain / R2). Known CDN families get their real server name; unknown
+// hosts keep the honest generic 'Direct'. Host-based only: seekGate / range
+// routing logic is untouched (it matches on the URL, never on this label).
+const DIRECT_SERVER_NAMES = [
+  [/\.r2\.dev$/i, 'R2'],
+  [/\.r2\.cloudflarestorage\.com$/i, 'R2'],
+  [/^cdn\.fsl-buckets\.work$/i, 'FSL'],
+  [/pixeldrain\.dev$/i, 'Pixeldrain'],
+  [/^pixeldrain\.com$/i, 'Pixeldrain'],
+  [/pixeldrain\.eu\.cc$/i, 'Pixeldrain'],
+];
+function directServerLabel(hostname) {
+  for (const [re, name] of DIRECT_SERVER_NAMES) if (re.test(hostname)) return name;
+  return 'Direct';
+}
+
 function inferFormat(url) {
   const path = url.pathname.toLowerCase();
   if (path.endsWith('.m3u8') || path.includes('.m3u8')) return Format.hls;
@@ -184,7 +203,7 @@ export class DirectStream extends Extractor {
       return [{
         url: proxyUrl,
         format: inferFormat(url),
-        label: this.label,
+        label: directServerLabel(url.hostname), // Task 213: real server name, not the generic extractor label
         meta: { ...meta },
         // Pass through requestHeaders from source → StreamResolver sets proxyHeaders
         ...(meta?.requestHeaders && { requestHeaders: meta.requestHeaders }),
@@ -197,7 +216,7 @@ export class DirectStream extends Extractor {
     return [{
       url,
       format: inferFormat(url),
-      label: this.label,
+      label: directServerLabel(url.hostname), // Task 213: real server name, not the generic extractor label
       meta: { ...meta },
       // Pass through requestHeaders from source → StreamResolver sets proxyHeaders
       ...(meta?.requestHeaders && { requestHeaders: meta.requestHeaders }),

@@ -1860,6 +1860,18 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
   const urlStr = String(extras.url || '');
   const proxied = /\/(range-)?proxy(\?|$|\/)/.test(urlStr);
   const { filename, container, extension } = deriveFileMeta(urlStr, proxied, meta?.format);
+  // Task 213: the SERVER identity chain — per-source server labels (MegaPlay
+  // SUB/DUB, Itachi rows, RiveStream Apex/Citadel/…), extractor labels
+  // (HubCloud (FSL), HubCloud (PixelDrain), R2, Pixeldrain, FSL — Task 213
+  // DirectStream per-host names) or the provider name. {stream.server}
+  // renders it; {stream.indexer} ALIASES the same value when the card
+  // carries no explicit indexer — this addon serves direct/http streams (no
+  // torrent indexers), so "which server is this from" IS the indexer answer
+  // (user ask: FSL/Pixeldrain/R2/Megaplay names on both tokens). A future
+  // real meta.indexer always wins over the alias.
+  const serverValue = (meta?.serverName || meta?.extractorLabel || meta?.provider)
+    ? String(meta.serverName || meta.extractorLabel || meta.provider).slice(0, 120)
+    : null;
 
   const codes = (Array.isArray(meta?.countryCodes) ? meta.countryCodes : [])
     .map((c) => String(c || '').toLowerCase().trim())
@@ -2085,7 +2097,7 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     // scenario selects (real cards always fall through to the defaults):
     type: SCENARIO_STREAM_TYPES.has(meta?.streamType) ? meta.streamType : 'http',
     proxied: pvBool(meta?.proxied) ?? proxied,
-    indexer: pvStr(meta?.indexer, 120),
+    indexer: pvStr(meta?.indexer, 120) || serverValue,
     seeders: pvNonNeg(meta?.seeders),
     age: pvAge(meta?.age),
     ageHours: pvAgeHours(meta?.age),
@@ -2111,7 +2123,7 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     provider: stream?.name ? String(stream.name) : null,
     fullTitle: stream?.title ? String(stream.title) : null,
     source: meta?.sourceLabel ? String(meta.sourceLabel) : null,
-    server: (meta?.serverName || meta?.extractorLabel || meta?.provider) ? String(meta.serverName || meta.extractorLabel || meta.provider) : null,
+    server: serverValue,
     sizeReadable: bytes ? humanSize(bytes) : null,
   };
   const addonLabel = String(addonName || 'PhoeniX');
