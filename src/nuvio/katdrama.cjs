@@ -477,6 +477,49 @@ let _gofileToken = { at: 0, token: null, inflight: null, lastMintFail: 0 };
 let _gofileWt = { at: 0, generate: null };
 const _gofileFinals = new Map();
 
+// Task 216: transport ladder + hang memory. gofile/Cloudflare stalls are
+// fingerprint- AND ip-dependent — measured 2026-10: curl-impersonate hangs to
+// max-time on a stalled egress while undici answered error-rateLimit in 77ms
+// minutes earlier, and later BOTH stalled. Ladder per request: plain fetch
+// (undici) → curl-impersonate; when BOTH fail on a TIMEOUT class, remember
+// the stall for 10 minutes so sweeps fail fast instead of burning 20-30s of
+// the deadline per probe. Fast API responses (error-rateLimit etc.) are real
+// answers — they never set the hang memory (the mint backoff handles those).
+const GOFILE_HANG_MEMORY_MS = 10 * 60 * 1000;
+let _gofileHangUntil = 0;
+async function gofileFetch(url, opts = {}, maxTimeSec = 8) {
+  if (Date.now() < _gofileHangUntil) throw new Error('gofile stalled (transport hang memory)');
+  const undiciHeaders = opts.headers || {};
+  try {
+    const r = await fetch(url, {
+      method: opts.method || 'GET',
+      headers: undiciHeaders,
+      body: opts.body,
+      signal: AbortSignal.timeout(maxTimeSec * 1000),
+    });
+    const text = await r.text();
+    _gofileHangUntil = 0;
+    return text;
+  } catch (e) {
+    if (!(e && /timeout|abort/i.test(String(e?.message || e)))) {
+      // a fast HTTP-level answer the caller can still inspect? undici throws
+      // only on network/abort here (redirects auto-handled) — treat as fail
+    }
+  }
+  try {
+    const b = await fetchWithCurl(url, { ...opts, maxTimeSec });
+    const text = b.toString();
+    _gofileHangUntil = 0;
+    return text;
+  } catch (e) {
+    if (/max-time|timeout|abort|Command failed/i.test(String(e?.message || e))) {
+      _gofileHangUntil = Date.now() + GOFILE_HANG_MEMORY_MS;
+      console.error('[katdrama] gofile both transports stalled — hanging up gofile for 10min');
+    }
+    throw e;
+  }
+}
+
 async function getGofileGuestToken() {
   if (_gofileToken.token && Date.now() - _gofileToken.at < GOFILE_TOKEN_TTL_MS) return _gofileToken.token;
   if (_gofileToken.inflight) return _gofileToken.inflight;
@@ -486,12 +529,13 @@ async function getGofileGuestToken() {
     return _gofileToken.token; // stale-but-valid beats none (up to STALE below)
   }
   _gofileToken.inflight = (async () => {
-    const accText = await fetchWithCurl('https://api.gofile.io/accounts', {
-      // curl POST — guest account mint (GET /accounts 404s on the current API)
-      extraArgs: ['-X', 'POST', '--data', '{}'],
+    const accText = await gofileFetch('https://api.gofile.io/accounts', {
+      // guest account mint (GET /accounts 404s on the current API) — undici
+      // first, curl-impersonate fallback (Task 216 ladder)
+      method: 'POST',
+      body: '{}',
       headers: { 'User-Agent': GOFILE_UA, 'Content-Type': 'application/json' },
-      maxTimeSec: 8,
-    }).then((b) => b.toString()).catch(() => null);
+    }, 8).catch(() => null);
     let token = null;
     try { token = accText ? (JSON.parse(accText)?.data?.token || null) : null; } catch { }
     if (!token) {
@@ -520,10 +564,9 @@ async function getGofileGuestToken() {
 
 async function getGofileWtGenerator() {
   if (_gofileWt.generate && Date.now() - _gofileWt.at < GOFILE_WT_TTL_MS) return _gofileWt.generate;
-  const bundle = await fetchWithCurl('https://gofile.io/js/wt.obf.js', {
+  const bundle = await gofileFetch('https://gofile.io/js/wt.obf.js', {
     headers: { 'User-Agent': GOFILE_UA, Referer: 'https://gofile.io/' },
-    maxTimeSec: 12,
-  }).then((b) => b.toString()).catch(() => null);
+  }, 12).catch(() => null);
   if (!bundle) return null;
   const vm = require('vm');
   const context = vm.createContext({
@@ -557,15 +600,14 @@ async function resolveGofile(fileId) {
     if (generate) {
       try { wt = await generate(token); } catch { wt = null; }
     }
-    const contText = await fetchWithCurl(`https://api.gofile.io/contents/${encodeURIComponent(fileId)}?page=1&pageSize=100&sortField=name&sortDirection=1`, {
+    const contText = await gofileFetch(`https://api.gofile.io/contents/${encodeURIComponent(fileId)}?page=1&pageSize=100&sortField=name&sortDirection=1`, {
       headers: {
         'User-Agent': GOFILE_UA,
         Authorization: `Bearer ${token}`,
         ...(wt ? { 'X-Website-Token': String(wt) } : {}),
         'X-BL': 'en-US',
       },
-      maxTimeSec: 10,
-    }).then((b) => b.toString()).catch(() => null);
+    }, 10).catch(() => null);
     // Task 216: the contents step is where IP bans / expired wt secrets
     // surface — log the body so a prod /debug/source capture explains the
     // zero instead of shipping silence (user report: count:0 with empty logs)
