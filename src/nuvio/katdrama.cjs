@@ -349,6 +349,17 @@ function extractGofileIds(html) {
   return [...ids];
 }
 
+// Task 212: gofile matches WITH positions — money-heist-s2-class posts carry
+// PER-EPISODE gofile links (EP1→id, EP2→id, …) so the ids must be
+// distributed to episode markers positionally, not shipped as one flat list.
+function extractGofileLinksWithAt(html) {
+  const out = [];
+  GOFILE_RE.lastIndex = 0;
+  let m;
+  while ((m = GOFILE_RE.exec(html))) out.push({ id: m[1], at: m.index });
+  return out;
+}
+
 // ─── kmhd play playlist ─────────────────────────────────────────────────────
 async function fetchPlaylistData(playId) {
   const rawText = await fetchText(
@@ -430,22 +441,91 @@ async function resolveMnmcloud(fileId) {
   }
 }
 
-// gofile guest flow — best-effort. Measured UNREACHABLE from the sandbox
-// egress (curl exit 28/000 on gofile.io AND api.gofile.io) but potentially
-// fine from other networks; every step is timeout-bounded and fails honest.
+// gofile guest flow — Task 212 re-measure. gofile is REACHABLE again from
+// both egresses (Task 209 measured exit-28/000; the 2026-10 re-probe answers
+// in <1s) and the API contract moved twice since onboarding:
+//   1. GET /accounts is gone (404 error-notFound) — guest tokens now come
+//      from POST /accounts with an empty JSON body (measured status:ok).
+//   2. /contents/<id> answers error-notPremium to a bare guest token. The
+//      signed website token (wt) is REQUIRED: the frontend loads
+//      /js/wt.obf.js — an obfuscated signer exposing globalThis.generateWT
+//      (accountToken) → wt, secret rotated server-side (retired secrets are
+//      rejected; stale IPs get banned) — and sends it per
+//      js/services/contents.js getFolder() as the X-Website-Token HEADER
+//      (+ X-BL language header), never as a query param.
+// So: mint ONE guest per process (45-min TTL, single-flight — minting per
+// request trips error-rateLimit) → fetch wt.obf.js fresh (10-min TTL, never
+// long-cache a rotatable secret) → run it in a bare vm sandbox (gofile's own
+// origin-served signer; no process/require/network inside) → sign →
+// contents with the header set → biggest video child → direct link. Every
+// step timeout-bounded, fails honest.
 const GOFILE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
-async function resolveGofile(fileId) {
-  try {
+const GOFILE_TOKEN_TTL_MS = 45 * 60 * 1000;
+const GOFILE_WT_TTL_MS = 10 * 60 * 1000;
+let _gofileToken = { at: 0, token: null, inflight: null };
+let _gofileWt = { at: 0, generate: null };
+
+async function getGofileGuestToken() {
+  if (_gofileToken.token && Date.now() - _gofileToken.at < GOFILE_TOKEN_TTL_MS) return _gofileToken.token;
+  if (_gofileToken.inflight) return _gofileToken.inflight;
+  _gofileToken.inflight = (async () => {
     const accText = await fetchWithCurl('https://api.gofile.io/accounts', {
+      // curl POST — guest account mint (GET /accounts 404s on the current API)
+      extraArgs: ['-X', 'POST', '--data', '{}'],
       headers: { 'User-Agent': GOFILE_UA, 'Content-Type': 'application/json' },
       maxTimeSec: 8,
     }).then((b) => b.toString()).catch(() => null);
-    if (!accText) return null;
     let token = null;
-    try { token = JSON.parse(accText)?.data?.token || null; } catch { }
+    try { token = accText ? (JSON.parse(accText)?.data?.token || null) : null; } catch { }
+    _gofileToken = token ? { at: Date.now(), token, inflight: null } : { at: 0, token: null, inflight: null };
+    return token;
+  })();
+  const t = await _gofileToken.inflight;
+  _gofileToken.inflight = null;
+  return t;
+}
+
+async function getGofileWtGenerator() {
+  if (_gofileWt.generate && Date.now() - _gofileWt.at < GOFILE_WT_TTL_MS) return _gofileWt.generate;
+  const bundle = await fetchWithCurl('https://gofile.io/js/wt.obf.js', {
+    headers: { 'User-Agent': GOFILE_UA, Referer: 'https://gofile.io/' },
+    maxTimeSec: 12,
+  }).then((b) => b.toString()).catch(() => null);
+  if (!bundle) return null;
+  const vm = require('vm');
+  const context = vm.createContext({
+    navigator: { userAgent: GOFILE_UA },
+    location: { href: 'https://gofile.io/' },
+  });
+  try {
+    vm.runInContext(bundle, context, { timeout: 3000 });
+  } catch {
+    return null;
+  }
+  const generate = typeof context.generateWT === 'function'
+    ? context.generateWT
+    : (context.globalThis && typeof context.globalThis.generateWT === 'function' ? context.globalThis.generateWT : null);
+  if (typeof generate !== 'function') return null;
+  _gofileWt = { at: Date.now(), generate };
+  return generate;
+}
+
+async function resolveGofile(fileId) {
+  try {
+    const token = await getGofileGuestToken();
     if (!token) return null;
-    const contText = await fetchWithCurl(`https://api.gofile.io/contents/${encodeURIComponent(fileId)}`, {
-      headers: { 'User-Agent': GOFILE_UA, Authorization: `Bearer ${token}` },
+    const generate = await getGofileWtGenerator().catch(() => null);
+    let wt = null;
+    if (generate) {
+      try { wt = await generate(token); } catch { wt = null; }
+    }
+    const contText = await fetchWithCurl(`https://api.gofile.io/contents/${encodeURIComponent(fileId)}?page=1&pageSize=100&sortField=name&sortDirection=1`, {
+      headers: {
+        'User-Agent': GOFILE_UA,
+        Authorization: `Bearer ${token}`,
+        ...(wt ? { 'X-Website-Token': String(wt) } : {}),
+        'X-BL': 'en-US',
+      },
       maxTimeSec: 10,
     }).then((b) => b.toString()).catch(() => null);
     if (!contText) return null;
@@ -475,7 +555,11 @@ async function resolveEpisodeRefs(content, slug, title) {
 
   const episodeMarkers = [];
   const downloadSectionOffset = content.search(/DOWNLOAD LINKS|Single Episodes? Link/i);
-  const episodePattern = /Episode\s*0*(\d{1,3})\b(?![^<]{0,6}Added)/gi;
+  // Task 212: TV posts label sections "EP1"/"EP 2" (measured on
+  // money-heist-s2-4rb: 9 × "EPn" gofile sections, zero "Episode n" strings)
+  // — the Episode-only pattern found no markers and collapsed the whole post
+  // into the movies fallback entry (season hardcoded 1 → S2E1 never matched).
+  const episodePattern = /\b(?:Episode|EP)\s*0*(\d{1,3})\b(?![^<]{0,6}Added)/gi;
   let patternMatch;
   while ((patternMatch = episodePattern.exec(content))) {
     if (patternMatch.index > downloadSectionOffset) episodeMarkers.push({ ep: parseInt(patternMatch[1], 10), at: patternMatch.index });
@@ -496,6 +580,8 @@ async function resolveEpisodeRefs(content, slug, title) {
   const hubcloudByEpisode = byEpisode(hubcloudLinks);
   const gdflixByEpisode = byEpisode(gdflixLinks);
   const mnmByEpisode = byEpisode(mnmcloudLinks);
+  // Task 212: gofile ids follow the same positional episode mapping
+  const gofileByEpisode = byEpisode(extractGofileLinksWithAt(content));
 
   const episodes = [];
   if (playLink) {
@@ -539,9 +625,23 @@ async function resolveEpisodeRefs(content, slug, title) {
         season,
         episode: episodeNum,
         name: 'Episode ' + episodeNum,
-        ref: { f: filesByEpisode[episodeNum], h: hubcloudByEpisode[episodeNum] || [], g: gdflixByEpisode[episodeNum] || [], m: mnmByEpisode[episodeNum] || [] },
+        ref: { f: filesByEpisode[episodeNum], h: hubcloudByEpisode[episodeNum] || [], g: gdflixByEpisode[episodeNum] || [], m: mnmByEpisode[episodeNum] || [], go: gofileByEpisode[episodeNum] || [] },
       })
     );
+  }
+  // Task 212: a TV post can carry gofile-ONLY episode sections (no kmhd/file
+  // links — money-heist-s2-4rb measured). Build entries from the episode
+  // markers even when every link map above is empty, so per-episode gofile
+  // ids ship.
+  if (!episodes.length && episodeMarkers.length && gofileIds.length) {
+    for (const marker of episodeMarkers) {
+      episodes.push({
+        season,
+        episode: marker.ep,
+        name: 'Episode ' + marker.ep,
+        ref: { f: [], h: [], g: [], m: [], go: gofileByEpisode[marker.ep] || [] },
+      });
+    }
   }
   // No episode markers at all (movies): single card with every link family.
   if (!episodes.length && (fileLinks.length || hubcloudLinks.length || gdflixLinks.length || mnmcloudLinks.length || gofileIds.length)) {
@@ -558,7 +658,7 @@ async function resolveEpisodeRefs(content, slug, title) {
       },
     });
   }
-  return { episodes, gofileIds };
+  return { episodes, gofileIds, markerCount: episodeMarkers.length };
 }
 
 // ─── main sweep ─────────────────────────────────────────────────────────────
@@ -647,7 +747,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       if (!content) continue;
 
       const rawTitle = (content.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i) || [])[1] || targetPost.post_title || targetPost.slug;
-      const { episodes, gofileIds } = await resolveEpisodeRefs(content, targetPost.slug, stripTags(rawTitle) + ' ' + targetPost.slug);
+      const { episodes, gofileIds, markerCount } = await resolveEpisodeRefs(content, targetPost.slug, stripTags(rawTitle) + ' ' + targetPost.slug);
 
       let episodeRef = null;
       if (mediaType === 'tv') {
@@ -656,8 +756,13 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       } else if (episodes.length) {
         episodeRef = episodes[0].ref;
       }
-      if (episodeRef && episodeRef.go == null) episodeRef.go = gofileIds;
-      if (!episodeRef) continue;
+      // Flat-list fallback ONLY when the post has no episode markers (movies
+      // / single-file posts). With markers present the per-episode gofile map
+      // is authoritative — overwriting it with the flat list would resolve
+      // every requested episode to EP1's file.
+      if (episodeRef && episodeRef.go == null) episodeRef.go = markerCount ? [] : gofileIds;
+      if (!episodeRef) { if (process.env.KATDRAMA_DEBUG) console.error(`[katdrama:dbg] NO episodeRef for S${season}E${episode} of ${episodes.length} (markerCount=${markerCount})`); continue; }
+      if (process.env.KATDRAMA_DEBUG) console.error(`[katdrama:dbg] site=${siteUrl} slug=${targetPost.slug} episodes=${episodes.length} gofileIds=${gofileIds.length} map=${episodes.map((e) => e.season + 'x' + e.episode).slice(0, 12).join(',')} ref.go=${(episodeRef.go || []).length}`);
 
       const jobs = [];
       if (episodeRef.p && episodeRef.k) {
@@ -676,8 +781,12 @@ async function getStreams(tmdbId, mediaType, season, episode) {
         const idMatch = url.match(/mnmcloud\.fun\/files\/([A-Za-z0-9_-]+)/);
         if (idMatch) jobs.push(streamsFromMnmcloud(idMatch[1], label));
       }
-      for (const id of (episodeRef.go || []).slice(0, 4)) {
-        jobs.push(streamsFromGofile(id, ''));
+      for (const go of (episodeRef.go || []).slice(0, 4)) {
+        // byEpisode stores [id, label] pairs; the flat movies fallback stores
+        // bare ids — accept both shapes
+        const id = Array.isArray(go) ? go[0] : go;
+        const label = Array.isArray(go) ? (go[1] || '') : '';
+        if (id) jobs.push(streamsFromGofile(id, label));
       }
 
       const allStreams = (await Promise.all(jobs)).flat().filter(Boolean);
