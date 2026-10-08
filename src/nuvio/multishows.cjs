@@ -673,7 +673,12 @@ async function trendingCards() {
   return out;
 }
 
-async function findTitle(name, year, type) {
+async function findTitle(name, year, type, deadlineAt) {
+  // Task 210c: deadline guard — the discovery layers run on slow relays on
+  // Render; without a cap the trending fetch + probes ate 77s (measured) while
+  // the sweep deadline is 28s. min(12s) per network layer, skip when cold.
+  const remainingMs = () => (deadlineAt ? deadlineAt - Date.now() : 12000);
+  const raceCap = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(() => r(null), Math.max(1, ms)))]);
   const cards = await searchTitle(name);
   let best = null;
   let bestScore = 0;
@@ -685,6 +690,8 @@ async function findTitle(name, year, type) {
   // Task 210: sitemap-catalog match (GET-only, relay-compatible — supersedes
   // the single-slug guess below, which it includes as a special case).
   warmSitemapInBackground(); // one-time warm; never blocks this request
+  const _t0 = Date.now();
+  const _layers = ['search:0'];
   const probeCandidate = async (c) => {
     const detailPath = (c.type === 'series' ? 'tv-show/' : 'movie/') + c.slug;
     const detail = await getDetailEmbeds(detailPath, { probeOnly: true });
@@ -694,6 +701,7 @@ async function findTitle(name, year, type) {
     return null;
   };
   if (_smCache.cards.length && Date.now() - _smCache.at < SITEMAP_TTL_MS) {
+    _layers.push(`sitemap:${_smCache.cards.length}`);
     let smBest = null;
     let smScore = 0;
     for (const c of _smCache.cards) {
@@ -701,14 +709,20 @@ async function findTitle(name, year, type) {
       if (s > smScore) { smBest = c; smScore = s; }
     }
     if (smBest && smScore >= 55) {
+      _layers.push(`sm-match:${smBest.slug.slice(0, 24)}`);
       const hit = await probeCandidate(smBest);
       if (hit) return hit;
+      _layers.push('sm-probe:0');
     }
+  } else {
+    _layers.push('sitemap:cold');
   }
   // Task 210b: trending/listing pages — relay-sized discovery (the sitemap
   // shards tarpit through the relay on Render; /trending + /movies don't).
-  const tr = await trendingCards();
-  if (tr.length) {
+  const tr = await raceCap(trendingCards(), Math.min(12000, Math.max(2000, remainingMs() - 4000)));
+  if (tr === null) _layers.push('trending:timeout');
+  else if (tr.length) {
+    _layers.push(`trending:${tr.length}`);
     let trBest = null;
     let trScore = 0;
     for (const c of tr) {
@@ -716,17 +730,23 @@ async function findTitle(name, year, type) {
       if (s > trScore) { trBest = c; trScore = s; }
     }
     if (trBest && trScore >= 55) {
+      _layers.push(`tr-match:${trBest.slug.slice(0, 24)}`);
       const hit = await probeCandidate(trBest);
       if (hit) return hit;
+      _layers.push('tr-probe:0');
     }
+  } else {
+    _layers.push('trending:0');
   }
   // Fallback: slugified direct hit (search index sometimes lags fresh uploads)
   const slug = normTitle(name).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   if (slug) {
+    _layers.push('slug-guess');
     const detailPath = (type === 'series' ? 'tv-show/' : 'movie/') + slug;
-    const detail = await getDetailEmbeds(detailPath, { probeOnly: true });
+    const detail = await raceCap(getDetailEmbeds(detailPath, { probeOnly: true }), Math.min(8000, Math.max(1000, remainingMs())));
     if (detail && detail.embeds.length > 0) return { type, slug, title: name, year: Number(year) || null };
   }
+  console.log(`[MultiShows] discovery miss [${_layers.join(' → ')}] ${(Date.now() - _t0) / 1000}s`);
   return null;
 }
 
@@ -943,7 +963,7 @@ async function getStreams(payload, type, season, episode) {
 
   try {
     // 1) title match
-    const match = await findTitle(name, year, isTv ? 'series' : 'movie');
+    const match = await findTitle(name, year, isTv ? 'series' : 'movie', startedAt + INTERNAL_DEADLINE_MS);
     if (!match) { console.log('[MultiShows] no title match'); return []; }
     if (remaining() < 6000) { console.log('[MultiShows] deadline after match'); return []; }
     console.log(`[MultiShows] matched ${match.type}/${match.slug} (${match.title})`);
