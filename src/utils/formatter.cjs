@@ -149,6 +149,29 @@ const FIELD_REGISTRY = {
     // Task 118: releaseName = the RAW release/page title (source or
     // extractor-provided) — {stream.title} is its CLEANED form.
     'provider', 'fullTitle', 'source', 'server', 'sizeReadable', 'releaseName',
+    // Task 216: identity aliases — the user's editor tries these names after
+    // the server-chain work ({stream.serverName}/{stream.sourceName} were the
+    // natural spellings and stayed literal). Each mirrors its canonical field:
+    // serverName ≡ {stream.server} (the junk-guarded DERIVED chain), and
+    // sourceName/extractorLabel expose the raw stamps the chain consumes.
+    'serverName', 'sourceName', 'extractorLabel',
+  ],
+  // Task 216: the {meta.*} SECTION — the user wrote {meta.serverName},
+  // {meta.sourceName}, {meta.subsource}, {meta.provider} in the editor and
+  // every one stayed LITERAL on the card (the namespace didn't exist — the
+  // registered spelling was {metadata.*}, a different surface). These alias
+  // the card's own identity/enrichment stamps so the natural spellings work:
+  //   {meta.serverName}   ≡ {stream.server}  — the junk-guarded DERIVED server
+  //                          chain (CineWave→Pixeldrain, HubCloud (FSL)→FSL…)
+  //   {meta.sourceName}   ≡ {stream.source} — the provider source label
+  //   {meta.sourceLabel}  — same value, the engine's own spelling
+  //   {meta.extractorLabel} — the RAW extractor stamp ("HubCloud (FSL)")
+  //   {meta.provider}     — provider/host stamp (falls back to stream.name)
+  //   {meta.subSource}    — the per-file host stamp (4khdhub host labels)
+  // Case-insensitive lookup: {meta.subsource} ≡ {meta.subSource}.
+  meta: [
+    'serverName', 'sourceName', 'sourceLabel', 'extractorLabel', 'provider',
+    'subSource',
   ],
   metadata: [
     'queryType', 'type', 'isAnime', 'title', 'titles', 'year', 'yearEnd',
@@ -1895,9 +1918,30 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     return false;
   };
   let serverValue = null;
+  // Task 216: CLEAN SERVER IDENTITY — the user's report: {stream.server} on a
+  // 4khdhub card rendered the extractor label "HubCloud (FSL)" where they
+  // expected the DELIVERY server "FSL" (fsl/pixeldrain/r2/megaplay…). The
+  // stamps are honest but WRAPPED: extractor labels name the page family plus
+  // the CDN behind it in parentheses. Derived, not hardcoded: a value shaped
+  // "Family (Server)" prefers the parenthesised SERVER tail when the tail is
+  // itself a server identity; when the tail is a verb ("Download") the FAMILY
+  // prefix is the honest identity ("HubCloud"). Everything stays junk-guarded.
+  const cleanServerIdentity = (raw) => {
+    const v = raw == null ? null : String(raw).trim();
+    if (!v || isJunkServerToken(v)) return null;
+    const paren = v.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+    if (paren) {
+      const prefix = paren[1].trim();
+      const tail = paren[2].trim();
+      if (tail && !isJunkServerToken(tail)) return tail;   // 'HubCloud (FSL)' → 'FSL'
+      if (prefix && !isJunkServerToken(prefix)) return prefix; // 'HubCloud (Download)' → 'HubCloud'
+      return null;
+    }
+    return v;
+  };
   for (const link of [meta?.serverName, meta?.extractorLabel, meta?.provider, meta?.subSource]) {
-    const v = link == null ? null : String(link).trim();
-    if (v && !isJunkServerToken(v)) { serverValue = v.slice(0, 120); break; }
+    const v = cleanServerIdentity(link);
+    if (v) { serverValue = v.slice(0, 120); break; }
   }
   if (!serverValue && urlStr) {
     // FINAL fallback — derived from the stream URL host (never a per-source
@@ -1923,7 +1967,13 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
           serverValue = fam[1];
         } else {
           const label = host.split('.')[0];
-          if (label.length > 2 && !/^[0-9a-f]{12,}$/.test(label) && !SERVER_JUNK_RE.test(label)) {
+          // Task 216: NO RANDOM STRINGS AND NUMBERS (user contract) — proxy
+          // worker hosts like sweet-pond-114b.terapiyo244.workers.dev used to
+          // derive "Sweet-pond-114b". A label carrying a digit or a three-part
+          // word-word-id shape is a generated host id, not a server name —
+          // skip it (an honest void beats a made-up name).
+          if (label.length > 2 && !/^[0-9a-f]{12,}$/.test(label) && !SERVER_JUNK_RE.test(label)
+              && !/\d/.test(label) && label.split('-').length < 3) {
             serverValue = label.charAt(0).toUpperCase() + label.slice(1);
           }
         }
@@ -2182,7 +2232,24 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     fullTitle: stream?.title ? String(stream.title) : null,
     source: meta?.sourceLabel ? String(meta.sourceLabel) : null,
     server: serverValue,
+    // Task 216: identity aliases (see FIELD_REGISTRY) — the derived server
+    // chain under its natural name, plus the raw stamps the chain consumes.
+    serverName: serverValue,
+    sourceName: meta?.sourceLabel ? String(meta.sourceLabel) : null,
+    extractorLabel: meta?.extractorLabel ? String(meta.extractorLabel).slice(0, 120) : null,
     sizeReadable: bytes ? humanSize(bytes) : null,
+  };
+  // Task 216: the {meta.*} section — identity aliases of the card's own
+  // stamps (nulls keep the documented absent-branch contract for templates
+  // whose cards carry no stamp).
+  const metaSection = {
+    ...sectionDefaults('meta'),
+    serverName: serverValue,
+    sourceName: meta?.sourceLabel ? String(meta.sourceLabel).slice(0, 60) : null,
+    sourceLabel: meta?.sourceLabel ? String(meta.sourceLabel).slice(0, 60) : null,
+    extractorLabel: meta?.extractorLabel ? String(meta.extractorLabel).slice(0, 120) : null,
+    provider: meta?.provider ? String(meta.provider).slice(0, 120) : (stream?.name ? String(stream.name).slice(0, 120) : null),
+    subSource: meta?.subSource ? String(meta.subSource).slice(0, 60) : null,
   };
   const addonLabel = String(addonName || 'PhoeniX');
   // Task 125 (USER CONTRACT, kept in memory.md §30): {addon.name} is THIS
@@ -2207,6 +2274,7 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
   const mdYear = mo?.year != null ? pvInt(mo.year) : null;
   const values = {
     stream: streamSection,
+    meta: metaSection,
     service: {
       ...sectionDefaults('service'),
       id: svcId,
@@ -2279,11 +2347,28 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
       addonName: addonLabel,
     },
     debug: {
-      json: JSON.stringify(streamSection).slice(0, 2000),
-      jsonf: JSON.stringify(streamSection, null, 2).slice(0, 2000),
+      // Task 216: the debug surface now shows BOTH identity namespaces —
+      // {stream.*} and the new {meta.*} — so "Type {debug.jsonf} to see all
+      // available variables" keeps its promise. Null fields are dropped:
+      // the raw stream section alone blew the 2000-char cap, so {meta.*} was
+      // invisible at the tail (measured: cut at position 2000 mid-string).
+      // A compact fill-only view shows exactly the fields that RENDER on
+      // this card; the full shape stays in the field-registry docs table.
+      json: JSON.stringify(debugView(streamSection, metaSection)).slice(0, 2000),
+      jsonf: JSON.stringify(debugView(streamSection, metaSection), null, 2).slice(0, 2000),
     },
   };
   return values;
+}
+
+// Task 216: fill-only debug view — drops null/empty fields so both the
+// {stream.*} and {meta.*} namespaces fit inside the 2000-char debug cap and
+// the visible JSON is exactly the set of tokens that render on this card.
+function debugView(streamSection, metaSection) {
+  const compact = (section) => Object.fromEntries(
+    Object.entries(section).filter(([, v]) => v !== null && v !== undefined && v !== '')
+  );
+  return { stream: compact(streamSection), meta: compact(metaSection) };
 }
 
 function humanSize(n) {
@@ -2299,7 +2384,12 @@ function humanSize(n) {
 // Output that still carries an unrendered token / engine-error marker means
 // the template itself is broken — ship the card's original text instead
 // (fail-open, same contract as before; junk can never reach a card).
-const UNRENDERED_TOKEN = /\{(?:stream|addon|source|service|metadata|user|config|debug|tools)\.|invalid_expression|unknown_variableType|unknown_propertyName|unknown_(?:string|number|array|boolean|object)_modifier|cannot_coerce_boolean|unrenderable_list|unable_to_compare/;
+// Task 216: `meta.` joined the alternation — the user's {meta.serverName}
+// templates shipped the LITERAL token onto real cards because unknown tokens
+// outside this list never triggered the fail-open (the preview showed the
+// literal, Stremio shipped the literal). Any unknown {meta.*} spelling now
+// fails open to the native card exactly like the other sections.
+const UNRENDERED_TOKEN = /\{(?:stream|addon|source|service|metadata|user|config|debug|tools|meta)\.|invalid_expression|unknown_variableType|unknown_propertyName|unknown_(?:string|number|array|boolean|object)_modifier|cannot_coerce_boolean|unrenderable_list|unable_to_compare/;
 
 // Task 177 — fail-open diagnostics. The fallback used to be silent unless
 // FORMATTER_DEBUG was set, so a broken saved template shipped built-in cards

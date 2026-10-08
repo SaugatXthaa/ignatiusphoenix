@@ -71,11 +71,34 @@ When the user sends a new source URL to add, apply the user's standing prompt to
     all-sources inventory (`scripts/task215_source_meta_inventory.cjs` →
     `/home/z/my-project/download/task215_source_meta_inventory.json`) is the ground truth of who
     stamps what — re-run it after adding a source and keep the chain verdicts honest.
-37. **Account storage is the storage server, not "the database"** (user-ordered UI copy): the Account
-    tab renders `Storage: Storage server`, and the session status is COLOR-CODED — green
-    (`var(--success)`) when signed in, red (`var(--danger)`) when not. New account UI copy says
-    "storage server", never "database".
+37. **Account storage is "Server", never "the database"** (user-ordered UI copy, refined Task 216): the
+    Account tab renders `Storage: Server`, and the session status is COLOR-CODED — green
+    (`var(--success)`) when signed in, red (`var(--danger)`) when not. Every account/overview copy
+    line says "server" ("Stored on server", "save it to the server", "the saved configuration lives on
+    the server") — the word "database" never reaches the UI.
 38. **SECRET_KEY discipline**: one `openssl rand -hex 32` value shared by local `.env` AND the Render
     environment — set ONCE per deployment, never per user, never rotated after accounts exist
     (AES-256-GCM configs + PHX1 credentials become undecryptable). Account passwords are stored ONLY
     as bcrypt(10) hashes; the encryptedPassword credential is AES-256-GCM under SECRET_KEY.
+39. **Dialog button order: proceed FIRST, cancel LAST** (user-ordered, Task 216): every modal that
+    asks (Create Password, Load Saved Configuration, Save/Rename format, Save/Rename version, both
+    Delete confirms) renders its primary action (Save/Load/Confirm/Delete) as the FIRST button and
+    Cancel/Close LAST — on mobile the stack shows the primary on top. Never regress the order.
+40. **The `{meta.*}` namespace exists** (Task 216): `{meta.serverName}` ≡ `{stream.server}` (the derived
+    chain), `{meta.sourceName}`/`{meta.sourceLabel}` ≡ `{stream.source}`, plus `{meta.extractorLabel}`,
+    `{meta.provider}`, `{meta.subsource}` (case-insensitive). Unknown `{meta.*}` spellings FAIL OPEN
+    (`meta.` is in UNRENDERED_TOKEN) — a broken template can never ship literal tokens to Stremio.
+41. **No random strings and numbers on identity tokens** (user-ordered, Task 216): the URL-derived
+    server fallback refuses digit-bearing labels and 3-part random worker names
+    (sweet-pond-114b → null, not "Sweet-pond-114b"); wrapped extractor labels resolve their
+    parenthesised SERVER tail ("HubCloud (FSL)" → "FSL"; verb tails fall back to the family prefix
+    "HubCloud (Download)" → "HubCloud").
+42. **/debug/source captures are request-scoped** (Task 216): console capture routes through
+    AsyncLocalStorage — a probe's capture contains ONLY its own async chain's lines; concurrent
+    /stream traffic or parallel probes can never leak in (the katdrama capture that shipped another
+    request's "Obsession.2026" lines must stay impossible). Sources must log their failure reasons
+    (katdrama gofile mint/contents failures now always log) — a zero-count capture must explain
+    itself.
+43. **gofile resilience for shared egress IPs** (Task 216): the katdrama gofile guest token is kept up
+    to 24h and reused when a fresh mint hits error-rateLimit (60s mint backoff; resolved finals
+    cache 20min per fileId). Never hammer /accounts per request.

@@ -462,12 +462,29 @@ async function resolveMnmcloud(fileId) {
 const GOFILE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
 const GOFILE_TOKEN_TTL_MS = 45 * 60 * 1000;
 const GOFILE_WT_TTL_MS = 10 * 60 * 1000;
-let _gofileToken = { at: 0, token: null, inflight: null };
+// Task 216: resilience for Render's SHARED egress IPs — gofile error-rateLimits
+// the IP for long stretches (measured live: POST /accounts → error-rateLimit
+// 77ms), and the old code then failed EVERY resolution silently. Three fixes:
+//   (1) a good guest token is kept up to 24h and reused when a fresh mint is
+//       rate-limited (a guest account outlives the 45-min refresh target);
+//   (2) failed mints back off 60s instead of hammering /accounts per probe;
+//   (3) resolved direct links cache per fileId (20 min — the source's own TTL
+//       class) so refreshes never re-hit the rate-limited contents endpoint.
+const GOFILE_TOKEN_STALE_MS = 24 * 60 * 60 * 1000;
+const GOFILE_MINT_BACKOFF_MS = 60 * 1000;
+const GOFILE_FINAL_TTL_MS = 20 * 60 * 1000;
+let _gofileToken = { at: 0, token: null, inflight: null, lastMintFail: 0 };
 let _gofileWt = { at: 0, generate: null };
+const _gofileFinals = new Map();
 
 async function getGofileGuestToken() {
   if (_gofileToken.token && Date.now() - _gofileToken.at < GOFILE_TOKEN_TTL_MS) return _gofileToken.token;
   if (_gofileToken.inflight) return _gofileToken.inflight;
+  // mint backoff — an IP mid-rateLimit answers error-rateLimit in <100ms;
+  // retrying per probe just extends the ban window
+  if (Date.now() - _gofileToken.lastMintFail < GOFILE_MINT_BACKOFF_MS) {
+    return _gofileToken.token; // stale-but-valid beats none (up to STALE below)
+  }
   _gofileToken.inflight = (async () => {
     const accText = await fetchWithCurl('https://api.gofile.io/accounts', {
       // curl POST — guest account mint (GET /accounts 404s on the current API)
@@ -477,7 +494,23 @@ async function getGofileGuestToken() {
     }).then((b) => b.toString()).catch(() => null);
     let token = null;
     try { token = accText ? (JSON.parse(accText)?.data?.token || null) : null; } catch { }
-    _gofileToken = token ? { at: Date.now(), token, inflight: null } : { at: 0, token: null, inflight: null };
+    if (!token) {
+      // Task 216: EVERY mint failure surfaces — a prod capture must say why
+      // (transport fail vs error-rateLimit vs malformed body)
+      console.error(`[katdrama] gofile mint failed: ${accText ? String(accText).slice(0, 90) : 'transport failed'}`);
+    }
+    if (token) {
+      _gofileToken = { at: Date.now(), token, inflight: null, lastMintFail: 0 };
+    } else {
+      _gofileToken.lastMintFail = Date.now();
+      // STALE FALLBACK — a previously good token keeps the contents endpoint
+      // working through an IP rateLimit window (guest accounts live >45min)
+      if (_gofileToken.token && Date.now() - _gofileToken.at < GOFILE_TOKEN_STALE_MS) {
+        console.error('[katdrama] gofile mint rate-limited — using stale token');
+        return _gofileToken.token;
+      }
+      _gofileToken = { at: 0, token: null, inflight: null, lastMintFail: _gofileToken.lastMintFail };
+    }
     return token;
   })();
   const t = await _gofileToken.inflight;
@@ -511,6 +544,11 @@ async function getGofileWtGenerator() {
 }
 
 async function resolveGofile(fileId) {
+  // Task 216: resolved finals cache — a refresh inside the source TTL must
+  // never re-walk the mint/sign/contents chain for the same file (the
+  // contents endpoint is the step that rate-limits)
+  const hit = _gofileFinals.get(fileId);
+  if (hit && Date.now() - hit.at < GOFILE_FINAL_TTL_MS) return hit.link;
   try {
     const token = await getGofileGuestToken();
     if (!token) return null;
@@ -528,16 +566,23 @@ async function resolveGofile(fileId) {
       },
       maxTimeSec: 10,
     }).then((b) => b.toString()).catch(() => null);
-    if (!contText) return null;
+    // Task 216: the contents step is where IP bans / expired wt secrets
+    // surface — log the body so a prod /debug/source capture explains the
+    // zero instead of shipping silence (user report: count:0 with empty logs)
+    if (!contText) { console.error(`[katdrama] gofile contents ${fileId}: transport failed`); return null; }
     let data = null;
     try { data = JSON.parse(contText)?.data || null; } catch { }
-    if (!data) return null;
+    if (!data) { console.error(`[katdrama] gofile contents ${fileId}: ${String(contText).slice(0, 90)}`); return null; }
     const children = data.children ? Object.values(data.children) : [data];
     const video = children
       .filter((c) => c && /\.(mkv|mp4|avi)$/i.test(c.name || ''))
       .sort((a, b) => (b.size || 0) - (a.size || 0))[0];
-    return video && video.link ? video.link : null;
-  } catch {
+    const link = video && video.link ? video.link : null;
+    if (link) _gofileFinals.set(fileId, { at: Date.now(), link });
+    else console.error(`[katdrama] gofile contents ${fileId}: no video child`);
+    return link;
+  } catch (e) {
+    console.error(`[katdrama] gofile resolve ${fileId}: ${e?.message || e}`);
     return null;
   }
 }
@@ -761,8 +806,13 @@ async function getStreams(tmdbId, mediaType, season, episode) {
       // is authoritative — overwriting it with the flat list would resolve
       // every requested episode to EP1's file.
       if (episodeRef && episodeRef.go == null) episodeRef.go = markerCount ? [] : gofileIds;
-      if (!episodeRef) { if (process.env.KATDRAMA_DEBUG) console.error(`[katdrama:dbg] NO episodeRef for S${season}E${episode} of ${episodes.length} (markerCount=${markerCount})`); continue; }
-      if (process.env.KATDRAMA_DEBUG) console.error(`[katdrama:dbg] site=${siteUrl} slug=${targetPost.slug} episodes=${episodes.length} gofileIds=${gofileIds.length} map=${episodes.map((e) => e.season + 'x' + e.episode).slice(0, 12).join(',')} ref.go=${(episodeRef.go || []).length}`);
+      // Task 216: the match/ref verdict is ALWAYS logged — a prod
+      // /debug/source capture must explain a zero (which post matched, how
+      // many episode markers, whether the requested S/E ref exists) instead
+      // of shipping silence. KATDRAMA_DEBUG=1 keeps the verbose map line.
+      if (!episodeRef) { console.error(`[katdrama] NO episodeRef S${season}E${episode} in ${targetPost.slug} (episodes=${episodes.length} markers=${markerCount})`); if (process.env.KATDRAMA_DEBUG) console.error(`[katdrama:dbg] map=${episodes.map((e) => e.season + 'x' + e.episode).slice(0, 12).join(',')}`); continue; }
+      console.error(`[katdrama] match ${siteUrl.replace(/^https:\/\//, '')}/${targetPost.slug} S${season}E${episode} episodes=${episodes.length} goRefs=${(episodeRef.go || []).length} kmhd=${(episodeRef.f || []).length + ((episodeRef.k) ? 1 : 0)} hub=${(episodeRef.h || []).length}`);
+      if (process.env.KATDRAMA_DEBUG) console.error(`[katdrama:dbg] map=${episodes.map((e) => e.season + 'x' + e.episode).slice(0, 12).join(',')} ref.go=${(episodeRef.go || []).length}`);
 
       const jobs = [];
       if (episodeRef.p && episodeRef.k) {

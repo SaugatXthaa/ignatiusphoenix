@@ -2201,7 +2201,7 @@ function App() {
       accountApplyAuth(j.userUUID, pw1);
       setSavedBaseline(stableConfigJson(savedNow));
       setPwDialogOpen(false); setPw1(""); setPw2("");
-      setAccountMsg({ kind: "ok", text: "Configuration saved to the database under a fresh UUID. Store the UUID and password somewhere safe — you need both to get back in." });
+      setAccountMsg({ kind: "ok", text: "Configuration saved to the server under a fresh UUID. Store the UUID and password somewhere safe — you need both to get back in." });
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
     setSavingCfg(false);
   }
@@ -2278,7 +2278,7 @@ function App() {
     clearActivatedVersion(); // nothing is activated anymore — settings are defaults
     setSavedBaseline(null);
     setAccountTick((t) => t + 1);
-    setAccountMsg({ kind: "ok", text: "Signed out — this page is back to the default configuration. The saved configuration stays in the database; installed addons keep working." });
+    setAccountMsg({ kind: "ok", text: "Signed out — this page is back to the default configuration. The saved configuration stays on the server; installed addons keep working." });
   }
   // ── Task 195: auto-open the Load Saved Configuration dialog on a gear deep
   // link. Waits for sourcesReady so the dialog appears over the REAL dashboard
@@ -2823,7 +2823,7 @@ function App() {
               h("div", { className: "account-meta" },
                 h("span", { className: "account-name" }, "Saved configuration"),
                 h("span", { className: "account-sub", style: !savingCfg && chipNote ? { color: chipNote.kind === "err" ? "var(--danger, #ef4444)" : chipNote.kind === "ok" ? "var(--success)" : "var(--subtle)" } : undefined },
-                  savingCfg ? "Saving…" : chipNote ? chipNote.text : `${String(accountRef.current.uuid).slice(0, 8)}… · Stored in database · tap to save`),
+                  savingCfg ? "Saving…" : chipNote ? chipNote.text : `${String(accountRef.current.uuid).slice(0, 8)}… · Stored on server · tap to save`),
               ),
             )
           : h("button", {
@@ -2860,7 +2860,7 @@ function App() {
           // Task 194: same-to-same with the reference header — Log in (→]) opens
           // the Load Saved Configuration dialog; an open session switches it to Sign out.
           accountRef.current?.uuid
-            ? IconButton({ label: "Sign out (the saved configuration stays in the database)", onClick: accountSignOut, children: h(LogOutIcon, { size: 17 }) })
+            ? IconButton({ label: "Sign out (the saved configuration stays on the server)", onClick: accountSignOut, children: h(LogOutIcon, { size: 17 }) })
             : IconButton({ label: "Log in with a saved configuration's UUID + password", onClick: () => openLogin(""), children: h(LogInIcon, { size: 17 }) }),
         ),
       ),
@@ -2878,7 +2878,7 @@ function App() {
                 h("span", { style: { color: "var(--muted)", fontSize: "0.92rem" } },
                   !accountRef.current?.uuid ? "Draft — not saved" : configDirty ? "Unsaved changes" : "All changes saved"),
               ),
-              h("span", { className: "kpi-hint" }, !accountRef.current?.uuid ? "Save Configuration to store it" : configDirty ? "Press Save Configuration to sync" : "Stored in database"),
+              h("span", { className: "kpi-hint" }, !accountRef.current?.uuid ? "Save Configuration to store it" : configDirty ? "Press Save Configuration to sync" : "Stored on server"),
             ),
           ),
           h("div", { className: "overview-grid", style: { gridTemplateColumns: "1fr" } },
@@ -2889,7 +2889,7 @@ function App() {
               h("section", { className: "section" },
                 h("div", { className: "summary-title" }, h(KeyIcon, { size: 14 }), "Configuration Status"),
                 h("p", { style: { margin: "0 0 10px", color: "var(--muted)", fontSize: "0.88rem" } },
-                  "Check your configuration status and save it to the database"),
+                  "Check your configuration status and save it to the server"),
                 h("div", { style: { display: "grid", gap: "6px", fontSize: "0.88rem" } },
                   h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
                     h("span", { style: { color: canGenerate ? "var(--success)" : "#d97706", display: "flex" } }, canGenerate ? h(Check, { size: 16 }) : h(Zap, { size: 16 })),
@@ -2901,7 +2901,7 @@ function App() {
                 h("div", { style: { borderTop: "1px solid var(--line)", marginTop: "12px", paddingTop: "12px", display: "grid", gap: "10px" } },
                   h("p", { style: { margin: 0, textAlign: "center", color: "var(--muted)", fontSize: "0.86rem" } },
                     accountRef.current?.uuid
-                      ? "Updates your saved configuration in the database."
+                      ? "Updates your saved configuration on the server."
                       : "You'll create a password, then get a UUID and install URL."),
                   h("button", { className: "button primary", type: "button", style: { width: "100%", justifyContent: "center", padding: "12px 16px", fontSize: "0.98rem" }, disabled: !canGenerate || savingCfg, onClick: requestSave },
                     savingCfg
@@ -3133,7 +3133,7 @@ function App() {
                     h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 10, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
                   ),
                   h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
-                    "Type {debug.jsonf} to see all available variables. Template syntax: {stream.resolution}, {addon.name} / {config.addonName} (addon name), {stream.server} / {stream.indexer} (FSL, Pixeldrain, R2, MegaPlay…), {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format."),
+                    "Type {debug.jsonf} to see the variables filled on this card. Template syntax: {stream.resolution}, {addon.name} / {config.addonName} (addon name), {stream.server} / {stream.indexer} / {meta.serverName} (server: FSL, Pixeldrain, R2, MegaPlay…), {stream.source} / {meta.sourceName} (source label), {meta.subsource} / {meta.provider} (host stamps), {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format."),
                   formatterPreviewLoading ? h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.76rem" }, role: "status", "aria-live": "polite" }, "Rendering preview…") : null,
                   formatterPreview != null && typeof formatterPreview === "object" && formatterPreview.ok && Array.isArray(formatterPreview.samples)
                     ? h("div", { className: "formatter-preview" },
@@ -3447,7 +3447,7 @@ function App() {
 
         activeTab === "account" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Account"), h("p", { style: { whiteSpace: "nowrap" } }, accountRef.current?.uuid ? `Signed in as ${String(accountRef.current.uuid).slice(0, 8)}… — the saved configuration lives on the storage server.` : "New configurations start from the defaults — save to get a UUID.")),
+            h("div", null, h("h2", null, "Account"), h("p", { style: { whiteSpace: "nowrap" } }, accountRef.current?.uuid ? `Signed in as ${String(accountRef.current.uuid).slice(0, 8)}… — the saved configuration lives on the server.` : "New configurations start from the defaults — save to get a UUID.")),
           ),
           h("div", { className: "overview-grid" },
             h("section", { className: "section" },
@@ -3490,11 +3490,11 @@ function App() {
                 h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Status"), // Task 215 (part 3): signed-in state is COLOR-CODED (user order) — green
                   // when an account session is active, red when not signed in.
                   h("strong", { style: { color: accountRef.current?.uuid ? "var(--success)" : "var(--danger)" } }, accountRef.current?.uuid ? "Signed in" : "Draft (not saved)")),
-                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Storage"), h("strong", { style: { color: "var(--text)" } }, accountRef.current?.uuid ? "Storage server" : "Not saved")),
+                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Storage"), h("strong", { style: { color: "var(--text)" } }, accountRef.current?.uuid ? "Server" : "Not saved")),
               ),
               h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, accountRef.current?.uuid
-                ? "Your edits stay on this page until you press Save Configuration — only then do they update the saved configuration on the storage server and reach every device using this UUID."
-                : "Nothing is saved while you configure — edits stay on this page. Press Save Configuration to store the configuration on the storage server under a fresh UUID; until then the browser keeps no copy."),
+                ? "Your edits stay on this page until you press Save Configuration — only then do they update the saved configuration on the server and reach every device using this UUID."
+                : "Nothing is saved while you configure — edits stay on this page. Press Save Configuration to store the configuration on the server under a fresh UUID; until then the browser keeps no copy."),
             ),
           ),
         ) : null,
@@ -3511,8 +3511,10 @@ function App() {
               h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, `"${deleteConfirm.label}" will be removed from your saved templates. This cannot be undone.`),
             ),
             h("div", { className: "install-modal-actions" },
-              h("button", { className: "button", type: "button", onClick: () => setDeleteConfirm(null) }, "Cancel"),
+              // Task 216 (user order): the PROCEED action always comes first —
+              // top row on mobile stacks, Cancel renders last (bottom).
               h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeleteTemplate }, "Delete"),
+              h("button", { className: "button", type: "button", onClick: () => setDeleteConfirm(null) }, "Cancel"),
             ),
           ),
         ) : null,
@@ -3535,8 +3537,8 @@ function App() {
               saveDialogError ? h("p", { style: { margin: "8px 0 0", color: "var(--danger)", fontSize: "0.8rem" } }, saveDialogError) : null,
             ),
             h("div", { className: "install-modal-actions" },
-              h("button", { className: "button", type: "button", onClick: () => setSaveDialogOpen(false) }, "Cancel"),
               h("button", { className: "button primary", type: "button", onClick: confirmSaveDialog }, renameDialogId ? "Rename" : "Save format"),
+              h("button", { className: "button", type: "button", onClick: () => setSaveDialogOpen(false) }, "Cancel"),
             ),
           ),
         ) : null,
@@ -3556,8 +3558,8 @@ function App() {
               versionDialogError ? h("p", { style: { margin: "8px 0 0", color: "var(--danger)", fontSize: "0.8rem" } }, versionDialogError) : null,
             ),
             h("div", { className: "install-modal-actions" },
-              h("button", { className: "button", type: "button", onClick: () => setVersionDialogOpen(false) }, "Cancel"),
               h("button", { className: "button primary", type: "button", onClick: confirmVersionSaveDialog }, versionRenameId ? "Rename" : "Save version"),
+              h("button", { className: "button", type: "button", onClick: () => setVersionDialogOpen(false) }, "Cancel"),
             ),
           ),
         ) : null,
@@ -3573,8 +3575,8 @@ function App() {
               h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, `"${versionDeleteConfirm.label}" will be removed from your saved versions. This cannot be undone.`),
             ),
             h("div", { className: "install-modal-actions" },
-              h("button", { className: "button", type: "button", onClick: () => setVersionDeleteConfirm(null) }, "Cancel"),
               h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeleteVersion }, "Delete"),
+              h("button", { className: "button", type: "button", onClick: () => setVersionDeleteConfirm(null) }, "Cancel"),
             ),
           ),
         ) : null,
@@ -3612,8 +3614,10 @@ function App() {
               ),
             ),
             h("div", { className: "install-modal-actions" },
-              h("button", { className: "button", type: "button", disabled: savingCfg, onClick: () => setPwDialogOpen(false) }, "Cancel"),
+              // Task 216 (user order): save FIRST, cancel last — first uuid
+              // creation lands the primary action at the top of the box.
               h("button", { className: "button primary", type: "button", disabled: savingCfg || pw1.length < 6 || pw1 !== pw2, onClick: createConfiguration }, savingCfg ? "Saving…" : "Save Configuration"),
+              h("button", { className: "button", type: "button", disabled: savingCfg, onClick: () => setPwDialogOpen(false) }, "Cancel"),
             ),
           ),
         ) : null,
@@ -3653,8 +3657,8 @@ function App() {
               ),
             ),
             h("div", { className: "install-modal-actions" },
-              h("button", { className: "button", type: "button", disabled: loadingCfg, onClick: () => setLoginOpen(false) }, "Cancel"),
               h("button", { className: "button primary", type: "button", disabled: loadingCfg || !loginUuid.trim() || !loginPw, onClick: loadConfiguration }, loadingCfg ? "Loading…" : "Load"),
+              h("button", { className: "button", type: "button", disabled: loadingCfg, onClick: () => setLoginOpen(false) }, "Cancel"),
             ),
           ),
         ) : null,

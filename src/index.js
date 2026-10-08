@@ -12,6 +12,7 @@ import { StreamResolver } from './utils/StreamResolver.js';
 import { ImdbId, TmdbId } from './utils/id.js';
 import { createRequire } from 'module';
 import { randomBytes } from 'crypto';
+import { AsyncLocalStorage } from 'async_hooks';
 // Task 49: shared subtitle module — used by the /debug/subs diagnostic.
 const { fetchUnifiedSubs } = createRequire(import.meta.url)('./utils/siteSubtitles.cjs');
 import { reanimeSegmentKey } from './utils/site-secrets.cjs';
@@ -2569,6 +2570,32 @@ app.get('/debug/stream', async (req, res) => {
 
 // Tests a single source by id and returns its raw output + timing + errors.
 // Usage: /debug/source/:sourceId?type=movie&id=tmdb:1081003
+
+// Task 216: request-scoped console capture. The capture wrapper is installed
+// ONCE at boot (never per request, never restored — nothing to race). Every
+// console call checks AsyncLocalStorage: inside a debug probe's context the
+// line lands in THAT probe's capture; every other request (concurrent /stream
+// traffic, health checks, a second probe) passes straight to the real
+// console. This kills the cross-request log pollution that made a katdrama
+// series probe ship another request's "Obsession.2026" movie lines (user
+// screenshot img_5078) and the concurrent-probe restore race.
+const debugLogStorage = new AsyncLocalStorage();
+(() => {
+  const origLog = console.log.bind(console);
+  const origError = console.error.bind(console);
+  const origWarn = console.warn.bind(console);
+  const capture = (prefix, orig) => (...a) => {
+    const store = debugLogStorage.getStore();
+    if (!store) return orig(...a);
+    const s = a.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' ');
+    if (store.logs.length < 60) store.logs.push(prefix + s.slice(0, 220));
+    return orig(...a);
+  };
+  console.log = capture('', origLog);
+  console.error = capture('[err] ', origError);
+  console.warn = capture('[warn] ', origWarn);
+})();
+
 app.get('/debug/source/:sourceId', async (req, res) => {
   const { sourceId } = req.params;
   const type = req.query.type || 'movie';
@@ -2601,18 +2628,22 @@ app.get('/debug/source/:sourceId', async (req, res) => {
 
   // Task 38: capture the scraper's console output so zero-stream sources can
   // be diagnosed from production telemetry without Render log access.
+  // Task 216: the capture wrapper lives at module scope (installed once,
+  // never restored). This request only OPENS its own ALS context — lines
+  // emitted inside the probe's async chain (handleInternal + timers it
+  // scheduled, including background continuations caught by ?wait=N) land in
+  // `capturedLogs`; concurrent traffic and parallel probes never leak in and
+  // cannot clobber this capture (the old per-request console override leaked
+  // another request's lines into a katdrama probe — user screenshot img_5078
+  // — and raced its own restore against concurrent probes).
   const capturedLogs = [];
-  const origLog = console.log, origError = console.error, origWarn = console.warn;
-  console.log = (...a) => { const s = a.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '); if (capturedLogs.length < 60) capturedLogs.push(s.slice(0, 220)); origLog(...a); };
-  console.error = (...a) => { const s = a.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '); if (capturedLogs.length < 60) capturedLogs.push('[err] ' + s.slice(0, 220)); origError(...a); };
-  console.warn = (...a) => { const s = a.map(x => (typeof x === 'string' ? x : JSON.stringify(x))).join(' '); if (capturedLogs.length < 60) capturedLogs.push('[warn] ' + s.slice(0, 220)); origWarn(...a); };
-  const restoreConsole = () => { console.log = origLog; console.error = origError; console.warn = origWarn; };
 
   const t0 = Date.now();
   try {
-    // Call handleInternal directly to bypass the cache
+    // Call handleInternal directly to bypass the cache, inside this probe's
+    // log context (Promise.race's timer runs outside the source's own logs)
     const results = await Promise.race([
-      source.handleInternal(ctx, type, parsedId),
+      debugLogStorage.run({ logs: capturedLogs }, () => source.handleInternal(ctx, type, parsedId)),
       new Promise(r => setTimeout(() => r({ __timeout: true }), 35000)),
     ]);
     const dt = Date.now() - t0;
@@ -2622,7 +2653,6 @@ app.get('/debug/source/:sourceId', async (req, res) => {
     // Bounded 15s; diagnostic only.
     const waitMs = Math.min(15000, Math.max(0, parseInt(req.query.wait, 10) || 0));
     if (waitMs > 0) await new Promise(r => setTimeout(r, waitMs));
-    restoreConsole();
     if (results?.__timeout) {
       return res.json({ source: sourceId, type, id: rawId, timedOut: true, durationMs: dt, logs: capturedLogs });
     }
@@ -2651,7 +2681,6 @@ app.get('/debug/source/:sourceId', async (req, res) => {
     });
   } catch (e) {
     const dt = Date.now() - t0;
-    restoreConsole();
     return res.json({
       source: sourceId,
       type,
