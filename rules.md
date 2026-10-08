@@ -52,3 +52,30 @@ When the user sends a new source URL to add, apply the user's standing prompt to
 31. **Subtitles from the source when it has them** — pass through when present; when absent, universal Atlantic subs attach at StreamResolver level. Never ship a guessed/dead subtitle URL (the old `/cdn/down/<hash>/Subtitle/subtitle_eng.srt` guess 404s — removed).
 32. **Only add if it works — and do everything to make it work** — exhaust the paths (direct, relay ladders, alternate TLDs/mirrors, player-domain shortcuts) with MEASUREMENTS before declaring an upstream class. If the upstream gates datacenter egress, document it as an honest-zero class (§C) and keep the source registered + correct so it self-heals if the upstream unblocks; device IPs may still stream.
 33. **Never break anything while adding** — the new source is additive: no edits to other sources, no infra changes unless a measured failure demands it, baseline guard 6/6 before and after.
+
+## F. STANDING RULE — enriched metadata & server identity (Task 215, user-ordered)
+
+34. **Every card renders a meaningful `{stream.server}` / `{stream.indexer}`** — the identity chain is
+    `meta.serverName → meta.extractorLabel → meta.provider → meta.subSource → URL-host-derived label`
+    (formatter.cjs, Task 215 hardening). Every link is JUNK-GUARDED: tokens that are not server
+    identities (`hls`, `direct`, `download`, verb labels, bare hex ids, raw URLs, >120 chars) are
+    SKIPPED and the chain falls through — junk must never render verbatim again.
+35. **Per-source names come from the source's own parsed data — never a formatter hardcode.** Sources
+    stamp what they know (`serverName` from parsed server tags — CineJoy Lisbon/Nebula/…, Megaplay
+    SUB/DUB, RiveStream Apex/Citadel, CineWave per-host Pixeldrain/R2/FSL/FSLv2; `subSource` from
+    per-file host labels — FourKHDHubOne HubCloud/Pixeldrain). The formatter only skips junk and
+    derives from the stream URL host when nothing was stamped (known CDN families render their real
+    name; unknown hosts render their first meaningful label; IP literals/hex hosts stay honestly null).
+36. **Enriched metadata is stamped when the source has it and never invented**: height, bytes,
+    sourceType, subtitles, audioTracks, countryCodes, bitDepth, releaseName, specialTags. The
+    all-sources inventory (`scripts/task215_source_meta_inventory.cjs` →
+    `/home/z/my-project/download/task215_source_meta_inventory.json`) is the ground truth of who
+    stamps what — re-run it after adding a source and keep the chain verdicts honest.
+37. **Account storage is the storage server, not "the database"** (user-ordered UI copy): the Account
+    tab renders `Storage: Storage server`, and the session status is COLOR-CODED — green
+    (`var(--success)`) when signed in, red (`var(--danger)`) when not. New account UI copy says
+    "storage server", never "database".
+38. **SECRET_KEY discipline**: one `openssl rand -hex 32` value shared by local `.env` AND the Render
+    environment — set ONCE per deployment, never per user, never rotated after accounts exist
+    (AES-256-GCM configs + PHX1 credentials become undecryptable). Account passwords are stored ONLY
+    as bcrypt(10) hashes; the encryptedPassword credential is AES-256-GCM under SECRET_KEY.

@@ -228,6 +228,16 @@ export class CineWave extends Source {
               ...(fileSize && { bytes: fileSize }),
               sourceId: 'cinewave',
               sourceLabel: 'CineWave',
+              // Task 215 (part 2): the staged per-host serverName (Pixeldrain /
+              // R2 / FSL / FSLv2 / HubCDN — derived above from the stream URL
+              // the API layer already parsed) was computed but never STAMPED —
+              // the variable died at emit time, so {stream.server}/
+              // {stream.indexer} stayed void on every CineWave card (ground
+              // truth: /debug/source/cinewave rows carry nothing the chain
+              // reads). Wire it into meta; the formatter's junk-guarded chain
+              // renders it. Layer-2 embeds stay unstamped — their resolved
+              // extractors stamp richer per-server labels downstream.
+              ...(serverName && { serverName }),
             },
           });
         }

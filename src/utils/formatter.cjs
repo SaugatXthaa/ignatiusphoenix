@@ -1869,9 +1869,67 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
   // torrent indexers), so "which server is this from" IS the indexer answer
   // (user ask: FSL/Pixeldrain/R2/Megaplay names on both tokens). A future
   // real meta.indexer always wins over the alias.
-  const serverValue = (meta?.serverName || meta?.extractorLabel || meta?.provider)
-    ? String(meta.serverName || meta.extractorLabel || meta.provider).slice(0, 120)
-    : null;
+  // Task 215 (part 2) HARDENING — user report: some cards rendered 'hls' or
+  // random strings on {stream.server}/{stream.indexer} while 4khdhub /
+  // cinewave rendered NOTHING. Two measured defects in the old || chain:
+  //   (1) upstream JUNK tokens ('HLS' quality fallbacks, bare hex ids, raw
+  //       URLs, verb labels) fell through and rendered verbatim;
+  //   (2) sources that stamp ONLY meta.subSource (4khdhub's per-file host
+  //       label — HubCloud / Pixeldrain / FSL) or nothing at all voided the
+  //       chain — no deeper link existed.
+  // Fix — DERIVED, NOT hardcoded per source: every link is junk-guarded (a
+  // token that is not a server identity is SKIPPED and the chain falls
+  // through to the next link), meta.subSource joins the chain, and the FINAL
+  // fallback derives a pretty label from the stream URL host (the same CDN
+  // families the Task 213 DirectStream per-host names cover). Per-source
+  // names still come from the sources' own parsed tags — the formatter never
+  // invents a per-source name; it only skips junk and derives from the URL
+  // when nothing was stamped, so EVERY source renders a meaningful server.
+  const SERVER_JUNK_RE = /^(hls|dash|direct|download|stream(ing)?|video|play|watch|file|link|server|main|default|auto|best|original|mp4|mkv|webm|m3u8|multi|dual|sub(s)?|dub(s)?|unknown|null|undefined|n\/a)$/i;
+  const isJunkServerToken = (v) => {
+    const s = String(v ?? '').trim();
+    if (!s || s.length > 120) return true;                 // empty / absurd
+    if (SERVER_JUNK_RE.test(s)) return true;               // 'hls', 'direct', ...
+    if (/^https?:\/\//i.test(s)) return true;              // a URL is not a name
+    if (/^[0-9a-f]{16,}$/i.test(s.replace(/[-_.]/g, ''))) return true; // hex blobs / random ids
+    return false;
+  };
+  let serverValue = null;
+  for (const link of [meta?.serverName, meta?.extractorLabel, meta?.provider, meta?.subSource]) {
+    const v = link == null ? null : String(link).trim();
+    if (v && !isJunkServerToken(v)) { serverValue = v.slice(0, 120); break; }
+  }
+  if (!serverValue && urlStr) {
+    // FINAL fallback — derived from the stream URL host (never a per-source
+    // hardcode): known CDN families render their real name (mirrors the
+    // Task 213 DIRECT_SERVER_NAMES set); any other host renders its first
+    // meaningful label. Junk-guarded: IP literals, hex-slab hosts and stub
+    // labels stay null — an honest void beats a made-up name.
+    try {
+      const host = new URL(urlStr).hostname.toLowerCase().replace(/^www\./, '');
+      if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(host) && !/^[0-9a-f]{16,}\./.test(host)) {
+        const SERVER_FAMILIES = [
+          [/pixeldrain/, 'Pixeldrain'],
+          [/r2\.dev$|r2\.cloudflarestorage/, 'R2'],
+          [/fileshub|fsl-buckets/, 'FSL'],
+          [/files\.jiomovies/, 'FSLv2'],
+          [/googleusercontent/, 'HubCDN'],
+          [/hubcloud/, 'HubCloud'],
+          [/hubdrive/, 'HubDrive'],
+          [/gofile/, 'Gofile'],
+        ];
+        const fam = SERVER_FAMILIES.find(([re]) => re.test(host));
+        if (fam) {
+          serverValue = fam[1];
+        } else {
+          const label = host.split('.')[0];
+          if (label.length > 2 && !/^[0-9a-f]{12,}$/.test(label) && !SERVER_JUNK_RE.test(label)) {
+            serverValue = label.charAt(0).toUpperCase() + label.slice(1);
+          }
+        }
+      }
+    } catch { /* not a URL — stays null (honest void) */ }
+  }
 
   const codes = (Array.isArray(meta?.countryCodes) ? meta.countryCodes : [])
     .map((c) => String(c || '').toLowerCase().trim())

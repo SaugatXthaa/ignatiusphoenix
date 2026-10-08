@@ -3447,7 +3447,7 @@ function App() {
 
         activeTab === "account" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Account"), h("p", { style: { whiteSpace: "nowrap" } }, accountRef.current?.uuid ? `Signed in as ${String(accountRef.current.uuid).slice(0, 8)}… — the saved configuration lives in the database.` : "New configurations start from the defaults — save to get a UUID.")),
+            h("div", null, h("h2", null, "Account"), h("p", { style: { whiteSpace: "nowrap" } }, accountRef.current?.uuid ? `Signed in as ${String(accountRef.current.uuid).slice(0, 8)}… — the saved configuration lives on the storage server.` : "New configurations start from the defaults — save to get a UUID.")),
           ),
           h("div", { className: "overview-grid" },
             h("section", { className: "section" },
@@ -3487,12 +3487,14 @@ function App() {
             h("section", { className: "section" },
               h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Gauge, { size: 14 }), "Session")),
               h("div", { style: { display: "grid", gap: "8px", fontSize: "0.88rem", color: "var(--muted)" } },
-                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Status"), h("strong", { style: { color: "var(--text)" } }, accountRef.current?.uuid ? "Signed in" : "Draft (not saved)")),
-                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Storage"), h("strong", { style: { color: "var(--text)" } }, accountRef.current?.uuid ? "Database" : "Not saved")),
+                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Status"), // Task 215 (part 3): signed-in state is COLOR-CODED (user order) — green
+                  // when an account session is active, red when not signed in.
+                  h("strong", { style: { color: accountRef.current?.uuid ? "var(--success)" : "var(--danger)" } }, accountRef.current?.uuid ? "Signed in" : "Draft (not saved)")),
+                h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Storage"), h("strong", { style: { color: "var(--text)" } }, accountRef.current?.uuid ? "Storage server" : "Not saved")),
               ),
               h("p", { style: { margin: "12px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, accountRef.current?.uuid
-                ? "Your edits stay on this page until you press Save Configuration — only then do they update the saved configuration in the database and reach every device using this UUID."
-                : "Nothing is saved while you configure — edits stay on this page. Press Save Configuration to store the configuration in the database under a fresh UUID; until then the browser keeps no copy."),
+                ? "Your edits stay on this page until you press Save Configuration — only then do they update the saved configuration on the storage server and reach every device using this UUID."
+                : "Nothing is saved while you configure — edits stay on this page. Press Save Configuration to store the configuration on the storage server under a fresh UUID; until then the browser keeps no copy."),
             ),
           ),
         ) : null,
