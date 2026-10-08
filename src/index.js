@@ -347,6 +347,39 @@ async function segmentConfigMiddleware(req, res, next) {
   }
   return app.handle(req, res, next);
 }
+
+// ──────────── Task 211: /stremio/:uuid/:encryptedPassword/* auth gate ────────────
+// User-ordered compact-account installs. Matches ONLY the two-segment form
+// (/stremio/<uuid>/<enc>/<resource>) — the legacy one-segment
+// /stremio/<uuid>/… account URLs and every classic config segment fall
+// straight through to segmentConfigMiddleware untouched. On a valid
+// credential the decrypted config becomes req.userData ({ uuid, config })
+// AND req.rawConfig, so the existing manifest/stream/subtitles handlers
+// serve the install exactly like any configured one. Credential failure =
+// 403 (decrypt fail, unknown uuid, bcrypt mismatch — no enumeration);
+// database / SECRET_KEY outages = 503 (infra, debuggable, mirrors the
+// account endpoints' accountStoreUnavailable contract).
+const STREMIO_USER_RE = /^\/stremio\/([^/]+)\/([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+|debug\/stream|configure))\/?$/;
+async function stremioUserAuthMiddleware(req, res, next) {
+  const m = STREMIO_USER_RE.exec(req.url.split('?')[0]);
+  if (!m) return next();
+  const [ , uuid, encryptedPassword, resource ] = m;
+  let userData = null;
+  try {
+    userData = await userStore.authenticateUserAccount(uuid, encryptedPassword);
+  } catch (error) {
+    logger.error('[PhoeniX] stremio user auth unavailable:', error?.message || error);
+    return res.status(503).json({ error: 'User accounts are unavailable.' });
+  }
+  if (!userData) return res.status(403).json({ error: 'Forbidden' });
+  req.userData = userData;                 // decrypted per spec: { uuid, config, createdAt }
+  req.rawConfig = userData.config || {};   // downstream routes behave like a configured install
+  req.accountUUID = userData.uuid;         // manifest configURL advertisement
+  req.userAccountAuth = true;
+  req.url = resource + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
+  return app.handle(req, res, next);
+}
+app.use(stremioUserAuthMiddleware);
 app.use(segmentConfigMiddleware);
 
 // ============== MANIFEST ==============
@@ -3424,6 +3457,45 @@ app.get('/api/config/addon-info', (req, res) => {
   });
 });
 
+// ──────────── Task 211: compact user account creation (user-ordered spec) ────────────
+// POST /api/user { password, config } → { uuid, encryptedPassword }.
+//  • uuid = crypto.randomUUID() (v4), stored as TEXT PK in the minimal `users` table
+//  • password stored ONLY as a bcrypt cost-10 hash — no plaintext anywhere
+//  • config JSON stored AES-256-GCM-encrypted under SECRET_KEY
+//  • the returned encryptedPassword is the password itself AES-256-GCM'd —
+//    a URL-safe credential for /stremio/:uuid/:encryptedPassword/* installs
+app.post('/api/user', async (req, res) => {
+  try {
+    if (!req.body || typeof req.body !== 'object') {
+      return res.status(400).json({ error: 'Invalid request body. Expected JSON.' });
+    }
+    const { password, config } = req.body;
+    if (typeof password !== 'string' || !password.length || !password.trim()) {
+      return res.status(400).json({ error: 'password is required' });
+    }
+    if (password.length > 256) {
+      return res.status(400).json({ error: 'password too long (max 256 chars)' });
+    }
+    if (!config || typeof config !== 'object' || Array.isArray(config)) {
+      return res.status(400).json({ error: 'config must be a JSON object' });
+    }
+    if (Buffer.byteLength(JSON.stringify(config)) > 64 * 1024) {
+      return res.status(400).json({ error: 'config too large (max 64KB)' });
+    }
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    const out = await userStore.createUserAccount(password, config);
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json(out); // { uuid, encryptedPassword }
+  } catch (error) {
+    const msg = String(error?.message || error);
+    logger.error('POST /api/user error:', msg.slice(0, 200));
+    if (/SECRET_KEY|bcrypt/.test(msg)) {
+      return res.status(503).json({ error: 'User accounts are unavailable (server encryption key not configured).' });
+    }
+    return res.status(500).json({ error: 'Failed to create user' });
+  }
+});
+
 app.post('/api/config/:sid', (req, res) => {
   const sid = req.params.sid;
   const out = configSync.setConfig(sid, req.body);
@@ -3761,6 +3833,14 @@ app.listen(PORT, HOST, () => {
   // configure UI's per-source dots. Starts 20s after boot; see the module's
   // safety rules. PHOENIX_SOURCE_MONITOR=0 disables.
   startSourceMonitor(sources, ANIME_ONLY_SOURCE_IDS);
+
+  // Task 211: bring the Neon user store up WITH the server — the startup
+  // CREATE TABLE IF NOT EXISTS (user_configs / trusted_uuids / uploads /
+  // users) runs here, so a fresh database never meets a missing table.
+  // Fire-and-forget: a slow/unreachable Neon must never hold the boot.
+  userStore.initialize()
+    .then((ok) => logger.log(`[${ADDON_NAME}] userStore ${ok ? 'ready (schema ensured, users table created)' : 'unavailable — account endpoints degrade to 503 (see /debug/userstore)'}`))
+    .catch((e) => logger.log(`[${ADDON_NAME}] userStore init error: ${e?.message || e}`));
 });
 
 process.on('SIGTERM', () => process.exit(0));

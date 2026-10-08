@@ -8,6 +8,7 @@ const pgPath = require.resolve('pg');
 const users = new Map();
 const trusted = new Map();
 const uploads = new Map();
+const compactAccounts = new Map(); // Task 211 `users` table
 
 class FakePool {
   constructor() {}
@@ -60,6 +61,23 @@ class FakePool {
     if (s.includes('select mime, bytes, data from uploads')) {
       const row = uploads.get(params[0]);
       return { rows: row ? [{ mime: row.mime, bytes: row.bytes, data: row.data }] : [] };
+    }
+    // Task 211: compact `users` table (uuid TEXT PK, bcrypt hash, AES config, salt)
+    if (s.includes('insert into users (')) {
+      const [uuid, hash, config, salt] = params;
+      compactAccounts.set(uuid, { uuid, password_hash: hash, config, salt, created_at: new Date() });
+      return { rows: [], rowCount: 1 };
+    }
+    if (s.includes('from users where uuid')) {
+      const row = compactAccounts.get(params[0]);
+      return { rows: row ? [{ uuid: row.uuid, password_hash: row.password_hash, config: row.config, salt: row.salt, created_at: row.created_at }] : [] };
+    }
+    if (s.includes('count(*)') && s.includes('from users')) {
+      return { rows: [{ count: compactAccounts.size }] };
+    }
+    if (s.startsWith('delete from users')) {
+      compactAccounts.delete(params[0]);
+      return { rows: [], rowCount: 1 };
     }
     if (s.includes('count(*)')) {
       if (s.includes('trusted_uuids')) return { rows: [{ count: trusted.size }] };

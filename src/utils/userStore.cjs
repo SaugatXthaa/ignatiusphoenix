@@ -52,6 +52,33 @@
 
 const crypto = require('crypto');
 const zlib = require('zlib');
+const fs = require('fs');
+const path = require('path');
+
+// ── Task 211: zero-dependency .env loader ─────────────────────────────────
+// The user-order spec reads DATABASE_URL (+ SECRET_KEY) from .env. Render
+// injects the same names as real env vars and MUST win over the file, so
+// existing process.env entries are never overridden. No dotenv dependency:
+// the Dockerfile/npm-ci layer stays untouched.
+function loadDotEnv() {
+  try {
+    const envPath = path.join(__dirname, '..', '..', '.env');
+    const raw = fs.readFileSync(envPath, 'utf8');
+    for (const line of String(raw).split(/\r?\n/)) {
+      if (!line || /^\s*#/.test(line)) continue;
+      const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/.exec(line);
+      if (!m) continue;
+      let value = m[2];
+      if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
+        value = value.slice(1, -1);
+      }
+      if (process.env[m[1]] === undefined || process.env[m[1]] === null || process.env[m[1]] === '') {
+        process.env[m[1]] = value;
+      }
+    }
+  } catch { /* no .env file — Render env vars (or nothing) apply */ }
+}
+loadDotEnv();
 
 let bcrypt = null;
 let Pool = null;
@@ -109,7 +136,19 @@ function initialize() {
     const t0 = Date.now();
     try {
       parseEndpoint(process.env.DATABASE_URL);
-      state.pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
+      state.pool = new Pool({
+        connectionString: process.env.DATABASE_URL,
+        max: 5,
+        // Task 211 (user-ordered spec): SSL explicitly enabled. Neon requires
+        // TLS; rejectUnauthorized:false accepts Neon's managed certs (also
+        // covers connection strings that omit sslmode=).
+        ssl: { rejectUnauthorized: false },
+        // pg defaults to connectionTimeoutMillis=0 (wait forever). One stalled
+        // Neon TLS handshake would then pin the memoized initPromise and hang
+        // EVERY account request behind it — bound it and let the retry path
+        // (initPromise reset) take over.
+        connectionTimeoutMillis: 10000,
+      });
       await state.pool.query('SELECT 1');
       state.connected = true;
       state.lastConnectMs = Date.now() - t0;
@@ -163,6 +202,20 @@ async function createTables() {
     `CREATE TABLE IF NOT EXISTS trusted_uuids (
       user_uuid UUID PRIMARY KEY,
       trusted_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    )`,
+    // Task 211 — user-ordered compact account table. SEPARATE from the
+    // Task 192/202 account layer above (user_configs keeps serving the
+    // configure-page accounts untouched). Exactly the spec'd shape: uuid
+    // TEXT PK (crypto.randomUUID()), bcrypt(10) password_hash TEXT, config
+    // TEXT = AES-256-GCM(SECRET_KEY) ciphertext of the config JSON, salt
+    // TEXT = 16 random bytes hex, created_at TIMESTAMPTZ. No indexes beyond
+    // the PK — single small table, minimal storage.
+    `CREATE TABLE IF NOT EXISTS users (
+      uuid TEXT PRIMARY KEY,
+      password_hash TEXT NOT NULL,
+      config TEXT NOT NULL,
+      salt TEXT NOT NULL,
+      created_at TIMESTAMPTZ DEFAULT NOW()
     )`,
     // Task 195: DURABLE UPLOADS — Render's disk is ephemeral (every deploy
     // wipes public/uploads/), so uploaded images are persisted here with the
@@ -475,6 +528,140 @@ async function getUpload(name) {
   return { name, mime: row.mime, bytes: row.bytes, data: row.data };
 }
 
+// ── Task 211: COMPACT USER ACCOUNTS (user-ordered spec) ────────────────────
+// A second, minimal account system alongside user_configs (legacy layer stays
+// untouched): single `users` table, bcrypt(10) password hashes, config stored
+// AES-256-GCM-encrypted with SECRET_KEY, and a URL-safe `encryptedPassword`
+// credential — the user's own password encrypted under the server key — that
+// the /stremio/:uuid/:encryptedPassword/* middleware decrypts + verifies.
+// NO plaintext password is ever persisted: the only password material in the
+// row is the bcrypt hash; the encryptedPassword lives with the user, not us.
+
+// SECRET_KEY → 32-byte AES-256 key (sha256-derive: the env value is an
+// arbitrary-length string). Missing key = accounts disabled (fail closed).
+function aesKey() {
+  const secret = process.env.SECRET_KEY;
+  if (!secret || !String(secret).trim()) return null;
+  return crypto.createHash('sha256').update(String(secret)).digest();
+}
+
+// Wire format: 'PHX1.' + base64url(iv[12] || tag[16] || ciphertext).
+//  • base64url is URL-safe (no / + =) so the SAME codec doubles as the
+//    /stremio/:uuid/:encryptedPassword path segment — one format everywhere.
+//  • random 12-byte IV per encryption → identical plaintexts never repeat.
+//  • version prefix lets a future format rotate without ambiguity.
+const PHX1_PREFIX = 'PHX1.';
+function encryptText(plaintext) {
+  const key = aesKey();
+  if (!key) throw new Error('SECRET_KEY is not set');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const ct = Buffer.concat([cipher.update(String(plaintext ?? ''), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return PHX1_PREFIX + Buffer.concat([iv, tag, ct]).toString('base64url');
+}
+
+function decryptText(payload) {
+  const key = aesKey();
+  if (!key) throw new Error('SECRET_KEY is not set');
+  const s = String(payload ?? '');
+  if (!s.startsWith(PHX1_PREFIX)) throw new Error('unknown ciphertext format');
+  const raw = Buffer.from(s.slice(PHX1_PREFIX.length), 'base64url');
+  if (raw.length < 12 + 16 + 1) throw new Error('ciphertext too short');
+  const iv = raw.subarray(0, 12);
+  const tag = raw.subarray(12, 28);
+  const ct = raw.subarray(28);
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(tag); // GCM auth: any tamper/foreign-key throws here
+  return Buffer.concat([decipher.update(ct), decipher.final()]).toString('utf8');
+}
+
+// POST /api/user: { password, config } → { uuid, encryptedPassword }.
+// bcrypt(10) hash stored; config JSON AES-256-GCM'd; the password ITSELF is
+// AES-256-GCM'd into the returned encryptedPassword (only SECRET_KEY holders
+// — i.e. this deployment — can read it back).
+async function createUserAccount(password, config) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!bcrypt) throw new Error('bcrypt dependency unavailable');
+  if (!aesKey()) throw new Error('SECRET_KEY is not set');
+  const uuid = crypto.randomUUID(); // UUID v4 per spec
+  const salt = crypto.randomBytes(16).toString('hex'); // 16 random bytes, hex
+  const passwordHash = bcrypt.hashSync(String(password), 10); // bcrypt, cost 10
+  const configJson = JSON.stringify(config && typeof config === 'object' ? config : {});
+  await runQuery(
+    'INSERT INTO users (uuid, password_hash, config, salt) VALUES ($1, $2, $3, $4)',
+    [uuid, passwordHash, encryptText(configJson), salt]
+  );
+  return { uuid, encryptedPassword: encryptText(String(password)) };
+}
+
+// Auth cache: bcrypt(10) compare costs 60-100ms on the 0.1-CPU Render tier —
+// every /stream request through /stremio/:uuid/:enc/* must not pay it (and
+// bcryptjs compare is SYNCHRONOUS — it would stall the event loop mid-playback
+// burst). After one successful verify the resolved account is cached
+// in-memory (60s TTL, LRU 500) keyed by uuid+credential hash. Spec flow is
+// intact: each fresh credential performs decrypt → lookup → bcrypt.compare;
+// a deleted row therefore revokes within ≤60s (fresh tokens always hit the
+// DB because the random IV makes every minted credential unique).
+const AUTH_CACHE_MAX = 500;
+const AUTH_CACHE_TTL_MS = 60 * 1000;
+const authCache = new Map(); // cacheKey -> { userData, at }
+function authCacheKey(uuid, encryptedPassword) {
+  return crypto.createHash('sha256').update(`${uuid}\u0000${encryptedPassword}`).digest('hex');
+}
+function authCacheGet(key) {
+  const e = authCache.get(key);
+  if (!e) return null;
+  if (Date.now() - e.at > AUTH_CACHE_TTL_MS) { authCache.delete(key); return null; }
+  return e.userData;
+}
+function authCacheSet(key, userData) {
+  if (authCache.has(key)) authCache.delete(key);
+  authCache.set(key, { userData, at: Date.now() });
+  if (authCache.size > AUTH_CACHE_MAX) authCache.delete(authCache.keys().next().value);
+}
+
+// Timing-equalization: an unknown uuid burns the SAME bcrypt compare as a
+// wrong password, so response time leaks nothing about which failed.
+const DUMMY_BCRYPT_HASH = bcrypt ? bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10) : null;
+
+// /stremio/:uuid/:encryptedPassword/* gate (Task 211 spec):
+//   1. decrypt encryptedPassword with SECRET_KEY
+//   2. look up the user by uuid
+//   3. verify the decrypted password against password_hash with bcrypt
+//   4. on success attach the DECRYPTED config as req.userData
+//      ({ uuid, config, createdAt })
+//   5. any credential failure → null (the route maps it to 403; database /
+//      SECRET_KEY outages throw so the route can answer 503 instead)
+async function authenticateUserAccount(uuid, encryptedPassword) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!bcrypt || !aesKey()) throw new Error('SECRET_KEY/bcrypt not configured');
+  const cacheKey = authCacheKey(uuid, encryptedPassword);
+  const cached = authCacheGet(cacheKey);
+  if (cached) return cached;
+  if (!isUuid(uuid)) return null; // malformed uuid — never reaches the DB
+  let password = null;
+  try {
+    password = decryptText(encryptedPassword);
+  } catch {
+    return null; // tampered / foreign-key / malformed credential
+  }
+  if (!password) return null;
+  const row = await getQuery('SELECT uuid, password_hash, config, created_at FROM users WHERE uuid = $1', [uuid]);
+  let ok = false;
+  try {
+    ok = bcrypt.compareSync(password, row ? row.password_hash : DUMMY_BCRYPT_HASH);
+  } catch { ok = false; }
+  if (!row || !ok) return null;
+  let config = {};
+  try {
+    config = JSON.parse(decryptText(row.config));
+  } catch { config = {}; } // a row must never hard-fail its streams over config decode
+  const userData = { uuid: row.uuid, config, createdAt: row.created_at };
+  authCacheSet(cacheKey, userData);
+  return userData;
+}
+
 // ── diagnostics for /debug/userstore ────────────────────────────────────────
 async function health() {
   if (!enabled()) {
@@ -510,6 +697,10 @@ async function health() {
     info.users = users ? users.count : null;
     const trusted = await getQuery('SELECT COUNT(*)::int AS count FROM trusted_uuids');
     info.trusted = trusted ? trusted.count : null;
+    // Task 211: compact accounts table + key presence (never the value).
+    const accounts = await getQuery('SELECT COUNT(*)::int AS count FROM users');
+    info.accounts = accounts ? accounts.count : null;
+    info.secretKey = !!aesKey();
     info.lastError = null;
   } catch (error) {
     info.lastError = String(error?.message || error).slice(0, 200);
@@ -525,5 +716,7 @@ module.exports = {
   trustUUID, isUUIDTrusted, untrustUUID,
   sidForUuid, isUuid, rehydrateIntoSyncStore,
   saveUpload, getUpload,
+  // Task 211: compact accounts
+  encryptText, decryptText, aesKey, createUserAccount, authenticateUserAccount,
   REHYDRATE_BUDGET_MS,
 };
