@@ -821,6 +821,16 @@ const isReplaceable = (value) => typeof value === 'string' || (Array.isArray(val
 // capped, booleans strict. null when nothing usable → renders absent.
 const TRACK_STRING_FIELDS = ['lang', 'title', 'codec', 'tag', 'channels'];
 const TRACK_BOOL_FIELDS = ['default', 'forced', 'hearingImpaired', 'commentary', 'dub', 'original', 'visualImpaired'];
+// Task 217: inside ::each an item may LACK a track field (pvTrack drops false
+// booleans; sources omit optional keys) — a raw {track.x} then threw
+// {unknown_propertyName}, which the per-modifier catch turned into
+// {unknown_array_modifier(each(...))} and KILLED the whole each render — even
+// when the template used the docs' 3-branch form built exactly for the absent
+// case. Null-filling every track key per item gives the documented semantics:
+// absent renders '' (or the absent branch), never aborts the list.
+const TRACK_NULL_FIELDS = Object.fromEntries(
+  [...TRACK_STRING_FIELDS, ...TRACK_BOOL_FIELDS].map((f) => [f, null])
+);
 function pvTrack(t) {
   if (!t || typeof t !== 'object' || Array.isArray(t)) return null;
   const out = {};
@@ -1174,7 +1184,9 @@ function compileParameterised(source, lower) {
         for (const item of value) {
           if (renders >= MAX_EACH_RENDERS) break;
           renders += 1;
-          const text = renderNodes(innerNodes, { ...parseValue, track: item }, 1, ctx, true);
+          // Task 217: null-fill track keys so an absent field on ONE item
+          // renders empty instead of throwing through the whole each.
+          const text = renderNodes(innerNodes, { ...parseValue, track: { ...TRACK_NULL_FIELDS, ...item } }, 1, ctx, true);
           if (/\S/.test(text)) out.push(text);
         }
         return out;
@@ -2098,6 +2110,13 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     // Task 137: bitrate as Mbps (one decimal) — directly renders the
     // "20mb speed" class of metadata the HLS manifests report.
     bitrateMbps: Number(meta?.bandwidth) > 0 ? Math.round(Number(meta.bandwidth) / 100000) / 10 : null,
+    // Task 217: {stream.mediaInfoQuality} was REGISTERED but never fed — any
+    // template carrying it rendered empty on every card. The honest source is
+    // the metaProbe HLS RESOLUTION attribute (quality measured off the actual
+    // stream, not parsed from a title) — metaProbe.js stamps
+    // meta.mediaInfoQuality and this renders it; cards without a probe stay
+    // absent (the 3-branch contract).
+    mediaInfoQuality: pvStr(meta?.mediaInfoQuality, 40),
     // Task 137: real metadata enrichMeta already parsed but the formatter
     // never exposed: bit depth (10-bit/8-bit), special release tags
     // (PROPER/REPACK/EXTENDED/IMAX/…), the UHD/FHD/HD label and the
@@ -2188,6 +2207,13 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     folderEpisodes: pvNumList(meta?.folderEpisodes),
     formattedFolderEpisodes: pvStr(meta?.formattedFolderEpisodes, 40),
     seasonEpisode: pvList(meta?.seasonEpisode, 12, 8),
+    // Task 217: {stream.season}/{stream.episode} were REGISTERED but never
+    // fed — they rendered empty on every card. A source's per-file stamp wins
+    // when present; otherwise a series request's derived season/episode IS
+    // the stream's season/episode (every card this addon returns for a series
+    // request belongs to the requested episode). Movies stay honestly absent.
+    season: meta?.season != null ? pvInt(meta.season) : (requestType === 'series' ? metadataSeason : null),
+    episode: meta?.episode != null ? pvInt(meta.episode) : (requestType === 'series' ? metadataEpisode : null),
     // Task 118: {stream.title} is the CLEAN content title — release/page
     // titles that look like "Name.Year.2160p.DV.HEVC…" / "Name (4KHDHub
     // 2160p) [12.4GB]" / "[MoviesDrive …]Name… — file" are parsed down to

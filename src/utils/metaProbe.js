@@ -287,11 +287,20 @@ function candidatesFor(results) {
 
 // Merge a probe result into a stream's meta — ONLY missing fields, never
 // overwriting what the source (or title parse) already provided.
+// Task 217: the probed height also stamps mediaInfoQuality — the quality
+// label MEASURED off the stream (HLS RESOLUTION attribute), which
+// {stream.mediaInfoQuality} renders. Distinct provenance from
+// {stream.resolution}, whose height may come from a title parse.
+const heightToQualityLabel = (h) => (h >= 2160 ? '2160p' : h >= 1440 ? '1440p' : h >= 1080 ? '1080p' : h >= 720 ? '720p' : h >= 480 ? '480p' : h >= 360 ? '360p' : null);
 function mergeProbeMeta(r, kind, probed) {
   if (!probed) return;
   if (!r.meta) r.meta = {};
   const meta = r.meta;
   if (probed.height != null && meta.height == null) meta.height = probed.height;
+  if (probed.height != null && meta.mediaInfoQuality == null) {
+    const label = heightToQualityLabel(probed.height);
+    if (label) meta.mediaInfoQuality = label;
+  }
   if (probed.bandwidth != null && meta.bandwidth == null) meta.bandwidth = probed.bandwidth;
   if (probed.codec != null && meta.codec == null && meta.codecs == null) meta.codec = probed.codec;
   if (kind === 'direct' && probed.bytes != null && meta.bytes == null) meta.bytes = probed.bytes;
