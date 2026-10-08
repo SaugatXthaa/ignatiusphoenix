@@ -50,6 +50,8 @@
 
 var { execFile } = require("child_process");
 var path = require("path");
+// Task 210: centralized CF-challenge body detection (shared with cf-fetch.cjs)
+var { isChallengeBody } = require("../utils/cf-fetch.cjs");
 
 var cheerio;
 try {
@@ -347,7 +349,9 @@ function fetchText(url, extraHeaders) {
   if (gs) {
     return gs.httpGet(url, { headers: headers, timeout: 25000 })
       .then(function (body) {
-        if (body && body.length > 50 && body.indexOf("Just a moment") === -1) {
+        // Task 210: centralized CF-challenge detection — the current managed
+        // challenge page carries no "Just a moment" marker.
+        if (body && body.length > 50 && !isChallengeBody(body)) {
           return body;
         }
         // got-scraping got CF-challenged or empty — fall back to curl

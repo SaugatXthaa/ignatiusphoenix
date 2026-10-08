@@ -366,7 +366,17 @@ async function fetchSitePage(pathOrUrl, { referer } = {}) {
             timeout: { connect: DIRECT_CONNECT_TIMEOUT_MS, request: DIRECT_REQUEST_TIMEOUT_MS },
           });
           const body = typeof res.body === 'string' ? res.body : '';
-          if (res.statusCode === 200 && !isChallengePage(body)) return body;
+          if (res.statusCode === 200 && !isChallengePage(body)) {
+            // Task 210: persist any clearance/session cookies the PASSING
+            // response set — the Livewire POST in livewireSearch() needs the
+            // same session the page GET used (cookieless POST → wait-gated).
+            const setc = res.headers['set-cookie'] || [];
+            if (setc.length) {
+              const fresh = setc.map((c) => String(c).split(';')[0]).filter(Boolean).join('; ');
+              if (fresh) _session = { cookie: fresh, at: Date.now() };
+            }
+            return body;
+          }
           if (res.statusCode === 404 || res.statusCode >= 500) return body;
           invalidateSession();
         }
@@ -438,13 +448,133 @@ function parseSearchCards(html) {
   return out.filter((c) => (seen.has(c.type + '/' + c.slug) ? false : (seen.add(c.type + '/' + c.slug), true)));
 }
 
+// Task 210: the search page STOPPED server-rendering results (measured
+// 2026-10-08: /search/<q> ships the component shell with data.q="" and zero
+// result anchors) — the grid now populates via a Livewire update round-trip.
+// This mirrors the browser: extract the search-component snapshot + CSRF from
+// the page, POST /livewire/update with updates.q=<name>, parse effects.html
+// with the same parseSearchCards. Direct-egress ONLY (the POST cannot ride
+// the GET-only allorigins relay that Render's TCP-blocked egress needs) — on
+// a relay-latched egress we return [] and the slug-fallback stays the path.
+const _lwCache = new Map(); // normName → { at, cards }
+const LW_CACHE_TTL = 10 * 60 * 1000;
+
+function decodeHtmlAttr(s) {
+  return String(s || '')
+    .replace(/&quot;/g, '"').replace(/&#039;/g, "'").replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+
+async function livewireSearch(name) {
+  const key = normTitle(name);
+  if (!key) return [];
+  const hit = _lwCache.get(key);
+  if (hit && Date.now() - hit.at < LW_CACHE_TTL) return hit.cards;
+  if (Date.now() < _directBlockedUntil) return []; // relay-mode: POST unreachable
+  try {
+    // Task 210: page GET via the shared ladder (both gate classes handled,
+    // session cookies now persisted by fetchSitePage on pass). The Livewire
+    // CSRF is session-bound — the POST must ride the SAME session.
+    const got = await getGot();
+    if (!got) return [];
+    const pageHtml = await fetchSitePage('/search/' + encodeURIComponent(name));
+    if (!pageHtml || !pageHtml.includes('livewireScriptConfig')) return [];
+    const pageCookies = (await ensureSession() || '').split('; ').filter(Boolean);
+    // Livewire's CSRF comes from window.livewireScriptConfig (NOT the meta
+    // csrf-token — measured 419 when the meta value was used: the meta token
+    // is session-render-bound, the scriptconfig one is the update-endpoint's).
+    let csrf = (pageHtml.match(/livewireScriptConfig\s*=\s*\{[^}]*"csrf":"([^"]+)"/) || [])[1];
+    if (!csrf) csrf = (pageHtml.match(/csrf-token" content="([^"]+)"/) || [])[1];
+    let qSnap = null;
+    for (const m of pageHtml.matchAll(/wire:snapshot="([^"]+)"/g)) {
+      try {
+        const s = JSON.parse(decodeHtmlAttr(m[1]));
+        if (s && s.data && 'q' in s.data) { qSnap = s; break; }
+      } catch { }
+    }
+    if (!qSnap || !csrf) { trace('livewire: no q-snapshot/csrf on page'); return []; }
+
+    const payload = {
+      _token: csrf,
+      components: [{
+        snapshot: JSON.stringify(qSnap),
+        updates: { q: String(name) },
+        calls: [],
+      }],
+    };
+    const res = await got(SITE + '/livewire/update', {
+      method: 'POST',
+      headers: {
+        ...BASE_HEADERS,
+        ...(pageCookies.length && { cookie: pageCookies.join('; ') }),
+        'content-type': 'application/json',
+        'x-csrf-token': csrf,
+        'x-livewire': '3',
+        referer: SITE + '/search/' + encodeURIComponent(name),
+        origin: new URL(SITE).origin,
+      },
+      body: JSON.stringify(payload),
+      throwHttpErrors: false,
+      followRedirect: false,
+      timeout: { connect: DIRECT_CONNECT_TIMEOUT_MS, request: DIRECT_REQUEST_TIMEOUT_MS },
+    });
+    // Task 210: one wait-gate retry — the "One moment, please…" gate can arm
+    // on the POST even with a good session (it re-arms per request window);
+    // the browser contract is wait ~5s and replay, so mirror that once.
+    let r = res;
+    let bodyText = typeof res.body === 'string' ? res.body : '';
+    if (isChallengePage(bodyText) || (r.statusCode === 200 && !bodyText.startsWith('{'))) {
+      const setc = res.headers['set-cookie'] || [];
+      const fresh = setc.map((c) => String(c).split(';')[0]).filter(Boolean).join('; ');
+      if (fresh) _session = { cookie: fresh, at: Date.now() };
+      await new Promise((resolve) => setTimeout(resolve, 5500));
+      r = await got(SITE + '/livewire/update', {
+        method: 'POST',
+        headers: {
+          ...BASE_HEADERS,
+          ...((fresh || pageCookies.join('; ')) && { cookie: fresh || pageCookies.join('; ') }),
+          'content-type': 'application/json',
+          'x-csrf-token': csrf,
+          'x-livewire': '3',
+          referer: SITE + '/search/' + encodeURIComponent(name),
+          origin: new URL(SITE).origin,
+        },
+        body: JSON.stringify(payload),
+        throwHttpErrors: false,
+        followRedirect: false,
+        timeout: { connect: DIRECT_CONNECT_TIMEOUT_MS, request: DIRECT_REQUEST_TIMEOUT_MS },
+      });
+      bodyText = typeof r.body === 'string' ? r.body : '';
+    }
+    if (r.statusCode !== 200 || !bodyText.startsWith('{')) {
+      trace(`livewire update → HTTP ${r.statusCode} (non-JSON: ${bodyText.slice(0, 48).replace(/\s+/g, ' ')})`);
+      if (isChallengePage(bodyText)) { invalidateSession(); }
+      return [];
+    }
+    const j = JSON.parse(bodyText);
+    const html = j && j.components && j.components[0] && j.components[0].effects && j.components[0].effects.html;
+    if (!html) { trace('livewire: no effects.html in response'); return []; }
+    const cards = parseSearchCards(html);
+    trace(`livewire search "${String(name).slice(0, 24)}" → ${cards.length} card(s)`);
+    if (_lwCache.size > 120) _lwCache.clear();
+    _lwCache.set(key, { at: Date.now(), cards });
+    return cards;
+  } catch (e) {
+    trace('livewire search failed: ' + String(e.message || e).slice(0, 60));
+    return [];
+  }
+}
+
 async function searchTitle(name) {
   const key = normTitle(name);
   if (!key) return [];
   const hit = _searchCache.get(key);
   if (hit && Date.now() - hit.at < SEARCH_CACHE_TTL) return hit.cards;
   const body = await fetchSitePage('/search/' + encodeURIComponent(name));
-  const cards = body ? parseSearchCards(body) : [];
+  let cards = body ? parseSearchCards(body) : [];
+  // Task 210: the static page no longer server-renders results (q="" shell)
+  // — drive the Livewire update round-trip when the shell yields nothing.
+  if (!cards.length) cards = await livewireSearch(name);
   // bounded cache — a runaway title variety must not grow the map forever
   if (_searchCache.size > 200) _searchCache.clear();
   _searchCache.set(key, { at: Date.now(), cards });
@@ -471,6 +601,40 @@ function scoreCandidate(card, { name, year, type }) {
   return score;
 }
 
+// Task 210: sitemap-driven catalog index — the /search page stopped
+// server-rendering results and the Livewire POST is wait-gated from this
+// egress class, but sitemap_post_{1..3}.xml carry the WHOLE catalog
+// (movie/<slug> + tv-show/<slug>, 1000/shard, measured 2026-10-08) and ride
+// the same GET-only ladder (relay included) as every other page. Matching
+// runs locally on slug tokens — no per-request site hit at all.
+const _smCache = { at: 0, cards: [] };
+const SITEMAP_TTL_MS = 30 * 60 * 1000;
+
+function slugToCard(url) {
+  const m = String(url || '').match(/multishows\.top\/(movie|tv-show)\/([a-z0-9-]+)\/?$/);
+  if (!m) return null;
+  return { type: m[1] === 'movie' ? 'movie' : 'series', slug: m[2], title: (m[2] || '').replace(/-/g, ' '), year: null };
+}
+
+async function sitemapCards() {
+  if (_smCache.cards.length && Date.now() - _smCache.at < SITEMAP_TTL_MS) return _smCache.cards;
+  const out = [];
+  const seen = new Set();
+  for (const shard of [1, 2, 3]) {
+    const xml = await fetchSitePage(`/sitemap_post_${shard}.xml`);
+    if (!xml || xml.includes('One moment')) continue;
+    for (const m of xml.matchAll(/<loc>([^<]+)<\/loc>/g)) {
+      const c = slugToCard(m[1]);
+      if (!c || seen.has(c.type + '/' + c.slug)) continue;
+      seen.add(c.type + '/' + c.slug);
+      out.push(c);
+    }
+  }
+  trace(`sitemap index → ${out.length} catalog entries`);
+  if (out.length) { _smCache.cards = out; _smCache.at = Date.now(); }
+  return out;
+}
+
 async function findTitle(name, year, type) {
   const cards = await searchTitle(name);
   let best = null;
@@ -480,6 +644,24 @@ async function findTitle(name, year, type) {
     if (s > bestScore) { best = c; bestScore = s; }
   }
   if (best && bestScore >= 55) return best;
+  // Task 210: sitemap-catalog match (GET-only, relay-compatible — supersedes
+  // the single-slug guess below, which it includes as a special case).
+  const sm = await sitemapCards();
+  if (sm.length) {
+    let smBest = null;
+    let smScore = 0;
+    for (const c of sm) {
+      const s = scoreCandidate(c, { name, year: null, type });
+      if (s > smScore) { smBest = c; smScore = s; }
+    }
+    if (smBest && smScore >= 55) {
+      const detailPath = (smBest.type === 'series' ? 'tv-show/' : 'movie/') + smBest.slug;
+      const detail = await getDetailEmbeds(detailPath, { probeOnly: true });
+      if (detail && detail.embeds.length > 0) {
+        return { type: smBest.type, slug: smBest.slug, title: name, year: Number(year) || null };
+      }
+    }
+  }
   // Fallback: slugified direct hit (search index sometimes lags fresh uploads)
   const slug = normTitle(name).replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   if (slug) {
@@ -808,7 +990,7 @@ async function getStreams(payload, type, season, episode) {
   }
 }
 
-module.exports = { getStreams, decryptHexPayload, parseSearchCards, parseWatchEmbeds, scoreCandidate, buildChallengeQuery,
+module.exports = { getStreams, decryptHexPayload, parseSearchCards, parseWatchEmbeds, scoreCandidate, buildChallengeQuery, livewireSearch,
   // Task 175: shared page machinery for the azona fallback (single source of
   // truth for the direct→relay ladder + caches — the fallback must not
   // duplicate transports it cannot run from Render's TCP-blocked egress).

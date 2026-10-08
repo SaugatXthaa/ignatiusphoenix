@@ -199,6 +199,34 @@
         }
       ],
       "discovery": "skipped"
+    },
+    {
+      "at": "2026-10-08T00:13:42.816Z",
+      "verdict": "EDGE_DOWN_SELFHEAL",
+      "edge": {
+        "status": 502,
+        "cls": null,
+        "ms": 320,
+        "seed": false
+      },
+      "addons": [
+        {
+          "count": 0,
+          "ms": 1905,
+          "error": null
+        },
+        {
+          "count": 0,
+          "ms": 1,
+          "error": null
+        },
+        {
+          "count": 0,
+          "ms": 0,
+          "error": null
+        }
+      ],
+      "discovery": "skipped"
     }
   ],
   "rotations": [],

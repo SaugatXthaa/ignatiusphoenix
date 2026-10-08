@@ -272,7 +272,7 @@ function extractFastdlMap(nexdriveHtml) {
   // Task 39: link form differs by post age — 2026+ posts use "embed.php?download=",
   // older posts use "embed?download=" (no .php). Accept both or the whole
   // pre-2026 catalog resolves to zero.
-  const re = /https:\/\/fastdl\.zip\/embed(?:\.php)?\?download=([A-Za-z0-9]+)/gi;
+  const re = /https:\/\/fastdl\.(?:beer|zip)\/embed(?:\.php)?\?download=([A-Za-z0-9]+)/gi; // Task 210: .beer TLD rotation
   let m;
   while ((m = re.exec(nexdriveHtml)) !== null) {
     const before = nexdriveHtml.slice(Math.max(0, m.index - 2500), m.index);
@@ -282,16 +282,25 @@ function extractFastdlMap(nexdriveHtml) {
       if (!epMap.has(ep)) epMap.set(ep, m[1]);
     }
   }
-  return { epMap, count: (nexdriveHtml.match(/fastdl\.zip\/embed(?:\.php)?/g) || []).length };
+  return { epMap, count: (nexdriveHtml.match(/fastdl\.(?:beer|zip)\/embed(?:\.php)?/g) || []).length };
 }
 
 // ─── fastdl embed → direct googleusercontent URL ──────────────────────────
+// Task 210: fastdl rotated TLD again (.zip NXDOMAIN → .beer, measured
+// 2026-10-08: nexdrive genx pages now carry fastdl.beer/embed?download=<id>
+// and the .beer embed answers 200 with the same video-downloads.
+// googleusercontent.com URL as the old contract). .zip kept as fallback in
+// case the family rotates back.
 async function resolveFastdl(fastdlId) {
-  const url = 'https://fastdl.zip/embed.php?download=' + fastdlId;
-  const html = await fetchText(url, { referer: 'https://nexdrive.fit/' , timeoutMs: 10000 });
-  const m = html.match(/https:\/\/video-downloads\.googleusercontent\.com\/[A-Za-z0-9_-]+/);
-  if (!m) return null;
-  return m[0];
+  for (const host of ['fastdl.beer', 'fastdl.zip']) {
+    for (const path of ['/embed?download=', '/embed.php?download=']) {
+      const url = 'https://' + host + path + fastdlId;
+      const html = await fetchText(url, { referer: 'https://nexdrive.fit/', timeoutMs: 10000 });
+      const m = html.match(/https:\/\/video-downloads\.googleusercontent\.com\/[A-Za-z0-9_-]+/);
+      if (m) return m[0];
+    }
+  }
+  return null;
 }
 
 // ─── Task 187: vegadrive mirror path (fastdl.zip NXDOMAIN revival) ─────────
@@ -488,7 +497,7 @@ async function getStreams(tmdbId, type, season, episode) {
           }
         } else {
           // movie: first fastdl id on the page (embed.php and embed forms — Task 39)
-          fastdlId = (ndHtml.match(/https:\/\/fastdl\.zip\/embed(?:\.php)?\?download=([A-Za-z0-9]+)/) || [])[1] || null;
+          fastdlId = (ndHtml.match(/https:\/\/fastdl\.(?:beer|zip)\/embed(?:\.php)?\?download=([A-Za-z0-9]+)/) || [])[1] || null; // Task 210: .beer
         }
         if (!fastdlId) {
           // Task 187: vegadrive fallback — the token's /s/ title is the

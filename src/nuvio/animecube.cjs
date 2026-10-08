@@ -27,7 +27,7 @@
 
 'use strict';
 
-const { fetchWithCurl } = require('../utils/cf-fetch.cjs');
+const { fetchWithCurl, isChallengeBody } = require('../utils/cf-fetch.cjs');
 const { TMDB_PRIMARY } = require('../utils/site-secrets.cjs');
 // Task 209b: got-scraping middle step (repo's proven Render CF bypass —
 // measured passing animecube.live where undici 403s; cf-fetch §4.4 order).
@@ -60,7 +60,10 @@ async function fetchText(url, referer, timeoutMs = 12000) {
   if (gs && typeof gs.httpGet === 'function') {
     try {
       const body = await gs.httpGet(url, { headers, timeout: 20000 });
-      if (body && String(body).length > 0 && !String(body).includes('Just a moment')) return String(body);
+      // Task 210: centralized CF-challenge detection (the current managed
+      // page carries no "Just a moment" — challenge bodies must fall through
+      // to curl instead of poisoning the parse).
+      if (body && String(body).length > 0 && !isChallengeBody(body)) return String(body);
     } catch { }
   }
   try {

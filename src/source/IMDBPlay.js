@@ -241,19 +241,92 @@ export class IMDBPlay extends Source {
     const embedOrigin = new URL(embedUrl).origin;
     console.log(`[imdbplay] Embed: ${embedUrl.slice(0, 60)}...`);
 
-    // Step 2: Fetch embed page to get metaApi
+    // Step 2: Fetch embed page to get window.CFG (Task 210 RE: the API host
+    // ROTATED from the hardcoded data.vidsrcme.ru to data.vidsrc.sh AND now
+    // requires a single-use IP-bound `api_token` JWT that is minted at the
+    // PLAYER-page render and embedded in its window.CONFIG alongside the live
+    // api URL — the old static hosts answer 403 "invalid api token" to every
+    // tokenless call. The player page also JA3-gates plain fetch, so the
+    // whole chain rides got-scraping.)
     const embedRes = await gotGet(embedUrl, { Referer: 'https://proxy.garageband.rocks/' });
     if (embedRes.statusCode !== 200) {
       console.log('[imdbplay] Embed page failed');
       return [];
     }
+    const embedHtml = typeof embedRes.body === 'string' ? embedRes.body : '';
+    const cfgMatch = embedHtml.match(/window\.CFG\s*=\s*(\{[\s\S]*?\});/);
+    if (cfgMatch) {
+      let cfg = null;
+      try { cfg = JSON.parse(cfgMatch[1].replace(/\\u0026/g, '&')); } catch { }
+      if (cfg?.playerUrl) {
+        try {
+          const playerUrl = new URL(cfg.playerUrl, embedUrl).href;
+          const playerRes = await gotGet(playerUrl, { Referer: embedUrl, Accept: 'text/html,application/xhtml+xml,*/*' }, 15000);
+          const playerHtml = typeof playerRes.body === 'string' ? playerRes.body : '';
+          const apiMatch = playerHtml.match(/"api":"([^"]+)"/);
+          const tokMatch = playerHtml.match(/"apiToken":"([^"]+)"/);
+          if (apiMatch) {
+            const liveApi = apiMatch[1].replace(/\\u0026/g, '&');
+            // ensure season/episode params on tv (the site's own CONFIG carries
+            // them; belt-and-braces if a future upstream drops them)
+            let liveApiUrl = liveApi;
+            if (mediaType === 'tv' && season && episode && !/season=/.test(liveApiUrl)) {
+              liveApiUrl += `&season=${season}&episode=${episode}`;
+            }
+            if (!/stream_urls/.test(liveApiUrl)) liveApiUrl += '&stream_urls';
 
-    // Step 3: Fetch API data with stream_urls
-    let apiUrl = `${VS_API}?type=${mediaType}&imdb=${imdbId}&stream_urls`;
-    if (mediaType === 'tv' && season && episode) {
-      apiUrl += `&season=${season}&episode=${episode}`;
+            if (!tokMatch) {
+              console.log('[imdbplay] no apiToken in player page — trying tokenless');
+              var apiData = await gotJson(liveApiUrl, { Referer: playerUrl });
+            } else {
+              // Task 210: the JWT embeds the IP of the connection that rendered
+              // the player page ({"exp":…,"ip":…,"n":…} measured). Our egress is
+              // a NAT pool that ALTERNATES two IPs per connection (measured
+              // 47.57.242.119 ↔ 47.57.232.232 strict round-robin) — so the API
+              // call lands on the wrong IP ~50% of the time and answers 403
+              // "invalid api token" (the token is SINGLE-USE: any 403 burns it).
+              // Contract: random parity-flip dummy connection before each API
+              // call (de-syncs deterministic alternation under sequential test
+              // conditions; harmless when draws are already random under
+              // concurrency) + re-mint on 403 (Task 147 ip_cidr retry pattern).
+              // 4 attempts ≈ 94% even worst-case.
+              let token = tokMatch[1];
+              let apiDataRes = null;
+              for (let attempt = 1; attempt <= 4; attempt++) {
+                // UNCONDITIONAL parity dummy: our egress round-robins two IPs
+                // per connection (measured strict alternation). mint at conn k
+                // → dummy at k+1 → API at k+2 puts mint and API on the SAME
+                // parity → same IP → the IP-bound JWT validates. Skipping the
+                // dummy put the API call on the opposite parity every time
+                // (measured 403 loop). Harmless when the pool is random.
+                try { await gotGet(new URL(liveApiUrl).origin + '/', { Accept: 'text/html' }, 5000); } catch { }
+                apiDataRes = await gotJson(liveApiUrl + '&api_token=' + encodeURIComponent(token), { Referer: playerUrl });
+                if (apiDataRes?.data) break;
+                if (attempt === 4) { console.log('[imdbplay] API failed (api_token retries exhausted)'); apiDataRes = null; break; }
+                const refresh = await gotGet(playerUrl, { Referer: embedUrl, Accept: 'text/html,application/xhtml+xml,*/*' }, 15000);
+                const refreshHtml = typeof refresh.body === 'string' ? refresh.body : '';
+                const fresh = refreshHtml.match(/"apiToken":"([^"]+)"/);
+                if (!fresh) { console.log('[imdbplay] token refresh failed'); apiDataRes = null; break; }
+                token = fresh[1];
+              }
+              var apiData = apiDataRes;
+            }
+          } else {
+            console.log('[imdbplay] no api url in player page — falling back to legacy API');
+            var apiData = await gotJson(`${VS_API}?type=${mediaType}&imdb=${imdbId}&stream_urls${mediaType === 'tv' && season && episode ? `&season=${season}&episode=${episode}` : ''}`, { Referer: embedOrigin + '/' });
+          }
+        } catch (e) {
+          console.log(`[imdbplay] player-page chain error: ${e.message} — falling back to legacy API`);
+          var apiData = await gotJson(`${VS_API}?type=${mediaType}&imdb=${imdbId}&stream_urls${mediaType === 'tv' && season && episode ? `&season=${season}&episode=${episode}` : ''}`, { Referer: embedOrigin + '/' });
+        }
+      } else {
+        // CFG without playerUrl (older layout) — legacy path
+        var apiData = await gotJson(`${VS_API}?type=${mediaType}&imdb=${imdbId}&stream_urls${mediaType === 'tv' && season && episode ? `&season=${season}&episode=${episode}` : ''}`, { Referer: embedOrigin + '/' });
+      }
+    } else {
+      // No CFG at all — legacy static path (pre-rotation layout)
+      var apiData = await gotJson(`${VS_API}?type=${mediaType}&imdb=${imdbId}&stream_urls${mediaType === 'tv' && season && episode ? `&season=${season}&episode=${episode}` : ''}`, { Referer: embedOrigin + '/' });
     }
-    const apiData = await gotJson(apiUrl, { Referer: embedOrigin + '/' });
     if (!apiData?.data) {
       console.log('[imdbplay] API failed');
       return [];

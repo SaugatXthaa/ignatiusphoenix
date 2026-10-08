@@ -135,5 +135,42 @@ async function fetchWithCurlStatus(url, opts = {}) {
   return { status, text: payload, bytes: Buffer.from(payload, 'utf8') };
 }
 
-module.exports = { SHORT_UA, curlArgsFor, fetchWithCurl, fetchWithCurlStatus };
+/**
+ * Task 210: centralized Cloudflare-challenge body detector.
+ *
+ * Context: the Task 209b got-scraping middle steps only rejected bodies
+ * containing the literal "Just a moment". Cloudflare's CURRENT managed
+ * challenge (measured live on new.katmoviehd.top 2026-10-08) ships a full
+ * HTML page whose markers are `_cf_chl_opt` / `challenges.cloudflare.com`
+ * and does NOT contain "Just a moment" anywhere — so challenge pages were
+ * silently accepted as valid data, killed the JSON/NDJSON parse downstream,
+ * and the curl fallback rung never got its chance (measured zero cards on
+ * katdrama/animecube while curl passed the same URL).
+ *
+ * Conservative on purpose: only STRONG CF markers flag a body. A short HTML
+ * fragment that merely mentions cloudflare in passing (e.g. a site blog
+ * post) will NOT be flagged unless a challenge-specific marker is present.
+ *
+ * @param {string|Buffer} body
+ * @returns {boolean} true when the body is a CF challenge/block page
+ */
+function isChallengeBody(body) {
+  if (!body) return false;
+  const s = typeof body === 'string' ? body : body.toString('utf8');
+  if (!s) return false;
+  return (
+    s.includes('_cf_chl_opt') ||
+    s.includes('challenges.cloudflare.com') ||
+    s.includes('cf-chl-bypass') ||
+    s.includes('cf_chl_prog') ||
+    s.includes('Just a moment') ||
+    s.includes('Verifying you are human') ||
+    s.includes('verify you are human') ||
+    s.includes('Checking if the site connection is secure') ||
+    s.includes('Attention Required! | Cloudflare') ||
+    (s.includes('cloudflare') && s.includes('enable JavaScript and cookies'))
+  );
+}
+
+module.exports = { SHORT_UA, curlArgsFor, fetchWithCurl, fetchWithCurlStatus, isChallengeBody };
 

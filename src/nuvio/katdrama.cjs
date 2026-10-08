@@ -40,7 +40,7 @@
 
 'use strict';
 
-const { fetchWithCurl } = require('../utils/cf-fetch.cjs');
+const { fetchWithCurl, isChallengeBody } = require('../utils/cf-fetch.cjs');
 const { TMDB_PRIMARY } = require('../utils/site-secrets.cjs');
 // Task 209b: got-scraping middle step — the repo's proven CF bypass on Render
 // (cf-fetch.cjs decision order §4.4: got-scraping first for CF hosts). Measured
@@ -103,7 +103,10 @@ async function fetchText(url, extraHeaders) {
   if (gs && typeof gs.httpGet === 'function') {
     try {
       const body = await gs.httpGet(url, { headers, timeout: 20000 });
-      if (body && String(body).length > 0 && !String(body).includes('Just a moment')) return String(body);
+      // Task 210: centralized challenge detection — CF's current managed page
+      // has no "Just a moment" marker; accepting it here silently killed the
+      // NDJSON parse AND starved the curl rung (measured zero cards).
+      if (body && String(body).length > 0 && !isChallengeBody(body)) return String(body);
       logTransport(`${truncUrl(url)} → ${body ? 'CF-challenge' : 'empty'} (got-scraping)`);
     } catch (e) {
       logTransport(`${truncUrl(url)} → ${String(e.message).slice(0, 50)} (got-scraping)`);

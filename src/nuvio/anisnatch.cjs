@@ -68,6 +68,9 @@ const { execFile } = require('child_process');
 const zlib = require('zlib');
 // got-scraping is ESM-only in this repo — use the shared lazy loader
 const { loadGotScraping } = require('./got_scraping_helper.cjs');
+// Task 210: centralized CF-challenge detection (current managed page has no
+// "Just a moment" marker — extend the gate regex to the shared detector).
+const { isChallengeBody } = require('../utils/cf-fetch.cjs');
 let _gs = null;
 async function gotFn() {
   if (_gs) return _gs;
@@ -197,7 +200,7 @@ async function fetchPageHtml() {
   try {
     const html = await curlRawText(BASE + '/home', ['--compressed']);
     if (want(html)) { noteTransport('curl'); return html; }
-    if (/Just a moment|cf-challenge/i.test(html)) egressGated = true;
+    if (isChallengeBody(html)) egressGated = true;
     warnOnce('curl page rung: challenge/gate (' + html.length + 'B)');
   } catch (e) { warnOnce('curl page rung failed: ' + e.message); }
   // Rung 3 — public relay mirrors (Render's egress class is CF-challenged on
