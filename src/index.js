@@ -3115,6 +3115,13 @@ function normalisePreviewSample(raw) {
     title: previewString(metaIn.title, 300),
     sourceLabel: previewString(metaIn.sourceLabel, 60),
     serverName: previewString(metaIn.serverName, 60),
+    // Task 216: the identity-chain fields the formatter reads — real cards
+    // carry extractorLabel/provider via the resolver, so the preview scenario
+    // must accept them too (a template previewing {stream.server} on a
+    // HubCloud (FSL) card was rendering empty because the normalizer DROPPED
+    // the extractor label the chain consumes)
+    extractorLabel: previewString(metaIn.extractorLabel, 120),
+    provider: previewString(metaIn.provider, 120),
     streamingPlatform: previewString(metaIn.streamingPlatform, 60),
     sourceType: previewString(metaIn.sourceType, 60),
     format: previewString(metaIn.format, 12),
