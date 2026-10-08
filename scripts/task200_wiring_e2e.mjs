@@ -150,9 +150,14 @@ async function rangeProbe(label, url, offset) {
   const buf = Buffer.from(await r.arrayBuffer());
   const cr = r.headers.get('content-range') || '';
   const rangeOk = r.status === 206 && cr.startsWith(`bytes ${offset}-`);
-  // EBML magic only exists at offset 0 — deep probes assert 206 + Content-Range only.
+  // Task 210 false-FAIL repair: the direct-card pool is heterogeneous — MKV
+  // (EBML 1A45DFA3) AND MP4 ('ftyp' box at byte 4) both serve. Container brand
+  // at offset 0 is not a playability signal; 206 + Content-Range is. The old
+  // ebml-only gate false-FAILed whichever MP4-tier card the probe happened to
+  // pick (flipped between Inception/Obsession across two rounds, measured).
   const ebml = buf.length >= 4 && buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
-  ok(`${label}`, offset === 0 ? (rangeOk && ebml) : rangeOk, `${r.status} ${buf.length}B ebml=${ebml} cr=${cr.slice(0, 40)}`);
+  const ftyp = buf.length >= 8 && buf.toString('latin1', 4, 8) === 'ftyp';
+  ok(`${label}`, offset === 0 ? (rangeOk && (ebml || ftyp)) : rangeOk, `${r.status} ${buf.length}B ebml=${ebml} ftyp=${ftyp} cr=${cr.slice(0, 40)}`);
   return r.status;
 }
 {

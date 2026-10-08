@@ -618,10 +618,14 @@ function slugToCard(url) {
 
 async function sitemapCards() {
   if (_smCache.cards.length && Date.now() - _smCache.at < SITEMAP_TTL_MS) return _smCache.cards;
-  const out = [];
   const seen = new Set();
-  for (const shard of [1, 2, 3]) {
-    const xml = await fetchSitePage(`/sitemap_post_${shard}.xml`);
+  const out = [];
+  // Task 210: fetch all shards in PARALLEL — sequential + slow-relay rounds
+  // blew the 28s sweep deadline before shard 1 even landed (measured prod 0
+  // for catalog titles); parallel cuts the wall time 3× and the 30-min cache
+  // makes later rounds free.
+  const xmls = await Promise.all([1, 2, 3].map((shard) => fetchSitePage(`/sitemap_post_${shard}.xml`)));
+  for (const xml of xmls) {
     if (!xml || xml.includes('One moment')) continue;
     for (const m of xml.matchAll(/<loc>([^<]+)<\/loc>/g)) {
       const c = slugToCard(m[1]);
