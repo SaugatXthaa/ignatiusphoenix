@@ -639,6 +639,40 @@ async function sitemapCards() {
   return out;
 }
 
+// Task 210b: on a relay-latched egress (Render) the sitemap shards tarpit —
+// but they're a ONE-TIME warm cost. Kick the fetch in the BACKGROUND on the
+// first request; once cached (30min TTL) every later findTitle matches for
+// free. Returns immediately; never blocks the request.
+let _smWarm = null;
+function warmSitemapInBackground() {
+  if (_smCache.cards.length && Date.now() - _smCache.at < SITEMAP_TTL_MS) return;
+  if (!_smWarm) {
+    _smWarm = sitemapCards().catch(() => []).finally(() => { _smWarm = null; });
+  }
+}
+
+// Task 210b: trending/listing pages — relay-sized (~40-100KB via allorigins,
+// measured vs 130KB+ sitemap shards that tarpit) discovery source carrying
+// proper movie/tv-show anchors. Cached 30min like the sitemap index.
+const _trendingCache = { at: 0, cards: [] };
+async function trendingCards() {
+  if (_trendingCache.cards.length && Date.now() - _trendingCache.at < SITEMAP_TTL_MS) return _trendingCache.cards;
+  const seen = new Set();
+  const out = [];
+  const pages = await Promise.all([fetchSitePage('/trending'), fetchSitePage('/movies')]);
+  for (const html of pages) {
+    if (!html || html.includes('One moment')) continue;
+    for (const c of parseSearchCards(html)) {
+      if (seen.has(c.type + '/' + c.slug)) continue;
+      seen.add(c.type + '/' + c.slug);
+      out.push(c);
+    }
+  }
+  trace(`trending/listing index → ${out.length} entries`);
+  if (out.length) { _trendingCache.cards = out; _trendingCache.at = Date.now(); }
+  return out;
+}
+
 async function findTitle(name, year, type) {
   const cards = await searchTitle(name);
   let best = null;
@@ -650,20 +684,40 @@ async function findTitle(name, year, type) {
   if (best && bestScore >= 55) return best;
   // Task 210: sitemap-catalog match (GET-only, relay-compatible — supersedes
   // the single-slug guess below, which it includes as a special case).
-  const sm = await sitemapCards();
-  if (sm.length) {
+  warmSitemapInBackground(); // one-time warm; never blocks this request
+  const probeCandidate = async (c) => {
+    const detailPath = (c.type === 'series' ? 'tv-show/' : 'movie/') + c.slug;
+    const detail = await getDetailEmbeds(detailPath, { probeOnly: true });
+    if (detail && detail.embeds.length > 0) {
+      return { type: c.type, slug: c.slug, title: name, year: Number(year) || null };
+    }
+    return null;
+  };
+  if (_smCache.cards.length && Date.now() - _smCache.at < SITEMAP_TTL_MS) {
     let smBest = null;
     let smScore = 0;
-    for (const c of sm) {
+    for (const c of _smCache.cards) {
       const s = scoreCandidate(c, { name, year: null, type });
       if (s > smScore) { smBest = c; smScore = s; }
     }
     if (smBest && smScore >= 55) {
-      const detailPath = (smBest.type === 'series' ? 'tv-show/' : 'movie/') + smBest.slug;
-      const detail = await getDetailEmbeds(detailPath, { probeOnly: true });
-      if (detail && detail.embeds.length > 0) {
-        return { type: smBest.type, slug: smBest.slug, title: name, year: Number(year) || null };
-      }
+      const hit = await probeCandidate(smBest);
+      if (hit) return hit;
+    }
+  }
+  // Task 210b: trending/listing pages — relay-sized discovery (the sitemap
+  // shards tarpit through the relay on Render; /trending + /movies don't).
+  const tr = await trendingCards();
+  if (tr.length) {
+    let trBest = null;
+    let trScore = 0;
+    for (const c of tr) {
+      const s = scoreCandidate(c, { name, year: null, type });
+      if (s > trScore) { trBest = c; trScore = s; }
+    }
+    if (trBest && trScore >= 55) {
+      const hit = await probeCandidate(trBest);
+      if (hit) return hit;
     }
   }
   // Fallback: slugified direct hit (search index sometimes lags fresh uploads)
