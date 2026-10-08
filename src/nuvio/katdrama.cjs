@@ -600,28 +600,49 @@ async function resolveGofile(fileId) {
     if (generate) {
       try { wt = await generate(token); } catch { wt = null; }
     }
-    const contText = await gofileFetch(`https://api.gofile.io/contents/${encodeURIComponent(fileId)}?page=1&pageSize=100&sortField=name&sortDirection=1`, {
-      headers: {
-        'User-Agent': GOFILE_UA,
-        Authorization: `Bearer ${token}`,
-        ...(wt ? { 'X-Website-Token': String(wt) } : {}),
-        'X-BL': 'en-US',
-      },
-    }, 10).catch(() => null);
-    // Task 216: the contents step is where IP bans / expired wt secrets
-    // surface — log the body so a prod /debug/source capture explains the
-    // zero instead of shipping silence (user report: count:0 with empty logs)
+    const CONTENTS_HEADERS = () => ({
+      'User-Agent': GOFILE_UA,
+      Authorization: `Bearer ${token}`,
+      ...(wt ? { 'X-Website-Token': String(wt) } : {}),
+      'X-BL': 'en-US',
+    });
+    const fetchContents = async (id) => gofileFetch(`https://api.gofile.io/contents/${encodeURIComponent(id)}?page=1&pageSize=100&sortField=name&sortDirection=1`, { headers: CONTENTS_HEADERS() }, 10).catch(() => null);
+    // Task 216: video pick hardened — prod measured "no video child" on a
+    // real EP folder: the picker only matched top-level .mkv/.mp4/.avi names.
+    // Now: type==='file' wins with a video extension, else ONE folder level
+    // descends (packaged releases nest the video in a subfolder), else the
+    // biggest file child regardless of extension (honest last resort), and
+    // the child names are logged so a zero still explains itself.
+    const pickVideo = (list) => list
+      .filter((c) => c && (c.type === 'file' || c.link) && /\.(mkv|mp4|avi|ts|mov|webm|m2ts)$/i.test(c.name || ''))
+      .sort((a, b) => (b.size || 0) - (a.size || 0))[0] || null;
+    const contText = await fetchContents(fileId);
     if (!contText) { console.error(`[katdrama] gofile contents ${fileId}: transport failed`); return null; }
     let data = null;
     try { data = JSON.parse(contText)?.data || null; } catch { }
     if (!data) { console.error(`[katdrama] gofile contents ${fileId}: ${String(contText).slice(0, 90)}`); return null; }
-    const children = data.children ? Object.values(data.children) : [data];
-    const video = children
-      .filter((c) => c && /\.(mkv|mp4|avi)$/i.test(c.name || ''))
-      .sort((a, b) => (b.size || 0) - (a.size || 0))[0];
+    let children = data.children ? Object.values(data.children) : [data];
+    let video = pickVideo(children);
+    if (!video) {
+      const folderIds = children.filter((c) => c && (c.type === 'folder' || (c.children && !c.link))).map((c) => c.id).filter(Boolean);
+      for (const fid of folderIds.slice(0, 2)) {
+        const subText = await fetchContents(fid);
+        if (!subText) continue;
+        let subData = null;
+        try { subData = JSON.parse(subText)?.data || null; } catch { }
+        const subChildren = subData?.children ? Object.values(subData.children) : [];
+        video = pickVideo(subChildren);
+        if (video) break;
+      }
+    }
+    if (!video) {
+      // last resort — biggest file child whatever it claims to be
+      video = children.filter((c) => c && (c.type === 'file' || c.link))
+        .sort((a, b) => (b.size || 0) - (a.size || 0))[0] || null;
+    }
     const link = video && video.link ? video.link : null;
     if (link) _gofileFinals.set(fileId, { at: Date.now(), link });
-    else console.error(`[katdrama] gofile contents ${fileId}: no video child`);
+    else console.error(`[katdrama] gofile contents ${fileId}: no video child (${children.map((c) => `${c.name || '?'}[${c.type || '?'}]`).slice(0, 5).join(', ')})`);
     return link;
   } catch (e) {
     console.error(`[katdrama] gofile resolve ${fileId}: ${e?.message || e}`);
