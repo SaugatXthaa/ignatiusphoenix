@@ -1,0 +1,32 @@
+[
+  {
+    "id": "cinehdplus",
+    "name": "",
+    "verdict": "HTTP 403"
+  },
+  {
+    "id": "vegamovies",
+    "name": "",
+    "verdict": "ERR fetch failed"
+  },
+  {
+    "id": "vidfast",
+    "name": "",
+    "verdict": "HTTP 403"
+  },
+  {
+    "id": "vixsrc",
+    "name": "",
+    "verdict": "HTTP 403"
+  },
+  {
+    "id": "anibd",
+    "name": "",
+    "verdict": "HLS-OK maxW=0"
+  },
+  {
+    "id": "anikototv",
+    "name": "",
+    "verdict": "HTTP 403"
+  }
+]

@@ -1,0 +1,1677 @@
+[
+  {
+    "id": "animecube",
+    "scope": "anime",
+    "verdict": "DEAD(0)",
+    "total": 0,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      }
+    ]
+  },
+  {
+    "id": "animekai",
+    "scope": "anime",
+    "verdict": "ALIVE(8)",
+    "total": 8,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 2,
+        "has4k": false,
+        "logs": "[AnimeKai] direct path: mal=52991 (\"Sousou no Frieren\") via \"Frieren: Beyond Journey's End\",[AnimeKai] got(h2) 200 len=1840 for https://zokoanime.video/stream/mal/52991/1/sub,[AnimeKai] got(h2) 200 len=1840 for https://zokoanime.video/stream/mal/52991/1/dub,[AnimeKai] S1E1 mal=52991 → 2 stream(s) (direct)"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 2,
+        "has4k": false,
+        "logs": "[AnimeKai] direct path: mal=40748 (\"Jujutsu Kaisen\") via \"JUJUTSU KAISEN\",[AnimeKai] got(h2) 200 len=3672 for https://zokoanime.video/stream/mal/40748/1/sub,[AnimeKai] got(h2) 200 len=1896 for https://zokoanime.video/stream/mal/40748/1/dub,[AnimeKai] S1E1 mal=40748 → 2 stream(s) (direct)"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 2,
+        "has4k": false,
+        "logs": "[AnimeKai] direct path: mal=16498 (\"Shingeki no Kyojin\") via \"Attack on Titan\",[AnimeKai] got(h2) 200 len=2772 for https://zokoanime.video/stream/mal/16498/1/sub,[AnimeKai] got(h2) 200 len=1920 for https://zokoanime.video/stream/mal/16498/1/dub,[AnimeKai] S1E1 mal=16498 → 2 stream(s) (direct)"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 2,
+        "has4k": false,
+        "logs": "[AnimeKai] direct path: mal=30276 (\"One Punch Man\") via \"One-Punch Man\",[AnimeKai] got(h2) 200 len=5340 for https://zokoanime.video/stream/mal/30276/1/sub,[AnimeKai] got(h2) 200 len=5340 for https://zokoanime.video/stream/mal/30276/1/dub,[AnimeKai] S1E1 mal=30276 → 2 stream(s) (direct)"
+      }
+    ]
+  },
+  {
+    "id": "anisnatch",
+    "scope": "all",
+    "verdict": "ALIVE(71)",
+    "total": 71,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[warn] [anisnatch] session ok (got): serverTime=1791491416 charset=62,[anisnatch] empty resolve (attempt 1/2), retrying"
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[anisnatch] empty resolve (attempt 1/2), retrying"
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[anisnatch] empty resolve (attempt 1/2), retrying"
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 5,
+        "has4k": false,
+        "logs": "[anisnatch] 5 playable stream(s)"
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[anisnatch] empty resolve (attempt 1/2), retrying"
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[anisnatch] empty resolve (attempt 1/2), retrying"
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[anisnatch] empty resolve (attempt 1/2), retrying"
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[anisnatch] empty resolve (attempt 1/2), retrying"
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 15,
+        "has4k": false,
+        "logs": "[anisnatch] ship-time validation dropped 1/16 dead card(s),[anisnatch] 15 playable stream(s)"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 17,
+        "has4k": false,
+        "logs": "[anisnatch] ship-time validation dropped 1/18 dead card(s),[anisnatch] 17 playable stream(s)"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 18,
+        "has4k": false,
+        "logs": "[anisnatch] ship-time validation dropped 1/19 dead card(s),[anisnatch] 18 playable stream(s)"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 16,
+        "has4k": false,
+        "logs": "[anisnatch] ship-time validation dropped 1/17 dead card(s),[anisnatch] 16 playable stream(s)"
+      }
+    ]
+  },
+  {
+    "id": "cineby",
+    "scope": "all",
+    "verdict": "DEAD(0)",
+    "total": 0,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] Request: tmdb=27205 type=movie imdb=tt1375666 origLang=en,[Cineby] speedracelight edge 5xx — marked down 120s, skipping retries,[Cineby] provider returned 0 streams"
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Cineby] speedracelight down (cached edge 5xx) — fast-fail"
+      }
+    ]
+  },
+  {
+    "id": "cinebyrocks",
+    "scope": "all",
+    "verdict": "DEAD(0)",
+    "total": 0,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "direct playable streams from Cipher,[Cineby] Adding iframe embed streams for all 8 servers...,[Cineby]   Cipher (vidbolt): iframe added,[Cineby]   Nova (cinesrc): iframe added,[Cineby]   Crimson (vidcore): iframe added,[Cineby]   Helix (vidnest): iframe added,[Cineby]   Astra (vidlink): iframe added,[Cineby]   Ironclad (vidsrc): iframe added,[Cineby]   Vale (vidgod): iframe added,[Cineby]   Lumen (filmu): iframe added,[Cineby] 8 streams total,[cinebyrocks] no direct playable streams (all iframe)"
+      }
+    ]
+  },
+  {
+    "id": "katdrama",
+    "scope": "all",
+    "verdict": "ALIVE(4)",
+    "total": 4,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[err] [katdrama] NO episodeRef S2E1 in money-heist-korea-joint-economic-area-s01 (episodes=0 markers=6),[err] [katdrama] match new.katmoviehd.top/money-heist-s2-4rb S2E1 episodes=9 goRefs=1 kmhd=0 hub=0,[err] [katdrama] gofile mint failed: error-rateLimit"
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[err] [katdrama] match new.katmoviehd.top/stranger-things-tales-from-85-s1-hindi S1E1 episodes=1 goRefs=0 kmhd=3 hub=0"
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 4,
+        "has4k": false,
+        "logs": "[err] [katdrama] match new.katmoviehd.top/attack-on-titan-s1-hindi S1E1 episodes=1 goRefs=0 kmhd=3 hub=2,[katdrama] 4 card(s) [anime] (tv)"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": ""
+      }
+    ]
+  },
+  {
+    "id": "movielinkbd",
+    "scope": "all",
+    "verdict": "DEAD(0)",
+    "total": 0,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "allback movielinkbd.pw → 403 (not 2xx),[fetcher] movielinkbd.pw: 2 fallback-confirmed CF challenges in window — caching host for 60min,[fetcher] got-scraping fallback ssged4.movielinkbd.li → 403 (not 2xx),[fetcher] ssged4.movielinkbd.li: 2 fallback-confirmed CF challenges in window — caching host for 60min,[fetcher] got-scraping fallback movielinkbd.one → 403 (not 2xx),[fetcher] movielinkbd.one: 2 fallback-confirmed CF challenges in window — caching host for 60min,[MovieLinkBD] no search results"
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": " movielinkbd.pw: 3 fallback-confirmed CF challenges in window — caching host for 60min,[fetcher] got-scraping fallback ssged4.movielinkbd.li → 403 (not 2xx),[fetcher] ssged4.movielinkbd.li: 3 fallback-confirmed CF challenges in window — caching host for 60min,[fetcher] got-scraping fallback movielinkbd.one → 403 (not 2xx),[fetcher] movielinkbd.one: 3 fallback-confirmed CF challenges in window — caching host for 60min,[err] [MovieLinkBD] search error: unknown error,[MovieLinkBD] no search results"
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[MovieLinkBD] Request: tmdb=155 type=movie (Fetcher transport),[MovieLinkBD] TMDB: The Dark Knight (2008),[err] [MovieLinkBD] search error: unknown error,[MovieLinkBD] no search results"
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[MovieLinkBD] Request: tmdb=157336 type=movie (Fetcher transport),[MovieLinkBD] TMDB: Interstellar (2014),[err] [MovieLinkBD] search error: unknown error,[MovieLinkBD] no search results"
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[MovieLinkBD] Request: tmdb=872585 type=movie (Fetcher transport),[MovieLinkBD] TMDB: Oppenheimer (2023),[err] [MovieLinkBD] search error: unknown error,[MovieLinkBD] no search results"
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[MovieLinkBD] Request: tmdb=1396 type=tv S1E1 (Fetcher transport),[MovieLinkBD] TMDB: Breaking Bad (2008),[err] [MovieLinkBD] search error: unknown error,[MovieLinkBD] no search results"
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[MovieLinkBD] Request: tmdb=71446 type=tv S2E1 (Fetcher transport),[MovieLinkBD] TMDB: Money Heist (2017),[err] [MovieLinkBD] search error: unknown error,[MovieLinkBD] no search results"
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[MovieLinkBD] Request: tmdb=66732 type=tv S1E1 (Fetcher transport),[MovieLinkBD] TMDB: Stranger Things (2016),[err] [MovieLinkBD] search error: unknown error,[MovieLinkBD] no search results"
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[MovieLinkBD] Request: tmdb=209867 type=tv S1E1 (Fetcher transport),[MovieLinkBD] TMDB: Frieren: Beyond Journey's End (2023),[err] [MovieLinkBD] search error: unknown error,[MovieLinkBD] no search results"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[MovieLinkBD] Request: tmdb=95479 type=tv S1E1 (Fetcher transport),[MovieLinkBD] TMDB: JUJUTSU KAISEN (2020),[err] [MovieLinkBD] search error: unknown error,[MovieLinkBD] no search results"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[MovieLinkBD] Request: tmdb=1429 type=tv S1E1 (Fetcher transport),[MovieLinkBD] TMDB: Attack on Titan (2013),[err] [MovieLinkBD] search error: unknown error,[MovieLinkBD] no search results"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[MovieLinkBD] Request: tmdb=63926 type=tv S1E1 (Fetcher transport),[MovieLinkBD] TMDB: One-Punch Man (2015),[err] [MovieLinkBD] search error: unknown error,[MovieLinkBD] no search results"
+      }
+    ]
+  },
+  {
+    "id": "multishows",
+    "scope": "all",
+    "verdict": "DEAD(0)",
+    "total": 0,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": " year=2010 type=movie,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.005s,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"Inception\" year=2010 type=movie,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] no title match,[multishows] movie Inception (2010) → 0 card(s)"
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": " type=movie,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.004s,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"Dune: Part Two\" year=2024 type=movie,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] no title match,[multishows] movie Dune: Part Two (2024) → 0 card(s)"
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "ype=movie,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.003s,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"The Dark Knight\" year=2008 type=movie,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] no title match,[multishows] movie The Dark Knight (2008) → 0 card(s)"
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "2014 type=movie,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.003s,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"Interstellar\" year=2014 type=movie,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] no title match,[multishows] movie Interstellar (2014) → 0 card(s)"
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "r=2023 type=movie,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.003s,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"Oppenheimer\" year=2023 type=movie,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] no title match,[multishows] movie Oppenheimer (2023) → 0 card(s)"
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "ies S1E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.003s,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"Breaking Bad\" year=2008 type=series S1E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] series Breaking Bad S01E01 → 0 card(s)"
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "eries S2E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"Money Heist\" year=2017 type=series S2E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] series Money Heist S02E01 → 0 card(s)"
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "ss] 0.002s,[MultiShows] discovery miss [search:0 → sitemap:1250 → sm-match:stranger-things → sm-probe:0 → trending:24 → slug-guess] 0.002s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"Stranger Things\" year=2016 type=series S1E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → sm-match:stranger-things → sm-probe:0 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] series Stranger Things S01E01 → 0 card(s)"
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "h:0 → sitemap:1250 → sm-match:frieren-beyond-journey-s → sm-probe:0 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"Frieren: Beyond Journey's End\" year=2023 type=series S1E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → sm-match:frieren-beyond-journey-s → sm-probe:0 → trending:24 → slug-guess] 0.002s,[MultiShows] no title match,[multishows] anime Frieren: Beyond Journey's End S01E01 → 0 card(s)"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": " S1E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"JUJUTSU KAISEN\" year=2020 type=series S1E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] anime JUJUTSU KAISEN S01E01 → 0 card(s)"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "1E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.003s,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"Attack on Titan\" year=2013 type=series S1E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] anime Attack on Titan S01E01 → 0 card(s)"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "es S1E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.002s,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] empty resolve (attempt 1/2), retrying,[MultiShows] Request: name=\"One-Punch Man\" year=2015 type=series S1E1,[MultiShows] discovery miss [search:0 → sitemap:1250 → trending:24 → slug-guess] 0.001s,[MultiShows] no title match,[multishows] anime One-Punch Man S01E01 → 0 card(s)"
+      }
+    ]
+  },
+  {
+    "id": "nikastream",
+    "scope": "anime",
+    "verdict": "DEAD(0)",
+    "total": 0,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[NikaStream] Request: tmdb=209867 type=tv S1E1,[NikaStream] TMDB: Frieren: Beyond Journey's End (2023),[NikaStream] AniList: 154587 (MAL: 52991, title: Frieren: Beyond Journey’s End),[NikaStream] Fetching episode lists from all 11 providers in parallel...,[NikaStream] Providers with episodes: ,[NikaStream] No providers have this anime"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[NikaStream] Request: tmdb=95479 type=tv S1E1,[NikaStream] TMDB: JUJUTSU KAISEN (2020),[NikaStream] AniList: 113415 (MAL: 40748, title: JUJUTSU KAISEN),[NikaStream] Fetching episode lists from all 11 providers in parallel...,[NikaStream] Providers with episodes: ,[NikaStream] No providers have this anime"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[NikaStream] Request: tmdb=1429 type=tv S1E1,[NikaStream] TMDB: Attack on Titan (2013),[NikaStream] AniList: 16498 (MAL: 16498, title: Attack on Titan),[NikaStream] Fetching episode lists from all 11 providers in parallel...,[NikaStream] Providers with episodes: ,[NikaStream] No providers have this anime"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[NikaStream] Request: tmdb=63926 type=tv S1E1,[NikaStream] TMDB: One-Punch Man (2015),[NikaStream] AniList: 21087 (MAL: 30276, title: One-Punch Man),[NikaStream] Fetching episode lists from all 11 providers in parallel...,[NikaStream] Providers with episodes: ,[NikaStream] No providers have this anime"
+      }
+    ]
+  },
+  {
+    "id": "persianstremio",
+    "scope": "all",
+    "verdict": "ALIVE(118)",
+    "total": 118,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 21,
+        "has4k": false,
+        "logs": "[PersianStremio] Request: tmdbId=27205 type=movie s=null e=null,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt1375666.json,[PersianStremio] Returning 21 sorted streams"
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 6,
+        "has4k": false,
+        "logs": "[PersianStremio] Request: tmdbId=693134 type=movie s=null e=null,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt15239678.json,[PersianStremio] Returning 6 sorted streams"
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "Stremio,[persianstremio] empty resolve (attempt 1/2), retrying,[PersianStremio] Request: tmdbId=155 type=movie s=null e=null,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt0468569.json,[err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt0468569.json -> HTTP 503,[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/155.json,[PersianStremio] No streams returned from PersianStremio"
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 19,
+        "has4k": false,
+        "logs": "[PersianStremio] Request: tmdbId=157336 type=movie s=null e=null,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt0816692.json,[PersianStremio] Returning 19 sorted streams"
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 14,
+        "has4k": false,
+        "logs": "[PersianStremio] Request: tmdbId=872585 type=movie s=null e=null,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt15398776.json,[PersianStremio] Returning 14 sorted streams"
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 17,
+        "has4k": false,
+        "logs": "[PersianStremio] Request: tmdbId=1396 type=tv s=1 e=1,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt0903747:1:1.json,[PersianStremio] Returning 17 sorted streams"
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "ersianstremio.vercel.app/stream/series/tt6468322:2:1.json -> HTTP 503,[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/series/71446:2:1.json,[PersianStremio] No streams returned from PersianStremio,[persianstremio] empty resolve (attempt 1/2), retrying,[PersianStremio] Request: tmdbId=71446 type=tv s=2 e=1,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt6468322:2:1.json,[PersianStremio] Returning 1 sorted streams"
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 13,
+        "has4k": false,
+        "logs": "[PersianStremio] Request: tmdbId=66732 type=tv s=1 e=1,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt4574334:1:1.json,[PersianStremio] Returning 13 sorted streams"
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "anstremio] empty resolve (attempt 1/2), retrying,[PersianStremio] Request: tmdbId=209867 type=tv s=1 e=1,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt22248376:1:1.json,[err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/series/tt22248376:1:1.json -> HTTP 503,[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/series/209867:1:1.json,[PersianStremio] No streams returned from PersianStremio"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 10,
+        "has4k": false,
+        "logs": "ianstremio.vercel.app/stream/series/tt12343534:1:1.json -> HTTP 503,[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/series/95479:1:1.json,[PersianStremio] No streams returned from PersianStremio,[persianstremio] empty resolve (attempt 1/2), retrying,[PersianStremio] Request: tmdbId=95479 type=tv s=1 e=1,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt12343534:1:1.json,[PersianStremio] Returning 10 sorted streams"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 9,
+        "has4k": false,
+        "logs": "[PersianStremio] Request: tmdbId=1429 type=tv s=1 e=1,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt2560140:1:1.json,[PersianStremio] Returning 9 sorted streams"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 8,
+        "has4k": false,
+        "logs": "ersianstremio.vercel.app/stream/series/tt4508902:1:1.json -> HTTP 503,[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/series/63926:1:1.json,[PersianStremio] No streams returned from PersianStremio,[persianstremio] empty resolve (attempt 1/2), retrying,[PersianStremio] Request: tmdbId=63926 type=tv s=1 e=1,[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/series/tt4508902:1:1.json,[PersianStremio] Returning 8 sorted streams"
+      }
+    ]
+  },
+  {
+    "id": "stellar",
+    "scope": "all",
+    "verdict": "DEAD(0)",
+    "total": 0,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=27205 type=movie,[Stellar] TMDB: Inception (2010),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=27205 type=movie,[Stellar] TMDB: Inception (2010),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=693134 type=movie,[Stellar] TMDB: Dune: Part Two (2024),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=693134 type=movie,[Stellar] TMDB: Dune: Part Two (2024),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=155 type=movie,[Stellar] TMDB: The Dark Knight (2008),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=155 type=movie,[Stellar] TMDB: The Dark Knight (2008),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=157336 type=movie,[Stellar] TMDB: Interstellar (2014),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=157336 type=movie,[Stellar] TMDB: Interstellar (2014),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=872585 type=movie,[Stellar] TMDB: Oppenheimer (2023),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=872585 type=movie,[Stellar] TMDB: Oppenheimer (2023),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=1396 type=tv S1E1,[Stellar] TMDB: Breaking Bad (2008),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=1396 type=tv S1E1,[Stellar] TMDB: Breaking Bad (2008),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=71446 type=tv S2E1,[Stellar] TMDB: Money Heist (2017),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=71446 type=tv S2E1,[Stellar] TMDB: Money Heist (2017),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=66732 type=tv S1E1,[Stellar] TMDB: Stranger Things (2016),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=66732 type=tv S1E1,[Stellar] TMDB: Stranger Things (2016),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=209867 type=tv S1E1,[Stellar] TMDB: Frieren: Beyond Journey's End (2023),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=209867 type=tv S1E1,[Stellar] TMDB: Frieren: Beyond Journey's End (2023),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=95479 type=tv S1E1,[Stellar] TMDB: JUJUTSU KAISEN (2020),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=95479 type=tv S1E1,[Stellar] TMDB: JUJUTSU KAISEN (2020),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=1429 type=tv S1E1,[Stellar] TMDB: Attack on Titan (2013),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=1429 type=tv S1E1,[Stellar] TMDB: Attack on Titan (2013),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[Stellar] Request: tmdb=63926 type=tv S1E1,[Stellar] TMDB: One-Punch Man (2015),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404,[stellar] empty resolve (attempt 1/2), retrying,[Stellar] Request: tmdb=63926 type=tv S1E1,[Stellar] TMDB: One-Punch Man (2015),[Stellar] Resolving stream via /api/resolve (PoW + AES-GCM)...,[Stellar] Resolve failed: Challenge HTTP 404"
+      }
+    ]
+  },
+  {
+    "id": "videasy",
+    "scope": "all",
+    "verdict": "DEAD(0)",
+    "total": 0,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] Starting extraction for TMDB ID: 27205, Type: movie,[VidEasy] Media Details: \"Inception\" (2010) | Duration: 148 min,[VidEasy] Fetching seed from: https://api.speedracelight.com/seed?mediaId=27205,[err] [VidEasy] Error in getStreams: Seed HTTP 502,[VidEasy] speedracelight edge 5xx — marked down 120s, skipping retries"
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[VidEasy] speedracelight down (cached edge 5xx) — fast-fail"
+      }
+    ]
+  },
+  {
+    "id": "videasyto",
+    "scope": "all",
+    "verdict": "DEAD(0)",
+    "total": 0,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 0,
+        "has4k": false,
+        "logs": "[videasyto] speedracelight down (cached edge 5xx) — fast-fail"
+      }
+    ]
+  },
+  {
+    "id": "anibd",
+    "scope": "anime",
+    "verdict": "ALIVE(4)",
+    "total": 4,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      }
+    ]
+  },
+  {
+    "id": "anikototv",
+    "scope": "anime",
+    "verdict": "ALIVE(7)",
+    "total": 7,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 2,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 2,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 2,
+        "has4k": false,
+        "logs": ""
+      }
+    ]
+  },
+  {
+    "id": "cinehdplus",
+    "scope": "all",
+    "verdict": "ALIVE(12)",
+    "total": 12,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: matched via tt1375666 → https://cinehdplus.surf/peliculas/7817-origen-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt1375666"
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: matched via tt15239678 → https://cinehdplus.surf/peliculas/12161-duna-parte-2-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt15239678"
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: matched via tt0468569 → https://cinehdplus.surf/peliculas/5660-el-caballero-oscuro-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt0468569"
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: matched via tt0816692 → https://cinehdplus.surf/peliculas/5588-interstellar-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt0816692"
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: matched via tt15398776 → https://cinehdplus.surf/peliculas/7121-oppenheimer-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt15398776"
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: matched via tt0903747 → https://cinehdplus.surf/peliculas/21771-breaking-bad-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt0903747"
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: matched via tt6468322 → https://cinehdplus.surf/peliculas/15556-la-casa-de-papel-corea-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt6468322"
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: matched via tt4574334 → https://cinehdplus.surf/peliculas/14536-stranger-things-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt4574334"
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: matched via tt22248376 → https://cinehdplus.surf/peliculas/11865-frieren-mas-alla-del-final-del-viaje-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt22248376"
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: matched via tt12343534 → https://cinehdplus.surf/peliculas/10285-jujutsu-kaisen-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt12343534"
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: no results for tt2560140 — falling to name search,[cinehdplus] search post-surf: exact matched \"Ataque a los Titanes\" → https://cinehdplus.surf/peliculas/5458-ataque-a-los-titanes-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt2560140"
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": "[cinehdplus] search imdb: matched via tt4508902 → https://cinehdplus.surf/peliculas/22767-one-punch-man-ver-online-hd.html,[cinehdplus] verhdlink serial: 0 mirror(s) for tt4508902"
+      }
+    ]
+  },
+  {
+    "id": "vegamovies",
+    "scope": "all",
+    "verdict": "ALIVE(12)",
+    "total": 12,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      }
+    ]
+  },
+  {
+    "id": "vidfast",
+    "scope": "all",
+    "verdict": "ALIVE(12)",
+    "total": 12,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      }
+    ]
+  },
+  {
+    "id": "vixsrc",
+    "scope": "all",
+    "verdict": "ALIVE(12)",
+    "total": 12,
+    "any4k": false,
+    "rows": [
+      {
+        "label": "Inception",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Dune: Part Two",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "The Dark Knight",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Interstellar",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Oppenheimer",
+        "type": "movie",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Breaking Bad S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Money Heist S2E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Stranger Things S1E1",
+        "type": "series",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Frieren S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Jujutsu Kaisen S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "Attack on Titan S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      },
+      {
+        "label": "One Punch Man S1E1",
+        "type": "anime",
+        "status": 200,
+        "count": 1,
+        "has4k": false,
+        "logs": ""
+      }
+    ]
+  }
+]

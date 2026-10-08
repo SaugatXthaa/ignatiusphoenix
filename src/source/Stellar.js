@@ -1,69 +1,50 @@
 // src/source/Stellar.js
-// stellar.gdn — movies/TV/anime with direct HLS streams (up to 4K)
+// stellar.gdn — movies/TV/anime via the wasm-bindgen engine protocol (Task 220).
 //
-// Uses the all-in-one scraper (src/nuvio/stellar.cjs) which:
-//   1. Fetches a PoW (proof-of-work) challenge from api.stellar.gdn
-//   2. Solves the PoW (SHA-256 starts with N zeros)
-//   3. AES-256-GCM encrypts the request payload
-//   4. POSTs to /api/resolve → returns direct HLS m3u8 URL
+// ─── UPSTREAM PROTOCOL (2026-10-08, verified end-to-end from sandbox) ────────
+// The old SHA-256 PoW + AES-GCM /api/challenge → /api/resolve pair is GONE
+// (both endpoints 404). The site now ships a Rust/wasm-bindgen engine:
 //
-// Streams returned by Stellar:
-//   - Orbit (cdn.reallyfast.ch) — master playlist with 360p/720p/1080p/4K
-//   - Nova (h.themepark.workers.dev) — alternate CDN
-//   - Download files (DL — direct MKV/MP4 URLs up to 4K BluRay REMUX)
+//   engine.js + engine.wasm (static assets on stellar.gdn, cached 4h)
+//     → set_time_offset(0) + init_session()
+//     → POST api.stellar.gdn/api/r     { mediaType, id, season?, episode? }
+//       → encrypted body/resp →
+//         { url, subtitles[], source, format, quality,
+//           qualities: [{quality, url, format}],
+//           availableSources: [Miami, Boise, Atlanta, Orlando, Tampa, Dallas,
+//                              Nova, Paris], sourceLanguages: {...} }
+//     → each availableSources entry is selectable via { source: '<name>' }
+//     → POST api.stellar.gdn/api/download { type, id, season?, episode? } →
+//         { title, year, files: [{label, file_name, release, resolution,
+//                                 size, urls[]}] }   (2160p BluRay REMUX etc.)
 //
-// UPSTREAM CHANGE (2026-09-11): the CDN workers now enforce hotlink protection —
-//   - Orbit segments (a.themepark.workers.dev/seg/)  → 403 without
-//     Referer/Origin: https://stellar.gdn (playlists on cdn.reallyfast.ch stay open)
-//   - Nova master (h.themepark.workers.dev/hls)      → 403 "Origin not allowed"
-//     without Origin: https://stellar.gdn
-// So every HLS stream is now routed through the addon /proxy with
-// Origin+Referer: https://stellar.gdn (see headers below → meta.nuvioReferer /
-// meta.nuvioOrigin → NuvioExtractor builds /proxy URLs; src/index.js /proxy
-// forwards the Origin header and propagates origin= onto the whole m3u8 tree).
-// Subtitle VTTs (cache.vdrk.site) remain public — no proxying needed.
-// DL direct files keep their previous direct-play behavior.
+// Measured 2026-10-08: Inception → Miami HLS 4k/1080p/720p/480p, master m3u8
+// 200; Breaking Bad S1E1 → same ladder; Frieren S1E1 → 1080p/720p/360p;
+// download → "2160p BluRay REMUX DV HDR H265 65.95 GB" direct files.
+//
+// ─── Playability notes ───────────────────────────────────────────────────────
+// - HLS playlists 403 WITHOUT Referer: https://stellar.gdn/ (hotlink gate,
+//   measured). HLS cards carry Referer+Origin so NuvioExtractor routes them
+//   through /proxy with both attached (Task 215 proxy propagates origin= onto
+//   the whole m3u8 tree). /api/download direct files keep direct play.
+// - Subtitles arrive per-response (usually []); mapped when present.
 
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import bytes from 'bytes';
-import { CountryCode, Format } from '../types.js';
+import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
-import { buildStreamResults, withRetryOnEmpty } from './nuvioHelpers.js';
-import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
+import { buildStreamResults, parseHeight } from './nuvioHelpers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'stellar.cjs');
 const require_ = createRequire(import.meta.url);
+// CJS on purpose: the engine harness must survive ESM reloads (module-level
+// engine cache) — same reason videasy.cjs is loaded via createRequire.
+const engine = require_(path.join(__dirname, '..', 'nuvio', 'stellar_engine.cjs'));
 
-let _scraperMod = null;
-function getScraperModule() {
-  if (_scraperMod) return _scraperMod;
-  try { _scraperMod = require_(PROVIDER_PATH); }
-  catch (e) { console.error(`[stellar] failed to load scraper: ${e?.message || e}`); }
-  return _scraperMod;
-}
-
-function parseHeight(q) {
-  if (!q) return undefined;
-  const s = String(q).toLowerCase();
-  if (s.includes('4k') || s.includes('2160')) return 2160;
-  if (s.includes('1440')) return 1440;
-  const m = s.match(/(\d{3,4})p?/);
-  return m ? parseInt(m[1], 10) : undefined;
-}
-
-// Conservative HLS URL check (module-local, same semantics as
-// NuvioExtractor.isHlsUrl) — used as a fallback when a raw stream object
-// carries no explicit HLS mime type.
-function isHlsUrlSafe(u) {
-  try {
-    const p = new URL(u).pathname.toLowerCase();
-    return p.endsWith('.m3u8') || p.includes('.m3u8') || p.includes('/m3u8/') || p.includes('/playlist');
-  } catch { return false; }
-}
+const PARALLEL_SOURCES = 4; // extra servers resolved per request (besides default)
 
 export class Stellar extends Source {
   constructor(fetcher) {
@@ -75,188 +56,149 @@ export class Stellar extends Source {
     this.baseUrl = 'https://stellar.gdn';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000;
+    // Task 110 auto-registration flags — usesNuvioExtractor routes the HLS/DL
+    // cards through NuvioExtractor (→ /proxy with Referer+Origin, and origin=
+    // propagated onto the whole m3u8 tree). WITHOUT this flag the sourceId is
+    // missing from NUVIO_ROUTED_SOURCE_IDS, ExtractorRegistry finds no claimant
+    // for the rotating CDN hosts (reallyfast.ch → plumbingservice.cc measured
+    // within one day) and drops EVERY card — the Task 167 registration trap.
+    this.usesNuvioExtractor = true;
+    this.tags = ['HLS', '4K', '1080p', 'Multi-Server', 'Downloads', 'Subtitles'];
   }
 
   async handleInternal(ctx, _type, id) {
+    if (engine.isDown()) {
+      console.log('[stellar] engine cooldown (asset fetch failed recently) — fast-fail');
+      return [];
+    }
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
+    const isSeries = Boolean(tmdbId.season);
+    const mediaType = isSeries ? 'tv' : 'movie';
 
-    let isAnime = false;
+    const bindgen = await engine.ensureEngine();
+    if (!bindgen) return [];
+
+    const reqPayload = { mediaType, id: String(tmdbId.id) };
+    if (isSeries) {
+      reqPayload.season = tmdbId.season;
+      reqPayload.episode = tmdbId.episode;
+    }
+
+    let base;
     try {
-      const type = tmdbId.season ? 'tv' : 'movie';
-      const url = `https://api.themoviedb.org/3/${type}/${tmdbId.id}?api_key=${TMDB_PRIMARY}`;
-      const { gotScraping } = await import('got-scraping');
-      const r = await gotScraping.get(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
-        timeout: { request: 8000 }, throwHttpErrors: false, http2: false,
-      });
-      if (r.statusCode === 200) {
-        const data = JSON.parse(r.body);
-        isAnime = data.original_language === 'ja' &&
-          (data.genres || []).some(g => g.id === 16);
-      }
-    } catch { /* best effort */ }
-
-    const baseCountryCodes = isAnime
-      ? [CountryCode.multi, CountryCode.ja]
-      : [CountryCode.multi, CountryCode.en];
-
-    const mod = getScraperModule();
-    if (!mod || typeof mod.getStreams !== 'function') return [];
-
-    const mediaType = tmdbId.season ? 'tv' : 'movie';
-    let streams;
-    try {
-      streams = await Promise.race([
-        // Task 38: bounded retry-on-empty — api.stellar.gdn PoW/resolve
-        // transiently fails (HTTP 429 windows); retry absorbs it.
-        // Task 59: budgets 14s/25s → 30s/32s — the PoW resolve chain measured
-        // 27s in merged r1 (25s outer race fired first → zero cards); 32s
-        // stays under the resolver's 35s per-source cap.
-        withRetryOnEmpty(() => mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null), { maxTotalMs: 34000, tag: 'stellar' }),
-        new Promise(r => setTimeout(() => r(null), 34500)),
-      ]);
+      base = await engine.callEncrypted(bindgen, '/api/r', reqPayload);
     } catch (e) {
-      console.error(`[stellar] getStreams error: ${e?.message || e}`);
+      console.log(`[stellar] /api/r failed: ${e?.message || e}`);
+      return [];
+    }
+    if (!base || !base.url) return [];
+
+    // Fan out to the other available servers (bounded parallel) — each source
+    // is its own CDN (Miami/Boise/… per sourceLanguages; Dallas measured auto).
+    const extraSources = (base.availableSources || []).filter((s) => s && s !== base.source).slice(0, PARALLEL_SOURCES);
+    const extraResults = await Promise.allSettled(extraSources.map((src) =>
+      engine.callEncrypted(bindgen, '/api/r', { ...reqPayload, source: src }, 20000)));
+
+    // Collect (server, quality, url) tuples, dedupe by URL.
+    const entries = [];
+    const pushRes = (res, fallbackLabel) => {
+      if (!res || res.status !== 'fulfilled' || !res.value || !res.value.url) return;
+      const data = res.value;
+      const server = data.source || fallbackLabel || 'Stellar';
+      const qUrl = new Map();
+      for (const q of (data.qualities || [])) {
+        if (q?.url && !qUrl.has(q.url)) qUrl.set(q.url, q.quality);
+      }
+      if (!qUrl.has(data.url)) qUrl.set(data.url, data.quality || 'auto');
+      for (const [u, q] of qUrl) entries.push({ server, quality: q, url: u, subtitles: data.subtitles || [] });
+    };
+    pushRes({ status: 'fulfilled', value: base }, 'Stellar');
+    extraResults.forEach((r, i) => pushRes(r, extraSources[i]));
+
+    // Download (DL) files — 2160p BluRay REMUX / WEB-DL direct MKV/MP4.
+    let dlFiles = [];
+    try {
+      const dlPayload = { type: mediaType, id: String(tmdbId.id) };
+      if (isSeries) {
+        dlPayload.season = tmdbId.season;
+        dlPayload.episode = tmdbId.episode;
+      }
+      const dl = await engine.callEncrypted(bindgen, '/api/download', dlPayload, 20000);
+      dlFiles = (dl?.files || []).filter((f) => f?.urls?.[0]);
+    } catch (e) {
+      console.log(`[stellar] /api/download failed (non-fatal): ${e?.message || e}`);
+    }
+
+    if (!entries.length && !dlFiles.length) {
+      console.log(`[stellar] ${title} → 0 (no sources returned)`);
       return [];
     }
 
-    if (!Array.isArray(streams) || streams.length === 0) return [];
+    // ── HLS cards ──
+    const seen = new Set();
+    const hlsStreams = [];
+    for (const en of entries) {
+      if (seen.has(en.url)) continue;
+      seen.add(en.url);
+      const height = parseHeight(en.quality) || 1080;
+      const is4k = /4k|2160/i.test(en.quality);
+      const subs = (en.subtitles || []).map((s, i) => ({
+        id: String(s.lang || s.language || i),
+        url: s.file || s.url,
+        lang: s.label || s.lang || s.language || 'English',
+      })).filter((s) => s.url);
+      hlsStreams.push({
+        url: en.url,
+        quality: height === 2160 || is4k ? '4K' : height + 'p',
+        title: `[Stellar ${en.server}] ${en.quality} HLS`,
+        name: 'Stellar - ' + en.server,
+        ...(subs.length ? { subtitles: subs } : {}),
+        headers: { Referer: this.baseUrl + '/', Origin: this.baseUrl },
+        _serverName: en.server,
+      });
+    }
 
-    const directStreams = streams.filter(s => {
-      if (!s || !s.url || typeof s.url !== 'string') return false;
-      if (!s.url.startsWith('http')) return false;
-      if (s.type === 'iframe') return false;
-      if (s.behaviorHints?.notWebVideo === true) return false;
-      return true;
-    });
-
-    if (directStreams.length === 0) return [];
-
-    const enrichedStreams = directStreams.map(s => {
-      const serverName = (s.name || '').replace(/^Stellar\s*-\s*/, '').trim();
-      const height = parseHeight(s.quality) || 1080;
-      const isDownload = s.type === 'video/x-matroska' || s.type === 'video/mp4' || (s.name || '').includes('DL ');
-      const subtitles = Array.isArray(s.subtitles) ? s.subtitles.map(sub => ({
-        id: sub.id || sub.lang || sub.language || 'en',
-        url: sub.url,
-        lang: sub.lang || sub.language || sub.label || 'English',
-      })) : [];
-
-      const labelText = ((s.name || '') + ' ' + (s.title || '')).toLowerCase();
-      let codec = 'x264';
-      let sourceType = 'WebDL';
-
-      if (labelText.includes('h265') || labelText.includes('hevc') || labelText.includes('x265')) {
-        codec = 'HEVC';
-      } else if (labelText.includes('remux')) {
-        codec = 'AVC';
-      }
-
-      if (labelText.includes('bluray') || labelText.includes('remux') || labelText.includes('bdrip')) {
-        sourceType = labelText.includes('remux') ? 'BluRay Remux' : 'BluRay';
-      }
-
-      let hdrInfo = '';
-      if (labelText.includes('dolby vision') || labelText.includes(' dv ')) {
-        hdrInfo = ' DolbyVision';
-      } else if (labelText.includes('hdr10+')) {
-        hdrInfo = ' HDR10+';
-      } else if (labelText.includes('hdr')) {
-        hdrInfo = ' HDR';
-      }
-
-      let fileSize = undefined;
-      const sizeMatch = (s.title || '').match(/([\d.]+)\s*(GB|MB)/i);
-      if (sizeMatch) {
-        const val = parseFloat(sizeMatch[1]);
-        const unit = sizeMatch[2].toUpperCase();
-        if (unit === 'GB') fileSize = Math.round(val * 1024 * 1024 * 1024);
-        else if (unit === 'MB') fileSize = Math.round(val * 1024 * 1024);
-      }
-
-      // Audio track detection — Stellar HLS has 2 audio tracks for anime:
-      //   Audio 1 (default) = Japanese (sub), Audio 2 = English (dub)
-      // For non-anime, Audio 1 is usually the original language.
-      // If 2 audio tracks exist on an anime stream, expose both as separate streams
-      // (one with Japanese audio, one with English audio) — Stremio's HLS player
-      // can switch between them, but separate stream entries make it discoverable.
-      const audioTracks = Array.isArray(s.audioTracks) ? s.audioTracks : [];
-      const hasMultiAudio = audioTracks.length >= 2;
-      const audioLabel = isAnime
-        ? (hasMultiAudio ? 'Japanese + English' : 'Japanese')
-        : 'English';
-      const streamType = isDownload ? sourceType : 'WEB-DL';
-
-      // Build display title — include audio track info for anime with multi-audio
-      const audioTag = isAnime && hasMultiAudio
-        ? ' [SUB+DUB Multi-Audio]'
-        : (isAnime ? ' [SUB]' : '');
-
-      // Upstream hotlink gate (see file header): HLS workers reject segment /
-      // playlist requests without a stellar.gdn Origin. Setting headers here
-      // makes buildStreamResults emit meta.nuvioReferer + meta.nuvioOrigin so
-      // NuvioExtractor routes the stream through /proxy with both attached.
-      // Non-HLS (DL direct files) keep direct play — unchanged behavior.
-      const isHlsStream = s.type === 'application/vnd.apple.mpegurl' || isHlsUrlSafe(s.url);
-      const streamHeaders = isHlsStream
-        ? { Referer: this.baseUrl + '/', Origin: this.baseUrl }
+    // ── DL file cards ──
+    for (const f of dlFiles) {
+      const height = parseHeight(f.resolution) || parseHeight(f.label) || 1080;
+      const sizeMatch = String(f.size || '').match(/([\d.]+)\s*(GB|MB)/i);
+      const fileSize = sizeMatch
+        ? (sizeMatch[2].toUpperCase() === 'GB'
+          ? Math.round(parseFloat(sizeMatch[1]) * 1024 * 1024 * 1024)
+          : Math.round(parseFloat(sizeMatch[1]) * 1024 * 1024))
         : undefined;
-
-      return {
-        url: s.url,
-        quality: s.quality || (height + 'p'),
-        title: `[Stellar ${serverName}] ${height}p ${streamType} ${codec}${hdrInfo} ${audioLabel}${audioTag}`,
-        name: 'Stellar - ' + serverName,
-        size: fileSize ? bytes(fileSize) : undefined,
-        subtitles: subtitles.length > 0 ? subtitles : undefined,
-        headers: streamHeaders,
-        _countryCodes: baseCountryCodes,
-        _serverName: serverName,
-        _isDownload: isDownload,
+      hlsStreams.push({
+        url: f.urls[0],
+        quality: height + 'p',
+        title: `[Stellar DL] ${f.label || height + 'p'}${f.release ? ' · ' + f.release : ''}${sizeMatch ? ' · ' + sizeMatch[0] : ''}`,
+        name: 'Stellar - DL ' + height + 'p',
+        ...(fileSize ? { size: bytes(fileSize) } : {}),
+        _serverName: 'DL ' + (f.release || height + 'p'),
         _fileSize: fileSize,
-        _sourceType: sourceType,
-        _codec: codec,
-        _isAnime: isAnime,
-        _hasMultiAudio: hasMultiAudio,
-        _audioTracks: audioTracks,
-      };
-    });
+      });
+    }
 
     const results = buildStreamResults({
-      streams: enrichedStreams,
+      streams: hlsStreams,
       title,
       sourceId: this.id,
       sourceLabel: this.label,
-      countryCodes: baseCountryCodes,
+      countryCodes: [CountryCode.multi, CountryCode.en],
       ctx,
     });
 
+    // Re-attach server names + file sizes for the formatter's serverName /
+    // bytes fields (buildStreamResults consumes its own shape).
     for (const r of results) {
-      const matchedStream = enrichedStreams.find(s => s.url === r.url.href);
-      if (matchedStream) {
-        if (matchedStream._countryCodes) r.meta.countryCodes = matchedStream._countryCodes;
-        if (matchedStream._serverName) r.meta.serverName = matchedStream._serverName;
-        if (matchedStream._isDownload) {
-          if (matchedStream._sourceType) r.meta.sourceType = matchedStream._sourceType;
-          if (matchedStream._codec) r.meta.codec = matchedStream._codec;
-          if (matchedStream._fileSize) r.meta.bytes = matchedStream._fileSize;
-        }
-        // For anime with multi-audio, surface audio track info in metadata
-        if (matchedStream._isAnime && matchedStream._hasMultiAudio) {
-          // Stellar's HLS master playlist has 2 audio tracks (Audio 1 + Audio 2).
-          // Audio 1 is usually Japanese (default), Audio 2 is usually English dub.
-          // Stremio's HLS player auto-loads all audio tracks from the master playlist,
-          // so the user can switch audio in the player UI.
-          // We add audioLabel to display the available languages.
-          r.meta.audioLabel = matchedStream._isAnime ? 'Japanese + English' : 'English';
-          r.meta.isMultiAudio = true;
-        }
-      }
+      const m = hlsStreams.find((s) => s.url === r.url.href);
+      if (!m) continue;
+      if (m._serverName) r.meta.serverName = m._serverName;
+      if (m._fileSize) r.meta.bytes = m._fileSize;
     }
 
-    console.log(`[stellar] ${results.length} playable stream(s)`);
+    console.log(`[stellar] ${title} → ${results.length} card(s) (${hlsStreams.length - dlFiles.length} hls + ${dlFiles.length} dl)`);
     return results;
   }
 }

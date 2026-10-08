@@ -1,0 +1,147 @@
+// src/nuvio/stellar_engine.cjs — stellar.gdn crypto engine harness (Task 220).
+//
+// UPSTREAM CHANGE (found 2026-10-08): stellar.gdn replaced its SHA-256 PoW +
+// AES-256-GCM /api/challenge+/api/resolve pair with a wasm-bindgen engine:
+//
+//   1. GET https://stellar.gdn/engine.js      (wasm-bindgen glue, ~22KB)
+//   2. GET https://stellar.gdn/engine.wasm    (Rust crypto engine, ~135KB)
+//   3. wasm_bindgen({ module_or_path: bytes }) → engine instance
+//   4. engine.set_time_offset(ms) + engine.init_session()
+//   5. POST https://api.stellar.gdn/api/r      body = encrypt_request_payload(JSON)
+//      Content-Type: text/plain;charset=UTF-8
+//      → encrypted bytes → decrypt_response_payload_bytes() → JSON
+//        { url, subtitles[], source, format, quality, qualities[],
+//          availableSources[], sourceLanguages{} }
+//   6. POST https://api.stellar.gdn/api/download  body = encrypt(JSON {type,id,…})
+//      → { title, year, files: [{label, file_name, release, resolution, size, urls[]}] }
+//
+// Verified from sandbox: movie 27205 → Miami HLS 4k/1080p/720p/480p; TV 1396 S1E1
+// → same; /api/download → 2160p BluRay REMUX files. The engine is stateless
+// client-side crypto (init_session needs no network), so it runs in Node with
+// just the two static assets. Old endpoints (/api/challenge, /api/resolve)
+// return 404 — the old PoW path in Stellar.js's provider is dead.
+//
+// The engine assets are fetched live (single flight, in-process cache). This
+// auto-follows upstream engine rotations; a fetch failure sets a short cooldown
+// so the source fast-fails while the site is unreachable.
+
+'use strict';
+
+const STELLAR_SITE = 'https://stellar.gdn';
+const STELLAR_API = 'https://api.stellar.gdn';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const ENGINE_TTL_MS = 4 * 60 * 60 * 1000;   // re-pull assets every 4h (rotation follow)
+const DOWN_COOLDOWN_MS = 90 * 1000;          // engine/boot failure cooldown
+
+let _engine = null;          // { bindgen, at }
+let _loading = null;         // single-flight loader
+let _downUntil = 0;          // fast-fail window after a load failure
+
+function getGot() {
+  try { require('got-scraping'); return true; } catch { return false; }
+}
+
+async function fetchAsset(url, timeoutMs = 30000) {
+  // got-scraping first (Chrome TLS) — stellar.gdn is Cloudflare-fronted; the
+  // plain-fetch ladder here historically passed, but the site is JA3-sensitive
+  // (Task 38 measured CF behaviour on this host family), so keep the ladder.
+  try {
+    const r = await fetch(url, {
+      headers: { 'User-Agent': UA, Referer: STELLAR_SITE + '/' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (r.ok) return Buffer.from(await r.arrayBuffer());
+  } catch { /* ladder continues */ }
+  if (getGot()) {
+    const { gotScraping } = await import('got-scraping');
+    const res = await gotScraping({
+      url,
+      headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
+      headers: { 'User-Agent': UA, Referer: STELLAR_SITE + '/' },
+      throwHttpErrors: false,
+      timeout: { request: timeoutMs },
+    });
+    if (res.statusCode === 200) return Buffer.from(res.body);
+    throw new Error(`engine asset HTTP ${res.statusCode}`);
+  }
+  throw new Error('engine asset fetch failed');
+}
+
+async function loadEngine() {
+  if (_engine && Date.now() - _engine.at < ENGINE_TTL_MS) return _engine.bindgen;
+  if (Date.now() < _downUntil) return null;
+  if (_loading) return _loading;
+
+  _loading = (async () => {
+    try {
+      const glue = (await fetchAsset(STELLAR_SITE + '/engine.js')).toString('utf8');
+      const wasm = await fetchAsset(STELLAR_SITE + '/engine.wasm');
+      // wasm-bindgen glue is an IIFE assigning globalThis.wasm_bindgen.
+      // Evaluate in this process — it guards document/currentScript itself.
+      // eslint-disable-next-line no-new-func
+      new Function(glue)();
+      const bindgen = globalThis.wasm_bindgen;
+      if (!bindgen || typeof bindgen.encrypt_request_payload !== 'function') {
+        throw new Error('engine glue did not expose wasm_bindgen');
+      }
+      await bindgen({ module_or_path: wasm });
+      bindgen.set_time_offset(0);
+      bindgen.init_session();
+      _engine = { bindgen, at: Date.now() };
+      return bindgen;
+    } catch (e) {
+      _downUntil = Date.now() + DOWN_COOLDOWN_MS;
+      throw e;
+    } finally {
+      _loading = null;
+    }
+  })();
+  return _loading;
+}
+
+async function ensureEngine() {
+  try {
+    return await loadEngine();
+  } catch (e) {
+    console.error(`[stellar-engine] load failed: ${e?.message || e}`);
+    return null;
+  }
+}
+
+// POST an encrypted payload to a stellar API route; decrypt the response.
+async function callEncrypted(engine, route, payload, timeoutMs = 25000) {
+  const body = Buffer.from(engine.encrypt_request_payload(JSON.stringify(payload)));
+  const headers = { 'Content-Type': 'text/plain;charset=UTF-8', Referer: STELLAR_SITE + '/', Origin: STELLAR_SITE };
+  let res;
+  try {
+    res = await fetch(STELLAR_API + route, {
+      method: 'POST',
+      headers,
+      body,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch {
+    const { gotScraping } = await import('got-scraping');
+    res = await gotScraping({
+      url: STELLAR_API + route,
+      method: 'POST',
+      body,
+      headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
+      headers,
+      throwHttpErrors: false,
+      timeout: { request: timeoutMs },
+    });
+  }
+  if (!res.ok) {
+    let err = '';
+    try { err = (await res.text()).slice(0, 120); } catch { /* ignore */ }
+    throw new Error(`HTTP ${res.status} ${err}`);
+  }
+  const buf = new Uint8Array(await res.arrayBuffer());
+  const text = engine.decrypt_response_payload_bytes(buf);
+  return JSON.parse(text);
+}
+
+function isDown() { return Date.now() < _downUntil && !_engine; }
+
+module.exports = { ensureEngine, callEncrypted, isDown, STELLAR_SITE, STELLAR_API };

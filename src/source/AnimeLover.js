@@ -1,0 +1,249 @@
+// src/source/AnimeLover.js
+// animelover.site — anime sub+dub via the site's own /api/live + /api/stream
+// resolvers (Task 220 reverse engineering, verified end-to-end from sandbox).
+//
+// ─── What the site offers ────────────────────────────────────────────────────
+// AniList-keyed catalog (no TMDB anywhere on the site). Per-episode, per-server,
+// per-language stream resolution:
+//
+//   GET /api/stream/check/<anilistId>/<ep>
+//     → { sources: [{ id: "tsuki", sub: true, dub: true, providers: {…} }, …] }
+//   GET /api/stream/<server>/<anilistId>/<sub|dub>/<ep>
+//     → { source, lang, type: "hls"|"mp4"|"embed", url,
+//         subtitles: [{file, label|lang}], intro: {start,end}, outro: {…} }
+//
+// SERVERS (from the site's own watch.js, availability probed live):
+//   tsuki  — hls  · sub+dub · multi-language subtitle files + intro/outro skip
+//            (master verified playable: 1920x1080 variant, subs: English ×3,
+//             Portuguese, Spanish)
+//   gigi   — mp4  · sub (animegg play page behind their api.animetsu proxy)
+//   rai    — embed megaplay.buzz/stream/s-2/<id>/<sub> — our Megaplay
+//            extractor already expands this URL family at play time
+//   hana/zoro/kaze/pami/pamib — embeds without extractors (flixcloud,
+//            zokoanime, aniembed.se, ani.pm) — NOT shipped (they would die
+//            in the resolver's expansion pass anyway)
+//
+// ─── TMDB → AniList bridge ──────────────────────────────────────────────────
+// Same bridge class as NikaStream (Task 62): TMDB name → AniList GraphQL
+// search → top TV-format match. Season N (N>1) tries "<name> Season N" first
+// (AniList models sequels as separate entries).
+//
+// Cloudflare: the API paths 403 plain undici/curl requests but pass with
+// Chrome TLS fingerprints (got-scraping, headerGeneratorOptions) — measured.
+
+import { CountryCode } from '../types.js';
+import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
+import { Source } from './Source.js';
+import { buildStreamResults } from './nuvioHelpers.js';
+import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
+
+const BASE = 'https://animelover.site';
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
+const TIMEOUT_MS = 20000;
+
+// Direct-play + extractor-covered servers only — honest ship list.
+const SERVERS = [
+  { id: 'tsuki', langs: ['sub', 'dub'] },  // direct HLS + subtitle files
+  { id: 'gigi', langs: ['sub'] },          // direct MP4
+  { id: 'rai', langs: ['sub', 'dub'] },    // megaplay.buzz (Megaplay extractor)
+];
+
+// Task 221: AniList GraphQL rate-limits the shared egress (429) whenever a
+// multi-source storm (cache-keeper warm pass + concurrent /stream) fires every
+// anime source's resolver at once — that made this source flap 0/5 between
+// passes ("no AniList match — honest zero" despite the title resolving fine
+// minutes earlier). Cache the TMDB-name → AniList match in-process: hits 24h
+// (AniList ids are stable), misses 10min (a not-yet-aired episode resolves
+// later without re-burning the quota). Every anime source sharing the same
+// query budget benefits: one warm pass = one GraphQL query per title.
+const ANILIST_CACHE_TTL_HIT = 24 * 60 * 60 * 1000;
+const ANILIST_CACHE_TTL_MISS = 10 * 60 * 1000;
+const anilistCache = new Map(); // `${name}|${season}` → { hit, id, ts }
+
+async function apiGet(path) {
+  const { gotScraping } = await import('got-scraping');
+  const r = await gotScraping({
+    url: BASE + path,
+    headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
+    headers: { 'User-Agent': UA, Accept: 'application/json', Referer: BASE + '/home' },
+    throwHttpErrors: false,
+    timeout: { request: TIMEOUT_MS },
+  });
+  if (r.statusCode !== 200) return null;
+  try { return JSON.parse(String(r.body)); } catch { return null; }
+}
+
+// TMDB name → AniList id (GraphQL, season-aware fallback chain, cached).
+async function resolveAniListId(name, season) {
+  const { gotScraping } = await import('got-scraping');
+  const query = `
+    query ($search: String) {
+      Page(perPage: 8) {
+        media(search: $search, type: ANIME, format_in: [TV, TV_SHORT, ONA, OVA]) {
+          id format episodes title { romaji english native }
+        }
+      }
+    }`;
+  const candidates = [];
+  const baseName = String(name || '').replace(/\s*\((?:\d{4}|Anime|TV).*\)\s*$/i, '').trim();
+  if (Number(season) > 1) candidates.push(`${baseName} Season ${season}`, `${baseName} Season ${String(season).padStart(2, '0')}`, baseName);
+  else candidates.push(baseName);
+  const cacheKey = `${baseName}|${season || 1}`;
+  const cached = anilistCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < (cached.hit ? ANILIST_CACHE_TTL_HIT : ANILIST_CACHE_TTL_MISS)) {
+    return cached.hit ? { id: cached.id } : null;
+  }
+  for (const search of candidates) {
+    try {
+      const r = await gotScraping({
+        url: 'https://graphql.anilist.co',
+        method: 'POST',
+        json: { query, variables: { search } },
+        headers: { 'User-Agent': UA, Accept: 'application/json' },
+        throwHttpErrors: false,
+        timeout: { request: 15000 },
+      });
+      if (r.statusCode !== 200) continue;
+      const media = JSON.parse(String(r.body))?.data?.Page?.media || [];
+      const hit = media.find((m) => m.format === 'TV') || media[0];
+      if (hit?.id) {
+        anilistCache.set(cacheKey, { hit: true, id: hit.id, ts: Date.now() });
+        return { id: hit.id };
+      }
+    } catch { /* next candidate */ }
+  }
+  anilistCache.set(cacheKey, { hit: false, ts: Date.now() });
+  return null;
+}
+
+export class AnimeLover extends Source {
+  constructor(fetcher) {
+    super();
+    this.id = 'animelover';
+    this.label = 'AnimeLover';
+    this.contentTypes = ['series']; // anime episodes; anime movies honest-zero
+    this.countryCodes = [CountryCode.multi, CountryCode.ja];
+    this.baseUrl = BASE;
+    this.fetcher = fetcher;
+    this.ttl = 10 * 60 * 1000;
+    // Task 110 auto-registration flags — usesNuvioExtractor routes the
+    // direct HLS/MP4 cards through NuvioExtractor (→ /proxy with Referer).
+    // WITHOUT this flag the sourceId is missing from NUVIO_ROUTED_SOURCE_IDS
+    // and NuvioExtractor.supports() drops every card — the Task 167 dexter
+    // "registration trap".
+    this.usesNuvioExtractor = true;
+    this.tags = ['Anime', 'Sub+Dub', 'HLS', '1080p', 'Subtitles', 'Multi-Audio'];
+    // anime-only: the site has zero non-anime content (checked via TMDB
+    // original_language + Animation genre in handleInternal).
+    this.animeOnly = true;
+  }
+
+  async handleInternal(ctx, _type, id) {
+    const tmdbId = await getTmdbId(this.fetcher, ctx, id);
+    // Anime only — the site has zero non-anime content; skip non-JA animation.
+    let meta = null;
+    try {
+      const url = `https://api.themoviedb.org/3/tv/${tmdbId.id}?api_key=${TMDB_PRIMARY}&language=en-US`;
+      const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      if (r.ok) meta = await r.json();
+    } catch { /* best effort */ }
+    const isAnime = Boolean(meta) && meta.original_language === 'ja' &&
+      (meta.genres || []).some((g) => g.id === 16);
+    if (!isAnime) {
+      console.log(`[animelover] tmdb ${tmdbId.id} not anime — honest zero`);
+      return [];
+    }
+
+    const season = tmdbId.season || 1;
+    const episode = tmdbId.episode || 1;
+    const [name] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
+    const title = `${name} ${TmdbId.formatSeasonAndEpisode(tmdbId)}`;
+
+    const al = await resolveAniListId(name, season);
+    if (!al) {
+      console.log(`[animelover] no AniList match for "${name}" — honest zero`);
+      return [];
+    }
+
+    // Per-episode availability probe (the site's own check endpoint).
+    const avail = await apiGet(`/api/stream/check/${al.id}/${episode}`);
+    const byId = new Map((avail?.sources || []).map((s) => [s.id, s]));
+
+    const results = [];
+    for (const srv of SERVERS) {
+      const a = byId.get(srv.id);
+      if (!a) continue;
+      for (const lang of srv.langs) {
+        if (a[lang] === false) continue;
+        let data = null;
+        try {
+          data = await apiGet(`/api/stream/${srv.id}/${al.id}/${lang}/${episode}`);
+        } catch { data = null; }
+        if (!data || !data.url) continue;
+
+        const langTag = lang === 'dub' ? ' [DUB]' : ' [SUB]';
+        const subs = (data.subtitles || []).map((s, i) => ({
+          id: String(s.lang || s.label || i),
+          url: s.file || s.url,
+          lang: s.label || s.lang || 'English',
+        })).filter((s) => s.url);
+
+        if (data.type === 'hls' || data.type === 'mp4') {
+          results.push({
+            url: data.url,
+            quality: '1080p', // tsuki master verified 1920x1080; gigi mp4 auto
+            title: `[AnimeLover ${srv.id}] ${data.type.toUpperCase()}${langTag}` +
+              (subs.length ? ` · ${subs.length} subs` : ''),
+            name: 'AnimeLover - ' + srv.id,
+            ...(subs.length ? { subtitles: subs } : {}),
+            // Route through /proxy (Referer marker → meta.nuvioReferer). The
+            // zanora/animetsu URLs carry short-TTL signed tokens and no media
+            // extension — without the proxy wrap they misclassify as direct
+            // files and die in the resolve pass; with it, playback fetches
+            // through the addon like every other gated host (Stellar class).
+            headers: { Referer: BASE + '/', Origin: BASE },
+            _serverName: `AnimeLover ${srv.id}${langTag}`,
+            _lang: lang,
+            _kind: data.type,
+          });
+        } else if (data.type === 'embed' && srv.id === 'rai' && /megaplay\.buzz/.test(data.url)) {
+          // Megaplay extractor expands this family at play time.
+          results.push({
+            url: data.url,
+            quality: '1080p',
+            title: `[AnimeLover rai] Megaplay${langTag}`,
+            name: 'AnimeLover - rai',
+            _serverName: `AnimeLover rai${langTag}`,
+            _lang: lang,
+            _kind: 'embed',
+          });
+        }
+      }
+    }
+
+    if (!results.length) {
+      console.log(`[animelover] ${title} → 0 (no live servers)`);
+      return [];
+    }
+
+    const built = buildStreamResults({
+      streams: results,
+      title,
+      sourceId: this.id,
+      sourceLabel: this.label,
+      countryCodes: [CountryCode.multi, CountryCode.ja],
+      ctx,
+    });
+
+    for (const r of built) {
+      const m = results.find((s) => s.url === r.url.href);
+      if (!m) continue;
+      if (m._serverName) r.meta.serverName = m._serverName;
+      // Audio: the site's sub/dub split is the audio language authority.
+      if (m._lang === 'dub') r.meta.countryCodes = [CountryCode.multi, CountryCode.en];
+    }
+
+    console.log(`[animelover] ${title} → ${built.length} card(s) (AniList ${al.id})`);
+    return built;
+  }
+}

@@ -33,6 +33,10 @@ import { MoviesDriveV2 } from './MoviesDriveV2.js';
 // animecube.live donghua/anime via Dailymotion + Rumble (4K + goodSub).
 import { KatDrama } from './KatDrama.js';
 import { AnimeCube } from './AnimeCube.js';
+// Task 220 — animelover.site: anime sub+dub via the site's own /api/stream
+// resolvers (tsuki HLS + gigi MP4 + rai megaplay), AniList-keyed with
+// multi-language subtitle files on the HLS server.
+import { AnimeLover } from './AnimeLover.js';
 // Task 178 (revives the Task 177 dormant class): Movix ONBOARDED —
 // api.movix.cash is alive (measured 7-9 player_links/movie) and the UqLoad
 // extractor (Task 178) covers its uqload.<tld> embeds (packed jwplayer →
@@ -356,6 +360,9 @@ export const createSources = (fetcher) => {
     // AnimeCube — anime via animecube.live (Dailymotion/Rumble, 4K + goodSub,
     // Task 209) — ANIME_ONLY: skipped on non-anime movie requests
     new AnimeCube(fetcher),
+    // AnimeLover — anime sub+dub via animelover.site /api/stream resolvers
+    // (Task 220) — ANIME_ONLY, series-only
+    new AnimeLover(fetcher),
     // VegaMovies Direct — movies/TV/anime via new2.vegamovies.futbol nexdrive→fastdl (up to 4K)
     new VegaMoviesNew(fetcher),
     // ─── Orphan sources (registered in batch — all additive) ───
