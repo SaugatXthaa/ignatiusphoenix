@@ -76,7 +76,7 @@ const cfg={sync_id:"u"+process.argv[2].replace(/-/g,""),res_1080:"on",max_timeou
  local_versions:[{id:process.argv[1],label:"Test",createdAt:"2026-10-10T00:00:00.000Z",config:snap}],
  activated_version_id:process.argv[1]};
 fs.writeFileSync("/tmp/task235v_save.json",JSON.stringify({password:process.argv[3],userUUID:process.argv[2],force:true,config:cfg}));' "$V_TEST" "$U" "$PW")
-code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: application/json' --data-binary @/tmp/task235v_save.json "$BASE/api/config/update/$U" --max-time 60)
+code=$(curl -s -o /dev/null -w "%{http_code}" -X PUT -H 'Content-Type: application/json' --data-binary @/tmp/task235v_save.json "$BASE/api/config/update/$U" --max-time 60)
 [ "$code" = "200" ]; t $? "ordinary Save Configuration with the healed library (got $code)"
 
 # 3) the version addon serves ONLY the healed whitelist.
