@@ -289,12 +289,16 @@ async function searchCandidateSlugs(names, baseNorms, seasonNum, seasonToken) {
     if (!articles || !articles.length) continue;
     articlesSeen = true;
     for (const a of articles) {
+      // Try EVERY name in the chain (English name, original, aliases) — the
+      // first baseNorm being guarded must not exclude an article that the
+      // romaji alias legitimately matches (measured: MHA's Final Season
+      // article only matches via "Boku no Hero Academia").
+      let best = null;
       for (const bn of baseNorms) {
-        const { score, guarded } = scoreArticle(a.slug, a.title, bn, seasonNum, seasonToken);
-        if (guarded) break; // never ship contained-name spinoffs
-        ranked.push({ slug: a.slug, score });
-        break;
+        const res = scoreArticle(a.slug, a.title, bn, seasonNum, seasonToken);
+        if (!res.guarded && (best === null || res.score > best.score)) best = res;
       }
+      if (best) ranked.push({ slug: a.slug, score: best.score });
     }
     if (ranked.length && seasonNum > 1 && ranked[0].score >= 1) break; // strong hit — stop paging names
     if (ranked.length && seasonNum === 1) break;
