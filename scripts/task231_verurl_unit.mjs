@@ -9,7 +9,7 @@
 //   uuid / unknown-renamed slug / any failure falls back to the canonical
 //   account alias; configure always rewrites to the MAIN dashboard
 // - manifest identity: per-version id (community.phoenix.addon.<versionId>)
-//   + "PhoeniX · <label>" name, configURL welded to the MAIN uuid
+//   + "PhoeniX <label>" name (Task 233 dropped the ·), configURL welded to the MAIN uuid
 // - segmentConfigMiddleware must PRESERVE a previous req.accountUUID stamp
 //   (the s-form rewrite would otherwise null it)
 // Run: node scripts/task231_verurl_unit.mjs
@@ -99,13 +99,13 @@ t('accountUUID stamp preserved on s-form rewrite', src.includes('req.accountUUID
 
 // ── manifest identity contract ──
 t('manifest emits the per-version addon id', src.includes('const manifestId = vi ? `community.phoenix.addon.${vi.versionId}` : \'community.phoenix.addon\';'));
-t('manifest emits the version label name', src.includes("const manifestName = vi && vi.label ? `${ADDON_NAME} · ${vi.label}` : ADDON_NAME;"));
+t('manifest emits the version label name (Task 233: "PhoeniX <label>")', src.includes("const manifestName = vi && vi.label ? `${ADDON_NAME} ${vi.label}` : ADDON_NAME;"));
 t('configURL derives from req.accountUUID only', src.includes('const configUuid = req.accountUUID || null;'));
 t('no "Unknown addon version" 404 response in code', !/res\.status\(404\)\.json\(\{ error: [^}]*version/i.test(src));
 // Task 232: per-version naming — distinct description + semver build metadata
 // + the gear link carrying the version identity.
 t('manifest per-version description (Task 232)', src.includes('manifestDescription = vi && vi.label'));
-t('manifest per-version semver build metadata (Task 232)', src.includes('const manifestVersion = vi && versionSuffix ? `${VERSION}+${versionSuffix}` : VERSION;'));
+t('manifest version string plain (Task 233 supersedes the 232 suffix)', src.includes('const manifestVersion = VERSION;'));
 t('version gear configURL carries ?version=<versionId> (Task 232)', src.includes('const configVersionParam = vi && configUuid ? `?version=${encodeURIComponent(vi.versionId)}` : \'\';'));
 t('version gear configURL appends the param (Task 232)', src.includes('`${hostUrl}/stremio/${configUuid}/configure${configVersionParam}`'));
 

@@ -5,7 +5,7 @@
 # Configuration puts into the store / Neon):
 #   1. main account manifest        → ONE main identity + main uuid configURL
 #   2. version manifest (dot+slash) → DISTINCT id community.phoenix.addon.<vid>
-#                                      + name "PhoeniX · AIO" + MAIN uuid configURL
+#                                      + name "PhoeniX AIO" + MAIN uuid configURL
 #   3. version snapshot routing     → the version's store entry is seeded from
 #                                      the account's local_versions (absent-only)
 #   4. unknown/renamed slug         → alias fallback: main identity (never 404)
@@ -43,11 +43,11 @@ printf '%s' "$body" | jqf ".configURL" | grep -q "/stremio/$U/configure$"; t $? 
 for u in "/stremio/$U-$VID.manifest.json" "/stremio/$U-$VID/manifest.json"; do
   body=$(curl -s "$BASE$u" --max-time 15)
   [ "$(printf '%s' "$body" | jqf ".id")" = "community.phoenix.addon.$VID" ]; t $? "version id for $u (got: $(printf '%s' "$body" | jqf ".id"))"
-  [ "$(printf '%s' "$body" | jqf ".name")" = "PhoeniX · AIO" ]; t $? "version name for $u (got: $(printf '%s' "$body" | jqf ".name"))"
+  [ "$(printf '%s' "$body" | jqf ".name")" = "PhoeniX AIO" ]; t $? "version name for $u (got: $(printf '%s' "$body" | jqf ".name"))"
   # Task 232: the gear link carries the version identity — the dashboard
   # auto-activates THIS version's config after the main-uuid login.
   printf '%s' "$body" | jqf ".configURL" | grep -q "/stremio/$U/configure?version=$VID"; t $? "MAIN uuid + version param configURL for $u (got: $(printf '%s' "$body" | jqf ".configURL"))"
-  [ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3+aio" ]; t $? "version manifest advertises 1.8.3+aio (got: $(printf '%s' "$body" | jqf ".version"))"
+  [ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "version manifest advertises plain 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
   printf '%s' "$body" | jqf ".description" | grep -q 'Runs the "AIO" saved settings'; t $? "version manifest per-version description (got: $(printf '%s' "$body" | jqf ".description"))"
 done
 
@@ -85,8 +85,8 @@ done
 
 # 7) Client bundle carries the Task 231 + 232 markers.
 html=$(curl -s "$BASE/configure" --max-time 15)
-echo "$html" | grep -q "configure.js?v=168"; t $? "html references v=168 bundle"
-js=$(curl -s "$BASE/public/configure.js?v=168" --max-time 15)
+echo "$html" | grep -q "configure.js?v=169"; t $? "html references v=169 bundle"
+js=$(curl -s "$BASE/public/configure.js?v=169" --max-time 15)
 echo "$js" | grep -q "stremio://\${window.location.host}/stremio/\${accountRef.current.uuid}-\${version.id}/manifest.json" ; t $? "installVersion emits the per-version URL"
 echo "$js" | grep -q "/stremio/\${accountRef.current.uuid}-\${version.id}/manifest.json"; t $? "copyVersionLink emits the per-version URL"
 echo "$js" | grep -q "every version installs as a separate addon"; t $? "account help text marker"

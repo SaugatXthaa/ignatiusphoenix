@@ -47,20 +47,16 @@ for (const label of ['Movies & Series', 'AIO', 'Anime', 'Anime 4K!!', '  My  Ver
 t('slug sample: "Movies & Series" → movies-series', versionLabelSlugOf('Movies & Series') === 'movies-series');
 t('slug sample: "AIO" → aio', versionLabelSlugOf('AIO') === 'aio');
 
-// 3) per-version manifest naming — the version string derivation.
+// 3) per-version manifest naming — Task 233 contract (user: "Don't show
+//    version 1.8.3 and aio/movies series. Only show naming in PhoeniX aio
+//    like wise"): name "PhoeniX <label>", PLAIN version string, no build
+//    metadata suffix anywhere.
 const mwManifest = src.match(/const vi = req\.versionInstall \|\| null;[\s\S]*?res\.json\(\{/);
 t('manifest identity block present', Boolean(mwManifest));
-const suffixOk = src.includes('const versionSuffix = vi')
-  && src.includes('(versionLabelSlugOf(vi.label).slice(0, 16)')
-  && src.includes("|| String(vi.versionId || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8))")
-  && /const versionSuffix = vi[\s\S]{0,220}const manifestVersion/.test(src);
-t('version suffix: label slug first, versionId fallback', suffixOk);
-// Simulate the derivation for the user's own version names.
-const deriveSuffix = (label, vid) => (versionLabelSlugOf(label).slice(0, 16) || String(vid || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8));
-t('suffix "Movies & Series" → movies-series', deriveSuffix('Movies & Series', 'vabc') === 'movies-series');
-t('suffix "AIO" → aio', deriveSuffix('AIO', 'vabc') === 'aio');
-t('suffix emoji-only label falls back to versionId', deriveSuffix('🎬', 'vabc123') === 'vabc123');
-t('manifest version string uses build metadata', src.includes('const manifestVersion = vi && versionSuffix ? `${VERSION}+${versionSuffix}` : VERSION;'));
+t('manifest name is "PhoeniX <label>" (no separator)', src.includes('const manifestName = vi && vi.label ? `${ADDON_NAME} ${vi.label}` : ADDON_NAME;'));
+t('no middle-dot separator in any name', !src.includes('`' + '${ADDON_NAME} · '));
+t('manifest version string is the PLAIN VERSION (no +suffix)', src.includes('const manifestVersion = VERSION;'));
+t('no build-metadata suffix left in the manifest block', !/versionSuffix/.test(mwManifest[0]));
 t('manifest per-version description names the version', src.includes('manifestDescription = vi && vi.label'));
 t('description explains the gear contract', src.includes('The gear button opens your main ${ADDON_NAME} dashboard.'));
 t('main manifest keeps the classic description', src.includes(': description;'));
@@ -121,13 +117,13 @@ t('hints refresh on Account-tab visit', /if \(activeTab === "account"\) refreshI
 t('sign-out clears the hints', /setLocalVersions\(\[\]\);[\s\S]*?setInstallHints\(null\);/.test(jsSrc));
 const badgeMatch = jsSrc.match(/const seenAt = Number\(\(installHints && installHints\[version\.id\]\) \|\| 0\);[\s\S]*?"In app"/);
 t('In app badge driven by the version hint', Boolean(badgeMatch));
-t('badge freshness window is 30 days', jsSrc.includes('INSTALL_HINT_FRESH_MS = 30 * 24 * 60 * 60 * 1000') && badgeMatch[0].includes('INSTALL_HINT_FRESH_MS'));
-t('badge title explains the detection honestly', jsSrc.includes('Installed in your app — Stremio/Nuvio recently used this version'));
+t('badge freshness window is 48 hours (Task 233: uninstalls fade fast)', jsSrc.includes('INSTALL_HINT_FRESH_MS = 48 * 60 * 60 * 1000') && badgeMatch[0].includes('INSTALL_HINT_FRESH_MS'));
+t('badge title explains the ~2 day detection honestly', jsSrc.includes('used this version\'s own install URL within the last ~2 days'));
 t('gear-open note names the activated version', jsSrc.includes('its saved settings are now the active draft'));
 
 // ── release plumbing ──
 t('VERSION bumped to 1.8.3', src.includes("const VERSION = '1.8.3';"));
-t('configure.html serves the v=168 bundle', htmlSrc.includes('configure.js?v=168'));
+t('configure.html serves the v=169 bundle', htmlSrc.includes('configure.js?v=169'));
 
 console.log(`task232_unit: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);

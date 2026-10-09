@@ -419,7 +419,7 @@ async function stremioUserAuthMiddleware(req, res, next) {
 //
 //   • EVERY version installs as ITS OWN addon — the manifest carries a
 //     distinct id (community.phoenix.addon.<versionId>) and the version's
-//     label as the name ("PhoeniX · AIO"), so Stremio/Nuvio keep parallel
+//     label as the name ("PhoeniX AIO"), so Stremio/Nuvio keep parallel
 //     installs side by side instead of "That addon is already installed".
 //   • Each version addon runs THAT version's saved settings: the middleware
 //     resolves the account (sync store → Neon rehydrate on a miss), finds
@@ -571,24 +571,21 @@ app.get('/manifest.json', (req, res) => {
   // main identity below.
   const vi = req.versionInstall || null;
   const manifestId = vi ? `community.phoenix.addon.${vi.versionId}` : 'community.phoenix.addon';
-  const manifestName = vi && vi.label ? `${ADDON_NAME} · ${vi.label}` : ADDON_NAME;
-  // Task 232 (user: "adjust anything about how the per-version addons are
-  // named"): the cards in Stremio/Nuvio used to be indistinguishable — every
-  // PhoeniX addon showed the SAME description ("Stream movies, series and
-  // anime in HD.") and the SAME "Version 1.8.2". Version installs now say
-  // WHAT they are (the version's own saved settings, gear → main dashboard)
-  // and carry the version label as semver build metadata
-  // (`1.8.2+movies-series`), so each card reads uniquely while the string
-  // stays byte-stable per install URL (Task 130 doctrine — a rename is the
-  // one honest manifest update, exactly like the name change above).
+  // Task 233 (user: "Don't show version 1.8.3 and aio/movies series. Only
+  // show naming in PhoeniX aio like wise"): the Task 232 naming experiment
+  // ("PhoeniX · <label>" + semver build metadata "1.8.3+movies-series") read
+  // as clutter in Stremio/Nuvio — the app renders the manifest version under
+  // the name, so the +suffix showed on every card. Version addons now read
+  // exactly "PhoeniX <label>" with the PLAIN version string; the description
+  // alone says what the addon runs. Rename keeps being the one honest
+  // manifest update (Task 130 doctrine) — only the advertised name changes.
+  const manifestName = vi && vi.label ? `${ADDON_NAME} ${vi.label}` : ADDON_NAME;
+  // Task 232: version installs say WHAT they are (the version's own saved
+  // settings, gear → main dashboard) instead of the generic description.
   const manifestDescription = vi && vi.label
     ? `Runs the "${vi.label}" saved settings of your ${ADDON_NAME} addon. The gear button opens your main ${ADDON_NAME} dashboard.`
     : description;
-  const versionSuffix = vi
-    ? (versionLabelSlugOf(vi.label).slice(0, 16)
-      || String(vi.versionId || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8))
-    : '';
-  const manifestVersion = vi && versionSuffix ? `${VERSION}+${versionSuffix}` : VERSION;
+  const manifestVersion = VERSION;
   // Task 193/195: configURL advertisement — for ACCOUNT installs
   // (req.accountUUID set by segmentConfigMiddleware from the /stremio/<uuid>/
   // form, or by versionInstallMiddleware for version installs — Task 231)
@@ -597,8 +594,13 @@ app.get('/manifest.json', (req, res) => {
   // dialog with this install's UUID locked in and only the password asked
   // (same-to-same with the reference flow). Task 231: a version addon's gear
   // opens the MAIN account dashboard — the user's explicit contract ("gear
-  // icon opens the main configuration ui with same main uuid login"). Generic
-  // installs keep the canonical dashboard.
+  // icon opens the main configuration ui with same main uuid login").
+  // IMPORTANT (Task 233 reality check): addons installed BEFORE the Task 232
+  // deploy carry the OLD plain configURL in their stored manifest — their
+  // gear has no version identity until the app re-fetches the manifest (one
+  // "update available") or the addon is removed and re-added from its card
+  // link. No server-side bridge can recover the identity: the old URL simply
+  // does not carry it. Generic installs keep the canonical dashboard.
   // Task 232 (user: "if i copy for movies and series and then make it activate
   // movies and series version config"): the version addon's gear link carries
   // ?version=<versionId>, and the dashboard auto-activates THAT version's
@@ -3670,6 +3672,88 @@ app.put('/api/config/update/:userUUID', async (req, res) => {
   } catch (error) {
     logger.error('Update config error:', error);
     res.status(500).json({ error: 'Failed to update configuration' });
+  }
+});
+
+// ──────────── Task 233: durable config-version library mutations ────────────
+// The user deleted a config version, reloaded the dashboard, and the version
+// was BACK ("i removed the movies series config version and reloaded the page
+// still showing"): persistVersions() is memory-only by Task 198 design — the
+// list only reached the server when the next full Save Configuration happened,
+// so Delete / Rename / Save-as-new silently evaporated on a reload+login.
+// SETTINGS edits keep the Task 196 contract (server touched ONLY by Save —
+// unsaved draft settings must never leak to installed addons). Library
+// STRUCTURE changes are different: the user's intent is immediate and the
+// payload never carries settings. This route verifies like /update, then
+// patches ONLY the library keys of the STORED config — the stored settings
+// bytes are preserved exactly, so a delete here can never publish a draft.
+//
+// Body: { password, addonPassword?, local_versions, activated_version_id }.
+// local_versions entries mirror buildConfig()'s embed shape
+// ({ id, label, createdAt, config }) with nested library keys stripped
+// server-side too (a version snapshot never nests libraries). The patched
+// config is bridged into configSync so version installs / gear resolution
+// (resolveAccountVersion reads the store's account entry) see the change
+// immediately, and configVersion bumps so other tabs' stale-save guard works.
+app.put('/api/config/library/:userUUID', async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const { password, addonPassword, local_versions, activated_version_id } = req.body || {};
+    if (!userUUID || !userStore.isUuid(userUUID)) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+
+    // Same verified-hash reuse as /update (no re-hash on this path either).
+    const [verified, isTrusted] = await Promise.all([
+      userStore.verifyUserGetConfigAndHash(userUUID, password),
+      userStore.isUUIDTrusted(userUUID),
+    ]);
+    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
+        return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+      }
+    }
+    const existingConfig = verified?.config || null;
+    if (!existingConfig) return res.status(401).json({ error: 'Invalid UUID or password' });
+
+    // Shape the library exactly like the dashboard's buildConfig() embed, with
+    // defensive caps and server-side library stripping (mirror sanitizeLibraries).
+    const LIB_KEYS = ['formatter_templates', 'local_versions', 'activated_version_id'];
+    const LIB_VERSION_CAP = 20;
+    const rawList = Array.isArray(local_versions) ? local_versions : [];
+    const versions = rawList.slice(-LIB_VERSION_CAP).map((v) => {
+      const cfg = (v && typeof v.config === 'object' && v.config) ? { ...v.config } : {};
+      for (const k of LIB_KEYS) delete cfg[k];
+      const entry = {
+        id: String((v && v.id) || '').slice(0, 48),
+        label: String((v && v.label) || '').slice(0, 120),
+        createdAt: String((v && v.createdAt) || '').slice(0, 40) || new Date(0).toISOString(),
+        config: cfg,
+      };
+      return entry;
+    }).filter((v) => v.id);
+    const activated = (typeof activated_version_id === 'string' && activated_version_id && versions.some((v) => v.id === activated_version_id))
+      ? activated_version_id
+      : null;
+
+    const patched = { ...existingConfig, local_versions: versions, lastModified: Date.now(), configVersion: Date.now() + 1 };
+    if (activated) patched.activated_version_id = activated;
+    else delete patched.activated_version_id;
+    const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, patched);
+    userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
+
+    // Bridge: version installs resolve through the store's account entry.
+    configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || patched);
+
+    res.json({
+      success: true,
+      userUUID,
+      configVersion: persistedConfig?.configVersion ?? patched.configVersion,
+      message: 'Version library updated',
+    });
+  } catch (error) {
+    logger.error('Library update error:', error);
+    res.status(500).json({ error: 'Failed to update the version library' });
   }
 });
 

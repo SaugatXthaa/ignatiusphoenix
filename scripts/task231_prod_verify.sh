@@ -35,7 +35,7 @@ printf '%s' "$body" | jqf '.configURL' | grep -q "/stremio/$U/configure$"; t $? 
 # 3) Version manifest = DISTINCT id + label name + MAIN uuid configURL.
 body=$(curl -s "$BASE/stremio/$U-$VID.manifest.json" --max-time 20)
 [ "$(printf '%s' "$body" | jqf '.id')" = "community.phoenix.addon.$VID" ]; t $? "version id (got: $(printf '%s' "$body" | jqf '.id'))"
-[ "$(printf '%s' "$body" | jqf '.name')" = "PhoeniX · AIO" ]; t $? "version name (got: $(printf '%s' "$body" | jqf '.name'))"
+[ "$(printf '%s' "$body" | jqf '.name')" = "PhoeniX AIO" ]; t $? "version name PhoeniX AIO (got: $(printf '%s' "$body" | jqf '.name'))"
 printf '%s' "$body" | jqf '.configURL' | grep -q "/stremio/$U/configure$"; t $? "MAIN uuid configURL on version manifest (got: $(printf '%s' "$body" | jqf '.configURL'))"
 [ "$(printf '%s' "$body" | jqf '.version')" = "1.8.2" ]; t $? "version manifest version"
 

@@ -171,10 +171,13 @@ function sanitizeLibraries(config) {
 function versionLabelSlug(label) {
   return String(label || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 }
-// Task 232: a hint is "installed in the app" while the app talked to that
-// install URL within the last 30 days (manifest fetch on install / app open /
-// update check, or an actual stream call).
-const INSTALL_HINT_FRESH_MS = 30 * 24 * 60 * 60 * 1000;
+// Task 233: a hint is "installed in the app" while the app talked to that
+// install URL within the last 48 hours (manifest fetch on install / app open /
+// update check, or an actual stream call). The user lived the 30-day window:
+// they removed an addon from the app and the card kept claiming "In app" for
+// weeks. 48h keeps the badge honest for daily-driver installs while fading
+// within a couple of days of a removal or an idle addon.
+const INSTALL_HINT_FRESH_MS = 48 * 60 * 60 * 1000;
 
 // Task 196: canonical comparison form for "did the live settings change
 // since the last save/load". Strips the transport- and server-owned keys —
@@ -2650,6 +2653,47 @@ function App() {
     // saved config (buildConfig embeds it) on the next Save press.
     setLocalVersions(list);
   }
+  // Task 233: library STRUCTURE changes (Delete / Rename / Save-as-new) must
+  // be durable IMMEDIATELY — persistVersions() is memory-only, so a deleted
+  // version silently came back after a reload+login unless the user happened
+  // to press Save Configuration (the exact "i removed the movies series
+  // config version and reloaded the page still showing" report). This PUTs
+  // ONLY the library keys; the server patches the STORED config's
+  // local_versions/activated_version_id and never touches its settings, so
+  // the Task 196 "server touched only by Save" contract still holds for
+  // settings (a delete here can never publish draft settings). On success the
+  // saved baseline's library keys are re-based, so the Sync card stays honest
+  // (a config that only differed by this deletion is clean again; unsaved
+  // SETTINGS edits stay dirty exactly as they should). Fail-soft: on an error
+  // the old draft behavior remains and the next Save Configuration still
+  // persists everything. Returns true when the server accepted the change.
+  async function persistLibraryToServer(list, activatedId) {
+    const uuid = accountRef.current?.uuid;
+    if (!uuid) return false; // signed out → draft-only (unchanged behavior)
+    const payload = {
+      local_versions: list.slice(-LIB_VERSION_CAP).map((v) => ({
+        id: v.id, label: v.label || "", createdAt: v.createdAt, config: stripLibraries(v.config || {}),
+      })),
+      activated_version_id: activatedId || null,
+    };
+    try {
+      const res = await fetch(`/api/config/library/${encodeURIComponent(uuid)}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, password: account.password }),
+      });
+      if (!res.ok) return false;
+      const j = await res.json().catch(() => ({}));
+      if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
+      const canonList = canonJson(payload.local_versions);
+      setSavedBaseline((base) => {
+        const next = { ...(base || {}) };
+        if (canonList.length) next.local_versions = canonList; else delete next.local_versions;
+        if (activatedId) next.activated_version_id = activatedId; else delete next.activated_version_id;
+        return next;
+      });
+      return true;
+    } catch { return false; }
+  }
   // Task 130: versions get the formatter section's save UX — the SAME naming
   // dialog handles Save (empty name) and Rename (prefilled).
   function openVersionSaveDialog() {
@@ -2676,7 +2720,12 @@ function App() {
     if (versionRenameId) {
       const entry = localVersions.find((v) => v.id === versionRenameId);
       if (entry) {
-        persistVersions(localVersions.map((v) => (v.id === versionRenameId ? { ...v, label } : v)));
+        const next = localVersions.map((v) => (v.id === versionRenameId ? { ...v, label } : v));
+        persistVersions(next);
+        // Task 233: renames survive a reload immediately too.
+        void persistLibraryToServer(next, activatedVersionId).then((ok) => {
+          if (!ok) setVersionError("Renamed here — press Save Configuration to store the new name on the server copy too.");
+        });
       }
       setVersionRenameId(null);
       setVersionDialogOpen(false);
@@ -2703,6 +2752,11 @@ function App() {
       }).catch(() => {});
     } catch {}
     persistVersions([...localVersions, version]);
+    // Task 233: a newly saved version is durable immediately — a reload right
+    // after saving must not lose it (same report class as Delete).
+    void persistLibraryToServer([...localVersions, version], activatedVersionId).then((ok) => {
+      if (!ok) setVersionError("Saved here — press Save Configuration to store this version on the server copy too.");
+    });
     setVersionDialogOpen(false);
   }
   function installVersionLink(id) {
@@ -2862,10 +2916,20 @@ function App() {
   }
   function confirmDeleteVersion() {
     if (!versionDeleteConfirm) return;
+    const delId = versionDeleteConfirm.id;
+    const delLabel = versionDeleteConfirm.label;
+    const nextActivated = activatedVersionId === delId ? null : activatedVersionId;
     // Task 131: deleting the ACTIVE version clears the Activated marker too.
-    if (activatedVersionId === versionDeleteConfirm.id) clearActivatedVersion();
-    persistVersions(localVersions.filter((v) => v.id !== versionDeleteConfirm.id));
+    if (activatedVersionId === delId) clearActivatedVersion();
+    const next = localVersions.filter((v) => v.id !== delId);
+    persistVersions(next);
     setVersionDeleteConfirm(null);
+    // Task 233: the deletion is durable immediately — no Save Configuration
+    // detour, so a reload+login can never resurrect the version.
+    void persistLibraryToServer(next, nextActivated).then((ok) => {
+      if (ok) setVersionNote({ text: `"${delLabel}" deleted — removed from the saved configuration on the server too.`, at: Date.now() });
+      else setVersionError("Deleted here — press Save Configuration to remove it from the server copy too.");
+    });
   }
 
   // Apply a flat config map (a saved version) back into UI state — the local
@@ -3686,7 +3750,7 @@ function App() {
                 h("strong", { style: { fontSize: "0.92rem" } }, "Snapshots"),
                 h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
-              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out each version's OWN install URL — every version installs as a separate addon running that version's saved settings, side by side with your main PhoeniX addon. The gear button on any of them opens THIS dashboard with your main UUID login and activates that version's config automatically. The In app badge marks the versions your Stremio/Nuvio app currently has installed."),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out each version's OWN install URL — every version installs as a separate addon running that version's saved settings, side by side with your main PhoeniX addon. The gear button on any of them opens THIS dashboard with your main UUID login and activates that version's config automatically. The In app badge marks the versions your Stremio/Nuvio app used recently (within ~2 days) — it fades a couple of days after an addon is removed. Delete, Rename and Save as new update the server immediately, no Save press needed."),
               versionError ? h("div", { className: "auth-error", role: "alert" }, versionError) : null,
               // Task 232: what the version gear deep link did, in one line.
               versionNote ? h("p", { style: { margin: "0 0 8px", color: "var(--success)", fontSize: "0.8rem", lineHeight: 1.5 } }, versionNote.text) : null,
@@ -3704,7 +3768,7 @@ function App() {
                       h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
                         h("div", { style: { display: "flex", alignItems: "center", gap: "6px", minWidth: 0 } },
                           h("strong", { style: { fontSize: "0.88rem" } }, version.label),
-                          inApp ? h("span", { title: "Installed in your app — Stremio/Nuvio recently used this version's own install URL (detected from its addon traffic, refreshed each time the app talks to it).", style: { fontSize: "0.62rem", fontWeight: 700, color: "var(--success)", border: "1px solid var(--success)", borderRadius: "999px", padding: "1px 7px", lineHeight: 1.5, whiteSpace: "nowrap", flexShrink: 0 } }, "In app") : null,
+                          inApp ? h("span", { title: "Installed in your app — Stremio/Nuvio used this version's own install URL within the last ~2 days (detected from its addon traffic). The badge fades a couple of days after the addon is removed or goes idle.", style: { fontSize: "0.62rem", fontWeight: 700, color: "var(--success)", border: "1px solid var(--success)", borderRadius: "999px", padding: "1px 7px", lineHeight: 1.5, whiteSpace: "nowrap", flexShrink: 0 } }, "In app") : null,
                         ),
                         h("span", { style: { fontSize: "0.72rem", color: "var(--muted)", flexShrink: 0 } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
                       ),

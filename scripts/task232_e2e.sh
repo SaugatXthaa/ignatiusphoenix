@@ -3,9 +3,9 @@
 # Local boot against a SEEDED 3-version account (AIO / Movies & Series / Anime),
 # exactly what a real Save Configuration writes into the store / Neon:
 #   1. version manifest (M&S)   → distinct id, per-version description,
-#                                 version 1.8.3+movies-series, configURL with
+#                                 plain version 1.8.3 (Task 233 naming), configURL with
 #                                 ?version=<vid> (gear carries the identity)
-#   2. AIO manifest             → 1.8.3+aio (each card reads uniquely)
+#   2. AIO manifest             → "PhoeniX AIO" name (Task 233 clean naming)
 #   3. label-slug URL           → still resolves to the version identity
 #   4. unknown slug             → alias fallback to the main identity, never 404
 #   5. main manifest            → ONE main identity, plain configURL (no param)
@@ -41,19 +41,19 @@ code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: applicat
 #    carry ?version=<id> so the dashboard opens on the M&S config.
 body=$(curl -s "$BASE/stremio/$U-$V_MS/manifest.json" --max-time 15)
 [ "$(printf '%s' "$body" | jqf ".id")" = "community.phoenix.addon.$V_MS" ]; t $? "M&S addon id (got: $(printf '%s' "$body" | jqf ".id"))"
-[ "$(printf '%s' "$body" | jqf ".name")" = "PhoeniX · Movies & Series" ]; t $? "M&S addon name (got: $(printf '%s' "$body" | jqf ".name"))"
+[ "$(printf '%s' "$body" | jqf ".name")" = "PhoeniX Movies & Series" ]; t $? "M&S addon name (got: $(printf '%s' "$body" | jqf ".name"))"
 printf '%s' "$body" | jqf ".description" | grep -q 'Runs the "Movies & Series" saved settings'; t $? "M&S description names the version (got: $(printf '%s' "$body" | jqf ".description"))"
 printf '%s' "$body" | jqf ".description" | grep -q 'gear button opens your main PhoeniX dashboard'; t $? "M&S description explains the gear contract"
-[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3+movies-series" ]; t $? "M&S version string 1.8.3+movies-series (got: $(printf '%s' "$body" | jqf ".version"))"
+[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "M&S version string plain 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
 [ "$(printf '%s' "$body" | jqf ".configURL")" = "https://localhost:7161/stremio/$U/configure?version=$V_MS" ]; t $? "M&S gear link carries ?version=<id> (got: $(printf '%s' "$body" | jqf ".configURL"))"
 
-# 2) AIO + Anime manifests — every version names itself; semver build metadata
-#    is per-label and stable per install URL (Task 130 byte-stability kept).
+# 2) AIO + Anime manifests — every version names itself ("PhoeniX <label>",
+#    Task 233); the version string stays the plain release VERSION.
 body=$(curl -s "$BASE/stremio/$U-$V_AIO.manifest.json" --max-time 15)
-[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3+aio" ]; t $? "AIO version string 1.8.3+aio (got: $(printf '%s' "$body" | jqf ".version"))"
+[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "AIO version string plain 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
 [ "$(printf '%s' "$body" | jqf ".configURL")" = "https://localhost:7161/stremio/$U/configure?version=$V_AIO" ]; t $? "AIO gear link carries its own version id"
 body=$(curl -s "$BASE/stremio/$U-$V_ANI/manifest.json" --max-time 15)
-[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3+anime" ]; t $? "Anime version string 1.8.3+anime (got: $(printf '%s' "$body" | jqf ".version"))"
+[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "Anime version string plain 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
 
 # 3) Task 226-era label slug still resolves to the version identity.
 body=$(curl -s "$BASE/stremio/$U-movies-series.manifest.json" --max-time 15)
