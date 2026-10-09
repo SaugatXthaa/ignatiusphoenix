@@ -78,6 +78,42 @@ function schedulePersist() {
   if (persistTimer.unref) persistTimer.unref();
 }
 
+// Task 225 — FORMATTER SERVER-TAG MIGRATION (user standing order: "its not
+// returning any stream server provider name tag — fix it for formatter also").
+// The user's saved templates predate {stream.server} and simply lack the
+// token, so no server tag can EVER render no matter how correct the server
+// chain is. This migration is IDEMPOTENT and NARROW: it fires only on the
+// exact user template signature (custom name template carrying {addon.name}
+// + the cached-bullet, WITHOUT any {stream.server token) and injects the
+// tag into the name line + the description's 🛰️ source line. Templates that
+// already carry the token (any {stream.server reference) are untouched.
+// Applied at the STORE WRITE path so every app-side autosave re-push of the
+// old snapshot heals itself on arrival.
+function migrateFormatterServerTag(config) {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return config;
+  let changed = false;
+  const name = typeof config.formatter_name === 'string' ? config.formatter_name : '';
+  if (name && !name.includes('{stream.server') && name.includes('{addon.name}')
+      && name.includes('{service.cached')) {
+    config.formatter_name = name.replace(
+      '{service.cached',
+      '{stream.server::exists["🛰️ {stream.server} • "||""]}{service.cached'
+    );
+    changed = true;
+  }
+  const desc = typeof config.formatter_description === 'string' ? config.formatter_description : '';
+  const DESC_SOURCE_BLOCK = '{stream.subsource::exists["{stream.subsource} "||""]}';
+  if (desc && !desc.includes('{stream.server') && desc.includes(DESC_SOURCE_BLOCK)) {
+    config.formatter_description = desc.replace(
+      DESC_SOURCE_BLOCK,
+      `${DESC_SOURCE_BLOCK}{stream.server::exists["· {stream.server}"||""]}`
+    );
+    changed = true;
+  }
+  if (changed) console.log('[configSync] Task 225: formatter server-tag migration applied (name/description templates lacked {stream.server})');
+  return config;
+}
+
 function setConfig(sid, config) {
   loadFromDisk();
   const id = normaliseSid(sid);
@@ -94,7 +130,7 @@ function setConfig(sid, config) {
     entries.delete(oldest);
   }
   entries.delete(id); // re-insert so this sid becomes the newest
-  entries.set(id, { config, updatedAt: Date.now() });
+  entries.set(id, { config: migrateFormatterServerTag(config), updatedAt: Date.now() });
   lastWriteAt.set(id, Date.now());
   schedulePersist();
   return { ok: true, sid: id };
@@ -166,6 +202,9 @@ function seedFromBootstrap(sid, rawConfig) {
   if (entries.has(id)) return null; // a real snapshot exists — never clobber
   const { newSourcesForSnapshot } = require('./sourceRegistry.cjs');
   const cfg = { ...rawConfig };
+  // Task 225: the bootstrap seed is a STORE WRITE too — the server-tag
+  // migration applies here so embedded-config installs heal identically.
+  migrateFormatterServerTag(cfg);
   // savedAtMs=0 → every ADDED_AT source absent from the bootstrap counts as
   // "new since the config was built" and gets injected as 'on'.
   const injected = newSourcesForSnapshot(cfg, 0);
