@@ -2882,6 +2882,14 @@ function App() {
   // settings INTO that version as its new full snapshot, updates its store
   // entry (so installs made from its link serve the update too), refreshes
   // the cached copy link, and keeps the Activated marker on it.
+  // Task 234 (user: "test source also returning streams from cinewave,
+  // 4khdhub ... its still not selected to test, its selected to aio"): the
+  // old path updated the CLIENT list and the version's own STORE entry but
+  // never the account's DURABLE library (Neon local_versions) — the two
+  // copies diverged and the gear's auto-activation + the install seeds kept
+  // serving the stale library snapshot (all-sources) while streams ran the
+  // fresh one. persistLibraryToServer() (Task 233 machinery) makes the save
+  // durable immediately; fail-soft keeps the Save-Configuration fallback.
   function saveChangesToVersion(id) {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
@@ -2891,7 +2899,8 @@ function App() {
     // Task 198: snapshots never carry the library fields (no recursive
     // nesting — see confirmVersionSaveDialog).
     const updated = { ...version, config: { ...stripLibraries(config), sync_id: version.id } };
-    persistVersions(localVersions.map((v) => (v.id === id ? updated : v)));
+    const nextList = localVersions.map((v) => (v.id === id ? updated : v));
+    persistVersions(nextList);
     try {
       fetch(`/api/config/${version.id}`, {
         method: "POST",
@@ -2900,6 +2909,11 @@ function App() {
         keepalive: true,
       }).catch(() => {});
     } catch {}
+    // Task 234: the durable library copy must follow — the gear auto-activation
+    // and the server's post-deploy seeds read the library, not this store POST.
+    void persistLibraryToServer(nextList, activatedVersionId).then((ok) => {
+      if (!ok) setVersionError("Saved here — press Save Configuration to store this version's new settings on the server copy too.");
+    });
     // The embed-URL changed with the config — drop the stale cached link.
     versionUrlsRef.current.delete(version.id);
     manifestPath(updated.config)
@@ -3764,13 +3778,23 @@ function App() {
                     // call), so it is installed in the user's Stremio/Nuvio.
                     const seenAt = Number((installHints && installHints[version.id]) || 0);
                     const inApp = seenAt > 0 && (Date.now() - seenAt < INSTALL_HINT_FRESH_MS);
+                    // Task 234: show WHAT the version runs — the number of
+                    // sources its saved snapshot turns ON. This is the exact
+                    // number the version's addon (and its gear auto-activation)
+                    // serves, so an "anime-only" version holding 70+ sources is
+                    // visible at a glance instead of only through its streams.
+                    const versionSourceCount = Object.entries(version.config || {})
+                      .filter(([k, v]) => k.startsWith("source_") && (v === "on" || v === true)).length;
                     return h("div", { key: version.id, style: { display: "grid", gap: "8px", padding: "10px 12px", borderRadius: "10px", border: activatedVersionId === version.id ? "1px solid var(--success)" : "1px solid var(--line)", background: "var(--surface-2)", marginBottom: "8px" } },
                       h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
                         h("div", { style: { display: "flex", alignItems: "center", gap: "6px", minWidth: 0 } },
                           h("strong", { style: { fontSize: "0.88rem" } }, version.label),
                           inApp ? h("span", { title: "Installed in your app — Stremio/Nuvio used this version's own install URL within the last ~2 days (detected from its addon traffic). The badge fades a couple of days after the addon is removed or goes idle.", style: { fontSize: "0.62rem", fontWeight: 700, color: "var(--success)", border: "1px solid var(--success)", borderRadius: "999px", padding: "1px 7px", lineHeight: 1.5, whiteSpace: "nowrap", flexShrink: 0 } }, "In app") : null,
                         ),
-                        h("span", { style: { fontSize: "0.72rem", color: "var(--muted)", flexShrink: 0 } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
+                        h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 } },
+                          h("span", { title: "Sources this version's saved settings turn ON — the same set its addon serves and its gear button activates.", style: { fontSize: "0.68rem", fontWeight: 600, color: "var(--muted)", background: "var(--surface-3, rgba(127,127,127,0.14))", borderRadius: "999px", padding: "1px 8px", lineHeight: 1.6, whiteSpace: "nowrap" } }, `${versionSourceCount} source${versionSourceCount === 1 ? "" : "s"}`),
+                          h("span", { style: { fontSize: "0.72rem", color: "var(--muted)" } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
+                        ),
                       ),
                       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
                         h("button", { className: "clear-button", type: "button", title: accountRef.current?.uuid ? new URL(`/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`, window.location.origin).href : "Embedded-config install link", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),

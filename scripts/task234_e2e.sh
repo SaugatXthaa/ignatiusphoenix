@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# Task 234 e2e (local, no-db boot) — /debug/stream source-whitelist honesty +
+# the store-level version contract. The AUTHED library-PUT bridge (the root
+# cause fix) needs the Neon userStore, so it is proven by
+# scripts/task234_prod_verify.sh against the deployed instance — same
+# convention as Task 233 (task233_prod_verify).
+# Local contract proven here:
+#   1. version identity resolves through the STORE-seeded account entry
+#      (Save-Configuration parity) — manifest id/name/configURL intact;
+#   2. /debug/stream honors the SOURCE WHITELIST: the TEST version (3 anime
+#      on) runs exactly 3 sources, the AIO version its 4, and a generic
+#      unconfigured probe stays fail-open (full registry) — pre-fix the debug
+#      route ran the full registry for EVERY install;
+#   3. no leaked (off-list) source appears in the version timings;
+#   4. ABSENT-ONLY seeding regression: a fresher dashboard POST survives;
+#   5. never-404 alias + configure shells;
+#   6. auth routes on a no-db boot degrade to the documented 503.
+# BASE="${BASE:-http://localhost:7161}"
+set -u
+BASE="${BASE:-http://localhost:7161}"
+U="234e0f11-22a2-4b33-8c44-d555e66677aa"
+SID="u${U//-/}"
+V_TEST="vtest234l11"
+V_AIO="vaio234l11"
+pass=0; fail=0
+t() { if [ "$1" = "0" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $2"; fi; }
+jqf() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const o=JSON.parse(d);console.log(String(eval('o'+process.argv[1])??''))}catch{console.log('')}})" "$1"; }
+
+ANIME_ON='"source_anikage":"on","source_animo":"on","source_hianime":"on"'
+ANIME_OFF='"source_cinewave":"off","source_hdhub4uv2":"off","source_watchseries":"off","source_vegamovies":"off","source_vidfast":"off","source_movieshuntv2":"off"'
+
+# 0) Health + bundle marker.
+[ "$(curl -s "$BASE/health" --max-time 15 | jqf '.version')" = "1.8.3" ]; t $? "local boot serves 1.8.3"
+
+# 1) Seed the ACCOUNT entry through the plain store POST (the exact bridge a
+#    Save Configuration performs server-side) — version identity then resolves
+#    store-only, no Neon required.
+cat > /tmp/task234_account.json <<EOF
+{"sync_id":"$SID","res_1080":"on","max_timeout":45,
+ "source_cinewave":"on","source_anikage":"on","source_animo":"on","source_hianime":"on",
+ "local_versions":[
+  {"id":"$V_TEST","label":"Test","createdAt":"2026-10-10T00:00:00.000Z","config":{$ANIME_ON,$ANIME_OFF,"res_1080":"on","max_timeout":5,"sync_id":"$V_TEST"}},
+  {"id":"$V_AIO","label":"AIO","createdAt":"2026-10-10T00:00:00.000Z","config":{"source_cinewave":"on","source_anikage":"on","source_animo":"on","source_hianime":"on","res_1080":"on","max_timeout":6,"sync_id":"$V_AIO"}}],
+ "activated_version_id":"$V_AIO"}
+EOF
+code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: application/json' --data-binary @/tmp/task234_account.json "$BASE/api/config/$SID" --max-time 15)
+[ "$code" = "200" ]; t $? "seed account entry via store POST (got $code)"
+
+# 2) Version identity through the store-seeded account (Task 231/232/233 regression).
+body=$(curl -s "$BASE/stremio/$U-$V_TEST/manifest.json" --max-time 15)
+[ "$(printf '%s' "$body" | jqf '.id')" = "community.phoenix.addon.$V_TEST" ]; t $? "TEST manifest keeps its distinct id (got: $(printf '%s' "$body" | jqf '.id'))"
+[ "$(printf '%s' "$body" | jqf '.name')" = "PhoeniX Test" ]; t $? "TEST manifest name (got: $(printf '%s' "$body" | jqf '.name'))"
+printf '%s' "$body" | jqf '.configURL' | grep -q "configure?version=$V_TEST"; t $? "gear link carries ?version="
+
+# 3) THE CORE (local half): debug/stream honors the SOURCE WHITELIST.
+dbg=$(curl -s "$BASE/stremio/$U-$V_TEST/debug/stream?type=movie&id=tt1375666" --max-time 90)
+[ "$(printf '%s' "$dbg" | jqf '.sourceCount')" = "3" ]; t $? "TEST version debug/stream runs ONLY the 3 anime sources (got: $(printf '%s' "$dbg" | jqf '.sourceCount'))"
+printf '%s' "$dbg" | grep -q '"id":"cinewave"'; [ $? != "0" ]; t $? "no cinewave in the TEST timings (whitelist enforced)"
+printf '%s' "$dbg" | grep -q '"id":"watchseries"'; [ $? != "0" ]; t $? "no watchseries in the TEST timings"
+dbg2=$(curl -s "$BASE/stremio/$U-$V_AIO/debug/stream?type=movie&id=tt1375666" --max-time 90)
+[ "$(printf '%s' "$dbg2" | jqf '.sourceCount')" = "4" ]; t $? "AIO version debug/stream runs its 4 whitelisted sources (got: $(printf '%s' "$dbg2" | jqf '.sourceCount'))"
+
+# 4) The s-form equivalent (what versionInstallMiddleware rewrites to).
+dbg3=$(curl -s "$BASE/s$V_TEST/debug/stream?type=movie&id=tt1375666" --max-time 90)
+[ "$(printf '%s' "$dbg3" | jqf '.sourceCount')" = "3" ]; t $? "s-form debug/stream honors the same whitelist (got: $(printf '%s' "$dbg3" | jqf '.sourceCount'))"
+
+# 5) ABSENT-ONLY seeding regression: a fresher dashboard POST survives a
+#    version-URL hit (the account's older library copy never clobbers it).
+cat > /tmp/task234_fresher.json <<EOF
+{"source_anikage":"on","source_animo":"on","source_hianime":"on","source_movix":"on","source_animekai":"on","source_cinewave":"off","source_hdhub4uv2":"off","source_watchseries":"off","source_vegamovies":"off","source_vidfast":"off","source_movieshuntv2":"off","res_1080":"on","max_timeout":5,"sync_id":"$V_TEST"}
+EOF
+code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: application/json' --data-binary @/tmp/task234_fresher.json "$BASE/api/config/$V_TEST" --max-time 15)
+[ "$code" = "200" ]; t $? "fresher dashboard POST (5 on) (got $code)"
+dbg4=$(curl -s "$BASE/stremio/$U-$V_TEST/debug/stream?type=movie&id=tt1375666" --max-time 90)
+[ "$(printf '%s' "$dbg4" | jqf '.sourceCount')" = "5" ]; t $? "fresher store POST survives the version hit (absent-only kept) (got: $(printf '%s' "$dbg4" | jqf '.sourceCount'))"
+
+# 6) Generic unconfigured probe stays fail-open (full registry).
+dbg5=$(curl -s "$BASE/debug/stream?type=series&id=tt9334494:1:1" --max-time 120)
+n=$(printf '%s' "$dbg5" | jqf '.sourceCount'); case "$n" in ''|0) t 1 "generic debug/stream stays full-registry (got: $n)";; *) t 0 "generic debug/stream stays full-registry (ran $n sources)";; esac
+
+# 7) Never-404 alias + configure shells.
+code=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/stremio/$U-unknown234slug/manifest.json" --max-time 15)
+[ "$code" = "200" ]; t $? "unknown slug aliases, never 404 (got $code)"
+c1=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/stremio/$U-$V_TEST/configure" --max-time 15)
+[ "$c1" = "200" ]; t $? "version configure shell 200 (got $c1)"
+c2=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/stremio/$U/configure?version=$V_TEST" --max-time 15)
+[ "$c2" = "200" ]; t $? "main configure deep link with ?version= 200 (got $c2)"
+
+# 8) No-db boot: auth routes degrade to the documented 503 (library PUT bridge
+#    itself is prod-verified).
+code=$(curl -s -o /dev/null -w "%{http_code}" -X PUT -H 'Content-Type: application/json' -d '{"password":"x","local_versions":[]}' "$BASE/api/config/library/$U" --max-time 15)
+[ "$code" = "503" ]; t $? "no-db boot: library PUT degrades to 503 (got $code)"
+
+echo "task234_e2e: $pass pass / $fail fail"
+[ "$fail" = "0" ]

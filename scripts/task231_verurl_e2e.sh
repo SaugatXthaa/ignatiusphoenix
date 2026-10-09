@@ -85,8 +85,8 @@ done
 
 # 7) Client bundle carries the Task 231 + 232 markers.
 html=$(curl -s "$BASE/configure" --max-time 15)
-echo "$html" | grep -q "configure.js?v=169"; t $? "html references v=169 bundle"
-js=$(curl -s "$BASE/public/configure.js?v=169" --max-time 15)
+echo "$html" | grep -q "configure.js?v=170"; t $? "html references v=170 bundle"
+js=$(curl -s "$BASE/public/configure.js?v=170" --max-time 15)
 echo "$js" | grep -q "stremio://\${window.location.host}/stremio/\${accountRef.current.uuid}-\${version.id}/manifest.json" ; t $? "installVersion emits the per-version URL"
 echo "$js" | grep -q "/stremio/\${accountRef.current.uuid}-\${version.id}/manifest.json"; t $? "copyVersionLink emits the per-version URL"
 echo "$js" | grep -q "every version installs as a separate addon"; t $? "account help text marker"

@@ -2718,10 +2718,24 @@ app.get('/debug/stream', async (req, res) => {
     : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
   ctx.addonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
 
+  // Task 234: the SOURCE WHITELIST now applies here exactly like the real
+  // /stream route — the old debug path handed resolve() the FULL registry,
+  // so a version/sync install's probe ran (and cached!) every source the
+  // config had turned OFF. That lied to the timings (a 9-source anime-only
+  // version reported 74 sources) and polluted the shared per-title card
+  // cache with sources the install would never serve. Mirrors the /stream
+  // route's activeSources block (Task 98/133 semantics, fail-open kept).
+  let debugSources = sources;
+  if (Array.isArray(ctx.addonConfig.sourceIds)) {
+    const wanted = new Set(ctx.addonConfig.sourceIds);
+    const filtered = sources.filter(s => wanted.has(s.id));
+    if (filtered.length) debugSources = filtered;
+  }
+
   const t0 = Date.now();
   try {
     let streams;
-    ({ streams } = await streamResolver.resolve(ctx, sources, type, parsedId));
+    ({ streams } = await streamResolver.resolve(ctx, debugSources, type, parsedId));
     const totalMs = Date.now() - t0;
 
     // Get per-source timing data (stashed by _resolveInternal)
@@ -2735,7 +2749,7 @@ app.get('/debug/stream', async (req, res) => {
       id: rawId,
       totalMs,
       totalStreams: streams.length,
-      sourceCount: sources.length,
+      sourceCount: debugSources.length,
       // Client-budget telemetry — partial=true means the response was cut at
       // STREAM_CLIENT_BUDGET_MS with sources still resolving in background
       // (their results cache for the next request).
@@ -3505,6 +3519,34 @@ function accountNewerThanBase(req, stored) {
   const current = Number(stored?.configVersion) || 0;
   return current > base ? current : null;
 }
+// ── Task 234: VERSION-CONFIG CONSISTENCY BRIDGE ──
+// The user's "test" version (anime-only) returned cinewave/4khdhub streams and
+// its gear landed on the aio config. Prod evidence: the account's DURABLE
+// library copy of the version held 74 sources while the version's own store
+// entry held the correct 9 — the two copies DIVERGED. Both consumers read a
+// different copy: versionInstallMiddleware's ABSENT-ONLY seed and the gear's
+// auto-activation read the account's local_versions copy (library), while
+// every live stream request reads the version's own store sid. The divergence
+// source was client-side (Task 234 fix in configure.js: "Save this change"
+// never persisted the library), but the server must also make the two copies
+// CONVERGE on every durable write so they can never silently disagree again:
+// whenever an account config lands (save / load / update / library-PUT),
+// each embedded version snapshot is ALSO written under the version's own
+// store sid. The library becomes the single source of truth and the store
+// follows it — gear activation, stream resolution and post-deploy seeds all
+// see the same bytes. Invalid ids / oversized configs are skipped silently
+// (setConfig's own validation answers those).
+function bridgeVersionsIntoStore(config) {
+  try {
+    const versions = Array.isArray(config?.local_versions) ? config.local_versions : [];
+    for (const v of versions) {
+      if (!v || typeof v.config !== 'object' || !v.config) continue;
+      const sid = configSync.normaliseSid(v.id);
+      if (!sid) continue;
+      configSync.setConfig(sid, { ...v.config, sync_id: sid });
+    }
+  } catch { /* best-effort consistency — never blocks the response */ }
+}
 function accountRejectStaleSave(res, newer) {
   return res.status(409).json({
     error: 'This configuration was changed in another tab or device after this page loaded.',
@@ -3555,7 +3597,10 @@ app.post('/api/config/save', async (req, res) => {
 
     // Bridge into the live sync-id store: devices installed with this account's
     // URL resolve through configSync and see the change immediately.
+    // Task 234: embedded version snapshots ride along under their own sids —
+    // the library and the per-version store entries can never diverge.
     configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
+    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp);
 
     // Always trust the UUID after creation (AIOMetadata saveConfig).
     await userStore.trustUUID(userUUID);
@@ -3606,7 +3651,12 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
     userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
 
     // Bridge: the just-loaded account becomes live on this instance too.
+    // Task 234: the login path also warms each version's own store sid from
+    // the account's library — the gear's auto-activation and the version
+    // install seeds read exactly these bytes, so a fresh instance serves the
+    // version's real config on its very first request (no cold divergence).
     configSync.setConfig(userStore.sidForUuid(userUUID), config);
+    bridgeVersionsIntoStore(config);
 
     res.json({
       success: true,
@@ -3660,7 +3710,10 @@ app.put('/api/config/update/:userUUID', async (req, res) => {
     // upsert so the two writes can never race (the downgrade always wins).
     userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
 
+    // Task 234: version snapshots embedded in the saved config bridge into
+    // their own store sids (same contract as the library PUT below).
     configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
+    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp);
 
     res.json({
       success: true,
@@ -3743,7 +3796,14 @@ app.put('/api/config/library/:userUUID', async (req, res) => {
     userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
 
     // Bridge: version installs resolve through the store's account entry.
+    // Task 234 (the root-cause fix for "test version returns cinewave/4khdhub
+    // streams + gear lands on aio"): the patched library is now ALSO the
+    // truth for each version's own store sid. Every durable library write
+    // (create / rename / delete / save-this-change / full Save) converges the
+    // per-version entries — the gear's auto-activation, the ABSENT-ONLY
+    // install seed and the live stream resolution all read the same bytes.
     configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || patched);
+    bridgeVersionsIntoStore(persistedConfig || patched);
 
     res.json({
       success: true,
