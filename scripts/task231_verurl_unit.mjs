@@ -70,7 +70,11 @@ t('pass-through: plain account slash form', mwSrc.includes("if (sep === '/') ret
 // Dot alias (no slug) lands on the canonical account form.
 t('dot alias → canonical account form', mwSrc.includes('req.url = `/stremio/${uuid}/${resourceRaw}${query}`;'));
 // Gear deep link is welded to the MAIN uuid BEFORE any version resolution.
-t('configure → main uuid deep link', mwSrc.includes("req.url = `/stremio/${uuid}/configure${query}`;"));
+// Task 232: the version's identity rides along as ?version=<slug> so the
+// dashboard auto-activates THAT version's config after the main-uuid login.
+t('configure → main uuid deep link (+ version param)', mwSrc.includes('req.url = `/stremio/${uuid}/configure${query}${versionParam}`;'));
+t('configure rewrite appends the version param only when absent', mwSrc.includes("const versionParam = hasVersionParam ? '' : `${query ? '&' : '?'}version=${encodeURIComponent(slug)}`;"));
+t('configure rewrite never duplicates an existing version param', mwSrc.includes('/[?&]version=/.test(query)'));
 // Version path: absent-only store seeding (page-POST parity) + s-form rewrite.
 t('version snapshot seeding is absent-only', /!configSync\.getConfig\(versionSid\)\)\s*\{?\s*\n?\s*configSync\.setConfig\(versionSid/.test(mwSrc));
 t('rewrite target is the proven s-form', mwSrc.includes('req.url = `/s${versionSid}/${resourceRaw}${query}`;'));
@@ -98,6 +102,12 @@ t('manifest emits the per-version addon id', src.includes('const manifestId = vi
 t('manifest emits the version label name', src.includes("const manifestName = vi && vi.label ? `${ADDON_NAME} · ${vi.label}` : ADDON_NAME;"));
 t('configURL derives from req.accountUUID only', src.includes('const configUuid = req.accountUUID || null;'));
 t('no "Unknown addon version" 404 response in code', !/res\.status\(404\)\.json\(\{ error: [^}]*version/i.test(src));
+// Task 232: per-version naming — distinct description + semver build metadata
+// + the gear link carrying the version identity.
+t('manifest per-version description (Task 232)', src.includes('manifestDescription = vi && vi.label'));
+t('manifest per-version semver build metadata (Task 232)', src.includes('const manifestVersion = vi && versionSuffix ? `${VERSION}+${versionSuffix}` : VERSION;'));
+t('version gear configURL carries ?version=<versionId> (Task 232)', src.includes('const configVersionParam = vi && configUuid ? `?version=${encodeURIComponent(vi.versionId)}` : \'\';'));
+t('version gear configURL appends the param (Task 232)', src.includes('`${hostUrl}/stremio/${configUuid}/configure${configVersionParam}`'));
 
 console.log(`task231_verurl_unit: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);

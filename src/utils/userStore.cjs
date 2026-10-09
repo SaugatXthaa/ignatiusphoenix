@@ -228,6 +228,19 @@ async function createTables() {
       data BYTEA NOT NULL,
       created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
     )`,
+    // Task 232 — INSTALL HINTS. Stremio/Nuvio never call home about installs,
+    // but they DO fetch the addon's manifest (install, app start, update
+    // checks) and its streams. Every such hit on an account install is a
+    // durable "this version is in the app" signal: version_id '__main__'
+    // marks the main account addon, any other id is a config-version addon.
+    // Writes are throttled + fire-and-forget (see noteInstallHit) — the
+    // request path never waits on this table.
+    `CREATE TABLE IF NOT EXISTS install_hints (
+      user_uuid UUID NOT NULL,
+      version_id VARCHAR(64) NOT NULL,
+      last_seen BIGINT NOT NULL,
+      PRIMARY KEY (user_uuid, version_id)
+    )`,
   ];
   for (const query of queries) await runQuery(query);
 }
@@ -662,6 +675,61 @@ async function authenticateUserAccount(uuid, encryptedPassword) {
   return userData;
 }
 
+// ── Task 232: install hints ("which versions are installed in the app") ────
+// Stremio/Nuvio have no install callback — the honest signal we DO get is
+// resource traffic from the install URL itself (manifest fetches on install /
+// app start / update checks, stream + subtitle calls during playback). Every
+// hit is stamped in an in-memory map (instant, feeds the dashboard badge even
+// before the DB round trip) and persisted to Neon through a 10-minute
+// per-key throttle so a redeploy or instance switch never loses the signal.
+// NEVER on the request's critical path: the DB write is detached and every
+// failure swallowed — a hints outage can never break a manifest or stream.
+const HINT_WRITE_THROTTLE_MS = 10 * 60 * 1000;
+const HINT_MEM_MAX = 20000;             // soft cap — drop oldest (Map insertion order)
+const installSeenMem = new Map();       // '<uuid>|<versionId>' -> lastSeen epoch ms
+const installWriteAt = new Map();       // '<uuid>|<versionId>' -> last persisted at
+const HINT_MAIN = '__main__';
+function noteInstallHit(userUUID, versionId) {
+  if (!isUuid(userUUID)) return;
+  const vid = String(versionId || HINT_MAIN).slice(0, 48) || HINT_MAIN;
+  const now = Date.now();
+  const key = userUUID + '|' + vid;
+  installSeenMem.set(key, now);
+  if (installSeenMem.size > HINT_MEM_MAX) {
+    const oldest = installSeenMem.keys().next().value;
+    if (oldest !== undefined) { installSeenMem.delete(oldest); installWriteAt.delete(oldest); }
+  }
+  const last = installWriteAt.get(key) || 0;
+  if (now - last < HINT_WRITE_THROTTLE_MS) return;
+  installWriteAt.set(key, now);
+  initialize()
+    .then((ok) => (ok ? runQuery(
+      `INSERT INTO install_hints (user_uuid, version_id, last_seen) VALUES ($1, $2, $3)
+       ON CONFLICT (user_uuid, version_id) DO UPDATE SET last_seen = GREATEST(install_hints.last_seen, EXCLUDED.last_seen)`,
+      [userUUID, vid, now]
+    ) : null))
+    .catch(() => {}); // hints are best-effort by design
+}
+async function getInstallHints(userUUID) {
+  const out = {};
+  if (!isUuid(userUUID)) return out;
+  const prefix = userUUID + '|';
+  for (const [key, ts] of installSeenMem) {
+    if (key.startsWith(prefix)) out[key.slice(prefix.length)] = ts;
+  }
+  // Neon copy — survives redeploys; the freshest of memory vs DB wins per key.
+  if (enabled() && (await initialize().catch(() => false))) {
+    try {
+      const result = await runQuery('SELECT version_id, last_seen FROM install_hints WHERE user_uuid = $1', [userUUID]);
+      for (const row of result.rows || []) {
+        const ts = Number(row.last_seen) || 0;
+        if (!out[row.version_id] || ts > out[row.version_id]) out[row.version_id] = ts;
+      }
+    } catch { /* memory copy still answers */ }
+  }
+  return out;
+}
+
 // ── diagnostics for /debug/userstore ────────────────────────────────────────
 async function health() {
   if (!enabled()) {
@@ -716,6 +784,8 @@ module.exports = {
   trustUUID, isUUIDTrusted, untrustUUID,
   sidForUuid, isUuid, rehydrateIntoSyncStore,
   saveUpload, getUpload,
+  // Task 232: install hints
+  noteInstallHit, getInstallHints, HINT_MAIN,
   // Task 211: compact accounts
   encryptText, decryptText, aesKey, createUserAccount, authenticateUserAccount,
   REHYDRATE_BUDGET_MS,

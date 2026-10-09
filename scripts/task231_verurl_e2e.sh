@@ -15,7 +15,10 @@
 BASE="${BASE:-http://localhost:7161}"
 U="55057f5a-43f1-42e1-ae5e-165355f80621"
 SID="u55057f5a43f142e1ae5e165355f80621"
-VID="vmz3k2abx1"
+# Task 231 hardening (Task 232 session): the version id is DYNAMIC per run —
+# the sync store persists to /tmp across server restarts, so a hardcoded id
+# made the absent-only seeding check read stale state on every rerun.
+VID="v$(date +%s)$(shuf -i 100-999 -n 1)"
 pass=0; fail=0
 t() { if [ "$1" = "0" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "  FAIL: $2"; fi; }
 jqf() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const o=JSON.parse(d);console.log(String(eval('o'+process.argv[1])??''))}catch{console.log('')}})" "$1"; }
@@ -41,8 +44,11 @@ for u in "/stremio/$U-$VID.manifest.json" "/stremio/$U-$VID/manifest.json"; do
   body=$(curl -s "$BASE$u" --max-time 15)
   [ "$(printf '%s' "$body" | jqf ".id")" = "community.phoenix.addon.$VID" ]; t $? "version id for $u (got: $(printf '%s' "$body" | jqf ".id"))"
   [ "$(printf '%s' "$body" | jqf ".name")" = "PhoeniX · AIO" ]; t $? "version name for $u (got: $(printf '%s' "$body" | jqf ".name"))"
-  printf '%s' "$body" | jqf ".configURL" | grep -q "/stremio/$U/configure$"; t $? "MAIN uuid configURL for $u (got: $(printf '%s' "$body" | jqf ".configURL"))"
-  [ "$(printf '%s' "$body" | jqf ".version")" = "1.8.2" ]; t $? "version manifest advertises 1.8.2"
+  # Task 232: the gear link carries the version identity — the dashboard
+  # auto-activates THIS version's config after the main-uuid login.
+  printf '%s' "$body" | jqf ".configURL" | grep -q "/stremio/$U/configure?version=$VID"; t $? "MAIN uuid + version param configURL for $u (got: $(printf '%s' "$body" | jqf ".configURL"))"
+  [ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3+aio" ]; t $? "version manifest advertises 1.8.3+aio (got: $(printf '%s' "$body" | jqf ".version"))"
+  printf '%s' "$body" | jqf ".description" | grep -q 'Runs the "AIO" saved settings'; t $? "version manifest per-version description (got: $(printf '%s' "$body" | jqf ".description"))"
 done
 
 # 3) Snapshot routing: the middleware seeded store[<vid>] from the account's
@@ -77,15 +83,18 @@ for u in "/stremio/$U/configure" "/stremio/$U-$VID/configure" "/stremio/$U-renam
   [ "$code" = "200" ]; t $? "configure shell 200 for $u (got $code)"
 done
 
-# 7) Client bundle carries the Task 231 markers.
+# 7) Client bundle carries the Task 231 + 232 markers.
 html=$(curl -s "$BASE/configure" --max-time 15)
-echo "$html" | grep -q "configure.js?v=167"; t $? "html references v=167 bundle"
-js=$(curl -s "$BASE/public/configure.js?v=167" --max-time 15)
+echo "$html" | grep -q "configure.js?v=168"; t $? "html references v=168 bundle"
+js=$(curl -s "$BASE/public/configure.js?v=168" --max-time 15)
 echo "$js" | grep -q "stremio://\${window.location.host}/stremio/\${accountRef.current.uuid}-\${version.id}/manifest.json" ; t $? "installVersion emits the per-version URL"
 echo "$js" | grep -q "/stremio/\${accountRef.current.uuid}-\${version.id}/manifest.json"; t $? "copyVersionLink emits the per-version URL"
 echo "$js" | grep -q "every version installs as a separate addon"; t $? "account help text marker"
 echo "$js" | grep -q "configDirty && activatedVersionDirty"; t $? "session-edit dirty gate marker (Task 230 kept)"
 echo "$js" | grep -q "Template syntax help"; t $? "collapsed syntax help marker (Task 230 kept)"
+echo "$js" | grep -q "pendingVersionActivateRef"; t $? "version gear auto-activation marker (Task 232)"
+echo "$js" | grep -q "/api/install-hints/"; t $? "install hints fetch marker (Task 232)"
+echo "$js" | grep -q "In app"; t $? "In app badge marker (Task 232)"
 
 echo "task231_verurl_e2e: $pass pass / $fail fail"
 [ "$fail" = "0" ] || exit 1

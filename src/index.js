@@ -80,7 +80,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.8.2';
+const VERSION = '1.8.3';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -270,6 +270,15 @@ async function segmentConfigMiddleware(req, res, next) {
   if (!raw && !underStremio && /^s[a-z0-9_-]{3,47}$/i.test(m[1])) syncId = m[1].slice(1);
   else if (!raw && userStore.isUuid(m[1])) { syncId = userStore.sidForUuid(m[1]); uuidSegment = m[1]; }
   else if (raw) syncId = typeof raw.sync_id === 'string' && raw.sync_id.trim() ? raw.sync_id : (typeof raw.syncId === 'string' && raw.syncId.trim() ? raw.syncId : null);
+  // Task 232: an account-URL hit on a real resource (manifest / stream /
+  // subtitles) is the app actually using the MAIN addon — stamp the durable
+  // install hint (memory + throttled Neon write, never on the critical path).
+  // Configure is the dashboard, not the app — excluded. Version installs never
+  // reach this branch under their uuid (already rewritten to the s-form); they
+  // are stamped in versionInstallMiddleware instead.
+  if (uuidSegment && m[2] !== '/configure') {
+    try { userStore.noteInstallHit(uuidSegment, userStore.HINT_MAIN); } catch { /* best-effort */ }
+  }
   // Task 195: stamp the account UUID on the request — the manifest handler
   // uses it to advertise a UUID-scoped configURL so Stremio's Configure
   // (gear) button opens the dashboard WITH the install's UUID preloaded.
@@ -383,6 +392,10 @@ async function stremioUserAuthMiddleware(req, res, next) {
   req.rawConfig = userData.config || {};   // downstream routes behave like a configured install
   req.accountUUID = userData.uuid;         // manifest configURL advertisement
   req.userAccountAuth = true;
+  // Task 232: the compact account form is the app too — main-install hint.
+  if (resource !== '/configure') {
+    try { userStore.noteInstallHit(userData.uuid, userStore.HINT_MAIN); } catch { /* best-effort */ }
+  }
   req.url = resource + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
   return app.handle(req, res, next);
 }
@@ -468,9 +481,16 @@ async function versionInstallMiddleware(req, res, next) {
   }
   // The configure shell is config-agnostic and the gear must always open the
   // MAIN account dashboard (user order) — rewrite onto the main uuid's deep
-  // link before any version resolution.
+  // link before any version resolution. Task 232: the version's identity
+  // rides along as ?version=<slug> so the dashboard auto-activates THAT
+  // version's config after login ("copy M&S → gear shows M&S settings").
+  // A caller-provided version param always wins; the slug may be a version id
+  // (dashboard-emitted URLs) or a Task 226-era label slug — the page resolves
+  // both, and an unknown one degrades to the plain login restore.
   if (resourceRaw === 'configure') {
-    req.url = `/stremio/${uuid}/configure${query}`;
+    const hasVersionParam = /[?&]version=/.test(query);
+    const versionParam = hasVersionParam ? '' : `${query ? '&' : '?'}version=${encodeURIComponent(slug)}`;
+    req.url = `/stremio/${uuid}/configure${query}${versionParam}`;
     return next();
   }
   // Version-aware install: resolve the snapshot, seed its store entry
@@ -497,6 +517,9 @@ async function versionInstallMiddleware(req, res, next) {
   }
   req.accountUUID = uuid;
   req.versionInstall = { uuid, versionId: version.id, label: version.label || '' };
+  // Task 232: this resource request came from the app ON THIS VERSION's
+  // install URL — durable install hint (memory + throttled Neon write).
+  try { userStore.noteInstallHit(uuid, version.id); } catch { /* best-effort */ }
   req.url = `/s${versionSid}/${resourceRaw}${query}`;
   return next();
 }
@@ -549,6 +572,23 @@ app.get('/manifest.json', (req, res) => {
   const vi = req.versionInstall || null;
   const manifestId = vi ? `community.phoenix.addon.${vi.versionId}` : 'community.phoenix.addon';
   const manifestName = vi && vi.label ? `${ADDON_NAME} · ${vi.label}` : ADDON_NAME;
+  // Task 232 (user: "adjust anything about how the per-version addons are
+  // named"): the cards in Stremio/Nuvio used to be indistinguishable — every
+  // PhoeniX addon showed the SAME description ("Stream movies, series and
+  // anime in HD.") and the SAME "Version 1.8.2". Version installs now say
+  // WHAT they are (the version's own saved settings, gear → main dashboard)
+  // and carry the version label as semver build metadata
+  // (`1.8.2+movies-series`), so each card reads uniquely while the string
+  // stays byte-stable per install URL (Task 130 doctrine — a rename is the
+  // one honest manifest update, exactly like the name change above).
+  const manifestDescription = vi && vi.label
+    ? `Runs the "${vi.label}" saved settings of your ${ADDON_NAME} addon. The gear button opens your main ${ADDON_NAME} dashboard.`
+    : description;
+  const versionSuffix = vi
+    ? (versionLabelSlugOf(vi.label).slice(0, 16)
+      || String(vi.versionId || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8))
+    : '';
+  const manifestVersion = vi && versionSuffix ? `${VERSION}+${versionSuffix}` : VERSION;
   // Task 193/195: configURL advertisement — for ACCOUNT installs
   // (req.accountUUID set by segmentConfigMiddleware from the /stremio/<uuid>/
   // form, or by versionInstallMiddleware for version installs — Task 231)
@@ -559,12 +599,18 @@ app.get('/manifest.json', (req, res) => {
   // opens the MAIN account dashboard — the user's explicit contract ("gear
   // icon opens the main configuration ui with same main uuid login"). Generic
   // installs keep the canonical dashboard.
+  // Task 232 (user: "if i copy for movies and series and then make it activate
+  // movies and series version config"): the version addon's gear link carries
+  // ?version=<versionId>, and the dashboard auto-activates THAT version's
+  // saved config after the main-UUID login — copy M&S → gear shows M&S
+  // settings, copy AIO → AIO settings, each under the one main uuid.
   const configUuid = req.accountUUID || null;
+  const configVersionParam = vi && configUuid ? `?version=${encodeURIComponent(vi.versionId)}` : '';
   res.json({
     id: manifestId,
-    version: VERSION,
+    version: manifestVersion,
     name: manifestName,
-    description,
+    description: manifestDescription,
     logo: `${hostUrl}/public/logo.png?v=${VERSION}`,
     resources,
     types: ['movie', 'series'],
@@ -583,7 +629,7 @@ app.get('/manifest.json', (req, res) => {
     // locked in and only the password asked (same-to-same with the reference
     // flow). Generic installs keep the canonical dashboard.
     configURL: configUuid
-      ? `${hostUrl}/stremio/${configUuid}/configure`
+      ? `${hostUrl}/stremio/${configUuid}/configure${configVersionParam}`
       : `${hostUrl}/configure`,
     behaviorHints: { configurable: true, configurationRequired: false },
   });
@@ -3637,6 +3683,28 @@ app.get('/api/config/is-trusted/:uuid', async (req, res) => {
   } catch (error) {
     logger.error('isTrusted error:', error);
     res.status(500).json({ error: 'Failed to check trust status' });
+  }
+});
+
+// ──────────── Task 232: install hints (which versions are in the app) ────────────
+// The Account tab's version cards badge the versions Stremio/Nuvio actually
+// use. There is no install callback in the protocol — the honest signal is
+// resource traffic on each install URL (manifest fetches, streams), which the
+// middleware stamps into userStore (memory + throttled Neon persistence).
+// The uuid acts as the capability — exactly like the install URLs themselves;
+// the response carries only version ids and last-seen timestamps, nothing
+// about the configuration. Unknown uuid → empty object (never an error), so
+// the badge logic stays a pure absence check on the client.
+app.get('/api/install-hints/:uuid', async (req, res) => {
+  try {
+    const { uuid } = req.params;
+    if (!userStore.isUuid(uuid)) return res.status(400).json({ error: 'Invalid UUID format' });
+    const versions = await userStore.getInstallHints(uuid);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, versions });
+  } catch (error) {
+    logger.error('Install hints error:', error);
+    res.status(500).json({ error: 'Failed to load install hints' });
   }
 });
 

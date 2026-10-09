@@ -165,6 +165,17 @@ function sanitizeLibraries(config) {
   return { templates, versions, activeVersionId: active };
 }
 
+// Task 232: label → URL slug — the client-side twin of the server's
+// versionLabelSlugOf. Used to resolve ?version= gear deep links that carry a
+// Task 226-era label slug, and to keep id-matching the primary path.
+function versionLabelSlug(label) {
+  return String(label || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+// Task 232: a hint is "installed in the app" while the app talked to that
+// install URL within the last 30 days (manifest fetch on install / app open /
+// update check, or an actual stream call).
+const INSTALL_HINT_FRESH_MS = 30 * 24 * 60 * 60 * 1000;
+
 // Task 196: canonical comparison form for "did the live settings change
 // since the last save/load". Strips the transport- and server-owned keys —
 // sync_id (client transport), lastModified/configVersion (stale-save
@@ -1415,6 +1426,44 @@ function App() {
       return m ? m[1].toLowerCase() : null;
     } catch { return null; }
   })();
+  // ── Task 232: the version gear deep link — /stremio/<uuid>/configure?version=<id>
+  // (stamped onto every version manifest's configURL and onto the version
+  // configure rewrite). After the main-UUID login restores the account, THIS
+  // version's saved config is auto-activated (draft + Activated marker), so
+  // the gear on the "Movies & Series" addon opens with the M&S settings, the
+  // AIO gear with AIO, the Anime gear with Anime — each addon's gear opens
+  // its own config, all under the one main uuid login. The pending ref is
+  // consumed by the effect below (it must wait for the login's library
+  // restore to commit); an unknown slug or wrong uuid silently degrades to
+  // the plain login restore.
+  const urlVersionParam = (() => {
+    try { return new URLSearchParams(window.location.search).get("version") || null; } catch { return null; }
+  })();
+  const pendingVersionActivateRef = useRef(urlVersionParam || null);
+  const [versionNote, setVersionNote] = useState(null);
+  useEffect(() => {
+    if (!versionNote) return;
+    const t = window.setTimeout(() => setVersionNote((cur) => (cur && cur.at === versionNote.at ? null : cur)), 8000);
+    return () => window.clearTimeout(t);
+  }, [versionNote]);
+  // Task 232: "which versions are installed in the app?" — the app's own
+  // traffic on each install URL is the only honest signal (Stremio/Nuvio have
+  // no install callback): the server stamps manifest/stream/subtitle hits per
+  // version id and the dashboard reads them here. Refreshed on every
+  // Account-tab visit and after each login, so an Install pressed minutes ago
+  // shows up without re-signing-in.
+  const [installHints, setInstallHints] = useState(null);
+  const refreshInstallHints = useCallback(() => {
+    const uuid = accountRef.current?.uuid;
+    if (!uuid) { setInstallHints(null); return; }
+    fetch(`/api/install-hints/${encodeURIComponent(uuid)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("hints"))))
+      .then((j) => setInstallHints(j && j.versions && typeof j.versions === "object" ? j.versions : {}))
+      .catch(() => { /* keep the last known hints on the page */ });
+  }, []);
+  useEffect(() => {
+    if (activeTab === "account") refreshInstallHints();
+  }, [activeTab, refreshInstallHints]);
   const [loginUuidLocked, setLoginUuidLocked] = useState(false);
   const urlLoginPromptedRef = useRef(false);
   useEffect(() => {
@@ -2331,6 +2380,7 @@ function App() {
       applyServerConfig(j.config || {}, { libraries: true });
       accountBaseRef.current = Number(j.config?.configVersion) || null;
       accountApplyAuth(j.userUUID || uuid, loginPw);
+      refreshInstallHints(); // Task 232: badge the version cards with what's actually in the app
       // Task 196 + 201: interim baseline from the SERVER copy (transport
       // keys stripped by stableConfigJson) covers the one-commit window
       // until the pendingBaselineRef effect re-baselines from the REBUILT
@@ -2379,6 +2429,7 @@ function App() {
     setEditorBaseline(defPair);
     setSavedTemplates([]); // Task 198: library reset — server-side data of the signed-out uuid
     setLocalVersions([]);  // Task 198: library reset — server-side data of the signed-out uuid
+    setInstallHints(null); // Task 232: hints belong to the signed-out uuid too
     clearActivatedVersion(); // nothing is activated anymore — settings are defaults
     setSavedBaseline(null);
     setAccountTick((t) => t + 1);
@@ -2395,6 +2446,31 @@ function App() {
     openLogin(urlConfigUuid);
     setLoginUuidLocked(true);
   }, [sourcesReady]);
+
+  // Task 232: consume the pending ?version= activation once the login has
+  // restored this uuid's library. Fires only when (a) a version param is
+  // pending, (b) the library commit landed (localVersions non-empty), and
+  // (c) the signed-in uuid matches the deep link's uuid. Matching is the
+  // stable version id first (what every dashboard-emitted URL carries), the
+  // Task 226-era label slug second. Activation is EXACTLY the card's
+  // Activate button — applyServerConfig(settings only) + the Activated
+  // marker; libraries are never touched. Unknown slug / deleted version /
+  // wrong uuid: the ref clears and the plain login restore stays.
+  useEffect(() => {
+    const want = pendingVersionActivateRef.current;
+    if (!want || !sourcesReady || !localVersions.length) return;
+    const uuid = accountRef.current?.uuid;
+    if (!uuid || (urlConfigUuid && uuid !== urlConfigUuid)) return;
+    pendingVersionActivateRef.current = null;
+    const key = String(want).trim().toLowerCase();
+    if (!key) return;
+    const version = localVersions.find((v) => String(v.id || "").toLowerCase() === key)
+      || localVersions.find((v) => versionLabelSlug(v.label) === key);
+    if (!version || !version.config) return;
+    applyServerConfig(version.config);
+    setActivatedVersionId(version.id);
+    setVersionNote({ text: `Opened from the "${version.label}" addon — its saved settings are now the active draft.`, at: Date.now() });
+  }, [localVersions, sourcesReady, accountTick]);
 
   // Task 124: precompute the install URL on every config change so the Copy
   // button never has to await anything inside the click gesture.
@@ -3610,17 +3686,27 @@ function App() {
                 h("strong", { style: { fontSize: "0.92rem" } }, "Snapshots"),
                 h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
-              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out each version's OWN install URL — every version installs as a separate addon running that version's saved settings, side by side with your main PhoeniX addon. The gear button on any of them opens THIS dashboard with your main UUID login."),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out each version's OWN install URL — every version installs as a separate addon running that version's saved settings, side by side with your main PhoeniX addon. The gear button on any of them opens THIS dashboard with your main UUID login and activates that version's config automatically. The In app badge marks the versions your Stremio/Nuvio app currently has installed."),
               versionError ? h("div", { className: "auth-error", role: "alert" }, versionError) : null,
+              // Task 232: what the version gear deep link did, in one line.
+              versionNote ? h("p", { style: { margin: "0 0 8px", color: "var(--success)", fontSize: "0.8rem", lineHeight: 1.5 } }, versionNote.text) : null,
               localVersions.length === 0
                 ? h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.82rem" } }, "No saved versions yet.")
                 // Task 132: saved order preserved — newly saved versions are
                 // added AFTER the existing ones (bottom), never on top.
-                : localVersions.map((version) =>
-                    h("div", { key: version.id, style: { display: "grid", gap: "8px", padding: "10px 12px", borderRadius: "10px", border: activatedVersionId === version.id ? "1px solid var(--success)" : "1px solid var(--line)", background: "var(--surface-2)", marginBottom: "8px" } },
+                : localVersions.map((version) => {
+                    // Task 232: In app badge — this version's addon install URL
+                    // was recently used by the player (manifest fetch / stream
+                    // call), so it is installed in the user's Stremio/Nuvio.
+                    const seenAt = Number((installHints && installHints[version.id]) || 0);
+                    const inApp = seenAt > 0 && (Date.now() - seenAt < INSTALL_HINT_FRESH_MS);
+                    return h("div", { key: version.id, style: { display: "grid", gap: "8px", padding: "10px 12px", borderRadius: "10px", border: activatedVersionId === version.id ? "1px solid var(--success)" : "1px solid var(--line)", background: "var(--surface-2)", marginBottom: "8px" } },
                       h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
-                        h("strong", { style: { fontSize: "0.88rem" } }, version.label),
-                        h("span", { style: { fontSize: "0.72rem", color: "var(--muted)" } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
+                        h("div", { style: { display: "flex", alignItems: "center", gap: "6px", minWidth: 0 } },
+                          h("strong", { style: { fontSize: "0.88rem" } }, version.label),
+                          inApp ? h("span", { title: "Installed in your app — Stremio/Nuvio recently used this version's own install URL (detected from its addon traffic, refreshed each time the app talks to it).", style: { fontSize: "0.62rem", fontWeight: 700, color: "var(--success)", border: "1px solid var(--success)", borderRadius: "999px", padding: "1px 7px", lineHeight: 1.5, whiteSpace: "nowrap", flexShrink: 0 } }, "In app") : null,
+                        ),
+                        h("span", { style: { fontSize: "0.72rem", color: "var(--muted)", flexShrink: 0 } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
                       ),
                       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
                         h("button", { className: "clear-button", type: "button", title: accountRef.current?.uuid ? new URL(`/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`, window.location.origin).href : "Embedded-config install link", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
@@ -3641,8 +3727,8 @@ function App() {
                         h("button", { className: "clear-button", type: "button", onClick: () => openVersionRenameDialog(version.id) }, "Rename"),
                         h("button", { className: "clear-button", type: "button", style: { color: "var(--danger)" }, onClick: () => requestDeleteVersion(version.id) }, "Delete"),
                       ),
-                    ),
-                  ),
+                    );
+                  }),
             ),
             h("section", { className: "section" },
               h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Gauge, { size: 14 }), "Session")),
