@@ -38,6 +38,7 @@ import { AnimeCube } from './AnimeCube.js';
 // multi-language subtitle files on the HLS server.
 import { AnimeLover } from './AnimeLover.js';
 import { CineLite } from './CineLite.js';
+import { Gogo } from './Gogo.js';
 // Task 178 (revives the Task 177 dormant class): Movix ONBOARDED —
 // api.movix.cash is alive (measured 7-9 player_links/movie) and the UqLoad
 // extractor (Task 178) covers its uqload.<tld> embeds (packed jwplayer →
@@ -368,6 +369,10 @@ export const createSources = (fetcher) => {
     // (Task 222): vidnest direct HLS + megaplay embeds, sub+dub, multi-subs
     // — ANIME_ONLY, series-only (core CineLite API is Turnstile-gated)
     new CineLite(fetcher),
+    // GogoAnime — gogoanime.by (dramastream WP): player-page server-side
+    // decrypt → megavid.buzz/mal direct HLS (+subs) or megaplay.su embeds
+    // (Task 223 RE) — ANIME_ONLY, series-only, Mega-family rows only
+    new Gogo(fetcher),
     // VegaMovies Direct — movies/TV/anime via new2.vegamovies.futbol nexdrive→fastdl (up to 4K)
     new VegaMoviesNew(fetcher),
     // ─── Orphan sources (registered in batch — all additive) ───

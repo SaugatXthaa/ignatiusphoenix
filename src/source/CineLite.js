@@ -24,12 +24,33 @@
 //       headers: Referer: https://vidnest.fun/
 //     → {"encrypted":true,"data":"<custom-alphabet base64>"} — the site's own
 //       decoder (zF) is base64 over the alphabet sE =
-//       "RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/="
-//       → JSON {sources:[{file: master.m3u8}], tracks:[{file, label, kind}]}
+//
+// ─── Task 223: the vidnest API is IP-selective — the edge is NOT ────────────
+//   Measured from prod's egress (scripts/task223_prod_diag*.mjs):
+//   - new.vidnest.fun root → 403 @0.7s; API paths → silent tarpit (25s+).
+//     Same on vidnest.fun / www. (the only hosts DNS has — no other
+//     subdomain resolves). The API host CF-gates datacenter IPs.
+//   - The CDN edge megap.shiora.top is referer-gated ONLY: master 200 with
+//     `Referer: https://megaplay.buzz/` from prod's IP @0.5s, 403 without.
+//   - The SAME content hashes: megaplay.buzz's own API (prod-reachable,
+//     root 200) returns via getSourcesNew a master on
+//     `fetch.nexabloom.top/anime/{h1}/{h2}/master.m3u8` where {h1}/{h2} are
+//     byte-identical to the vidnest master's path — megap.shiora.top/{h1}/{h2}
+//     is a mirror edge of that exact file (verified 6/6: One Piece ep1-3
+//     sub+dub, Frieren ep1 sub+dub, scripts/task223_derivation_verify.mjs).
+//   → Discovery fallback when the vidnest API is gated: megaplay page
+//     data-id → getSourcesNew (AES key/iv already RE'd in megaplay_decrypt)
+//     → derive megap.shiora.top master from the nexabloom path → ship-time
+//     validate. Subtitle tracks ride the plaintext `tracks` array of the
+//     same response (broforgotsave.online VTTs, same Referer gate).
+//
 //   MEGAPLAY (bundle op()):
 //     megaplay.buzz/stream/ani/{anilistId}/{ep}/{sub|dub} → data-id →
 //     getSourcesNew — EXACTLY the family our Megaplay extractor already
 //     expands server-side (AniDoor/StreamXTV/nikastream precedent).
+//     (The vidnest decoder zF's alphabet sE, for reference:
+//      "RB0fpH8ZEyVLkv7c2i6MAJ5u3IKFDxlS1NTsnGaqmXYdUrtzjwObCgQP94hoeW+/="
+//      → JSON {sources:[{file: master.m3u8}], tracks:[{file, label, kind}]})
 //
 // ─── Referer gate (measured, same class as the Task 143 megaplay CDN) ───────
 //   - master.m3u8 on megap.shiora.top: 403 CF-challenge without Referer (also
@@ -52,13 +73,20 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
+import { decryptMegaplayEnc } from '../nuvio/megaplay_decrypt.cjs';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const VIDNEST_API = 'https://new.vidnest.fun/hianime/anime';
 const MEGAPLAY_STREAM = 'https://megaplay.buzz/stream/ani';
+const MEGAPLAY_SOURCES = 'https://megaplay.buzz/stream/getSourcesNew';
 // The Referer that unlocks the whole CDN family (master + subs) — measured.
 const CDN_REFERER = 'https://megaplay.buzz/';
+// Megaplay's own page expects its upstream site's Referer (same inference the
+// Megaplay extractor uses for /stream/ani/ pages).
+const MEGAPLAY_PAGE_REFERER = 'https://anidoor.me/';
+// The vidnest edge mirror — derived from megaplay's nexabloom path (Task 223).
+const VIDNEST_EDGE = 'https://megap.shiora.top';
 const TIMEOUT_MS = 20000;
 
 // vidnest's custom base64 alphabet (bundle sE) — last char is '=' padding.
@@ -106,6 +134,48 @@ async function vidnestGet(path, tries = 2) {
     if (i < tries - 1) await new Promise((res) => setTimeout(res, 1200 + i * 800));
   }
   return null;
+}
+
+// ── Task 223: megaplay-API discovery of the vidnest edge ────────────────────
+// megaplay.buzz is reachable from every egress class we serve (its own
+// extractor ships from prod). getSourcesNew → { tracks, enc } where enc
+// decrypts to { file } on the nexabloom canonical host; swapping the host
+// prefix for the vidnest edge yields the same bytes (measured 6/6).
+// Returns { master, tracks } or null. pageCache dedupes the per-audio page
+// fetch with the page-card section below (same handleInternal call).
+async function megaplayEdgeFor(alId, episode, audio, pageCache) {
+  const { gotScraping } = await import('got-scraping');
+  try {
+    if (!pageCache.has(audio)) {
+      pageCache.set(audio, await fetchText(`${MEGAPLAY_STREAM}/${alId}/${episode}/${audio}`, MEGAPLAY_PAGE_REFERER));
+    }
+    const dataId = (pageCache.get(audio) || '').match(/data-id=["'](\d+)["']/)?.[1];
+    if (!dataId) return null;
+    const r = await gotScraping({
+      url: `${MEGAPLAY_SOURCES}?id=${dataId}`,
+      headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
+      headers: {
+        'User-Agent': UA,
+        'X-Requested-With': 'XMLHttpRequest',
+        Referer: `${MEGAPLAY_STREAM}/${alId}/${episode}/${audio}`,
+        Accept: 'application/json,text/plain,*/*',
+      },
+      throwHttpErrors: false,
+      timeout: { request: TIMEOUT_MS },
+    });
+    if (r.statusCode !== 200) return null;
+    const j = JSON.parse(String(r.body));
+    const file = (j.enc ? decryptMegaplayEnc(j.enc)?.file : null) || j?.sources?.file || null;
+    if (!file) return null;
+    // Derive the vidnest edge ONLY from the canonical nexabloom path — a
+    // foreign host would just duplicate the Megaplay extractor's play-time
+    // expansion of the page card, so we skip it (honest).
+    const m = file.match(/^https?:\/\/[^/]+\/anime\/([0-9a-f]{32})\/([0-9a-f]{32})\/(.+)$/i);
+    if (!m) return null;
+    return { master: `${VIDNEST_EDGE}/${m[1]}/${m[2]}/${m[3]}`, tracks: Array.isArray(j.tracks) ? j.tracks : [] };
+  } catch {
+    return null;
+  }
 }
 
 async function fetchText(url, referer) {
@@ -219,13 +289,23 @@ export class CineLite extends Source {
 
     const hostUrl = ctx?.hostUrl ? new URL(ctx.hostUrl) : null;
     const results = [];
+    const mpPageCache = new Map(); // audio → megaplay page html (shared by both legs)
 
     // ── Server 1: vidnest (direct HLS + multi-language subs) ────────────────
     for (const audio of ['sub', 'dub']) {
-      const data = await vidnestGet(`/${al.id}/${episode}/${audio}`);
-      if (!data) continue;
-      const src = data.sources[0] || {};
-      const master = src.file || src.url;
+      let data = await vidnestGet(`/${al.id}/${episode}/${audio}`);
+      let tracks = data?.tracks || [];
+      let master = data?.sources?.[0]?.file || data?.sources?.[0]?.url || null;
+      if (!master) {
+        // Datacenter-egress class: the vidnest API is IP-gated, but its edge
+        // is open. Derive the same master through megaplay's API (Task 223).
+        const fb = await megaplayEdgeFor(al.id, episode, audio, mpPageCache);
+        if (fb) {
+          master = fb.master;
+          tracks = fb.tracks;
+          console.log(`[cinelite] vidnest ${audio} via megaplay-edge derivation`);
+        }
+      }
       if (!master || !/\.m3u8/i.test(master)) continue;
 
       // Ship-time validation + REAL height from the master (Animo precedent):
@@ -240,7 +320,7 @@ export class CineLite extends Source {
 
       // Subtitle tracks — pre-wrapped through /subfix with the CDN Referer
       // (server-side fetch: devices never send the header; bonus spam-strip).
-      const subs = (data.tracks || [])
+      const subs = tracks
         .filter((t) => (t.kind || 'subtitles') !== 'thumbnails' && (t.file || t.url))
         .map((t, i) => {
           const raw = t.file || t.url;
@@ -270,7 +350,7 @@ export class CineLite extends Source {
     // ── Server 2: megaplay (Megaplay extractor expands at play time) ────────
     for (const audio of ['sub', 'dub']) {
       const pageUrl = `${MEGAPLAY_STREAM}/${al.id}/${episode}/${audio}`;
-      const html = await fetchText(pageUrl, 'https://megaplay.buzz/');
+      const html = mpPageCache.has(audio) ? mpPageCache.get(audio) : await fetchText(pageUrl, MEGAPLAY_PAGE_REFERER);
       // Honest gate: the page must expose the player data-id right now —
       // the extractor re-validates the whole tree at expansion (Task 143).
       if (!html || !/data-id=["']\d+["']/i.test(html)) continue;
