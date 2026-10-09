@@ -86,17 +86,37 @@ const decodeEntities = (s) => String(s || '')
 
 async function fetchText(url, headers, { jarCookies } = {}) {
   const { gotScraping } = await import('got-scraping');
-  try {
+  // Task 225: HTTP/1.1 forced + one GOAWAY retry. Evidence (live): a
+  // long-lived process poisoned got's cached h2 session with gogoanime.by —
+  // one transient GOAWAY and EVERY later request died with
+  // ERR_HTTP2_GOAWAY_SESSION on the same session (measured: the addon probe
+  // 0 cards on all 6 candidates while a fresh process fetched the identical
+  // URL 200/364KB). h1 has no shared session to poison; the retry covers the
+  // fresh-connection transient class too.
+  const runOnce = async () => {
     const hs = { 'User-Agent': UA, ...(headers || {}) };
     if (jarCookies) hs.Cookie = jarCookies;
     const r = await gotScraping({
       url,
+      http2: false,
       headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
       headers: hs,
       throwHttpErrors: false,
       timeout: { request: TIMEOUT_MS },
       followRedirect: false,
     });
+    return r;
+  };
+  try {
+    let r;
+    try {
+      r = await runOnce();
+    } catch (e1) {
+      const code = String(e1?.code || '');
+      if (!/GOAWAY|SESSION|ECONNRESET|EPIPE|UND_ERR/i.test(code)) throw e1;
+      console.log(`[gogoanime] transport ${code} — retrying on a fresh connection`);
+      r = await runOnce();
+    }
     const setc = r.headers['set-cookie'];
     const newCookies = Array.isArray(setc)
       ? setc.map((c) => String(c).split(';')[0]) : (setc ? [String(setc).split(';')[0]] : []);
