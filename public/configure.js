@@ -213,6 +213,69 @@ function stableConfigJson(cfg) {
   } catch { return ""; }
 }
 
+// ── Task 226 (img 5089/5090): restore-faithful settings canonicalizer ──
+// "Save this change" lit on version cards the moment a version was activated
+// or a session loaded, with NOTHING edited. Root cause: the compare ran the
+// RAW buildConfig() output against the version snapshot byte-for-byte, while
+// the RESTORE path (applyServerConfig) is schema-normalizing — absent source/
+// quality keys become OFF, absent max_timeout becomes 15, absent formatter
+// pair becomes the default template, "none"/"quality" collapse to unset. Any
+// snapshot written before a source shipped (or by an older emit rule — the
+// always-on max_timeout, the explicit on/off tiers) held keys the live build
+// newly emits or lacked keys it now always emits, so the raw compare faked a
+// diff. This canonicalizer maps BOTH sides through the restore's own
+// semantics: only settings that would survive a restore→build round-trip
+// differently can light the dirty flag now. A real settings edit still flips
+// it — a toggled source changes the "on" set, a timeout change moves
+// max_timeout, a formatter edit changes the pair.
+function canonicalSettingsForCompare(cfg) {
+  const out = {};
+  const raw = cfg && typeof cfg === "object" ? cfg : {};
+  const sourceKeys = new Set(providers().map((p) => p.key));
+  const qualityKeys = new Set(qualities.map((q) => q.key));
+  for (const [k, v] of Object.entries(raw)) {
+    if (sourceKeys.has(k) || qualityKeys.has(k)) {
+      // restore semantics: "on"/true → selected; everything else → off
+      if (v === "on" || v === true) out[k] = "on";
+      continue;
+    }
+    if (k === "max_timeout") {
+      const n = Number(v);
+      out.max_timeout = Number.isFinite(n) && n > 0 ? n : 15;
+      continue;
+    }
+    if (k === "min_size_gb" || k === "max_size_gb") {
+      const n = Number(v);
+      if (v != null && v !== "" && Number.isFinite(n) && n > 0) out[k] = n;
+      continue;
+    }
+    if (k === "group_by") { const s = String(v || "none"); if (s !== "none") out.group_by = s; continue; }
+    if (k === "sort_by") { const s = String(v || "quality"); if (s !== "quality") out.sort_by = s; continue; }
+    if (k === "provider_order") {
+      const list = typeof v === "string" && v.trim() ? v.split(",").map((id) => id.trim()).filter(Boolean) : [];
+      if (list.length) out.provider_order = list;
+      continue;
+    }
+    if (k === "subtitles_disabled" || k === "disable_direct") {
+      if (v === "on" || v === true) out[k] = "on";
+      continue;
+    }
+    if (k === "formatter_name" || k === "formatter_description") {
+      const s = String(v || "").trim();
+      out[k] = s ? s : DEFAULT_FORMATTER_TEMPLATES[k === "formatter_name" ? "name" : "description"];
+      continue;
+    }
+    if (k.startsWith("quality_limit_")) {
+      const n = Number(v);
+      if (Number.isFinite(n) && (n > 0 || n === 0)) out[k] = n;
+      continue;
+    }
+    // Unknown keys: snapshot-era noise the live build no longer emits — they
+    // must not fake a diff. Dropped from BOTH sides alike.
+  }
+  return out;
+}
+
 // ── stable SYNC ID for anonymous bootstrap installs ──
 // Every generated install URL embeds this id (config.sync_id) so the
 // URL-embedded bootstrap can seed the store on a miss. Task 196: the page
@@ -948,6 +1011,45 @@ async function manifestPath(config) {
   return `/${segment}/manifest.json`;
 }
 
+// ── Task 226: per-config-version SHORT manifest URLs ──
+// A signed-in account's versions install/copy through
+//   /stremio/<uuid>-<slug>.manifest.json
+// instead of the giant embedded-config segment. The server resolves the slug
+// against the account's saved local_versions (first match wins in list
+// order), serves that version's settings under a per-version addon id, and
+// points configURL at the MAIN uuid's configure deep link — so every version
+// install stays reconfigurable with the main uuid + password.
+function versionUrlSlug(label) {
+  const slug = String(label || "")
+    .toLowerCase()
+    .normalize("NFKD")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/g, "");
+  return slug || "version";
+}
+// Collision-free slug per version: first version keeps the bare slug, later
+// duplicates get -2/-3… — the SAME first-match-in-list-order the server uses,
+// so copy link and manifest resolution always agree.
+function versionUrlSlugFor(version, versions) {
+  const base = versionUrlSlug(version?.label);
+  if (!versions || versions.length <= 1) return base;
+  const seen = new Map();
+  let chosen = "";
+  for (const entry of versions) {
+    const b = versionUrlSlug(entry?.label);
+    const n = (seen.get(b) || 0) + 1;
+    seen.set(b, n);
+    if (entry === version) chosen = n === 1 ? b : `${b}-${n}`;
+    if (chosen) break;
+  }
+  return chosen || base;
+}
+function versionManifestPath(uuid, version, versions) {
+  return `/stremio/${uuid}-${versionUrlSlugFor(version, versions)}.manifest.json`;
+}
+
 // ── shared components ──
 function IconButton({ children, label, onClick, disabled, spinning }) {
   return h("button", { className: `icon-button${spinning ? " is-spinning" : ""}`, type: "button", onClick, disabled, "aria-label": label, title: label }, children);
@@ -1328,9 +1430,13 @@ function App() {
   // Saved Configuration dialog with the UUID LOCKED (grayed, exactly like the
   // reference flow) so only the password is asked for the uuid that installed
   // the addon.
+  // Task 226: per-VERSION installs deep-link /stremio/<uuid>-<slug>/configure
+  // — the slug suffix is stripped so a version addon's gear button opens the
+  // MAIN configuration UI with the main uuid locked (all versions live under
+  // that one uuid and its password).
   const urlConfigUuid = (() => {
     try {
-      const m = /^\/(?:stremio\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/configure\/?$/i.exec(window.location.pathname);
+      const m = /^\/(?:stremio\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-[a-z0-9][a-z0-9-]*)?\/configure\/?$/i.exec(window.location.pathname);
       return m ? m[1].toLowerCase() : null;
     } catch { return null; }
   })();
@@ -1346,13 +1452,18 @@ function App() {
   // only). Order-independent value compare, sync_id excluded. Task 198:
   // library fields are stripped on the live side too — version snapshots
   // never contain them, so library state must not fake a settings diff.
+  // Task 226: BOTH sides run through canonicalSettingsForCompare first —
+  // the raw byte-compare faked a diff whenever a snapshot predated a schema
+  // emit (new sources, explicit off keys, always-on max_timeout), so the
+  // button lit right after login/activation with nothing edited. Only a
+  // restore→build round-trip difference counts now.
   const activatedVersionDirty = useMemo(() => {
     if (!activatedVersionId || !sourcesReady || !selectedSources) return false;
     const version = localVersions.find((v) => v.id === activatedVersionId);
     if (!version || !version.config) return false;
     const stableString = (cfg) => JSON.stringify(canonJson(cfg));
-    const live = stripLibraries(buildConfig()); delete live.sync_id;
-    const saved = stripLibraries({ ...version.config }); delete saved.sync_id;
+    const live = canonicalSettingsForCompare(stripLibraries(buildConfig())); delete live.sync_id;
+    const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
     return stableString(live) !== stableString(saved);
   }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
   // Task 196: do the live settings differ from what was last saved/loaded
@@ -2312,6 +2423,17 @@ function App() {
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
   }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick]);
+  // Task 226 (img 5086/5087): the copied overview URL and the Install
+  // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
+  // before the effect re-ran (or on a restored tab) handed out the giant
+  // ANONYMOUS embedded segment even while signed in, and that URL opens a
+  // fresh unconfigured dashboard nobody can log into. The account URL is now
+  // DERIVED at render time from the session itself — the state is only the
+  // anonymous fallback. Whatever Install PhoeniX opens, the box shows and the
+  // copy buttons hand out the very same reconfigurable account URL.
+  const overviewInstallUrl = accountRef.current?.uuid
+    ? new URL(`/stremio/${accountRef.current.uuid}/manifest.json`, window.location.origin).href
+    : installUrl;
 
   // Task 132: keep the Activated marker on the version the user activated
   // LAST — editing settings never unselects it. The old divergence auto-clear
@@ -2435,8 +2557,11 @@ function App() {
     // into ClipboardItem is the documented workaround — write() itself runs
     // synchronously in the click handler while the URL (precomputed when
     // available, compressed otherwise) resolves a tick later.
-    const urlPromise = installUrl
-      ? Promise.resolve(installUrl)
+    // Task 226: overviewInstallUrl is the render-derived value — signed in,
+    // it is ALWAYS the account URL (the same one Install PhoeniX opens), so
+    // a stale anonymous segment can never ride along in the copied link.
+    const urlPromise = overviewInstallUrl
+      ? Promise.resolve(overviewInstallUrl)
       : manifestPath(buildConfig()).then((path) => new URL(path, window.location.origin).href);
     if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
       try {
@@ -2523,6 +2648,15 @@ function App() {
         keepalive: true,
       }).catch(() => {});
     } catch {}
+    // Task 226: a signed-in account installs the SHORT per-version URL —
+    // /stremio/<uuid>-<slug>.manifest.json — wired to the main uuid (its
+    // gear button opens the main configuration UI), running THIS version's
+    // saved settings under its own addon id. Anonymous falls back to the
+    // embedded segment (no account exists to hang the short URL on).
+    if (accountRef.current?.uuid) {
+      window.location.href = `stremio://${window.location.host}${versionManifestPath(accountRef.current.uuid, version, localVersions)}`;
+      return;
+    }
     manifestPath({ ...(version.config || {}), sync_id: version.id }).then((path) => {
       window.location.href = `stremio://${window.location.host}${path}`;
     }).catch(() => setVersionError("Could not build that version's link."));
@@ -2546,6 +2680,19 @@ function App() {
         keepalive: true,
       }).catch(() => {});
     } catch {}
+    // Task 226: signed-in → the SHORT per-version manifest URL connected to
+    // the main uuid (different settings per version, one shared account).
+    // The store POST above still refreshes the version's live entry so the
+    // short URL serves the latest saved snapshot of THIS version.
+    if (accountRef.current?.uuid) {
+      const shortUrl = new URL(versionManifestPath(accountRef.current.uuid, version, localVersions), window.location.origin).href;
+      const res = copyTextSync(shortUrl);
+      if (res.legacyOk) { done(); return; }
+      const ok = await res.asyncOk.catch(() => false);
+      if (ok) { done(); return; }
+      setVersionError("Could not copy — long-press the URL box to copy it.");
+      return;
+    }
     const cached = versionUrlsRef.current.get(id);
     if (cached) {
       const res = copyTextSync(cached);
@@ -2929,8 +3076,11 @@ function App() {
                   h("div", null,
                     h("div", { style: { fontSize: "0.82rem", fontWeight: 600, marginBottom: "4px" } }, "Install URL"),
                     h("div", { style: { display: "flex", gap: "8px" } },
-                      h("input", { readOnly: true, value: installUrl, onFocus: (e) => e.target.select(), spellCheck: false, "aria-label": "Install URL", style: { ...inputModalStyle, flex: 1, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.85rem" } }),
-                      h("button", { className: "button", type: "button", onClick: () => copyPlain(installUrl, "url"), "aria-label": "Copy install URL", style: { flex: "0 0 auto" } },
+                      // Task 226: the SAME manifest URL Install PhoeniX opens —
+                      // your account URL, reconfigurable with your uuid +
+                      // password. Never the anonymous embedded segment.
+                      h("input", { readOnly: true, value: overviewInstallUrl, onFocus: (e) => e.target.select(), spellCheck: false, "aria-label": "Install URL", style: { ...inputModalStyle, flex: 1, fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace", fontSize: "0.85rem" } }),
+                      h("button", { className: "button", type: "button", onClick: () => copyPlain(overviewInstallUrl, "url"), "aria-label": "Copy install URL", style: { flex: "0 0 auto" } },
                         copiedField === "url" ? h(Check, { size: 15 }) : h(Clipboard, { size: 15 })),
                     ),
                   ),
@@ -3456,7 +3606,7 @@ function App() {
                 h("strong", { style: { fontSize: "0.92rem" } }, "Snapshots"),
                 h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
-              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it."),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Signed in, Copy link and Install hand out this version's own short manifest URL (…-<version-name>.manifest.json) — it installs as a separate addon running THIS version's settings, and its Configure button opens the main configuration UI with your main UUID and password."),
               versionError ? h("div", { className: "auth-error", role: "alert" }, versionError) : null,
               localVersions.length === 0
                 ? h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.82rem" } }, "No saved versions yet.")
@@ -3469,7 +3619,7 @@ function App() {
                         h("span", { style: { fontSize: "0.72rem", color: "var(--muted)" } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
                       ),
                       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
-                        h("button", { className: "clear-button", type: "button", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
+                        h("button", { className: "clear-button", type: "button", title: accountRef.current?.uuid ? new URL(versionManifestPath(accountRef.current.uuid, version, localVersions), window.location.origin).href : "Embedded-config install link", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
                         h("button", { className: "clear-button", type: "button", onClick: () => installVersionLink(version.id) }, "Install"),
                         h("button", { className: "clear-button", type: "button", style: activatedVersionId === version.id ? { color: "var(--success)", fontWeight: 700 } : null, onClick: () => activateVersion(version.id) }, activatedVersionId === version.id ? "Activated ✓" : "Activate"),
                         // Task 132: "Save this change" lives ONLY on the
