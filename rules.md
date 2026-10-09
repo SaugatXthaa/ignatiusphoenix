@@ -142,3 +142,38 @@ When the user sends a new source URL to add, apply the user's standing prompt to
     "fix" it by raising the budget (it starves the fast sources) or by caching the budget-cut
     partial as final. Verify source health with /debug/source (cache-bypassed), not with one
     cold /stream round.
+
+## G. STANDING RULE — persistent stream-cache tier + first-response completeness (Task 225, user-ordered)
+
+47. **First open after idle/restart/deploy must NOT be starved** (Task 225): the user's report
+    "only 2-3 sources returned streams from 74" is the cold-instance class — the per-instance
+    memory caches (Source.handle + extraction cache) die with every Render free-tier spin-down
+    and deploy, so every first open re-ran the SLOW extraction stage and shipped only the
+    instant-card sources. Fix architecture (standing):
+    (a) cards, not raw scrapes, are what persist — `stream_cache` (Neon, PK (content_key,
+    source_id), gzip BYTEA + ts/ttl_ms). The extraction cache is exactly what dies; persisting
+    raw would re-run extraction every round (pointless).
+    (b) hydrated sources are PRE-RESOLVED: they skip scrape AND extraction, are excluded from
+    the concurrency race, and their cards ship in round 1. Measured: post-restart first open
+    went 5-6 cards/3 sources → 114 cards/37 sources.
+    (c) the Neon pool is WARMED AT BOOT (streamCacheStore.warm()) — a cold initialize() costs
+    ~2-3s and blew the hydration race window (measured hydrateHits=1 with 0 pre-resolved).
+    (d) fail-open everywhere: any DB error degrades to the pre-Task-225 behavior; the kill
+    switch is STREAM_CACHE_DB=0; /debug/streamcache exposes counters.
+    (e) empty/failed results are NEVER persisted; rows carry the min(source.ttl, 15min) TTL
+    class exactly like the memory path; the resolver re-checks freshness (belt+braces).
+48. **Concurrency is NOT the lever for cold rounds** (Task 225 A/B): raising the source cap
+    15→24 on CPU-bound hosts (2 vCPU sandbox, 0.1-CPU Render) was a measured REGRESSION —
+    ship landed at 48.1s with FEWER cards (1 vs 6) and the budget poll starved past the
+    hard-ship line. The starved-first-round class is fixed by (a)-(e) + the learned wave-0,
+    NOT by wider concurrency. Keep 15 unless a host proves otherwise.
+49. **Learned wave-0 ordering** (Task 225): productiveSourceIds(type) (SourceStatus passive
+    telemetry, 24h window) promotes sources that PROVED productive for the request type into
+    the first wave. Static wave tables stay the backbone; the boost never joins the wave-0
+    ship gate; callers without telemetry keep byte-identical legacy order (4th param default
+    null). Never hand-maintain per-title wave lists when telemetry can learn them.
+50. **Formatter server-tag contract** (Task 225b): the server identity chain can be perfect
+    and the tag STILL invisible if the saved template lacks {stream.server} — audit the USER's
+    stored template (debug/configsync?full=1) before blaming the chain. migrateFormatterServerTag
+    (configSync write path) heals the legacy template signature idempotently on every app-side
+    re-push; any NEW template work must include the tag by default.
