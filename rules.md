@@ -177,3 +177,9 @@ When the user sends a new source URL to add, apply the user's standing prompt to
     stored template (debug/configsync?full=1) before blaming the chain. migrateFormatterServerTag
     (configSync write path) heals the legacy template signature idempotently on every app-side
     re-push; any NEW template work must include the tag by default.
+51. **Persistence TTL ≠ memory TTL** (Task 225e): the stream_cache rows live up to 6h (min(
+    declared source ttl, 6h)) while the memory path caps at 15min — the DB tier exists for the
+    first-open-hours-later scenario and a 15min row expired before the next session (measured:
+    deploy reset → stale rows → starved round again). Fast-token families keep their declared
+    short ttl via min(); empties are never persisted so a temporarily-broken source keeps its
+    last-good row until a fresh resolve overwrites.
