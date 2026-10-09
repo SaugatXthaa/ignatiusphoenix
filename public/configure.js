@@ -1456,16 +1456,28 @@ function App() {
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
+  // Task 231: signed in → the per-version SHORT install URL
+  // /stremio/<uuid>-<versionId>/manifest.json (its own addon); anonymous →
+  // the embedded-segment URL. The map is REFRESHED (not only filled) so an
+  // account sign-in/out rewrites stale anonymous entries and a uuid change
+  // rewrites stale per-version ones.
   const versionUrlsRef = useRef(new Map());
   useEffect(() => {
     const map = versionUrlsRef.current;
+    const uuid = accountRef.current?.uuid || null;
     for (const v of localVersions) {
-      if (!v?.id || map.has(v.id) || !v.config) continue;
-      manifestPath({ ...(v.config || {}), sync_id: v.id })
-        .then((path) => map.set(v.id, new URL(path, window.location.origin).href))
-        .catch(() => {});
+      if (!v?.id || !v.config) continue;
+      if (uuid) {
+        map.set(v.id, new URL(`/stremio/${uuid}-${v.id}/manifest.json`, window.location.origin).href);
+        continue;
+      }
+      if (!map.has(v.id) || String(map.get(v.id) || "").includes("/stremio/")) {
+        manifestPath({ ...(v.config || {}), sync_id: v.id })
+          .then((path) => map.set(v.id, new URL(path, window.location.origin).href))
+          .catch(() => {});
+      }
     }
-  }, [localVersions]);
+  }, [localVersions, accountTick]);
 
   // ── data loads ──
   useEffect(() => {
@@ -2629,14 +2641,16 @@ function App() {
         keepalive: true,
       }).catch(() => {});
     } catch {}
-    // Task 230 (user order): every version installs the SAME account URL —
-    // /stremio/<uuid>/manifest.json — the ONE live addon bound to the main
-    // uuid + password, always running the saved configuration. No more
-    // parallel per-version installs on frozen snapshot settings. Anonymous
-    // falls back to the embedded segment (no account exists to hang the
-    // account URL on).
+    // Task 231 (direct user order, superseding the Task 230 alias): every
+    // version installs ITS OWN addon — the per-version install URL
+    // /stremio/<uuid>-<versionId>/manifest.json — running THAT version's
+    // saved settings, so separate versions can sit side by side in the app
+    // instead of "That addon is already installed". The gear button on any
+    // of them still opens the MAIN account dashboard (main uuid login).
+    // Anonymous falls back to the embedded segment (no account exists to
+    // hang the version URL on).
     if (accountRef.current?.uuid) {
-      window.location.href = `stremio://${window.location.host}/stremio/${accountRef.current.uuid}/manifest.json`;
+      window.location.href = `stremio://${window.location.host}/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`;
       return;
     }
     manifestPath({ ...(version.config || {}), sync_id: version.id }).then((path) => {
@@ -2662,12 +2676,14 @@ function App() {
         keepalive: true,
       }).catch(() => {});
     } catch {}
-    // Task 230 (user order): signed-in → the ACCOUNT install URL, the same
-    // link the Overview hands out — one addon, live account settings, main
-    // uuid + password login. The store POST above still refreshes the
-    // version's own entry (dashboard-side snapshot data).
+    // Task 231 (direct user order, superseding the Task 230 alias):
+    // signed-in → the VERSION'S OWN install URL /stremio/<uuid>-<versionId>/
+    // manifest.json — installs as a separate addon running this version's
+    // saved settings (distinct addon id), gear still opens the main account
+    // dashboard. The store POST above still refreshes the version's own
+    // entry (the addon resolves its snapshot through it).
     if (accountRef.current?.uuid) {
-      const shortUrl = new URL(`/stremio/${accountRef.current.uuid}/manifest.json`, window.location.origin).href;
+      const shortUrl = new URL(`/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`, window.location.origin).href;
       const res = copyTextSync(shortUrl);
       if (res.legacyOk) { done(); return; }
       const ok = await res.asyncOk.catch(() => false);
@@ -3594,7 +3610,7 @@ function App() {
                 h("strong", { style: { fontSize: "0.92rem" } }, "Snapshots"),
                 h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
-              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out YOUR account's install URL for every version — one addon, connected to your main UUID and password, always running the live saved configuration. Versions exist to activate snapshots inside this dashboard."),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out each version's OWN install URL — every version installs as a separate addon running that version's saved settings, side by side with your main PhoeniX addon. The gear button on any of them opens THIS dashboard with your main UUID login."),
               versionError ? h("div", { className: "auth-error", role: "alert" }, versionError) : null,
               localVersions.length === 0
                 ? h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.82rem" } }, "No saved versions yet.")
@@ -3607,7 +3623,7 @@ function App() {
                         h("span", { style: { fontSize: "0.72rem", color: "var(--muted)" } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
                       ),
                       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
-                        h("button", { className: "clear-button", type: "button", title: accountRef.current?.uuid ? new URL(`/stremio/${accountRef.current.uuid}/manifest.json`, window.location.origin).href : "Embedded-config install link", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
+                        h("button", { className: "clear-button", type: "button", title: accountRef.current?.uuid ? new URL(`/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`, window.location.origin).href : "Embedded-config install link", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
                         h("button", { className: "clear-button", type: "button", onClick: () => installVersionLink(version.id) }, "Install"),
                         h("button", { className: "clear-button", type: "button", style: activatedVersionId === version.id ? { color: "var(--success)", fontWeight: 700 } : null, onClick: () => activateVersion(version.id) }, activatedVersionId === version.id ? "Activated ✓" : "Activate"),
                         // Task 132: "Save this change" lives ONLY on the

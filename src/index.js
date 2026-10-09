@@ -80,7 +80,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.8.1';
+const VERSION = '1.8.2';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -273,7 +273,11 @@ async function segmentConfigMiddleware(req, res, next) {
   // Task 195: stamp the account UUID on the request — the manifest handler
   // uses it to advertise a UUID-scoped configURL so Stremio's Configure
   // (gear) button opens the dashboard WITH the install's UUID preloaded.
-  req.accountUUID = uuidSegment;
+  // Task 231: preserve a PREVIOUS stamp — versionInstallMiddleware rewrites
+  // version installs onto the s-form and welds the gear to the MAIN uuid via
+  // this field; overwriting it with the s-form's null would strand the
+  // version addon's gear on the generic dashboard.
+  req.accountUUID = uuidSegment || req.accountUUID || null;
   syncId = configSync.normaliseSid(syncId);
   const rewrite = () => {
     req.url = m[2] + (req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '');
@@ -383,48 +387,117 @@ async function stremioUserAuthMiddleware(req, res, next) {
   return app.handle(req, res, next);
 }
 
-// ──────────── Task 230: config-version install URLs = MAIN-ACCOUNT ALIASES ────────────
+// ──────────── Task 231: config-version install URLs = SEPARATE ADDONS ────────────
 // The Account tab's config versions (AIO / Movies & Series / Anime / …) keep
 // their SHORT install URLs beside the account's canonical one:
 //
-//     /stremio/<uuid>-<slug>.manifest.json     (dot form)
-//     /stremio/<uuid>-<slug>/manifest.json     (slash form, Stremio's own
-//                                               resource derivation)
-//     /stremio/<uuid>.manifest.json            (dot alias of the account URL)
+//     /stremio/<uuid>-<versionId>.manifest.json   (dot form — what the
+//                                                  dashboard's Copy/Install emit)
+//     /stremio/<uuid>-<versionId>/manifest.json   (slash form, Stremio's own
+//                                                  resource derivation)
+//     /stremio/<uuid>.manifest.json               (dot alias of the account URL)
 //
-// Task 230 (user order, superseding the Task 226 per-version snapshot design):
-// EVERY version URL is a LIVE ALIAS of the MAIN account install. The snapshot
-// design read to the user as "the copied URL is not connected with my addon":
-// pasting it installed a DIFFERENT parallel addon running the version's FROZEN
-// settings (not the current ones), a slug that drifted from the saved labels
-// 404'd ("Unknown addon version"), and the gear opened a foreign fresh
-// dashboard. The slug is now purely cosmetic: the middleware rewrites ANY
-// slug form into the canonical account URL /stremio/<uuid>/<resource> and
-// falls through, so segmentConfigMiddleware resolves the SAME live store
-// entry (Neon rehydrate on a miss). The manifest carries the MAIN addon
-// id/name, the MAIN live configuration, and a configURL welded to the MAIN
-// uuid's /stremio/<uuid>/configure deep link — ONE addon, ONE login, every
-// version URL leads to it. Versions remain named snapshots INSIDE the
-// dashboard (Activate / Save this change); installing any of them installs
-// the same account-connected addon.
+// Task 231 (DIRECT user order, superseding the Task 230 alias doctrine — the
+// user lived with aliases and explicitly asked to flip back: "It says addon
+// already installed, I cannot add separate config version addon in app. Make
+// it able to add separate config version with each separate configured
+// setting and option and when I press the gear icon make it open the main
+// configuration ui with same main uuid login"):
+//
+//   • EVERY version installs as ITS OWN addon — the manifest carries a
+//     distinct id (community.phoenix.addon.<versionId>) and the version's
+//     label as the name ("PhoeniX · AIO"), so Stremio/Nuvio keep parallel
+//     installs side by side instead of "That addon is already installed".
+//   • Each version addon runs THAT version's saved settings: the middleware
+//     resolves the account (sync store → Neon rehydrate on a miss), finds
+//     the version by id (Task 226-era label slugs still resolve), seeds its
+//     snapshot into the store under the version's own sid — ABSENT-ONLY, the
+//     dashboard's fresher POSTs are never clobbered — and rewrites the URL
+//     into the proven s-form so streams/subtitles ride the snapshot through
+//     fail-open + new-source fail-open + normalizeConfig unchanged.
+//   • The GEAR stays welded to the MAIN account (Task 230 behavior kept):
+//     configURL points at /stremio/<uuid>/configure — the main dashboard
+//     with the main uuid locked in, only the password asked.
+//   • NEVER a 404 (Task 230's resilience kept): unknown/renamed/drifted
+//     slugs and any resolution failure fall back to the canonical account
+//     alias (same identity as the main install) — a stale link can never
+//     break or dead-end an install; configure resources always rewrite to
+//     the main dashboard too (the shell is config-agnostic).
+//
+// Version identity is the version's stable ID, not its slug: renames change
+// the advertised NAME (one honest "update available" per rename) but never
+// the addon id, so a renamed version's install survives without a re-add.
 const VERSION_URL_RE = /^\/(?:stremio\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-([a-z0-9][a-z0-9-]{0,40}))?(\.|\/)(manifest\.json|stream\/.+|subtitles\/.+|debug\/stream|configure)\/?$/i;
-function versionInstallMiddleware(req, res, next) {
+// Task 231: label → URL slug, shared by the version resolver (the dashboard
+// never needs it — it emits version-id URLs; this only keeps Task 226-era
+// label-slug links resolving instead of dead-ending on the alias).
+function versionLabelSlugOf(label) {
+  return String(label || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+}
+// Resolve an account's config-version entry by slug: exact version id first
+// (what the dashboard emits — stable across renames), then the slugified
+// label (Task 226-era links). Reads the sync store's account entry and
+// rehydrates it from Neon on a miss (same durability contract as the main
+// account install). Returns the raw version entry or null (unknown uuid /
+// store down / no match → caller falls back to the account alias).
+async function resolveAccountVersion(uuid, slug) {
+  if (!userStore.isUuid(uuid) || !slug) return null;
+  const accountSid = userStore.sidForUuid(uuid);
+  let account = configSync.getConfig(accountSid);
+  if (!account) {
+    const rehydrated = await userStore.rehydrateIntoSyncStore(uuid).catch(() => null);
+    if (rehydrated && rehydrated.config) account = rehydrated.config;
+  }
+  const versions = Array.isArray(account?.local_versions) ? account.local_versions : [];
+  return versions.find((v) => v && typeof v.id === 'string' && v.id === slug)
+    || versions.find((v) => v && versionLabelSlugOf(v.label) === slug)
+    || null;
+}
+async function versionInstallMiddleware(req, res, next) {
   const m = VERSION_URL_RE.exec(req.url.split('?')[0]);
   if (!m) return next();
   const [ , uuid, slug, sep, resourceRaw ] = m;
   const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : '';
   // No slug + slash form = the plain account URL the later middleware already
-  // handles — pass through untouched.
-  if (!slug && sep === '/') return next();
-  // Every other accepted form (dot alias, slug alias × manifest.json / stream
-  // / subtitles / debug / configure) rewrites into the canonical account form
-  // /stremio/<uuid>/<resource> and falls through to segmentConfigMiddleware —
-  // ONE resolver, ONE identity: the live account store entry (Neon rehydrate
-  // on a miss), the main addon id/name in the manifest, and the main uuid's
-  // configure deep link in configURL. Unknown/renamed slugs resolve exactly
-  // like the account URL (never a version 404), and playback/subtitles ride
-  // the same fail-open account path.
-  req.url = `/stremio/${uuid}/${resourceRaw}${query}`;
+  // handles — pass through untouched. No slug + dot form = the account dot
+  // alias → canonical account form (Task 230 behavior kept).
+  if (!slug) {
+    if (sep === '/') return next();
+    req.url = `/stremio/${uuid}/${resourceRaw}${query}`;
+    return next();
+  }
+  // The configure shell is config-agnostic and the gear must always open the
+  // MAIN account dashboard (user order) — rewrite onto the main uuid's deep
+  // link before any version resolution.
+  if (resourceRaw === 'configure') {
+    req.url = `/stremio/${uuid}/configure${query}`;
+    return next();
+  }
+  // Version-aware install: resolve the snapshot, seed its store entry
+  // (absent-only — page-POST parity, never clobbers), rewrite into the
+  // proven s-form so segmentConfigMiddleware owns store resolution, fail-open
+  // and normalizeConfig. req.versionInstall carries the manifest identity;
+  // req.accountUUID welds the gear to the MAIN uuid. Every failure path
+  // (unknown uuid, store down, unknown/renamed slug) falls back to the
+  // canonical account alias — a stale link aliases the main install, never
+  // 404s, never plays unconfigured.
+  let version = null;
+  try { version = await resolveAccountVersion(uuid, slug); } catch { version = null; }
+  if (!version) {
+    req.url = `/stremio/${uuid}/${resourceRaw}${query}`;
+    return next();
+  }
+  const versionSid = configSync.normaliseSid(version.id);
+  if (!versionSid) {
+    req.url = `/stremio/${uuid}/${resourceRaw}${query}`;
+    return next();
+  }
+  if (version.config && typeof version.config === 'object' && !configSync.getConfig(versionSid)) {
+    configSync.setConfig(versionSid, { ...version.config, sync_id: versionSid });
+  }
+  req.accountUUID = uuid;
+  req.versionInstall = { uuid, versionId: version.id, label: version.label || '' };
+  req.url = `/s${versionSid}/${resourceRaw}${query}`;
   return next();
 }
 app.use(stremioUserAuthMiddleware);
@@ -462,20 +535,30 @@ app.get('/manifest.json', (req, res) => {
   res.setHeader('Content-Type', 'application/json');
   res.setHeader('Cache-Control', 'public, max-age=600');
   const description = 'Stream movies, series and anime in HD.';
-  // Task 230: version install URLs are LIVE ALIASES of the main account
-  // (rewritten by versionInstallMiddleware before reaching this handler), so
-  // the manifest ALWAYS carries the one main addon identity — Stremio/Nuvio
-  // keep a single install whose settings are the live account configuration,
-  // and the gear button reconfigures through the main uuid's dashboard.
-  const manifestId = 'community.phoenix.addon';
-  const manifestName = ADDON_NAME;
+  // Task 231 (direct user order, superseding Task 230's one-identity alias):
+  // config-version installs are SEPARATE addons — a stamped req.versionInstall
+  // (set by versionInstallMiddleware after resolving the account's version
+  // entry) advertises a distinct addon id `community.phoenix.addon.<versionId>`
+  // and the version label as the display name, so Stremio/Nuvio keep the
+  // version side by side with the main install instead of answering "That
+  // addon is already installed". The id rides the version's STABLE id (not
+  // its label slug), so renames never change addon identity; the label rename
+  // only changes the advertised name (one honest manifest-update prompt per
+  // rename). The main account install and every alias fallback keep the one
+  // main identity below.
+  const vi = req.versionInstall || null;
+  const manifestId = vi ? `community.phoenix.addon.${vi.versionId}` : 'community.phoenix.addon';
+  const manifestName = vi && vi.label ? `${ADDON_NAME} · ${vi.label}` : ADDON_NAME;
   // Task 193/195: configURL advertisement — for ACCOUNT installs
   // (req.accountUUID set by segmentConfigMiddleware from the /stremio/<uuid>/
-  // form) the Configure (gear) button opens the dashboard at
+  // form, or by versionInstallMiddleware for version installs — Task 231)
+  // the Configure (gear) button opens the dashboard at
   // /stremio/<uuid>/configure, which auto-opens the Load Saved Configuration
   // dialog with this install's UUID locked in and only the password asked
-  // (same-to-same with the reference flow). Generic installs keep the
-  // canonical dashboard.
+  // (same-to-same with the reference flow). Task 231: a version addon's gear
+  // opens the MAIN account dashboard — the user's explicit contract ("gear
+  // icon opens the main configuration ui with same main uuid login"). Generic
+  // installs keep the canonical dashboard.
   const configUuid = req.accountUUID || null;
   res.json({
     id: manifestId,
