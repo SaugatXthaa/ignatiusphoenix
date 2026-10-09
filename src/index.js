@@ -49,6 +49,8 @@ const formatter = createRequire(import.meta.url)('./utils/formatter.cjs');
 // as STORE[sync_id] > embedded segment > query params, so re-configuring on
 // the web site updates every already-installed addon without a re-add.
 const configSync = createRequire(import.meta.url)('./utils/configSync.cjs');
+// Task 225: persistent per-source stream cache (Neon tier) — /debug visibility.
+const streamCacheStore = createRequire(import.meta.url)('./utils/streamCacheStore.cjs');
 // Task 192: UUID credential accounts (AIOMetadata-parity) on Neon Postgres —
 // durable per-user configs + bcrypt passwords behind /api/config/{save,load,
 // update,is-trusted,addon-info}, surfaced to installs as /<uuid>/manifest.json.
@@ -2367,6 +2369,10 @@ app.get('/debug/monitor-history', (req, res) => {
   res.json(out);
 });
 
+app.get('/debug/streamcache', (req, res) => {
+  res.json(streamCacheStore.stats());
+});
+
 app.get('/debug/configsync', (req, res) => {
   const stats = configSync.stats();
   const list = configSync.listEntries ? configSync.listEntries() : [];
@@ -2387,6 +2393,11 @@ app.get('/debug/configsync', (req, res) => {
     const fresh = newSourcesForSnapshot(config, updatedAt);
     return {
       sid: `${String(sid).slice(0, 6)}…`,
+      // Task 225: full=1 also needs the FULL sid — the store-amendment path
+      // (GET /api/config/:sid → amend formatter → POST back) requires the
+      // exact key and the truncated form is useless for it. Diagnostic-only
+      // escape (same class as the Task 176 full=1 templates).
+      ...(wantFull && { sidFull: String(sid) }),
       updatedAt: new Date(updatedAt).toISOString(),
       ageMin: Math.round((Date.now() - updatedAt) / 60000),
       sourceOnCount: sourceOn.length,
@@ -3829,6 +3840,13 @@ app.listen(PORT, HOST, () => {
   logger.log(`[${ADDON_NAME}] manifest: http://${HOST}:${PORT}/manifest.json`);
   logger.log(`[${ADDON_NAME}] Sources: ${sources.length} (${sources.map(s => s.id).join(', ')})`);
   logger.log(`[${ADDON_NAME}] Extractors: ${extractors.length} (${extractors.map(e => e.id).join(', ')})`);
+  // Task 225: warm the persistent stream-cache pool (Neon) AT BOOT — the
+  // TLS handshake + schema check cost ~2-3s cold, which blew the first
+  // resolve's hydration window on every post-restart open. Fire-and-forget:
+  // a Neon outage changes nothing (fail-open store). This is a ONE-connection
+  // keepalive, not a prewarm of upstream sources (the Task 54 no-prewarm
+  // user contract stands — no origin TLS warmup happens here).
+  streamCacheStore.warm();
   // Task 54: boot-time warmup REMOVED (user request, standing): the original
   // PhoeniX repo has no pre-warm. On the 0.1-CPU free tier the 50+ origin TLS
   // handshakes raced exactly the requests that follow a scale-from-zero boot

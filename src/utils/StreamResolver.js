@@ -21,7 +21,11 @@ import playbackGate from './playbackGate.cjs';
 import { probeMissingMeta } from './metaProbe.js';
 // Task 90: passive per-source outcome recorder for the /status live page —
 // synchronous Map write of primitives, no I/O (see utils/SourceStatus.js).
-import { recordSourceOutcome } from './SourceStatus.js';
+// Task 225: + productiveSourceIds — the learned wave-0 read side.
+import { recordSourceOutcome, productiveSourceIds } from './SourceStatus.js';
+// Task 225: persistent per-source stream cache (Neon tier) — cross-restart
+// warm rounds. Fail-open everywhere; the resolve pipeline never notices.
+const streamCacheStore = createRequire(import.meta.url)('./streamCacheStore.cjs');
 import { createRequire } from 'module';
 
 // Task 49: unified subtitle providers — the atlantic.st site stack (granite
@@ -888,7 +892,7 @@ const waveOf = (sourceId, requestType, animeOnMovies = false) => {
 // behavior for existing callers, incl. the Cache-Keeper's 2-arg call). The
 // resolver passes the TMDB verdict for movie rounds; true schedules the
 // anime-only sources on a movie (animo/anikage at wave 50, the rest at 100).
-export function orderSourcesForRequest(sources, requestType, includeAnimeMovies = false) {
+export function orderSourcesForRequest(sources, requestType, includeAnimeMovies = false, productiveIds = null) {
   const mode = animeOnMoviesMode();
   const animeOnMovies = mode === 'always' || (mode === 'verdict' && includeAnimeMovies === true);
   const isScheduled = (source, type) =>
@@ -906,8 +910,21 @@ export function orderSourcesForRequest(sources, requestType, includeAnimeMovies 
     if (BACKGROUND_ONLY_SOURCE_IDS.has(sourceId)) return 200;
     return 100; // unclassified future sources: medium — get a chance, never starve wave-0
   };
+  // Task 225 — LEARNED WAVE-0: sources that PROVED productive for this type
+  // within the last 24h start in the FIRST wave (tier -1, ahead of the
+  // static wave-0 list). The static tables stay the backbone (they encode
+  // measured per-source latencies); the learned tier only promotes the
+  // proven deliverers the static list placed in later waves (stellar,
+  // anichan, watchseries-class producers on the user's actual titles).
+  // Boosted sources NEVER join the wave-0 ship gate (that set is derived
+  // from WAVE1_SOURCE_ORDER only) — a flapping learned source can reorder
+  // slots, never delay the response. Callers without telemetry (cache-keeper
+  // warm passes, unit matrices) pass no set → byte-identical legacy order.
+  const boosted = (sourceId) => !!(productiveIds && productiveIds.has(sourceId)
+    && waveOf(sourceId, requestType) >= 100);
   return [...sources].sort(
-    (a, b) => waveOf(a.id, requestType) - waveOf(b.id, requestType)
+    (a, b) => (boosted(a.id) ? -1 : waveOf(a.id, requestType))
+            - (boosted(b.id) ? -1 : waveOf(b.id, requestType))
   ).filter(s => isScheduled(s, requestType));
 }
 
@@ -1107,7 +1124,7 @@ export class StreamResolver {
     // free-tier deployments never see again (memory caches are per-instance,
     // so background-cached results were frequently lost on the next refresh —
     // the real root cause of "source shows nothing until refresh 4-5").
-    // Task 134: BUDGET-AWARE CONCURRENCY. Every in-flight chain burns sync
+        // Task 134: BUDGET-AWARE CONCURRENCY. Every in-flight chain burns sync
     // CPU (TLS handshakes, cheerio parsing, embed crypto) on the SAME event
     // loop the client-budget poll (250ms setInterval) lives on. Sandbox
     // evidence with a user-configured 5s budget and all 69 sources: the cut
@@ -1116,6 +1133,13 @@ export class StreamResolver {
     // user configures a SHORT budget (≤10s), run fewer chains concurrently:
     // wave-0 deliverers start first either way, the loop stays responsive,
     // and the budget actually lands. Ops escape hatch: STREAM_MAX_CONCURRENT_SOURCES.
+    // Task 225: default stays 15 — sandbox A/B measured the bump 15→24 as a
+    // REGRESSION on CPU-bound hosts (2 vCPU sandbox / 0.1-CPU Render): 24-way
+    // TLS+parse oversubscription slowed every chain, the ship landed at
+    // 48.1s with FEWER cards (1 vs 6), and the budget poll itself starved
+    // past the hard-ship line. The starved-first-round class is fixed by the
+    // persistent card cache (loadBundle pre-resolve) + the learned wave-0,
+    // NOT by wider concurrency. The env hatch stays for host-specific tuning.
     const budgetSec = ctx.addonConfig?.maxTimeoutSec;
     const shortConfigBudget = budgetSec != null && budgetSec <= 10;
     const MAX_CONCURRENT_SOURCES = Math.max(1,
@@ -1139,7 +1163,91 @@ export class StreamResolver {
         this.logger.info(`StreamResolver: ${typeof id === 'object' ? (id.id || id) : id} is an anime movie — anime-only sources scheduled (Task 144)`);
       }
     }
-    const sortedSources = orderSourcesForRequest(sources, type, includeAnimeMovies);
+    // Task 225 — PERSISTENT-CACHE HYDRATION + LEARNED WAVE-0.
+    // One batched Neon read loads every still-fresh EXTRACTED-CARD bundle for
+    // this title. Hydrated sources are PRE-RESOLVED: they skip the scrape AND
+    // the extraction (the slow half of the pipeline) and their cards ship in
+    // the first response — so the FIRST open after an idle window / restart /
+    // deploy behaves like the warm second round (the starved-4-cards One
+    // Piece class). The fetch starts HERE (concurrent with any pre-schedule
+    // work) and is awaited bounded just before the race begins.
+    // Fail-open: any error → resolve continues exactly as before.
+    // productiveSourceIds reads the passive telemetry Map (no I/O) — sources
+    // that delivered for this type within 24h start in the first wave.
+    const productive = productiveSourceIds(type);
+    const contentKey = `${id.id || id}${id.season ? `:S${id.season}:E${id.episode || 1}` : ''}`;
+    const hydrationP = ctx.config?.streamCacheDbOff
+      ? Promise.resolve(null)
+      : streamCacheStore.loadBundle(type, contentKey);
+    hydrationP.catch(() => null); // rejection guard — the await below re-catches
+    // Task 225 — WRITE-THROUGH: every source that returns non-empty EXTRACTED
+    // cards persists them into the Neon tier (debounced per title, one
+    // multi-row UPSERT). Fire-and-forget; errors swallowed in the store.
+    const preResolved = new Map(); // sourceId → hydrated cards (skips the race)
+    const dbWriteBuffer = new Map();
+    let dbFlushTimer = null;
+    const flushDbWrites = () => {
+      if (dbFlushTimer) { clearTimeout(dbFlushTimer); dbFlushTimer = null; }
+      if (!dbWriteBuffer.size) return;
+      const entries = [...dbWriteBuffer.values()];
+      dbWriteBuffer.clear();
+      streamCacheStore.saveEntries(type, contentKey, entries);
+    };
+    const queueDbWrite = (sourceId, cards) => {
+      if (!Array.isArray(cards) || !cards.length) return;
+      const ttl = Math.min(sourceTtlMap.get(sourceId) || 15 * 60 * 1000, 15 * 60 * 1000);
+      dbWriteBuffer.set(sourceId, { sourceId, cards, ts: Date.now(), ttl });
+      if (!dbFlushTimer) {
+        dbFlushTimer = setTimeout(flushDbWrites, 3000);
+        if (dbFlushTimer.unref) dbFlushTimer.unref();
+      }
+      if (dbWriteBuffer.size >= 80) flushDbWrites();
+    };
+    const sortedSources = orderSourcesForRequest(sources, type, includeAnimeMovies, productive);
+    // Task 225 — PRE-RESOLVE: land the hydrated cards NOW (before any
+    // scheduling), bounded so a stalled DB never delays the race. Sources
+    // with fresh cards are excluded from the race entirely — they need no
+    // concurrency slot, no scrape, no extraction.
+    let preResolvedCount = 0;
+    let preResolvedCards = 0;
+    try {
+      // 2.5s bound: boot-time warm() (index.js) pays the Neon handshake, so
+      // this race normally lands in 200-400ms; the bound only matters when
+      // warm() lost the race itself (rare cold-boot + instant request).
+      const bundle = await Promise.race([
+        hydrationP,
+        new Promise(resolve => setTimeout(() => resolve(null), 2500)),
+      ]);
+      if (bundle && bundle.size) {
+        for (const s of sortedSources) {
+          const en = bundle.get(s.id);
+          if (en && Array.isArray(en.cards) && en.cards.length && Date.now() - en.ts < en.ttl) {
+            preResolved.set(s.id, en.cards);
+          }
+        }
+      }
+    } catch { /* fail-open */ }
+    for (const [sid, cards] of preResolved) {
+      urlResults.push(...cards);
+      // Same fire-and-forget gate kicks the live path does at push time —
+      // the restart wiped the verdict caches, so the gated families re-probe
+      // here (verdicts consulted at card-build; probes settle during it).
+      for (const r of cards) {
+        if (r?.url) {
+          const effHost = streamGate.gateHostOf(r.url.href);
+          if (effHost && streamGate.isGatedHost(effHost)) streamGate.kick(r.url.href);
+          seekGate.kick(r.url.href);
+        }
+      }
+      sourceTimings.push({ id: sid, status: 'ok', count: cards.length, durationMs: 0, queueMs: 0, cached: 'db' });
+      recordSourceOutcome(sid, type, 'ok', cards.length, 0);
+      preResolvedCount++;
+      preResolvedCards += cards.length;
+    }
+    if (preResolvedCount) {
+      this.logger.info(`StreamResolver: pre-resolved ${preResolvedCount} source(s) / ${preResolvedCards} cards from the persistent cache for ${contentKey}`);
+    }
+    const scheduledSources = sortedSources.filter(s => !preResolved.has(s.id));
     const skippedCount = sources.length - sortedSources.length;
     if (skippedCount > 0) {
       let animeSkipped = 0;
@@ -1245,6 +1353,9 @@ export class StreamResolver {
         );
         const flatResults = sourceUrlResults.flat();
         urlResults.push(...flatResults);
+        // Task 225: persist the extracted cards for the NEXT instance lifetime
+        // (cross-restart warm rounds — hydrated sources skip scrape+extract).
+        if (status === 'ok') queueDbWrite(source.id, flatResults);
         // Task 42: fire-and-forget liveness probes for gated hosts
         // (pixeldrain files that are zips/decoys, vimeos.* 403-HTML fronts,
         // peakstorm/vidbolt dead-tree playlists, nexabloom/nhdapi html pages).
@@ -1340,7 +1451,7 @@ export class StreamResolver {
     let raceSettled = false;
     const settleCut = () => { if (!raceSettled && raceFinish) raceFinish(false); };
     const raceT0 = Date.now();
-    const allSourcePromises = sortedSources.map(s =>
+    const allSourcePromises = scheduledSources.map(s =>
       // Task 177: .catch(() => {}) hardening — handleSource covers its body in
       // try/catch today, but any future throw in the pre-try prologue or in
       // this finally block would be a process-killing unhandled rejection
@@ -1412,7 +1523,7 @@ export class StreamResolver {
     // tail/caching machinery converges the full set for the next open.
     const HARD_SHIP_RESERVE_MS = Math.max(0, parseInt(process.env.STREAM_HARD_SHIP_RESERVE_MS, 10) || 5000);
     const HARD_SHIP_MS = Math.max(0, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);
-    const wave0Ids = new Set(sortedSources.filter(s => WAVE1_SOURCE_ORDER.includes(s.id)).map(s => s.id));
+    const wave0Ids = new Set(scheduledSources.filter(s => WAVE1_SOURCE_ORDER.includes(s.id)).map(s => s.id));
     let wave0Settled = 0;
     let earlyShipFired = false;
     let earlyShipLate = false;
@@ -1421,29 +1532,29 @@ export class StreamResolver {
       const finish = (v) => { if (!done) { done = true; raceSettled = true; clearInterval(poll); resolve(v); } };
       raceFinish = finish;
       const poll = setInterval(() => {
-        if (settledCount >= sortedSources.length) return finish(true);
+        if (settledCount >= scheduledSources.length) return finish(true);
         const elapsed = Date.now() - raceT0;
         if (elapsed >= CLIENT_BUDGET_MS) return finish(false);
         if (EARLY_SHIP_AFTER_MS > 0 && elapsed >= EARLY_SHIP_AFTER_MS &&
-            (sortedSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING &&
+            (scheduledSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING &&
             wave0Settled >= wave0Ids.size) {
           earlyShipFired = true;
-          this.logger.info(`StreamResolver: early ship at ${elapsed}ms — ${sortedSources.length - settledCount} stragglers (≤${EARLY_SHIP_MAX_REMAINING}) keep resolving in background`);
+          this.logger.info(`StreamResolver: early ship at ${elapsed}ms — ${scheduledSources.length - settledCount} stragglers (≤${EARLY_SHIP_MAX_REMAINING}) keep resolving in background`);
           return finish(false);
         }
         // Task 171: late early-ship — past EARLY_SHIP_LATE_MS the wave-0
         // gate no longer binds (the stragglers were heading for the budget
         // cut anyway; evidence in the EARLY_SHIP_LATE_MS comment).
         if (EARLY_SHIP_LATE_MS > 0 && elapsed >= EARLY_SHIP_LATE_MS &&
-            (sortedSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING) {
+            (scheduledSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING) {
           earlyShipLate = true;
-          this.logger.info(`StreamResolver: late early-ship at ${elapsed}ms — ${sortedSources.length - settledCount} stragglers keep resolving in background (wave-0 gate expired at ${EARLY_SHIP_LATE_MS}ms)`);
+          this.logger.info(`StreamResolver: late early-ship at ${elapsed}ms — ${scheduledSources.length - settledCount} stragglers keep resolving in background (wave-0 gate expired at ${EARLY_SHIP_LATE_MS}ms)`);
           return finish(false);
         }
         // Task 171b: hard ship — the budget promise beats completeness.
         if (HARD_SHIP_MS > 0 && elapsed >= HARD_SHIP_MS) {
           earlyShipLate = true;
-          this.logger.info(`StreamResolver: hard ship at ${elapsed}ms — ${sortedSources.length - settledCount} sources still outstanding, shipping partial to protect the player budget (${CLIENT_BUDGET_MS}ms)`);
+          this.logger.info(`StreamResolver: hard ship at ${elapsed}ms — ${scheduledSources.length - settledCount} sources still outstanding, shipping partial to protect the player budget (${CLIENT_BUDGET_MS}ms)`);
           return finish(false);
         }
       }, 250);
@@ -1485,7 +1596,7 @@ export class StreamResolver {
       }
     } catch { /* telemetry only */ }
     if (!allSettled) {
-      this.logger.info(`StreamResolver: ${earlyShipFired ? 'early ship' : `client budget ${CLIENT_BUDGET_MS}ms hit`} (${settledCount}/${sortedSources.length} sources settled, ${urlResults.length} urlResults) — returning partial results; remaining sources complete in background and will be cached for the next request`);
+      this.logger.info(`StreamResolver: ${earlyShipFired ? 'early ship' : `client budget ${CLIENT_BUDGET_MS}ms hit`} (${settledCount}/${scheduledSources.length} scheduled sources settled${preResolvedCount ? `, +${preResolvedCount} pre-resolved` : ''}, ${urlResults.length} urlResults) — returning ${allSettled ? 'full' : 'partial'} results; remaining sources complete in background and will be cached for the next request`);
     }
 
     // Task 42: give fire-and-forget gated-host probes a short settle window.
@@ -1494,7 +1605,12 @@ export class StreamResolver {
     // verdicts — gated-dead cards (vimeos 403-html, nexabloom, zips, dead
     // trees) would ship on EVERY warm request. Bounded: max 3s and never past
     // the client budget (the partial contract stays intact).
-    if (streamGate.pendingCount() > 0 || seekGate.pendingCount() > 0) {
+    // Task 225: PARTIAL ROUNDS SKIP THE WAIT ENTIRELY — the hard ship fired
+    // precisely to protect the player budget; spending up to 3s of its
+    // reserve on probe settling (then measuring +7-12s response overshoot
+    // on prod) traded the promise for a verdict cache that already has the
+    // next refresh to land. Cache-hit (allSettled) rounds keep the window.
+    if (allSettled && (streamGate.pendingCount() > 0 || seekGate.pendingCount() > 0)) {
       const remainingBudget = CLIENT_BUDGET_MS - (Date.now() - resolveT0);
       const waitMs = Math.max(0, Math.min(3000, remainingBudget - 1500));
       if (waitMs > 0) {
@@ -1517,7 +1633,13 @@ export class StreamResolver {
     // 1080p display fallback only fires for streams the probe could not
     // read, so every card shows REAL metadata when the source provides it.
     try {
-      const probeWindowMs = Math.min(3500, CLIENT_BUDGET_MS - (Date.now() - resolveT0) - 800);
+      // Task 225: partial rounds get a TIGHTER probe window — real metadata
+      // is additive, the budget promise is not. The old min(3500, …) let the
+      // probe eat up to 3.5s of the hard-ship reserve and measured +7-12s
+      // response overshoot on prod; partial now caps at 1.2s.
+      const probeWindowMs = Math.min(
+        allSettled ? 3500 : 1200,
+        CLIENT_BUDGET_MS - (Date.now() - resolveT0) - 800);
       await probeMissingMeta(urlResults, { windowMs: probeWindowMs });
     } catch { /* probes are strictly additive — never block the response */ }
     // The old 1c default (was inside enrichMeta): a display label for video

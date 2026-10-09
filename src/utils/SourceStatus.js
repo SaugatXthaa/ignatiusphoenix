@@ -55,6 +55,36 @@ export function recordSourceOutcome(id, type, status, count, durationMs) {
   else e.totals.err++;
 }
 
+// Task 225 — LEARNED WAVE-0. Which sources PROVED productive for this
+// content type recently? Feeds the resolver's cold-round ordering: a source
+// that delivered cards for series requests within the freshness window
+// starts in the first wave, so the budget-limited first response carries
+// the sources most likely to be rich for THIS kind of title (the One Piece
+// class: primeshows/cinewave/stellar/anichan instead of whichever static
+// wave-0 list happened to include fast-but-poor sources).
+//
+// PASSIVE + FREE: reads the same Map recordSourceOutcome already fills —
+// no I/O, no probes, microseconds. A source counts when ANY recent outcome
+// for the type is status=ok with count>0 within the window. The ring is 4
+// outcomes deep per source; a single movie request between series rounds
+// does not erase the series evidence (per-type filtering), but 24h of
+// silence does (stale learning must not pin ordering forever).
+const PRODUCTIVE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function productiveSourceIds(type) {
+  const now = Date.now();
+  const out = new Set();
+  for (const [id, e] of state) {
+    for (const o of e.recent) {
+      if (o.type === type && o.status === 'ok' && o.count > 0 && now - o.at < PRODUCTIVE_WINDOW_MS) {
+        out.add(id);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
 // Classification for the page. status: delivering | waiting | issue | idle
 export function getSourceStatus() {
   const now = Date.now();

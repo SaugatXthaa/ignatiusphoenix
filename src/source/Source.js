@@ -100,8 +100,15 @@ export class Source {
     // Aggressive eviction to prevent OOM on Render's 512MB free tier.
     // Each cached source result can hold 10+ stream objects with URLs,
     // metadata, and titles — 100 entries can use 50+MB.
-    // Evict at 40 entries (was 100) and use shorter TTLs.
-    if (sourceResultCache.size > 40) {
+    // Task 225: trigger raised 40 → 240. The 74-source registry needs 74
+    // entries for ONE title — at 40 the next title's resolve evicted the
+    // previous title's warm entries mid-flight, so alternating two titles
+    // (the user's actual pattern: open show → open episode list → open)
+    // ran cold on every round. 240 entries ≈ 3 titles fully warm; raw
+    // scrape results are KB-scale (the extracted cards are never cached
+    // here), measured RSS headroom under the 440MB ceiling. The sweep
+    // still drops expired entries first — the cap bounds only the worst case.
+    if (sourceResultCache.size > 240) {
       const now = Date.now();
       for (const [key, val] of sourceResultCache) {
         if (now - val.ts > (val.ttl || 300000)) sourceResultCache.delete(key);

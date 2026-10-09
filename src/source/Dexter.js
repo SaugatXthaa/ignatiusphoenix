@@ -278,7 +278,13 @@ export class Dexter extends Source {
       if (familiesShipped >= 2) break;
 
       const subs = await subsP;
-      const serverLabel = src.label || `Server ${src.family || ''}`;
+      // Task 225: qualify the server tag with the channel note — Dexter's own
+      // fleet labels are literally "Server N" (their API's label/origin
+      // fields, ground truth, not fabricated junk), but the SUB/DUB channel
+      // is the distinction the user actually navigates by on anime. The tag
+      // renders "Server 18 · SUB" / "Server 19 · DUB" in {stream.server}.
+      const serverLabel = (src.label || `Server ${src.family || ''}`)
+        + (src.channel === 'sub' ? ' · SUB' : src.channel === 'dub' ? ' · DUB' : '');
       const seenTiers = new Set();
       let alive = 0;
       // Absolutize + classify each variant, then validate the open-CDN ones
@@ -380,7 +386,9 @@ export class Dexter extends Source {
       const channelLabel = isSub ? 'SUB (Japanese audio)' : isDub ? 'DUB (English)' : '';
       const resLabel = maxHeight >= 2160 ? '4K' : `${maxHeight || 1080}p`;
       const audioLabel = channelLabel ? `${channelLabel} · ${resLabel}` : resLabel;
-      const serverName = src.label || `Server ${family}`;
+      // Task 225: same channel-qualified tag as the series path (see comment there).
+      const serverName = (src.label || `Server ${family}`)
+        + (isSub ? ' · SUB' : isDub ? ' · DUB' : '');
       const t = `${title} — Dexter ${audioLabel} · ${serverName}`;
       const countryCodes = isSub
         ? [CountryCode.multi, CountryCode.ja]
