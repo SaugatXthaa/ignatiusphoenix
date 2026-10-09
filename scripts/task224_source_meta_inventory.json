@@ -1,0 +1,935 @@
+[
+  {
+    "source": "multishows",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "cinefreak",
+    "type": "movie",
+    "cards": 3,
+    "fields": [
+      "height",
+      "bytes",
+      "countryCodes"
+    ],
+    "sampleTitle": "Inception (2010) (1080p)",
+    "sampleServer": null
+  },
+  {
+    "source": "cinefreak",
+    "type": "series",
+    "cards": 3,
+    "fields": [
+      "height",
+      "bytes",
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 (1080p)",
+    "sampleServer": null
+  },
+  {
+    "source": "moviebox",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (360p)",
+    "sampleServer": null
+  },
+  {
+    "source": "cinewave",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "serverName",
+      "height",
+      "bytes",
+      "countryCodes"
+    ],
+    "sampleTitle": "VM 1080p [FSL] [💾 232.19 MB] One Piece.S1E01.1080p.[HIN.ENG.JAP].Vegamovies.is.",
+    "sampleServer": "R2"
+  },
+  {
+    "source": "watchseries",
+    "type": "series",
+    "cards": 5,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 (VidSrc)",
+    "sampleServer": null
+  },
+  {
+    "source": "necro",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (VidSrc)",
+    "sampleServer": null
+  },
+  {
+    "source": "vidsrcsbs",
+    "type": "movie",
+    "cards": 3,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Inception (2010) (Pro Multi)",
+    "sampleServer": null
+  },
+  {
+    "source": "vidsrcsbs",
+    "type": "series",
+    "cards": 3,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 (Pro Multi)",
+    "sampleServer": null
+  },
+  {
+    "source": "vidlink2",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "height",
+      "sourceType",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (VidLink 480p)",
+    "sampleServer": null
+  },
+  {
+    "source": "vidfast",
+    "type": "series",
+    "cards": 1,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01",
+    "sampleServer": null
+  },
+  {
+    "source": "vegamovies",
+    "type": "series",
+    "cards": 1,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01",
+    "sampleServer": null
+  },
+  {
+    "source": "primeshows",
+    "type": "movie",
+    "cards": 5,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Inception (2010) (VidSrc)",
+    "sampleServer": null
+  },
+  {
+    "source": "primeshows",
+    "type": "series",
+    "cards": 5,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 (VidSrc)",
+    "sampleServer": null
+  },
+  {
+    "source": "animeflix",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01",
+    "sampleServer": null
+  },
+  {
+    "source": "verhdlink",
+    "type": "movie",
+    "cards": 5,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "verhdlink",
+    "type": "series",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "acermovies",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "streamxtv",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 — StreamXTV goblin 720p Bowler XVIII (Citadel) WEB-DL x264 Japa",
+    "sampleServer": null
+  },
+  {
+    "source": "anikoto",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (Sub · HD-1)",
+    "sampleServer": null
+  },
+  {
+    "source": "anikage",
+    "type": "anime",
+    "cards": 4,
+    "fields": [
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 (Sub · koto · HD-1)",
+    "sampleServer": null
+  },
+  {
+    "source": "animo",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "anipm",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "serverName",
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 — [AniPm SUB] 1080p Japanese (SUB)",
+    "sampleServer": "AniPm SUB"
+  },
+  {
+    "source": "anibd",
+    "type": "anime",
+    "cards": 1,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (Sub · S-sub)",
+    "sampleServer": null
+  },
+  {
+    "source": "2dhive",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (Sub)",
+    "sampleServer": null
+  },
+  {
+    "source": "anidoor",
+    "type": "anime",
+    "cards": 4,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (Sub · S2)",
+    "sampleServer": null
+  },
+  {
+    "source": "pantyflix",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "animegg",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (AnimeGG 360p SUB)",
+    "sampleServer": null
+  },
+  {
+    "source": "peckle",
+    "type": "series",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "hianime",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (HiAnime ZokoAnime SUB)",
+    "sampleServer": null
+  },
+  {
+    "source": "animekai",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 (AnimeKai SUB)",
+    "sampleServer": null
+  },
+  {
+    "source": "cineby",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "hindmoviez",
+    "type": "series",
+    "cards": 4,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 — 🎬 Breaking Bad - S01E01 (2008)\n💎 1080p | 🌍 English • Hi",
+    "sampleServer": null
+  },
+  {
+    "source": "playimdb",
+    "type": "movie",
+    "cards": 3,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "Inception (2010) — 🎬 Inception - 2010\n💎 1080P | 🌍 Original-Audio\n🎞️ M3U8 | ⏱",
+    "sampleServer": null
+  },
+  {
+    "source": "playimdb",
+    "type": "series",
+    "cards": 3,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 — 🎬 Breaking Bad - S1E1 (2008)\n💎 1080P | 🌍 Original-Audio",
+    "sampleServer": null
+  },
+  {
+    "source": "movieblast",
+    "type": "movie",
+    "cards": 4,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "Inception (2010) — MovieBlast - 1080P (English) — Inception%20%282010%29-Multi-1",
+    "sampleServer": null
+  },
+  {
+    "source": "movieblast",
+    "type": "series",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "uhdmovies",
+    "type": "movie",
+    "cards": 4,
+    "fields": [
+      "height",
+      "bytes",
+      "countryCodes"
+    ],
+    "sampleTitle": "Inception (2010) — 🎬 Inception (2010) ✨ 4K | 📦 17.5GB | 🗣️ Multi-Audio 🎞️ MK",
+    "sampleServer": null
+  },
+  {
+    "source": "uhdmovies",
+    "type": "series",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "videasy",
+    "type": "movie",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "videasy",
+    "type": "series",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "anikototv",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 — 🎦 One Piece - (1999)\n🎬 S1E1 - I'm Luffy! The Man Who Will B",
+    "sampleServer": null
+  },
+  {
+    "source": "animesdigital",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 — One Piece (1999) · EP1 [PT-BR DUB]",
+    "sampleServer": null
+  },
+  {
+    "source": "itachi",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "serverName",
+      "height",
+      "codec",
+      "sourceType",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 — [Itachi VidHawk Kari] Japanese (SUB)",
+    "sampleServer": "Kari SUB"
+  },
+  {
+    "source": "imdbplay",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "hindmovie",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "rivestream",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "reanime",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "desiflix",
+    "type": "anime",
+    "cards": 3,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 — One Piece (1999) [DesiFlix 1080p Multi-Audio] — ONE.PIECE.S01",
+    "sampleServer": null
+  },
+  {
+    "source": "dexter",
+    "type": "anime",
+    "cards": 3,
+    "fields": [
+      "serverName",
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 — Dexter SUB (Japanese audio) · 1080p · Server 18",
+    "sampleServer": "Server 18"
+  },
+  {
+    "source": "movix",
+    "type": "series",
+    "cards": 5,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01",
+    "sampleServer": null
+  },
+  {
+    "source": "persianstremio",
+    "type": "movie",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "persianstremio",
+    "type": "series",
+    "cards": 5,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 — 📜 Breaking Bad 🔹 2008 🔹 S1E1 🔹 💎 1080p 🔹🌙 Blu-Ray \ud83d",
+    "sampleServer": null
+  },
+  {
+    "source": "anichan",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (AniChan SUB · vidstream)",
+    "sampleServer": null
+  },
+  {
+    "source": "animesuge",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (AnimeSuge SUB)",
+    "sampleServer": null
+  },
+  {
+    "source": "animotvslash",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 — One Piece - Episode 1 (SOFTSUB · HD4)",
+    "sampleServer": null
+  },
+  {
+    "source": "bollyflix",
+    "type": "movie",
+    "cards": 5,
+    "fields": [
+      "height",
+      "bytes",
+      "sourceType",
+      "countryCodes"
+    ],
+    "sampleTitle": "Inception (2010) (BollyFlix 720p Direct)",
+    "sampleServer": null
+  },
+  {
+    "source": "bollyflix",
+    "type": "series",
+    "cards": 5,
+    "fields": [
+      "height",
+      "bytes",
+      "sourceType",
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 (BollyFlix 720p Direct)",
+    "sampleServer": null
+  },
+  {
+    "source": "fourkhdhubone",
+    "type": "series",
+    "cards": 4,
+    "fields": [
+      "height",
+      "bytes",
+      "sourceType",
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 (4KHDHub 2160p ) [9.45 GB]",
+    "sampleServer": null
+  },
+  {
+    "source": "framextv",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 — FrameX dragon 720p Bowler XVIII (Citadel) WEB-DL x264 Japanes",
+    "sampleServer": null
+  },
+  {
+    "source": "cinejoyaio",
+    "type": "anime",
+    "cards": 1,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 — One Piece S01E01 [Nebula] 1080p WEB-DL x264 Japanese",
+    "sampleServer": null
+  },
+  {
+    "source": "nikastream",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "serverName",
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 — One Piece S01E01 [NikaStream AniKoto SUB] 1080p WEB-DL x264 J",
+    "sampleServer": "AniKoto SUB"
+  },
+  {
+    "source": "cinebyrocks",
+    "type": "anime",
+    "cards": 3,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 — [CinebyRocks Cipher Moscow] 1080p WEB-DL x264 Japanese — m3u8",
+    "sampleServer": null
+  },
+  {
+    "source": "stellar",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "serverName",
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 — [Stellar Atlanta] 1080p HLS",
+    "sampleServer": "Atlanta"
+  },
+  {
+    "source": "hdhub4uv2",
+    "type": "series",
+    "cards": 5,
+    "fields": [
+      "height",
+      "codec",
+      "sourceType",
+      "countryCodes",
+      "bytes",
+      "bitDepth"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 — [HDHub4u 1080p BluRay HEVC Hindi + English] — 65721",
+    "sampleServer": null
+  },
+  {
+    "source": "movieshuntv2",
+    "type": "series",
+    "cards": 1,
+    "fields": [
+      "height",
+      "bytes",
+      "sourceType",
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 — [MoviesHunt 1080p WebRip Hindi + English] — AP1GczPvuSJv__",
+    "sampleServer": null
+  },
+  {
+    "source": "moviesdrivev2",
+    "type": "anime",
+    "cards": 1,
+    "fields": [
+      "height",
+      "codec",
+      "sourceType",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 — [MoviesDrive 1080p WebDL x264 Dual-Audio] [SUB+DUB]",
+    "sampleServer": null
+  },
+  {
+    "source": "katdrama",
+    "type": "series",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "animecube",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "animelover",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "serverName",
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 — [AnimeLover tsuki] HLS [SUB] · 1 subs",
+    "sampleServer": "AnimeLover tsuki [SUB]"
+  },
+  {
+    "source": "cinelite",
+    "type": "anime",
+    "cards": 4,
+    "fields": [
+      "serverName",
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 — [CineLite vidnest] HLS [SUB] · 1 subs",
+    "sampleServer": "CineLite vidnest [SUB]"
+  },
+  {
+    "source": "gogoanime",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "vegamovies2",
+    "type": "anime",
+    "cards": 3,
+    "fields": [
+      "height",
+      "bytes",
+      "codec",
+      "sourceType",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 — [VegaMovies 1080p WebDL x264 Hindi + English] [SUB+DUB]",
+    "sampleServer": null
+  },
+  {
+    "source": "cinehdplus",
+    "type": "movie",
+    "cards": 1,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Origen · UnlimPlay",
+    "sampleServer": null
+  },
+  {
+    "source": "cinehdplus",
+    "type": "series",
+    "cards": 1,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01 · UnlimPlay",
+    "sampleServer": null
+  },
+  {
+    "source": "vidzee",
+    "type": "movie",
+    "cards": 2,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Achilles (US)",
+    "sampleServer": null
+  },
+  {
+    "source": "vidzee",
+    "type": "series",
+    "cards": 2,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Achilles (US)",
+    "sampleServer": null
+  },
+  {
+    "source": "vixsrc",
+    "type": "movie",
+    "cards": 1,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Inception (2010)",
+    "sampleServer": null
+  },
+  {
+    "source": "vixsrc",
+    "type": "series",
+    "cards": 1,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "Breaking Bad S01E01",
+    "sampleServer": null
+  },
+  {
+    "source": "allwish",
+    "type": "anime",
+    "cards": 2,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 (Sub · Mega)",
+    "sampleServer": null
+  },
+  {
+    "source": "videasyto",
+    "type": "movie",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "videasyto",
+    "type": "series",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "atlantic",
+    "type": "anime",
+    "cards": 1,
+    "fields": [
+      "height",
+      "countryCodes"
+    ],
+    "sampleTitle": "One Piece S01E01 — Helios · Moscow — Auto (up to 2160p), 1 audio track",
+    "sampleServer": null
+  },
+  {
+    "source": "movielinkbd",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "castle",
+    "type": "anime",
+    "cards": 0,
+    "fields": [],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "nxsha",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "serverName",
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 — Citadel · English · 720p — index_387.m3u8",
+    "sampleServer": "Citadel"
+  },
+  {
+    "source": "anisnatch",
+    "type": "anime",
+    "cards": 5,
+    "fields": [
+      "serverName",
+      "height",
+      "countryCodes",
+      "subtitles"
+    ],
+    "sampleTitle": "One Piece S01E01 — One Piece (1999) — DUB · Pika",
+    "sampleServer": "Pika - [DUB]"
+  },
+  {
+    "source": "devideosrc",
+    "type": "movie",
+    "cards": 4,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": null,
+    "sampleServer": null
+  },
+  {
+    "source": "devideosrc",
+    "type": "series",
+    "cards": 1,
+    "fields": [
+      "countryCodes"
+    ],
+    "sampleTitle": null,
+    "sampleServer": null
+  }
+]

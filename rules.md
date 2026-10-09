@@ -102,3 +102,43 @@ When the user sends a new source URL to add, apply the user's standing prompt to
 43. **gofile resilience for shared egress IPs** (Task 216): the katdrama gofile guest token is kept up
     to 24h and reused when a fresh mint hits error-rateLimit (60s mint backoff; resolved finals
     cache 20min per fileId). Never hammer /accounts per request.
+44. **New-source checklist — every source ships before merge** (user-ordered consolidation, Task 224):
+    (a) REAL server name per card — `_serverName`/`meta.serverName` = the upstream's own server or
+    provider label ("Hubdrive", "Pika", "zuna"), NEVER invented, NEVER random strings/numbers; a
+    single-server source may skip it only when its extractor stamps a real extractorLabel downstream.
+    (b) Titles carry the raw release name so enrichMeta can parse height/codec/sourceType/audioCodec/
+    HDR/bitDepth/bytes — a source whose titles are bare URLs starves every {stream.*} quality token.
+    (c) countryCodes per audio leg (sub vs dub cards are DIFFERENT cards, [SUB]/[DUB] tagged, dub
+    countryCodes gain 'en'); subtitle tracks wrapped through /subfix when the upstream 403s headerless.
+    (d) ship-time validation on every card (EXTM3U check / range probe) — a dead card must never ship.
+    (e) honest zeros with self-explaining logs (a zero-count /debug/source capture must say WHY).
+    (f) egress-IP-bound tokens (streamwish family, dood pass_md5) ship through self-host /proxy — the
+    PLAYER's IP must never need the minting IP.
+    (g) register in the source registry (imports + instantiation + seeds + SOURCE_TAGS) — the config
+    UI, /sources.json, presets and status page auto-sync; verify the registry count moves.
+    (h) multi-title verification (movie + series + anime sample) locally AND on prod before done.
+45. **Title→series mapping for anime aggregators — measure, never guess** (Task 224): WP-theme search
+    pages mix REAL results (`<article class="bs">`) with a trending widget — scope extraction to the
+    article blocks or trending shows pollute every query. Existing-but-renamed slugs 301 to their
+    canonical; missing slugs 301 home AND soft-200 a generic shell (same byte length, sidebar votes)
+    — reject on redirect-to-home AND on prefix-relation failure. Spinoff/special titles that merely
+    CONTAIN the base name ("One Piece: Heroines", "Vigilante: …Illegals 2nd Season") must be
+    rest-token-guarded: what follows the base prefix may only be season markers/edition words.
+    Sequel rungs in order: search hits with a real season signal → derived slug ladder
+    (-Nth-season/-season-N/arc names from the TMDB season name) → cumulative absolute-episode leg for
+    flat franchises (Demon Slayer S3E1 = TV ep 26+7+1 = 34; guard prevSum>0 against rate-limited
+    TMDB season data) → bare base only for absolute-numbered long-runners (requested episode >
+    the TMDB season's own episode count — One Piece S21E1095). Local-numbered seasons must NEVER
+    fall back to bare: the bare series' episode-N page is S1 content (wrong ship). TMDB aliases only
+    join the chain when the primary-name search yields ZERO articles (alternative titles carry
+    unrelated international garbage — One Piece lists "Ek Tukda"); and an article must be scored
+    against EVERY chain name before exclusion (the English base being guarded must not kill a
+    romaji-alias match). Gogo purges old episode pages (Frieren S1 keeps only eps 25-28) — an
+    honest zero on a purged episode is the CORRECT verdict, not a bug.
+46. **Slow anime-direct sources vs the client budget** (Task 224 measurement): gogo/cinelite/
+    stellar/nikastream chains run 10-20s and are wave-scheduled LAST, so a cold /stream round's
+    40s budget reliably early-ships without them; their results complete in background and land
+    in the 5min per-source caches for the NEXT request. This is the designed contract — do not
+    "fix" it by raising the budget (it starves the fast sources) or by caching the budget-cut
+    partial as final. Verify source health with /debug/source (cache-bypassed), not with one
+    cold /stream round.

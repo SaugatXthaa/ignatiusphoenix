@@ -297,3 +297,66 @@ Findings: our CineWave/PlayImdb/uhdmovies code was byte-identical to orig all al
 - KATDRAMA (src/nuvio/katdrama.cjs): count:0 for money-heist S2E1 was SILENT — gofile guest mint answers error-rateLimit on shared egress IPs (Render) and the bare catch swallowed it. Now: every mint/contents failure LOGS its reason (`[katdrama] gofile mint failed: {"status":"error-rateLimit"...}`), the match/ref verdict is ALWAYS logged (`match new.katmoviehd.top/money-heist-s2-4rb S2E1 episodes=9 goRefs=1`) — KATDRAMA_DEBUG only adds the verbose map. Resilience: good guest tokens live up to 24h (stale-fallback when a fresh mint is rate-limited), 60s mint backoff, resolved gofile finals cache 20min per fileId — refreshes never re-hit the rate-limited contents endpoint.
 - ENRICHMENT INVENTORY (scripts/task216_inventory.sh + task216_assemble_inventory.cjs → /home/z/my-project/download/task216_source_meta_inventory.json, 15 live probes): cinewave 45 cards serverName 100% (Hubdrive/Pixeldrain); nxsha serverName+subtitles; hdhub4uv2/moviesdrivev2/uhdmovies/vegamovies2/hindmovie/movieshuntv2 nuvioProvider+sourceType+codec+bytes; framextv 40 cards subtitles; katdrama 0 (gofile rateLimit — now self-explaining); hianime 0 (anime source probed with a non-anime series id — expected void). GUARANTEED surfaces on EVERY card (universal enrichMeta title-parse): height, codec, sourceType, audioCodec, hdr, bitDepth, bytes, releaseGroup, audioChannels, specialTags, resolutionLabel, countryCodes; HLS cards add bandwidth/bitrateMbps/duration (Task 137 probe); seadex/seadexBest stay torrent-class booleans. The inventory artifact documents the full token list incl. the new {meta.*} set.
 - REGRESSION: task124_unit 52/0, task141_unit 24/0, task143_unit 26/0, task100_unit 104/0, task154_unit 28/0, task169_unit 50/0, task175_unit 10/0, task99_unit_1440 14/0, task143_docs_conformance 101/0 + NEW task216 formatter smoke 13/0 (meta aliases, clean identities, worker-host junk guard, fail-open on unknown meta.*, debug view).
+
+## 33. Task 224 — gogo sequel-slug mapping rewrite (measured edge cases) + Streamwish/Doodstream secondaries + in-app token sweep + metadata inventory (user-ordered)
+
+- USER ASKS: (1) probe more gogo series for title-mapping edge cases (sequel slugs) and retry the
+  Streamwish/Doodstream rows as secondary servers; (2) fetch real enriched metadata from ALL
+  sources for the formatter tokens + write the requirements into memory.md/rules.md; (3) reverify
+  server formatter tokens in-app (not only preview); no random strings, real server names;
+  (4) recheck every formatter token wired/registered/works in-app; (5) check no source is missing
+  from registration + playable streams in production/render/users app; (6) optimize + polish;
+  (7) full bug hunt end-to-end.
+- SESSION CONTEXT: sandbox was at Task 149 (stale) — reset to origin/main = Task 223 (5202db0)
+  before any file work; origin had completed Tasks 150-223 in parallel sessions (Task 217 token
+  audit of all 173 tokens, Task 221 revival wave, Task 222 CineLite, Task 223 vidnest + GogoAnime).
+- GOGO MAPPING EDGE CASES (all measured, scripts/task224_gogo_*.mjs + prod probes):
+  * The Task 223 raw-regex search leaked the trending widget into EVERY query — mapped Demon
+    Slayer S1-S4 ALL to demon-slayer-kimetsu-no-yaiba-hashira-training-arc. Fixed with article-
+    scoped extraction (<article class="bs"> blocks only).
+  * Romaji/alias class: Frieren ("Sousou no Frieren"), MHA ("Boku no Hero Academia"), AoT
+    ("Shingeki no Kyojin") English names containment-fail → two-phase name chain, aliases ONLY
+    when the primary search yields 0 articles (One Piece's alternative titles carry "Ek Tukda" —
+    alias garbage must never enter a One Piece request). baseNorm loop must score EVERY chain
+    name (the guarded-English break killed the MHA Final Season alias match — fixed Task 224c).
+  * Spinoff guard: rest-token check after the base prefix — only season markers + edition words
+    allowed; "One Piece: Heroines" (its episode-1 page EXISTS and used to ship!), "Vigilante: …
+    Illegals 2nd Season", the JJK movie-compilation are all excluded now.
+  * Shell/redirect class: missing slugs 301 → home (votes = trending sidebar) AND soft-200 a
+    141416-byte generic shell; seriesBySlug rejects both (homepage path + prefix-relation).
+    Existing-renamed slugs canonicalize (spy-x-family → spy-x-family-season-3) — accepted via the
+    prefix relation, but a redirect target whose rest after the base is a DIFFERENT show
+    (jujutsu-kaisen → the movie compilation) is guarded by the same rest rule.
+  * Sequel rungs: search (score ≥1 for S>1) → derived ladder (-2nd-season / -2nd-season-online /
+    -season-N / season-name arc slugs / roman) → cumulative absolute-episode leg (Demon Slayer
+    S2E1 = ep 27, S3E1 = ep 34 — measured 200 pages; prevSum>0 guard vs rate-limited TMDB
+    seasons) → bare base only when absoluteNumbered (One Piece S21E1095 vs 197 season eps).
+  * Gogo purges old episode pages: Frieren S1 keeps only eps 25-28 (episode-1 301s home) —
+    Frieren S1E1 honest zero is CORRECT. Frieren S2E1 ships via sousou-no-frieren-2nd-season-eng.
+  * Prod verify: OP S1E1 = 2 cards, OP S21E1095 = 2 cards, DS S1E1 = 1 card, Frieren S2E1 = 1
+    card, MHA S8E1 = 1 card (via alias + final-season-eng, Mega rows with sub+dub iframes),
+    DS S2-S4 honest zeros (gogo lacks Mugen Train/Entertainment District/Swordsmith series and
+    the flat series ends at ep 26 — measured shells).
+- SECONDARIES: Streamwish rows → awish.pro challenge chain (step1 Loading page → replace-URL with
+  ch=1&js=JWT&sid → step2 same-cookie → parking page wwN.awish.pro on datacenter egresses,
+  measured) — extraction implemented with ship-time master validation + /proxy?hls=1 wrap;
+  honest zero when parked. Doodstream rows → the DoodStream extractor (dood.wf/e/* verified
+  matching); the measured One Piece E1 dood video was "Video not found" upstream. Dub bonus: the
+  sub page's second Mega row (/mal/<id>/<ep>/dub) now yields the dub card without fetching the
+  row-less dubbed page (measured MHA Final Season).
+- IN-APP TOKEN SWEEP (prod /stream with live templates): movie/series/anime rounds → 0 unrendered
+  tokens; {stream.server} renders real extractor labels ([HubCloud], [Nuvio], [Pixeldrain],
+  [2Peckle]), {stream.source} real source labels, {meta.serverName}/{stream.indexer} the derived
+  junk-guarded chain. Sample cards: "4KHDHub · HubCloud (FSL)", "CineWave · Pixeldrain",
+  "Stellar · Nuvio" — no random strings/numbers anywhere.
+- METADATA INVENTORY (scripts/task224_source_meta_inventory.mjs → task224_source_meta_inventory.json,
+  local 74-source sweep): sources stamping serverName directly = anipm, itachi, dexter,
+  nikastream, stellar, animelover, cinelite, nxsha, anisnatch (+ gogo by design); the movie/TV
+  sources rely on the resolver chain extractorLabel → provider → subSource (URL-host derived,
+  junk-guarded — rules 35/41) which stamps real names at /stream time; universal enrichMeta
+  title-parse fields land on every card regardless of source. Rules 44-46 record the checklist.
+- /stream round variance measured (One Piece: 1 → 41 → 18 across cold/warm rounds) = the 40s
+  client budget + 5min per-source caches + background completion contract (rule 46), NOT a
+  delivery bug; 2Peckle direct cards curl-verified 206 from the sandbox.
+- COMMITS: 87fc35b (Task 224 core), 16f6f75 (telemetry), 9d6f727 (baseNorm alias fix),
+  eed1dde (dub-from-second-Mega-row).

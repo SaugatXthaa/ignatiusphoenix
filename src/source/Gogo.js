@@ -718,7 +718,6 @@ export class Gogo extends Source {
     // the existence probe; dub resolves identically). Episode pages are the
     // ground truth - aggressive slug fallbacks can never ship wrong content.
     let epPageForSub = null;
-    let epForCards = episode;
     let dubPrimaryFromSub = null;
     for (let candIdx = 0; candIdx < Math.min(legs.length, 10); candIdx++) {
       const { slug, episode: legEp } = legs[candIdx];
@@ -734,7 +733,6 @@ export class Gogo extends Source {
       results.length = 0;
       mapped = series;
       epPageForSub = subPage;
-      epForCards = legEp;
       for (const audio of ['sub', 'dub']) {
         const episodeUrl = `${BASE}/${series.prefix}-episode-${legEp}-english-${audio === 'dub' ? 'dubbed' : 'subbed'}/`;
         let ep = null;
