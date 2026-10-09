@@ -123,7 +123,7 @@ t('gear-open note names the activated version', jsSrc.includes('its saved settin
 
 // ── release plumbing ──
 t('VERSION bumped to 1.8.3', src.includes("const VERSION = '1.8.3';"));
-t('configure.html serves the v=170 bundle', htmlSrc.includes('configure.js?v=170'));
+t('configure.html serves the v=171 bundle', htmlSrc.includes('configure.js?v=171'));
 
 console.log(`task232_unit: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);

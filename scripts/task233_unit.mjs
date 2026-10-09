@@ -63,7 +63,7 @@ t('badge tooltip says ~2 days', jsSrc.includes('within the last ~2 days'));
 t('Snapshots help text mentions the immediate server update', jsSrc.includes('update the server immediately, no Save press needed'));
 
 // ── 5) release plumbing ──
-t('configure.html serves the v=170 bundle', htmlSrc.includes('configure.js?v=170'));
+t('configure.html serves the v=171 bundle', htmlSrc.includes('configure.js?v=171'));
 
 console.log(`task233_unit: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);

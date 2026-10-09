@@ -1493,6 +1493,40 @@ function App() {
     const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
     return stableString(live) !== stableString(saved);
   }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
+  // Task 235: edit-and-close publishes. The reported flow — gear on the
+  // Test addon → login → auto-activation → fix the sources → close the page
+  // WITHOUT pressing any save — left the durable library stale and the
+  // version addon kept serving the old all-sources config (the user's
+  // "its showing streams from cinewave" screenshot). On the FIRST hide with
+  // a dirty activated version (tab switch included) the draft is published
+  // into that version — the version's own store entry + the durable
+  // library, both keepalive so they survive the unload. It re-arms when the
+  // page becomes visible again (further edits publish again), it NEVER
+  // touches the MAIN config (that still syncs only on Save — Task 196), and
+  // it never fires while signed out or with no version activated.
+  const versionFollowHideRef = useRef(false);
+  useEffect(() => {
+    if (!account.authed || !activatedVersionId || !sourcesReady) return;
+    const publish = () => {
+      if (versionFollowHideRef.current) return;
+      if (!accountRef.current?.uuid || !account.password) return;
+      const follow = draftSnapshotForActivatedVersion();
+      if (!follow) return;
+      versionFollowHideRef.current = true;
+      persistVersions(follow.nextList);
+      publishVersionFollow(follow, { keepalive: true });
+    };
+    const onVisChange = () => {
+      if (document.visibilityState === "hidden") publish();
+      else versionFollowHideRef.current = false;
+    };
+    document.addEventListener("visibilitychange", onVisChange);
+    window.addEventListener("pagehide", publish);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisChange);
+      window.removeEventListener("pagehide", publish);
+    };
+  }, [account.authed, account.password, activatedVersionId, localVersions, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter]);
   // Task 196: do the live settings differ from what was last saved/loaded
   // for this session? Drives the Overview Sync card ("Unsaved changes" vs
   // "All changes saved"). Same stable-compare shape as activatedVersionDirty;
@@ -2322,7 +2356,14 @@ function App() {
   async function saveToAccount() {
     setSavingCfg(true); setAccountMsg(null);
     try {
-      const config = buildConfig();
+      // Task 235: the ACTIVATED version follows the saved draft — if the
+      // live settings differ from its snapshot, the snapshot is refreshed
+      // from the draft in the SAME save (the payload carries the healed
+      // library; the server's Task-234 bridge converges the version's own
+      // store sid). The user's ordinary "Save Changes" is now enough to
+      // make the version addon serve exactly what the UI shows.
+      const follow = draftSnapshotForActivatedVersion();
+      const config = withFollowedLibrary(buildConfig(), follow);
       const res = await fetch(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ config, password: account.password, baseVersion: accountBaseRef.current || undefined }),
@@ -2335,6 +2376,9 @@ function App() {
       // (configSync.setConfig inside the update route) — no client POST.
       // Record the baseline so the Sync card flips to "All changes saved".
       setSavedBaseline(stableConfigJson(config));
+      // Task 235: publish the follow AFTER the save succeeded — the version
+      // card flashes "Saved ✓" and the Account tab explains what happened.
+      if (follow) applyVersionFollow(follow);
       setAccountMsg({ kind: "ok", text: "Configuration saved — every device using this UUID is up to date." });
       setChipNote({ kind: "ok", text: "Saved ✓" });
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); setChipNote({ kind: "err", text: "Save failed" }); }
@@ -2344,18 +2388,26 @@ function App() {
     if (savingCfg || pw1.length < 6 || pw1 !== pw2) return;
     setSavingCfg(true); setAccountMsg(null);
     try {
+      // Task 235: same follow as saveToAccount — a fresh account save also
+      // publishes the activated version's snapshot (anonymous sessions can
+      // hold local versions; the created account must carry the healed copy).
+      const follow = draftSnapshotForActivatedVersion();
+      const config = withFollowedLibrary(buildConfig(), follow);
       const res = await fetch("/api/config/save", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ config: buildConfig(), password: pw1, addonPassword: accountAddonPassword || undefined }),
+        body: JSON.stringify({ config, password: pw1, addonPassword: accountAddonPassword || undefined }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
       accountBaseRef.current = Number(j.configVersion) || null;
       // Task 196: baseline from the exact config that was saved; the server
-      // bridged it into the store already.
-      const savedNow = buildConfig();
+      // bridged it into the store already. Task 235: the baseline is the
+      // PATCHED payload (healed library) — the state follows via
+      // applyVersionFollow below, so the Sync card must compare against
+      // what actually landed on the server.
       accountApplyAuth(j.userUUID, pw1);
-      setSavedBaseline(stableConfigJson(savedNow));
+      setSavedBaseline(stableConfigJson(config));
+      if (follow) applyVersionFollow(follow);
       setPwDialogOpen(false); setPw1(""); setPw2("");
       setAccountMsg({ kind: "ok", text: "Configuration saved to the server under a fresh UUID. Store the UUID and password somewhere safe — you need both to get back in." });
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
@@ -2652,6 +2704,106 @@ function App() {
     // Task 198: memory-only — the list reaches the server through the
     // saved config (buildConfig embeds it) on the next Save press.
     setLocalVersions(list);
+  }
+  // ── Task 235: the ACTIVATED version follows the saved draft ──
+  // User contract ("i selected these 4 anime sources, and its showing
+  // streams from cinewave and other soucres. Fix it properly"): a version
+  // addon serves its durable LIBRARY snapshot — and the ONLY gesture that
+  // used to refresh that snapshot was the version card's small "Save this
+  // change" button on the Account tab. The real user flow (open the gear on
+  // the Test addon → login → Test auto-activates → fix the sources → press
+  // the ordinary Save Changes / just close the page) left the durable
+  // library stale, every post-deploy seed resurrected the old all-sources
+  // copy (prod-reproduced: the Test addon streamed 54 cinewave-class cards
+  // while the UI showed 4 anime sources), and nothing told the user a
+  // second, hidden save was missing. From now on the version the user
+  // ACTIVATED follows the same gestures that already mean "this draft is
+  // what I want":
+  //   • Save Configuration (createConfiguration / saveToAccount) refreshes
+  //     the activated version's snapshot from the draft BEFORE it saves —
+  //     the payload carries the healed library and the server's Task-234
+  //     bridge converges the version's own store sid, so the version addon
+  //     serves the fixed whitelist on its very next round;
+  //   • hiding/closing the page with an edited activated version publishes
+  //     the draft into it too (version store POST + durable library PUT,
+  //     keepalive) — edit-and-close heals exactly like edit-and-save;
+  //   • the explicit "Save this change" button keeps working unchanged.
+  // With NO version activated nothing auto-publishes: the MAIN config
+  // still syncs only on Save (Task 196 contract untouched). The compare is
+  // the SAME restore-faithful one that drives "Save this change"
+  // (canonicalSettingsForCompare, sync_id excluded) so the follow fires
+  // exactly when that button would have been needed.
+  function draftSnapshotForActivatedVersion() {
+    if (!activatedVersionId || !sourcesReady) return null;
+    const version = localVersions.find((v) => v.id === activatedVersionId);
+    if (!version) return null;
+    const stableString = (cfg) => JSON.stringify(canonJson(cfg));
+    const live = canonicalSettingsForCompare(stripLibraries(buildConfig())); delete live.sync_id;
+    const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
+    if (stableString(live) === stableString(saved)) return null; // draft matches — nothing to follow
+    const snapshot = { ...stripLibraries(buildConfig()), sync_id: version.id };
+    return {
+      version,
+      snapshot,
+      nextList: localVersions.map((v) => (v.id === version.id ? { ...v, config: snapshot } : v)),
+    };
+  }
+  // The durable half of a follow: the version's own store entry (its addon
+  // resolves every stream through it) + the account's durable library (what
+  // gear auto-activation and post-deploy seeds read). The library PUT
+  // patches ONLY local_versions/activated_version_id server-side — the
+  // account's settings stay Save-only (Task 196/233 contracts). The PUT
+  // response carries the bumped configVersion — rebased into
+  // accountBaseRef exactly like persistLibraryToServer, so the NEXT save's
+  // baseVersion never goes stale (a missed rebase would 409 every later
+  // save after any library write).
+  async function publishVersionFollow(follow, { keepalive } = {}) {
+    try {
+      await fetch(`/api/config/${follow.version.id}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(follow.snapshot), keepalive: !!keepalive,
+      });
+    } catch {}
+    const uuid = accountRef.current?.uuid;
+    if (!uuid) return;
+    try {
+      const res = await fetch(`/api/config/library/${encodeURIComponent(uuid)}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          local_versions: follow.nextList.slice(-LIB_VERSION_CAP).map((v) => ({ id: v.id, label: v.label || "", createdAt: v.createdAt, config: stripLibraries(v.config || {}) })),
+          activated_version_id: activatedVersionId || null,
+          password: account.password,
+        }),
+        keepalive: !!keepalive,
+      });
+      if (res.ok) {
+        const j = await res.json().catch(() => ({}));
+        if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
+      }
+    } catch {}
+  }
+  function applyVersionFollow(follow) {
+    if (!follow) return;
+    persistVersions(follow.nextList);
+    publishVersionFollow(follow);
+    // The embed-URL changed with the config — drop the stale cached link
+    // (same refresh as saveChangesToVersion).
+    versionUrlsRef.current.delete(follow.version.id);
+    manifestPath(follow.snapshot)
+      .then((path) => versionUrlsRef.current.set(follow.version.id, new URL(path, window.location.origin).href))
+      .catch(() => {});
+    setSavedVersionFlash(follow.version.id);
+    window.setTimeout(() => setSavedVersionFlash((c) => (c === follow.version.id ? null : c)), 2400);
+    setVersionNote({ text: `"${follow.version.label || "Version"}" now follows the saved configuration — its addon serves these settings.`, at: Date.now() });
+  }
+  // The save payload with the followed version's healed snapshot in place
+  // of the stale library copy (buildConfig() closed over the old state).
+  function withFollowedLibrary(config, follow) {
+    if (!follow) return config;
+    return {
+      ...config,
+      local_versions: follow.nextList.slice(-LIB_VERSION_CAP).map((v) => ({ id: v.id, label: v.label || "", createdAt: v.createdAt, config: stripLibraries(v.config || {}) })),
+    };
   }
   // Task 233: library STRUCTURE changes (Delete / Rename / Save-as-new) must
   // be durable IMMEDIATELY — persistVersions() is memory-only, so a deleted

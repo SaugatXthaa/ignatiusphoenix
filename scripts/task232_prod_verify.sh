@@ -11,8 +11,9 @@ jqf() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{con
 # 0) Release plumbing.
 [ "$(curl -s "$BASE/health" --max-time 25 | jqf '.version')" = "1.8.3" ]; t $? "prod serves 1.8.3"
 html=$(curl -s "$BASE/configure" --max-time 25)
-echo "$html" | grep -q "configure.js?v=169"; t $? "html references v=169 bundle"
-js=$(curl -s "$BASE/public/configure.js?v=169" --max-time 25)
+V=$(printf '%s' "$html" | grep -o 'configure.js?v=[0-9]*' | head -1 | cut -d= -f2)
+[ -n "$V" ]; t $? "html references a bundle version (served v=$V)"
+js=$(curl -s "$BASE/public/configure.js?v=$V" --max-time 25)
 echo "$js" | grep -q "pendingVersionActivateRef"; t $? "bundle carries the auto-activation"
 echo "$js" | grep -q "/api/install-hints/"; t $? "bundle carries the install-hints fetch"
 echo "$js" | grep -q "In app"; t $? "bundle carries the In app badge"

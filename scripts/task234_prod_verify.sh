@@ -27,9 +27,10 @@ storeOn() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try
 ANIME_ON='"source_anikage":"on","source_animo":"on","source_hianime":"on"'
 ANIME_OFF='"source_cinewave":"off","source_hdhub4uv2":"off","source_watchseries":"off","source_vegamovies":"off","source_vidfast":"off","source_movieshuntv2":"off"'
 
-# 0) Release plumbing (bundle marker).
+# 0) Release plumbing (bundle marker, version-agnostic — Task 136 doctrine).
 html=$(curl -s "$BASE/configure" --max-time 25)
-echo "$html" | grep -q "configure.js?v=170"; t $? "html references the v=170 bundle"
+V=$(printf '%s' "$html" | grep -o 'configure.js?v=[0-9]*' | head -1 | cut -d= -f2)
+[ -n "$V" ]; t $? "html references a bundle version (served v=$V)"
 
 # 1) Seed the probe account (idempotent re-save): TEST=anime-only, AIO=all-on.
 cat > /tmp/task234p_seed.json <<EOF

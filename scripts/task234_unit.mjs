@@ -76,8 +76,8 @@ t('debug/stream reports the FILTERED source count', src.includes('sourceCount: d
 t('debug/stream keeps the fail-open contract (unknown-only → full registry)', /if \(filtered\.length\) debugSources = filtered;/.test(src));
 
 // ── 5) release plumbing ──
-t('configure.html references the v=170 bundle', htmlSrc.includes('/public/configure.js?v=170'));
-t('no stale v=169 reference remains', !htmlSrc.includes('v=169'));
+t('configure.html references the v=171 bundle', htmlSrc.includes('/public/configure.js?v=171'));
+t('no stale v=170 reference remains', !htmlSrc.includes('v=170'));
 t('manifest version constant untouched (1.8.3, no spurious update nag)', src.includes("const VERSION = '1.8.3';"));
 
 console.log(`task234_unit: ${pass} pass / ${fail} fail`);

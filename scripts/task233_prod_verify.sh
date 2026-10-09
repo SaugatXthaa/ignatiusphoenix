@@ -13,8 +13,9 @@ jqf() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{con
 # 1) Release plumbing.
 [ "$(curl -s "$BASE/health" --max-time 25 | jqf '.version')" = "1.8.3" ]; t $? "prod serves 1.8.3"
 html=$(curl -s "$BASE/configure" --max-time 25)
-echo "$html" | grep -q "configure.js?v=169"; t $? "html references v=169 bundle"
-js=$(curl -s "$BASE/public/configure.js?v=169" --max-time 25)
+V=$(printf '%s' "$html" | grep -o 'configure.js?v=[0-9]*' | head -1 | cut -d= -f2)
+[ -n "$V" ]; t $? "html references a bundle version (served v=$V)"
+js=$(curl -s "$BASE/public/configure.js?v=$V" --max-time 25)
 echo "$js" | grep -q "persistLibraryToServer"; t $? "bundle carries the durable library client"
 echo "$js" | grep -qF "INSTALL_HINT_FRESH_MS = 48 * 60 * 60 * 1000"; t $? "bundle carries the 48h badge window"
 

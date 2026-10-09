@@ -14,8 +14,9 @@ jqf() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{con
 # 0) Health + bundle version.
 [ "$(curl -s "$BASE/health" --max-time 20 | jqf '.version')" = "1.8.2" ]; t $? "prod serves 1.8.2"
 html=$(curl -s "$BASE/configure" --max-time 20)
-echo "$html" | grep -q "configure.js?v=167"; t $? "html references v=167 bundle"
-js=$(curl -s "$BASE/public/configure.js?v=167" --max-time 20)
+V=$(printf '%s' "$html" | grep -o 'configure.js?v=[0-9]*' | head -1 | cut -d= -f2)
+[ -n "$V" ]; t $? "html references a bundle version (served v=$V)"
+js=$(curl -s "$BASE/public/configure.js?v=$V" --max-time 20)
 echo "$js" | grep -q "/stremio/\${accountRef.current.uuid}-\${version.id}/manifest.json"; t $? "bundle carries per-version copy URL"
 echo "$js" | grep -q "every version installs as a separate addon"; t $? "bundle carries Task 231 help text"
 
