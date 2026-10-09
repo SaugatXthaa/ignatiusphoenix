@@ -1,0 +1,50 @@
+[
+  {
+    "name": "One Piece S1E1",
+    "id": "tmdb:37854:1:1",
+    "count": 2,
+    "cards": "[gogoanime] candidates (primary): one-piece, one-piece-online, one-piece-eng",
+    "noMatch": null,
+    "firstTitle": null
+  },
+  {
+    "name": "One Piece S21E1095 (absolute)",
+    "id": "tmdb:37854:21:1095",
+    "count": 2,
+    "cards": "[gogoanime] candidates (primary): one-piece-21st-season, one-piece-21st-season-online, one-piece-season-21, one-piece-season-21-online, one-piece-the-21st-seaso",
+    "noMatch": null,
+    "firstTitle": null
+  },
+  {
+    "name": "Demon Slayer S1E1",
+    "id": "tmdb:85937:1:1",
+    "count": 1,
+    "cards": "[gogoanime] candidates (primary): demon-slayer-kimetsu-no-yaiba, demon-slayer-kimetsu-no-yaiba-online, demon-slayer-kimetsu-no-yaiba-eng",
+    "noMatch": null,
+    "firstTitle": null
+  },
+  {
+    "name": "Demon Slayer S3E1 (cumulative=34)",
+    "id": "tmdb:85937:3:1",
+    "count": 0,
+    "cards": "[gogoanime] candidates (primary): demon-slayer-kimetsu-no-yaiba-3rd-season, demon-slayer-kimetsu-no-yaiba-3rd-season-online, demon-slayer-kimetsu-no-yaiba-seaso",
+    "noMatch": "[gogoanime] Demon Slayer: Kimetsu no Yaiba S03E01 → 0 (no live rows on any candidate)",
+    "firstTitle": null
+  },
+  {
+    "name": "Frieren S2E1",
+    "id": "tmdb:209867:2:1",
+    "count": 1,
+    "cards": "[gogoanime] candidates (aliases): frieren-beyond-journey-s-end-2nd-season, frieren-beyond-journey-s-end-2nd-season-online, frieren-beyond-journey-s-end-season-2",
+    "noMatch": null,
+    "firstTitle": null
+  },
+  {
+    "name": "MHA S8E1 (Final Season)",
+    "id": "tmdb:65930:8:1",
+    "count": 0,
+    "cards": "[gogoanime] candidates (aliases): my-hero-academia-8th-season, my-hero-academia-8th-season-online, my-hero-academia-season-8, my-hero-academia-season-8-online, ",
+    "noMatch": "[gogoanime] My Hero Academia S08E01 → 0 (no live rows on any candidate)",
+    "firstTitle": null
+  }
+]

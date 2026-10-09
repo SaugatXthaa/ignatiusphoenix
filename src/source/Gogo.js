@@ -114,6 +114,9 @@ async function fetchTextFollow(url, headers) {
   if (first.status >= 300 && first.status < 400 && first.location) {
     const second = await fetchText(new URL(first.location, url).href, headers);
     if (second && second.status === 200) return { body: second.body, finalUrl: new URL(first.location, url).href, cookies: second.cookies };
+    console.log(`[gogoanime] follow ${first.status} → ${String(first.location).slice(0, 70)} → ${second ? second.status : 'ERR'}`);
+  } else {
+    console.log(`[gogoanime] fetchTextFollow ${first.status} ${String(url).slice(0, 80)}`);
   }
   return null;
 }
@@ -282,6 +285,7 @@ async function searchCandidateSlugs(names, baseNorms, seasonNum, seasonToken) {
     const q = String(name || '').trim();
     if (!q) continue;
     const articles = await searchArticlesCached(q);
+    console.log(`[gogoanime] search "${q}" → ${articles ? articles.length : 'fetch-fail'} article(s)`);
     if (!articles || !articles.length) continue;
     articlesSeen = true;
     for (const a of articles) {
@@ -685,9 +689,10 @@ export class Gogo extends Source {
       const series = await seriesBySlug(slug);
       if (!series) continue;
       const subUrl = `${BASE}/${series.prefix}-episode-${legEp}-english-subbed/`
-      const subPage = await fetchTextFollow(subUrl, { Referer: `${BASE}/` }).then((r) => (r ? r.body : null));
+      const subFetch = await fetchTextFollow(subUrl, { Referer: `${BASE}/` });
+      const subPage = subFetch ? subFetch.body : null;
       if (!subPage || !subPage.includes('player-type-link')) {
-        console.log(`[gogoanime] candidate ${slug} → no episode ${legEp} page (${series.prefix}) — next candidate`);
+        console.log(`[gogoanime] candidate ${slug} → no episode ${legEp} page (${series.prefix}) [${subPage ? `200 ${subPage.length}b no player rows` : 'fetch-fail/redirect'}] — next candidate`);
         continue;
       }
       results.length = 0;
