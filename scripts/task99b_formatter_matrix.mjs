@@ -213,32 +213,39 @@ function checkDescription(preset, card) {
   if (preset === 'gdrive' || preset === 'lightgdrive') {
     if (preset === 'lightgdrive' && !ls.some(l => l.startsWith('📁 '))) return { ok: false, why: 'no 📁 title line' };
     if (vs) {
+      // Task 222: tolerant prefix — the shipped preset renders optional
+      // fields on the SAME line after the size ("📦 70.8 GB 🔍 HubCloud"),
+      // mirroring the tamtaro contains-contract (Task 125)
       const want = `📦 ${humanBytes10(vs)}`;
-      if (!ls.some(l => l === want)) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
+      if (!ls.some(l => l === want || l.startsWith(`${want} `))) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
     } else if (ls.some(l => l.startsWith('📦'))) return { ok: false, why: 'size line present but card has no videoSize' };
     return { ok: true };
   }
   if (preset === 'minimalisticgdrive') {
     if (vs) {
+      // Task 222: tolerant prefix — same-line optional fields (see gdrive)
       const want = `📦 ${humanBytes10(vs)}`;
-      if (!ls.some(l => l === want)) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
+      if (!ls.some(l => l === want || l.startsWith(`${want} `))) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
     } else if (ls.some(l => l.startsWith('📦'))) return { ok: false, why: 'size line present but card has no videoSize' };
     return { ok: true };
   }
   if (preset === 'torrentio') {
     // bytes2 = base-2 → exact "💾<x> GiB" line when the card has a size
     if (vs) {
+      // Task 222: tolerant prefix — shipped preset appends " ⚙️{indexer}"
+      // on the same line (Task 142 docs-parity template)
       const want = `💾${humanBytes2(vs)} `;
-      if (!ls.some(l => l === want.trimEnd())) return { ok: false, why: `💾 size line missing/wrong: want ${JSON.stringify(want.trimEnd())} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
+      if (!ls.some(l => l === want.trimEnd() || l.startsWith(want))) return { ok: false, why: `💾 size line missing/wrong: want ${JSON.stringify(want.trimEnd())} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
     } else if (ls.some(l => l.startsWith('💾'))) return { ok: false, why: '💾 size line but card has no videoSize' };
     return { ok: true };
   }
   if (preset === 'torbox') {
     if (!ls.some(l => l.startsWith('Quality: '))) return { ok: false, why: 'no "Quality:" line' };
     if (vs) {
-      // torbox uses ::bytes = formatBytes(v, 1000) — 2-decimal base-10
+      // torbox uses ::bytes = formatBytes(v, 1000) — 2-decimal base-10;
+      // Task 222: tolerant prefix — same-line " | Source: …" suffix
       const want = `Size: ${humanBytesPlain10(vs)}`;
-      if (!ls.some(l => l === want || l.startsWith(`${want} /`))) return { ok: false, why: `Size line wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 30))).join(', ')}]` };
+      if (!ls.some(l => l === want || l.startsWith(`${want} `) || l.startsWith(`${want} |`))) return { ok: false, why: `Size line wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 30))).join(', ')}]` };
     } else if (ls.some(l => /^Size: \d/.test(l))) return { ok: false, why: 'Size populated but card has no videoSize' };
     return { ok: true };
   }

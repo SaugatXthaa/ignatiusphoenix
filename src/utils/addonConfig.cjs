@@ -88,6 +88,8 @@ const SOURCE_TAGS = {
   'reanime':        ['Anime', 'HLS', 'Dub', 'Subtitles'],
   'allwish':        ['Anime', 'HLS', 'Subtitles'],
   'nikastream':     ['Anime', '4K', 'HLS', 'Subtitles', 'Dub'],
+  // Task 222 — cinelite.wtf embed chain (vidnest direct HLS + megaplay)
+  'cinelite':       ['Anime', '1080p', 'HLS', 'Subtitles', 'Dub'],
   'anichan':        ['Anime', 'HLS', '1080p'],
   'animesuge':      ['Anime', '4K', 'HLS', '1080p', 'Dub'],
   'animotvslash':   ['Anime', '1080p'],

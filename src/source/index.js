@@ -37,6 +37,7 @@ import { AnimeCube } from './AnimeCube.js';
 // resolvers (tsuki HLS + gigi MP4 + rai megaplay), AniList-keyed with
 // multi-language subtitle files on the HLS server.
 import { AnimeLover } from './AnimeLover.js';
+import { CineLite } from './CineLite.js';
 // Task 178 (revives the Task 177 dormant class): Movix ONBOARDED —
 // api.movix.cash is alive (measured 7-9 player_links/movie) and the UqLoad
 // extractor (Task 178) covers its uqload.<tld> embeds (packed jwplayer →
@@ -363,6 +364,10 @@ export const createSources = (fetcher) => {
     // AnimeLover — anime sub+dub via animelover.site /api/stream resolvers
     // (Task 220) — ANIME_ONLY, series-only
     new AnimeLover(fetcher),
+    // CineLite — anime via the cinelite.wtf embed player's ungated chain
+    // (Task 222): vidnest direct HLS + megaplay embeds, sub+dub, multi-subs
+    // — ANIME_ONLY, series-only (core CineLite API is Turnstile-gated)
+    new CineLite(fetcher),
     // VegaMovies Direct — movies/TV/anime via new2.vegamovies.futbol nexdrive→fastdl (up to 4K)
     new VegaMoviesNew(fetcher),
     // ─── Orphan sources (registered in batch — all additive) ───
