@@ -1,0 +1,526 @@
+{
+  "base": "http://127.0.0.1:7100",
+  "type": "series",
+  "id": "tmdb:37854:1:1",
+  "at": "2026-10-09T09:28:03.209Z",
+  "results": [
+    {
+      "id": "primeshows",
+      "http": 200,
+      "count": 52,
+      "ms": 1788,
+      "err": null
+    },
+    {
+      "id": "cinewave",
+      "http": 200,
+      "count": 26,
+      "ms": 634,
+      "err": null
+    },
+    {
+      "id": "anisnatch",
+      "http": 200,
+      "count": 22,
+      "ms": 7926,
+      "err": null
+    },
+    {
+      "id": "stellar",
+      "http": 200,
+      "count": 13,
+      "ms": 2647,
+      "err": null
+    },
+    {
+      "id": "anichan",
+      "http": 200,
+      "count": 12,
+      "ms": 2697,
+      "err": null
+    },
+    {
+      "id": "watchseries",
+      "http": 200,
+      "count": 11,
+      "ms": 19,
+      "err": null
+    },
+    {
+      "id": "hdhub4uv2",
+      "http": 200,
+      "count": 11,
+      "ms": 2668,
+      "err": null
+    },
+    {
+      "id": "streamxtv",
+      "http": 200,
+      "count": 8,
+      "ms": 48538,
+      "err": null
+    },
+    {
+      "id": "anikoto",
+      "http": 200,
+      "count": 6,
+      "ms": 525,
+      "err": null
+    },
+    {
+      "id": "necro",
+      "http": 200,
+      "count": 5,
+      "ms": 23,
+      "err": null
+    },
+    {
+      "id": "bollyflix",
+      "http": 200,
+      "count": 5,
+      "ms": 5306,
+      "err": null
+    },
+    {
+      "id": "anidoor",
+      "http": 200,
+      "count": 4,
+      "ms": 310,
+      "err": null
+    },
+    {
+      "id": "cinelite",
+      "http": 200,
+      "count": 4,
+      "ms": 892,
+      "err": null
+    },
+    {
+      "id": "animelover",
+      "http": 200,
+      "count": 4,
+      "ms": 4540,
+      "err": null
+    },
+    {
+      "id": "vidsrcsbs",
+      "http": 200,
+      "count": 3,
+      "ms": 27,
+      "err": null
+    },
+    {
+      "id": "cinefreak",
+      "http": 200,
+      "count": 3,
+      "ms": 171,
+      "err": null
+    },
+    {
+      "id": "playimdb",
+      "http": 200,
+      "count": 3,
+      "ms": 851,
+      "err": null
+    },
+    {
+      "id": "dexter",
+      "http": 200,
+      "count": 3,
+      "ms": 1336,
+      "err": null
+    },
+    {
+      "id": "desiflix",
+      "http": 200,
+      "count": 3,
+      "ms": 1896,
+      "err": null
+    },
+    {
+      "id": "reanime",
+      "http": 200,
+      "count": 3,
+      "ms": 3770,
+      "err": null
+    },
+    {
+      "id": "nxsha",
+      "http": 200,
+      "count": 3,
+      "ms": 5615,
+      "err": null
+    },
+    {
+      "id": "vidlink2",
+      "http": 200,
+      "count": 2,
+      "ms": 1352,
+      "err": null
+    },
+    {
+      "id": "anipm",
+      "http": 200,
+      "count": 2,
+      "ms": 1298,
+      "err": null
+    },
+    {
+      "id": "moviebox",
+      "http": 200,
+      "count": 2,
+      "ms": 2182,
+      "err": null
+    },
+    {
+      "id": "2dhive",
+      "http": 200,
+      "count": 2,
+      "ms": 1106,
+      "err": null
+    },
+    {
+      "id": "animeflix",
+      "http": 200,
+      "count": 2,
+      "ms": 2618,
+      "err": null
+    },
+    {
+      "id": "hianime",
+      "http": 200,
+      "count": 2,
+      "ms": 1796,
+      "err": null
+    },
+    {
+      "id": "animekai",
+      "http": 200,
+      "count": 2,
+      "ms": 2049,
+      "err": null
+    },
+    {
+      "id": "anikototv",
+      "http": 200,
+      "count": 2,
+      "ms": 1985,
+      "err": null
+    },
+    {
+      "id": "itachi",
+      "http": 200,
+      "count": 2,
+      "ms": 44650,
+      "err": null
+    },
+    {
+      "id": "anikage",
+      "http": 200,
+      "count": 2,
+      "ms": 48406,
+      "err": null
+    },
+    {
+      "id": "nikastream",
+      "http": 200,
+      "count": 2,
+      "ms": 3,
+      "err": null
+    },
+    {
+      "id": "framextv",
+      "http": 200,
+      "count": 2,
+      "ms": 576,
+      "err": null
+    },
+    {
+      "id": "animesuge",
+      "http": 200,
+      "count": 2,
+      "ms": 3688,
+      "err": null
+    },
+    {
+      "id": "animotvslash",
+      "http": 200,
+      "count": 2,
+      "ms": 3726,
+      "err": null
+    },
+    {
+      "id": "vidzee",
+      "http": 200,
+      "count": 2,
+      "ms": 1,
+      "err": null
+    },
+    {
+      "id": "allwish",
+      "http": 200,
+      "count": 2,
+      "ms": 4145,
+      "err": null
+    },
+    {
+      "id": "vidfast",
+      "http": 200,
+      "count": 1,
+      "ms": 34,
+      "err": null
+    },
+    {
+      "id": "vegamovies",
+      "http": 200,
+      "count": 1,
+      "ms": 35,
+      "err": null
+    },
+    {
+      "id": "anibd",
+      "http": 200,
+      "count": 1,
+      "ms": 792,
+      "err": null
+    },
+    {
+      "id": "movieblast",
+      "http": 200,
+      "count": 1,
+      "ms": 261,
+      "err": null
+    },
+    {
+      "id": "movieshuntv2",
+      "http": 200,
+      "count": 1,
+      "ms": 1610,
+      "err": null
+    },
+    {
+      "id": "vixsrc",
+      "http": 200,
+      "count": 1,
+      "ms": 0,
+      "err": null
+    },
+    {
+      "id": "katdrama",
+      "http": 200,
+      "count": 1,
+      "ms": 1911,
+      "err": null
+    },
+    {
+      "id": "cinehdplus",
+      "http": 200,
+      "count": 1,
+      "ms": 1569,
+      "err": null
+    },
+    {
+      "id": "atlantic",
+      "http": 200,
+      "count": 1,
+      "ms": 2317,
+      "err": null
+    },
+    {
+      "id": "moviesdrivev2",
+      "http": 200,
+      "count": 1,
+      "ms": 7394,
+      "err": null
+    },
+    {
+      "id": "cinejoyaio",
+      "http": 200,
+      "count": 1,
+      "ms": 20768,
+      "err": null
+    },
+    {
+      "id": "acermovies",
+      "http": 200,
+      "count": 0,
+      "ms": 3,
+      "err": null
+    },
+    {
+      "id": "verhdlink",
+      "http": 200,
+      "count": 0,
+      "ms": 1302,
+      "err": null
+    },
+    {
+      "id": "peckle",
+      "http": 200,
+      "count": 0,
+      "ms": 2,
+      "err": null
+    },
+    {
+      "id": "cineby",
+      "http": 200,
+      "count": 0,
+      "ms": 2,
+      "err": null
+    },
+    {
+      "id": "pantyflix",
+      "http": 200,
+      "count": 0,
+      "ms": 867,
+      "err": null
+    },
+    {
+      "id": "uhdmovies",
+      "http": 200,
+      "count": 0,
+      "ms": 1,
+      "err": null
+    },
+    {
+      "id": "videasy",
+      "http": 200,
+      "count": 0,
+      "ms": 1,
+      "err": null
+    },
+    {
+      "id": "imdbplay",
+      "http": 200,
+      "count": 0,
+      "ms": 757,
+      "err": null
+    },
+    {
+      "id": "hindmovie",
+      "http": 200,
+      "count": 0,
+      "ms": 43553,
+      "err": null
+    },
+    {
+      "id": "hindmoviez",
+      "http": 200,
+      "count": 0,
+      "ms": 46104,
+      "err": null
+    },
+    {
+      "id": "animesdigital",
+      "http": 200,
+      "count": 0,
+      "ms": 45084,
+      "err": null
+    },
+    {
+      "id": "multishows",
+      "http": 200,
+      "count": 0,
+      "ms": 48579,
+      "err": null
+    },
+    {
+      "id": "movix",
+      "http": 200,
+      "count": 0,
+      "ms": 1115,
+      "err": null
+    },
+    {
+      "id": "fourkhdhubone",
+      "http": 200,
+      "count": 0,
+      "ms": 1538,
+      "err": null
+    },
+    {
+      "id": "cinebyrocks",
+      "http": 200,
+      "count": 0,
+      "ms": 2205,
+      "err": null
+    },
+    {
+      "id": "gogoanime",
+      "http": 200,
+      "count": 0,
+      "ms": 568,
+      "err": null
+    },
+    {
+      "id": "animecube",
+      "http": 200,
+      "count": 0,
+      "ms": 1224,
+      "err": null
+    },
+    {
+      "id": "vegamovies2",
+      "http": 200,
+      "count": 0,
+      "ms": 811,
+      "err": null
+    },
+    {
+      "id": "castle",
+      "http": 200,
+      "count": 0,
+      "ms": 627,
+      "err": null
+    },
+    {
+      "id": "movielinkbd",
+      "http": 200,
+      "count": 0,
+      "ms": 1196,
+      "err": null
+    },
+    {
+      "id": "devideosrc",
+      "http": 200,
+      "count": 0,
+      "ms": 1037,
+      "err": null
+    },
+    {
+      "id": "persianstremio",
+      "http": 200,
+      "count": 0,
+      "ms": 7640,
+      "err": null
+    },
+    {
+      "id": "videasyto",
+      "http": 200,
+      "count": 0,
+      "ms": 6208,
+      "err": null
+    },
+    {
+      "id": "animo",
+      "http": 200,
+      "count": null,
+      "ms": 48013,
+      "err": null
+    },
+    {
+      "id": "animegg",
+      "http": 200,
+      "count": null,
+      "ms": 46461,
+      "err": null
+    },
+    {
+      "id": "rivestream",
+      "http": 200,
+      "count": null,
+      "ms": 43530,
+      "err": null
+    }
+  ]
+}

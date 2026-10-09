@@ -1195,7 +1195,18 @@ export class StreamResolver {
     };
     const queueDbWrite = (sourceId, cards) => {
       if (!Array.isArray(cards) || !cards.length) return;
-      const ttl = Math.min(sourceTtlMap.get(sourceId) || 15 * 60 * 1000, 15 * 60 * 1000);
+      // Task 225: persistence TTL = the source's declared ttl capped at 6h —
+      // NOT the memory path's 15min cap. The DB tier exists for the
+      // first-open-hours-later scenario (the user's actual report); a 15min
+      // row expired before the next session and the round re-ran starved
+      // (measured on prod: deploy reset → rows stale → 4 cards again).
+      // Direct-file/HLS finals are stable for hours (Task 76: "direct file
+      // URLs, ≥1h-signed tokens"); fast-token families declare SHORT source
+      // ttl (anikage 3min, movielinkbd ~5min) and keep it via the min().
+      // Stale-good rows from a temporarily-broken source are acceptable:
+      // empties are never persisted (Task 70 lesson — never cache failures),
+      // and the next non-empty resolve overwrites.
+      const ttl = Math.min(sourceTtlMap.get(sourceId) || 6 * 60 * 60 * 1000, 6 * 60 * 60 * 1000);
       dbWriteBuffer.set(sourceId, { sourceId, cards, ts: Date.now(), ttl });
       if (!dbFlushTimer) {
         dbFlushTimer = setTimeout(flushDbWrites, 3000);
