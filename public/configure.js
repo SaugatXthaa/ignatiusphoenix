@@ -1011,44 +1011,13 @@ async function manifestPath(config) {
   return `/${segment}/manifest.json`;
 }
 
-// ── Task 226: per-config-version SHORT manifest URLs ──
-// A signed-in account's versions install/copy through
-//   /stremio/<uuid>-<slug>.manifest.json
-// instead of the giant embedded-config segment. The server resolves the slug
-// against the account's saved local_versions (first match wins in list
-// order), serves that version's settings under a per-version addon id, and
-// points configURL at the MAIN uuid's configure deep link — so every version
-// install stays reconfigurable with the main uuid + password.
-function versionUrlSlug(label) {
-  const slug = String(label || "")
-    .toLowerCase()
-    .normalize("NFKD")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/g, "");
-  return slug || "version";
-}
-// Collision-free slug per version: first version keeps the bare slug, later
-// duplicates get -2/-3… — the SAME first-match-in-list-order the server uses,
-// so copy link and manifest resolution always agree.
-function versionUrlSlugFor(version, versions) {
-  const base = versionUrlSlug(version?.label);
-  if (!versions || versions.length <= 1) return base;
-  const seen = new Map();
-  let chosen = "";
-  for (const entry of versions) {
-    const b = versionUrlSlug(entry?.label);
-    const n = (seen.get(b) || 0) + 1;
-    seen.set(b, n);
-    if (entry === version) chosen = n === 1 ? b : `${b}-${n}`;
-    if (chosen) break;
-  }
-  return chosen || base;
-}
-function versionManifestPath(uuid, version, versions) {
-  return `/stremio/${uuid}-${versionUrlSlugFor(version, versions)}.manifest.json`;
-}
+// ── Task 230: version install URLs are the ACCOUNT URL ──
+// The per-version slug URL machinery is gone: every config version's Copy
+// link / Install hands out the account's canonical /stremio/<uuid>/manifest
+// (one live addon, main uuid + password login). Versions live on as named
+// snapshots inside the dashboard (Activate / Save this change). The server
+// additionally treats ANY legacy <uuid>-<slug> URL as a live alias of the
+// account URL, so links and installs copied before this change keep working.
 
 // ── shared components ──
 function IconButton({ children, label, onClick, disabled, spinning }) {
@@ -1214,6 +1183,12 @@ function App() {
   // Render boot, rapid preset clicking) could let an EARLIER request's
   // response overwrite the newer one, freezing the preview on a stale format.
   const formatterPreviewSeqRef = useRef(0);
+  // Task 230: identical-input guard — the preview effect re-fires whenever
+  // the name/description states change, but preset chips, saved-template
+  // applies and unrelated re-renders can schedule the SAME pair repeatedly.
+  // Skip the network round trip when that exact input already rendered (the
+  // card keeps its result — no loading flash, no server hit).
+  const formatterPreviewKeyRef = useRef(null);
   const scenarioPreviewSeqRef = useRef(0);
   // Task 136: the Editor's Import button opens the DEVICE file picker (same
   // proven pattern as the Saved tab's Import file) — no paste box.
@@ -1613,6 +1588,7 @@ function App() {
     // cards through the native builder so the Default preset previews the
     // real pre-UI format instead of going blank.
     const seq = ++formatterPreviewSeqRef.current;
+    const previewKey = `${name}\u0000${description}`;
     try {
       const response = await fetch("/api/formatter-preview", {
         method: "POST",
@@ -1621,10 +1597,12 @@ function App() {
       });
       const result = await response.json().catch(() => ({}));
       if (seq !== formatterPreviewSeqRef.current) return; // a newer request owns the card
+      formatterPreviewKeyRef.current = result.ok ? previewKey : null;
       setFormatterPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
       setFormatterPreviewLoading(false);
     } catch {
       if (seq !== formatterPreviewSeqRef.current) return;
+      formatterPreviewKeyRef.current = null;
       setFormatterPreview("Error: preview failed");
       setFormatterPreviewLoading(false);
     }
@@ -1632,6 +1610,9 @@ function App() {
   function scheduleFormatterPreview(overrides) {
     const name = overrides?.name ?? formatterName;
     const description = overrides?.description ?? formatterDescription;
+    // Task 230: identical input that already rendered → no request, no
+    // loading flash (typing pauses and re-applied presets stay instant).
+    if (formatterPreviewKeyRef.current === `${name}\u0000${description}` && formatterPreview != null) return;
     setFormatterPreviewLoading(true);
     if (formatterPreviewTimerRef.current) clearTimeout(formatterPreviewTimerRef.current);
     formatterPreviewTimerRef.current = setTimeout(() => runFormatterPreview(name, description), 400);
@@ -2648,13 +2629,14 @@ function App() {
         keepalive: true,
       }).catch(() => {});
     } catch {}
-    // Task 226: a signed-in account installs the SHORT per-version URL —
-    // /stremio/<uuid>-<slug>.manifest.json — wired to the main uuid (its
-    // gear button opens the main configuration UI), running THIS version's
-    // saved settings under its own addon id. Anonymous falls back to the
-    // embedded segment (no account exists to hang the short URL on).
+    // Task 230 (user order): every version installs the SAME account URL —
+    // /stremio/<uuid>/manifest.json — the ONE live addon bound to the main
+    // uuid + password, always running the saved configuration. No more
+    // parallel per-version installs on frozen snapshot settings. Anonymous
+    // falls back to the embedded segment (no account exists to hang the
+    // account URL on).
     if (accountRef.current?.uuid) {
-      window.location.href = `stremio://${window.location.host}${versionManifestPath(accountRef.current.uuid, version, localVersions)}`;
+      window.location.href = `stremio://${window.location.host}/stremio/${accountRef.current.uuid}/manifest.json`;
       return;
     }
     manifestPath({ ...(version.config || {}), sync_id: version.id }).then((path) => {
@@ -2680,12 +2662,12 @@ function App() {
         keepalive: true,
       }).catch(() => {});
     } catch {}
-    // Task 226: signed-in → the SHORT per-version manifest URL connected to
-    // the main uuid (different settings per version, one shared account).
-    // The store POST above still refreshes the version's live entry so the
-    // short URL serves the latest saved snapshot of THIS version.
+    // Task 230 (user order): signed-in → the ACCOUNT install URL, the same
+    // link the Overview hands out — one addon, live account settings, main
+    // uuid + password login. The store POST above still refreshes the
+    // version's own entry (dashboard-side snapshot data).
     if (accountRef.current?.uuid) {
-      const shortUrl = new URL(versionManifestPath(accountRef.current.uuid, version, localVersions), window.location.origin).href;
+      const shortUrl = new URL(`/stremio/${accountRef.current.uuid}/manifest.json`, window.location.origin).href;
       const res = copyTextSync(shortUrl);
       if (res.legacyOk) { done(); return; }
       const ok = await res.asyncOk.catch(() => false);
@@ -3282,8 +3264,14 @@ function App() {
                     h("label", { style: { display: "block", fontSize: "0.8rem", color: "var(--muted)" } }, "Description Template"),
                     h("textarea", { value: formatterDescription, onChange: (e) => { setFormatterDescription(e.target.value); setFormatterPreset(null); setFormatterPreview(null); setActiveTemplateId(null); }, rows: 10, spellCheck: false, placeholder: "Enter a template for the stream description", style: textareaStyle }),
                   ),
-                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } },
-                    "Type {debug.jsonf} to see the variables filled on this card. Template syntax: {stream.resolution}, {addon.name} / {config.addonName} (addon name), {stream.server} / {stream.indexer} / {meta.serverName} (server: FSL, Pixeldrain, R2, MegaPlay…), {stream.source} / {meta.sourceName} (source label), {meta.subsource} / {meta.provider} (host stamps), {stream.season} / {stream.episode} (series S/E), {stream.mediaInfoQuality} (probed quality), {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format."),
+                  // Task 230 (user order): the long syntax paragraph is
+                  // collapsed out of the editor — a one-line "Template syntax
+                  // help" summary, expandable on demand, so the editor stays
+                  // clean (user img 5095).
+                  h("details", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } },
+                    h("summary", { style: { cursor: "pointer", color: "var(--muted)", fontSize: "0.78rem", userSelect: "none" } }, "Template syntax help"),
+                    h("span", { style: { display: "block", marginTop: "6px", lineHeight: 1.5 } },
+                      "Type {debug.jsonf} to see the variables filled on this card. Template syntax: {stream.resolution}, {addon.name} / {config.addonName} (addon name), {stream.server} / {stream.indexer} / {meta.serverName} (server: FSL, Pixeldrain, R2, MegaPlay…), {stream.source} / {meta.sourceName} (source label), {meta.subsource} / {meta.provider} (host stamps), {stream.season} / {stream.episode} (series S/E), {stream.mediaInfoQuality} (probed quality), {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format.")),
                   formatterPreviewLoading ? h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.76rem" }, role: "status", "aria-live": "polite" }, "Rendering preview…") : null,
                   formatterPreview != null && typeof formatterPreview === "object" && formatterPreview.ok && Array.isArray(formatterPreview.samples)
                     ? h("div", { className: "formatter-preview" },
@@ -3606,7 +3594,7 @@ function App() {
                 h("strong", { style: { fontSize: "0.92rem" } }, "Snapshots"),
                 h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
-              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Signed in, Copy link and Install hand out this version's own short manifest URL (…-<version-name>.manifest.json) — it installs as a separate addon running THIS version's settings, and its Configure button opens the main configuration UI with your main UUID and password."),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out YOUR account's install URL for every version — one addon, connected to your main UUID and password, always running the live saved configuration. Versions exist to activate snapshots inside this dashboard."),
               versionError ? h("div", { className: "auth-error", role: "alert" }, versionError) : null,
               localVersions.length === 0
                 ? h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.82rem" } }, "No saved versions yet.")
@@ -3619,13 +3607,19 @@ function App() {
                         h("span", { style: { fontSize: "0.72rem", color: "var(--muted)" } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
                       ),
                       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
-                        h("button", { className: "clear-button", type: "button", title: accountRef.current?.uuid ? new URL(versionManifestPath(accountRef.current.uuid, version, localVersions), window.location.origin).href : "Embedded-config install link", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
+                        h("button", { className: "clear-button", type: "button", title: accountRef.current?.uuid ? new URL(`/stremio/${accountRef.current.uuid}/manifest.json`, window.location.origin).href : "Embedded-config install link", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
                         h("button", { className: "clear-button", type: "button", onClick: () => installVersionLink(version.id) }, "Install"),
                         h("button", { className: "clear-button", type: "button", style: activatedVersionId === version.id ? { color: "var(--success)", fontWeight: 700 } : null, onClick: () => activateVersion(version.id) }, activatedVersionId === version.id ? "Activated ✓" : "Activate"),
                         // Task 132: "Save this change" lives ONLY on the
                         // activated card, and only while its snapshot differs
                         // from the live settings (plus a short Saved ✓ flash).
-                        activatedVersionId === version.id && (activatedVersionDirty || savedVersionFlash === version.id)
+                        // Task 230 (user order): "Save this change" appears
+                        // only when the USER changed settings this session
+                        // (configDirty) AND the live settings differ from the
+                        // version's snapshot — pre-existing drift between an
+                        // old snapshot and the saved configuration must not
+                        // light the button on every login.
+                        activatedVersionId === version.id && ((configDirty && activatedVersionDirty) || savedVersionFlash === version.id)
                           ? h("button", { className: "clear-button", type: "button", style: { color: savedVersionFlash === version.id ? "var(--success)" : "var(--text)", fontWeight: 700 }, onClick: () => saveChangesToVersion(version.id) }, savedVersionFlash === version.id ? "Saved ✓" : "Save this change")
                           : null,
                         h("button", { className: "clear-button", type: "button", onClick: () => openVersionRenameDialog(version.id) }, "Rename"),
