@@ -470,8 +470,39 @@ async function resolveEpisode(episodeUrl, ctx, doodExtractor, { capPlayerFetches
     if (!iframe) continue;
     console.log(`[gogoanime] row "${label}" iframe ${iframe.slice(0, 80)}`);
 
-    // (a) megavid.buzz — real height, multi-language subs, provider label
+    // (a) megavid.buzz — real height, multi-language subs, provider label.
+    // The sub episode page's row lineup often carries TWO Mega rows
+    // (/mal/<id>/<ep>/sub AND /dub — measured MHA Final Season): the second
+    // one is captured as a dub primary so the dub audio leg needs no extra
+    // episode-page fetch (gogo's dubbed pages are frequently row-less).
     const mv = iframe.match(/^https?:\/\/megavid\.buzz(\/mal\/[^?#]+)/);
+    if (mv && out.primary && /\/dub(\/|$|\?)/.test(mv[1]) && !out.dubPrimary) {
+      const dubPage = await fetchText(`https://megavid.buzz${mv[1]}`, { ...IFRAME_CONTEXT, Referer: playerUrl });
+      if (dubPage && dubPage.status === 200 && dubPage.body) {
+        const dubSourceUrl = dubPage.body.match(/"sourceUrl":"([^"]+)"/)?.[1];
+        if (dubSourceUrl) {
+          const dubSrc = await fetchText(new URL(dubSourceUrl, 'https://megavid.buzz').href, {
+            Referer: `https://megavid.buzz${mv[1]}`,
+            'X-Requested-With': 'XMLHttpRequest',
+            Accept: 'application/json,text/plain,*/*',
+          });
+          if (dubSrc && dubSrc.body) {
+            try {
+              const dj = JSON.parse(dubSrc.body);
+              const dubMaster = dj?.source || dj?.sources?.file;
+              if (dubMaster && /^https?:\/\//i.test(dubMaster)) {
+                const dubMasterBody = await fetchText(dubMaster, { Referer: 'https://megavid.buzz/' });
+                if (dubMasterBody && dubMasterBody.body && dubMasterBody.body.includes('#EXTM3U')) {
+                  const dubHeight = Number(dubMasterBody.body.match(/RESOLUTION=\d+x(\d+)/)?.[1]) || 1080;
+                  out.dubPrimary = { kind: 'megavid', master: dubMaster, height: dubHeight, tracks: Array.isArray(dj.tracks) ? dj.tracks : [], provider: dj.provider || null };
+                }
+              }
+            } catch { /* honest skip */ }
+          }
+        }
+      }
+      continue;
+    }
     if (mv && !out.primary) {
       const page = await fetchText(`https://megavid.buzz${mv[1]}`, { ...IFRAME_CONTEXT, Referer: playerUrl });
       if (!page || page.status !== 200 || !page.body) continue;
@@ -688,6 +719,7 @@ export class Gogo extends Source {
     // ground truth - aggressive slug fallbacks can never ship wrong content.
     let epPageForSub = null;
     let epForCards = episode;
+    let dubPrimaryFromSub = null;
     for (let candIdx = 0; candIdx < Math.min(legs.length, 10); candIdx++) {
       const { slug, episode: legEp } = legs[candIdx];
       const series = await seriesBySlug(slug);
@@ -710,7 +742,9 @@ export class Gogo extends Source {
           ep = await resolveEpisode(episodeUrl, ctx, this.doodExtractor,
             audio === 'sub' ? { preloadedHtml: epPageForSub } : {});
         } catch { ep = null; }
+        if (!ep && audio === 'dub' && dubPrimaryFromSub) ep = { primary: dubPrimaryFromSub, secondaries: [] };
         if (!ep) continue;
+        if (audio === 'sub') dubPrimaryFromSub = ep.dubPrimary || null;
         const langTag = audio === 'dub' ? ' [DUB]' : ' [SUB]';
 
         // Subtitle tracks (megavid leg only): VTTs 403 headerless — 200 with
