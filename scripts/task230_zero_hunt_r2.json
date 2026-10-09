@@ -1,0 +1,508 @@
+{
+  "at": "2026-10-09T17:41:50.030Z",
+  "out": [
+    {
+      "source": "multishows",
+      "animeOnly": false,
+      "probes": [
+        {
+          "label": "movie",
+          "id": "tmdb:693134",
+          "status": 200,
+          "count": 0,
+          "ms": 32182,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "animeflix",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 2,
+          "ms": 5487,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "anikoto",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 6,
+          "ms": 1654,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "anikage",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 4,
+          "ms": 11145,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "animo",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 0,
+          "ms": 20208,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "anipm",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 2,
+          "ms": 1624,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "anibd",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 1,
+          "ms": 834,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "2dhive",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 0,
+          "ms": 1006,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "anidoor",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 4,
+          "ms": 311,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "animegg",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 8,
+          "ms": 1027,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "hianime",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 2,
+          "ms": 3695,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "animekai",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 2,
+          "ms": 1411,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "cineby",
+      "animeOnly": false,
+      "probes": [
+        {
+          "label": "movie",
+          "id": "tmdb:693134",
+          "status": 200,
+          "count": 0,
+          "ms": 180,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "videasy",
+      "animeOnly": false,
+      "probes": [
+        {
+          "label": "movie",
+          "id": "tmdb:693134",
+          "status": 200,
+          "count": 0,
+          "ms": 184,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "anikototv",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 1,
+          "ms": 1210,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "animesdigital",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 2,
+          "ms": 6484,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "itachi",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 14,
+          "ms": 1247,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "reanime",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 2,
+          "ms": 3802,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "persianstremio",
+      "animeOnly": false,
+      "probes": [
+        {
+          "label": "movie",
+          "id": "tmdb:693134",
+          "status": 200,
+          "count": 0,
+          "ms": 1214,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "anichan",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 11,
+          "ms": 2560,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "animesuge",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 2,
+          "ms": 2016,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "animotvslash",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 2,
+          "ms": 4006,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "nikastream",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 2,
+          "ms": 396,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "cinebyrocks",
+      "animeOnly": false,
+      "probes": [
+        {
+          "label": "movie",
+          "id": "tmdb:693134",
+          "status": 200,
+          "count": 0,
+          "ms": 1400,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "katdrama",
+      "animeOnly": false,
+      "probes": [
+        {
+          "label": "kdrama",
+          "id": "tmdb:210474:1:1",
+          "status": 200,
+          "count": 0,
+          "ms": 3431,
+          "error": null
+        },
+        {
+          "label": "movie",
+          "id": "tmdb:693134",
+          "status": 200,
+          "count": 0,
+          "ms": 1263,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "animecube",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 0,
+          "ms": 207,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "animelover",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 5,
+          "ms": 2220,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "cinelite",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 4,
+          "ms": 3602,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "gogoanime",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 0,
+          "ms": 7268,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "allwish",
+      "animeOnly": true,
+      "probes": [
+        {
+          "label": "anime",
+          "id": "tmdb:209867:1:1",
+          "status": 200,
+          "count": 2,
+          "ms": 4198,
+          "error": null
+        }
+      ],
+      "verdict": "OK(r2)"
+    },
+    {
+      "source": "videasyto",
+      "animeOnly": false,
+      "probes": [
+        {
+          "label": "movie",
+          "id": "tmdb:693134",
+          "status": 200,
+          "count": 0,
+          "ms": 5213,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "movielinkbd",
+      "animeOnly": false,
+      "probes": [
+        {
+          "label": "movie",
+          "id": "tmdb:693134",
+          "status": 200,
+          "count": 0,
+          "ms": 2346,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    },
+    {
+      "source": "anisnatch",
+      "animeOnly": false,
+      "probes": [
+        {
+          "label": "movie",
+          "id": "tmdb:693134",
+          "status": 200,
+          "count": 0,
+          "ms": 1185,
+          "error": null
+        }
+      ],
+      "verdict": "STILL_ZERO"
+    }
+  ]
+}

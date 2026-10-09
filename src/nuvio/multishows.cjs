@@ -392,6 +392,17 @@ async function fetchSitePage(pathOrUrl, { referer } = {}) {
       _directBlockedUntil = Date.now() + 45 * 60 * 1000;
     }
     const rel = await fetchViaRelay(pathOrUrl);
+    // Task 230: relay responses are NEVER challenge-checked today — the relay
+    // fetches cookieless, so a WAF-protected path ALWAYS answers the relay
+    // with the "One moment, please…" challenge page. That page then (a) got
+    // CACHED as a real page below (length > 500) and (b) parsed as a real
+    // detail page → "no server embeds on page" for the whole TTL — the
+    // chronic zero. A relay page that carries the challenge marker is a
+    // FAILED fetch: do not cache it, do not parse it, report empty honestly.
+    if (rel && isChallengePage(rel)) {
+      trace(`page ${pathOrUrl.slice(0, 60)} relay → CHALLENGE PAGE (rejected, not cached)`);
+      return '';
+    }
     trace(`page ${pathOrUrl.slice(0, 60)} relay ${rel ? 'OK ' + rel.length + 'B' : 'EMPTY'}`);
     return rel;
   })();
@@ -772,8 +783,10 @@ function parseWatchEmbeds(detailHtml) {
 }
 
 async function getDetailEmbeds(detailPath, { probeOnly = false } = {}) {
+  // Task 230: EMPTY parses (relay-WAF window) cache for 1/10th the TTL — a
+  // recovered page or lifted block is picked up in ~1min, not 10.
   const hit = _detailCache.get(detailPath);
-  if (hit && Date.now() - hit.at < DETAIL_CACHE_TTL) return hit;
+  if (hit && Date.now() - hit.at < (hit.embeds.length ? DETAIL_CACHE_TTL : DETAIL_CACHE_TTL / 10)) return hit;
   const html = await fetchSitePage('/' + detailPath, { referer: SITE + '/' });
   const embeds = html && !isChallengePage(html) ? parseWatchEmbeds(html) : [];
   const found = { embeds };

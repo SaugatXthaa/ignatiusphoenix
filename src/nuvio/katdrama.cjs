@@ -408,22 +408,37 @@ function parseSeason(title, slug) {
 
 // ─── final resolvers ────────────────────────────────────────────────────────
 const _touchmeCache = new Map(); // fileId → hubcloud page url
+// Task 230: kmhd moved /api/touchme to POST-ONLY — GET now answers 405 on
+// every call (measured live: GET 405, POST 200 {status:'Done',linkId}). The
+// POST needs NO body and NO csrf — same URL, same headers, method POST.
+// A stale/deleted file id answers {status:'Done'} with a hubcloud URL ending
+// in '/undefined' — that MUST be rejected (the old check only caught 'None').
 async function resolveTouchmeLink(fileId, code) {
   if (!fileId || !code) return null;
   const hit = _touchmeCache.get(fileId);
   if (hit) return hit;
   try {
-    const res = await fetchJson(
-      `${KMHD_URL}/api/touchme/${encodeURIComponent(fileId)}?c=${encodeURIComponent(code)}`,
-      { headers: { Referer: KMHD_URL + '/play?id=xxx', Origin: KMHD_URL, Accept: 'application/json' } }
-    ).catch(() => null);
-    const linkId = res && res.status === 'Done' && res.linkId ? res.linkId : null;
-    if (linkId && linkId !== 'None') {
-      const url = String(linkId).startsWith('http') ? linkId : `https://hubcloud.ist/${linkId}`;
-      _touchmeCache.set(fileId, url);
-      if (_touchmeCache.size > 200) _touchmeCache.clear();
-      return url;
+    const url = `${KMHD_URL}/api/touchme/${encodeURIComponent(fileId)}?c=${encodeURIComponent(code)}`;
+    const headers = { Referer: KMHD_URL + '/play?id=xxx', Origin: KMHD_URL, Accept: 'application/json' };
+    let res = null;
+    try {
+      const r = await fetch(url, { method: 'POST', headers, signal: AbortSignal.timeout(12000) });
+      res = await r.json().catch(() => null);
+      logTransport(`${truncUrl(url)} → POST ${r.status}`);
+    } catch { }
+    if (!res) {
+      // POST transport failed → shared fetchText ladder (plain → got-scraping
+      // → curl) in case kmhd reverts to GET or hardens the POST.
+      res = await fetchJson(url, { headers }).catch(() => null);
     }
+    const linkId = res && res.status === 'Done' && res.linkId ? res.linkId : null;
+    if (linkId && linkId !== 'None' && !/\/undefined(?:$|[/?#])/i.test(String(linkId))) {
+      const outUrl = String(linkId).startsWith('http') ? linkId : `https://hubcloud.ist/${linkId}`;
+      _touchmeCache.set(fileId, outUrl);
+      if (_touchmeCache.size > 200) _touchmeCache.clear();
+      return outUrl;
+    }
+    if (linkId) logTransport(`touchme ${fileId} → ${String(linkId).slice(0, 60)} (rejected)`);
   } catch { }
   return null;
 }
