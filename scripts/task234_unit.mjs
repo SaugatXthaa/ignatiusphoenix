@@ -32,17 +32,26 @@ const jsSrc = readFileSync(new URL('../public/configure.js', import.meta.url), '
 const htmlSrc = readFileSync(new URL('../public/configure.html', import.meta.url), 'utf8');
 
 // ── 1) server: the consistency bridge ──
-t('bridgeVersionsIntoStore is defined', src.includes('function bridgeVersionsIntoStore(config)'));
-t('bridge iterates the embedded local_versions', /function bridgeVersionsIntoStore\(config\) \{[\s\S]*?Array\.isArray\(config\?\.local_versions\)/.test(src));
-t('bridge skips entries without an object config', /function bridgeVersionsIntoStore\(config\) \{[\s\S]*?typeof v\.config !== 'object'[\s\S]*?continue/.test(src));
-t('bridge normalises the version id into a store sid', /function bridgeVersionsIntoStore\(config\) \{[\s\S]*?configSync\.normaliseSid\(v\.id\)/.test(src));
-t('bridge writes the snapshot under its own sid (library → store convergence)', /function bridgeVersionsIntoStore\(config\) \{[\s\S]*?configSync\.setConfig\(sid, \{ \.\.\.v\.config, sync_id: sid \}\)/.test(src));
-t('bridge is best-effort (never blocks the response)', /function bridgeVersionsIntoStore\(config\) \{[\s\S]*\} catch \{[\s\S]*?never blocks/.test(src));
+// Task 238: the bridge gains the absentOnly mode — the LOAD route (a READ)
+// must seed absent-only and never stomp a live store entry with the account's
+// embedded library bytes; the three user-write routes keep full overwrite.
+t('bridgeVersionsIntoStore is defined', src.includes('function bridgeVersionsIntoStore(config, { absentOnly = false } = {})'));
+t('bridge iterates the embedded local_versions', /function bridgeVersionsIntoStore\(config, \{ absentOnly = false \} = \{\}\) \{[\s\S]*?Array\.isArray\(config\?\.local_versions\)/.test(src));
+t('bridge skips entries without an object config', /function bridgeVersionsIntoStore\(config, \{ absentOnly = false \} = \{\}\) \{[\s\S]*?typeof v\.config !== 'object'[\s\S]*?continue/.test(src));
+t('bridge normalises the version id into a store sid', /function bridgeVersionsIntoStore\(config, \{ absentOnly = false \} = \{\}\) \{[\s\S]*?configSync\.normaliseSid\(v\.id\)/.test(src));
+t('bridge writes the snapshot under its own sid (library → store convergence)', /function bridgeVersionsIntoStore\(config, \{ absentOnly = false \} = \{\}\) \{[\s\S]*?configSync\.setConfig\(sid, \{ \.\.\.v\.config, sync_id: sid \}\)/.test(src));
+t('Task 238: bridge absent-only mode skips live store entries', /if \(absentOnly && configSync\.getConfig\(sid\)\) continue;/.test(src));
+t('bridge is best-effort (never blocks the response)', /function bridgeVersionsIntoStore\(config, \{ absentOnly = false \} = \{\}\) \{[\s\S]*\} catch \{[\s\S]*?never blocks/.test(src));
 
 // The bridge must be called on ALL FOUR durable account-write routes.
+// Task 238: route-bounded slices — the old fixed 4200-char window bled into
+// the NEXT route (the save slice would reach the load route's absentOnly
+// flag and false-fail the full-overwrite check).
 const routeOf = (name) => {
   const i = src.indexOf(name);
-  return i === -1 ? '' : src.slice(i, i + 4200);
+  if (i === -1) return '';
+  const m = src.slice(i + name.length).match(/\napp\.(get|post|put|delete)\(/);
+  return m ? src.slice(i, i + name.length + m.index + 1) : src.slice(i, i + 4200);
 };
 const saveRoute = routeOf("app.post('/api/config/save'");
 const loadRoute = routeOf("app.post('/api/config/load/:userUUID'");
@@ -52,6 +61,9 @@ for (const [name, route] of [['save', saveRoute], ['load', loadRoute], ['update'
   t(`${name} route bridges the account config`, route.includes('configSync.setConfig(userStore.sidForUuid(userUUID)'));
   t(`${name} route bridges the embedded VERSION snapshots too`, route.includes('bridgeVersionsIntoStore('));
 }
+t('Task 238: the LOAD route bridges ABSENT-ONLY (a login must never stomp the store)', loadRoute.includes('bridgeVersionsIntoStore(config, { absentOnly: true })'));
+t('Task 238: save/update/library-PUT keep FULL overwrite (user writes are the truth)',
+  !saveRoute.includes('absentOnly: true') && !updateRoute.includes('absentOnly: true') && !libRoute.includes('absentOnly: true'));
 t('library route bridge comment names the root cause', libRoute.includes('test version returns cinewave/4khdhub'));
 
 // ── 2) client: saveChangesToVersion durability (the divergence source) ──
@@ -76,7 +88,7 @@ t('debug/stream reports the FILTERED source count', src.includes('sourceCount: d
 t('debug/stream keeps the fail-open contract (unknown-only → full registry)', /if \(filtered\.length\) debugSources = filtered;/.test(src));
 
 // ── 5) release plumbing ──
-t('configure.html references the v=171 bundle', htmlSrc.includes('/public/configure.js?v=171'));
+t('configure.html references a buster-stamped bundle (de-pinned Task 238)', /public\/configure\.js\?v=[0-9]+/.test(htmlSrc));
 t('no stale v=170 reference remains', !htmlSrc.includes('v=170'));
 t('manifest version constant untouched (1.8.3, no spurious update nag)', src.includes("const VERSION = '1.8.3';"));
 

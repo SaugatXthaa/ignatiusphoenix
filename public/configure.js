@@ -1464,6 +1464,15 @@ function App() {
   const urlVersionParam = (() => {
     try { return new URLSearchParams(window.location.search).get("version") || null; } catch { return null; }
   })();
+  // Task 238: version manifests stamp &label=<slug> next to ?version=<id> —
+  // a version deleted and re-created under the same name gets a NEW stable
+  // id, so an addon installed before the re-create carries a DEAD ?version=
+  // id. The label slug lets the gear deep link still find the re-created
+  // version instead of silently degrading to the plain login restore (the
+  // "opened test, got aio" report class).
+  const urlVersionLabel = (() => {
+    try { return new URLSearchParams(window.location.search).get("label") || null; } catch { return null; }
+  })();
   const pendingVersionActivateRef = useRef(urlVersionParam || null);
   const [versionNote, setVersionNote] = useState(null);
   useEffect(() => {
@@ -2573,26 +2582,21 @@ function App() {
   // restored this uuid's library. Fires only when (a) a version param is
   // pending, (b) the library commit landed (localVersions non-empty), and
   // (c) the signed-in uuid matches the deep link's uuid. Matching is the
-  // stable version id first (what every dashboard-emitted URL carries), the
-  // Task 226-era label slug second. Activation is EXACTLY the card's
+  // stable version id first (what every dashboard-emitted URL carries), then
+  // the stamped label slug (Task 238 — the delete+re-create class), then the
+  // Task 226-era label-slug param. Activation is EXACTLY the card's
   // Activate button — applyServerConfig(settings only) + the Activated
   // marker; libraries are never touched. Unknown slug / deleted version /
-  // wrong uuid: the ref clears and the plain login restore stays.
+  // wrong uuid: the ref clears and the plain login restore stays — now with
+  // an honest note instead of a silent aio-looking surprise (Task 238).
   useEffect(() => {
     const want = pendingVersionActivateRef.current;
     if (!want || !sourcesReady || !localVersions.length) return;
     const uuid = accountRef.current?.uuid;
     if (!uuid || (urlConfigUuid && uuid !== urlConfigUuid)) return;
     pendingVersionActivateRef.current = null;
-    const key = String(want).trim().toLowerCase();
-    if (!key) return;
-    const version = localVersions.find((v) => String(v.id || "").toLowerCase() === key)
-      || localVersions.find((v) => versionLabelSlug(v.label) === key);
-    if (!version || !version.config) return;
-    applyServerConfig(version.config);
-    setVersionFollowArmed(true); // Task 236: in-session activation arms the draft-follow
-    setActivatedVersionId(version.id);
-    setVersionNote({ text: `Opened from the "${version.label}" addon — its saved settings are now the active draft.`, at: Date.now() });
+    void resolveAndActivateVersion(want, { fromDeepLink: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localVersions, sourcesReady, accountTick]);
 
   // Task 124: precompute the install URL on every config change so the Copy
@@ -3350,13 +3354,53 @@ function App() {
   // the activated snapshot reaches the server (and installed addons) ONLY
   // when the user presses Save Configuration. The marker + in-session
   // "Save this change" affordance below are unchanged.
+  // Task 238 — ONE activation path for the gear deep link AND the card's
+  // Activate button. Resolution: stable version id → stamped label slug
+  // (&label=, the delete+re-create class) → param-as-label-slug (Task 226-era
+  // links). WYSIWYG: the applied snapshot is the version's OWN STORE entry —
+  // the exact bytes its addon resolves every stream through (GET
+  // /api/config/<id>) — falling back to the account's library embed when the
+  // store misses (fresh account, purged entry). The old code applied the
+  // LIBRARY embed, so a diverged dual copy made the dashboard disagree with
+  // the addon's real behavior ("opened test, got aio"): the library is what
+  // logins/seeds read, the store is what streams read — the gear must mirror
+  // the streams. Divergence between the two copies is then healed by the
+  // armed follow (Task 235/236): the applied draft differs from the library
+  // embed, so the next save/close publishes the store bytes into BOTH.
+  async function resolveAndActivateVersion(keyRaw, { fromDeepLink } = {}) {
+    const key = String(keyRaw || "").trim().toLowerCase();
+    if (!key) return false;
+    const labelKey = urlVersionLabel ? String(urlVersionLabel).trim().toLowerCase() : "";
+    const version = localVersions.find((v) => String(v.id || "").toLowerCase() === key)
+      || (labelKey ? localVersions.find((v) => versionLabelSlug(v.label) === labelKey) : null)
+      || localVersions.find((v) => versionLabelSlug(v.label) === key);
+    if (!version || !version.config) {
+      if (fromDeepLink) setVersionNote({ text: "This version link doesn't match a saved version — your saved configuration stays active.", at: Date.now() });
+      return false;
+    }
+    // WYSIWYG store read — bounded so a stalled request can't hang the
+    // activation; any failure falls back to the library embed.
+    let appliedConfig = version.config;
+    try {
+      const storeRead = await Promise.race([
+        fetch(`/api/config/${encodeURIComponent(version.id)}`, { cache: "no-store" })
+          .then((r) => (r.ok ? r.json().catch(() => null) : null))
+          .catch(() => null),
+        new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
+      ]);
+      if (storeRead && storeRead.config && storeRead.config.sync_id === version.id) appliedConfig = storeRead.config;
+    } catch { /* library fallback */ }
+    applyServerConfig(appliedConfig);
+    setVersionFollowArmed(true); // Task 236: a real activation gesture arms the draft-follow
+    setActivatedVersionId(version.id);
+    if (fromDeepLink) setVersionNote({ text: `Opened from the "${version.label}" addon — its saved settings are now the active draft.`, at: Date.now() });
+    return true;
+  }
   function activateVersion(id) {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
     if (!version || !version.config) { setVersionError("That version is gone."); return; }
-    applyServerConfig(version.config);
-    setVersionFollowArmed(true); // Task 236: an explicit Activate press IS a draft-application gesture
-    setActivatedVersionId(id);
+    void resolveAndActivateVersion(version.id);
   }
   // Task 132: "Save this change" — offered ONLY on the activated version's
   // card while the live settings differ from its snapshot. Saves the current

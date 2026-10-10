@@ -45,13 +45,14 @@ body=$(curl -s "$BASE/stremio/$U-$V_MS/manifest.json" --max-time 15)
 printf '%s' "$body" | jqf ".description" | grep -q 'Runs the "Movies & Series" saved settings'; t $? "M&S description names the version (got: $(printf '%s' "$body" | jqf ".description"))"
 printf '%s' "$body" | jqf ".description" | grep -q 'gear button opens your main PhoeniX dashboard'; t $? "M&S description explains the gear contract"
 [ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "M&S version string plain 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
-[ "$(printf '%s' "$body" | jqf ".configURL")" = "https://localhost:7161/stremio/$U/configure?version=$V_MS" ]; t $? "M&S gear link carries ?version=<id> (got: $(printf '%s' "$body" | jqf ".configURL"))"
+# Task 238: the gear link also stamps &label=<slug> (delete+re-create class).
+printf '%s' "$body" | jqf ".configURL" | grep -q "configure?version=$V_MS&label="; t $? "M&S gear link carries ?version=<id>&label=<slug> (got: $(printf '%s' "$body" | jqf ".configURL"))"
 
 # 2) AIO + Anime manifests — every version names itself ("PhoeniX <label>",
 #    Task 233); the version string stays the plain release VERSION.
 body=$(curl -s "$BASE/stremio/$U-$V_AIO.manifest.json" --max-time 15)
 [ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "AIO version string plain 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
-[ "$(printf '%s' "$body" | jqf ".configURL")" = "https://localhost:7161/stremio/$U/configure?version=$V_AIO" ]; t $? "AIO gear link carries its own version id"
+printf '%s' "$body" | jqf ".configURL" | grep -q "configure?version=$V_AIO&label="; t $? "AIO gear link carries its own version id + label (Task 238)"
 body=$(curl -s "$BASE/stremio/$U-$V_ANI/manifest.json" --max-time 15)
 [ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "Anime version string plain 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
 

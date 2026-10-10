@@ -62,7 +62,11 @@ t('description explains the gear contract', src.includes('The gear button opens 
 t('main manifest keeps the classic description', src.includes(': description;'));
 
 // 1) configURL carries the version identity for version installs only.
-t('configVersionParam only for version installs', src.includes("const configVersionParam = vi && configUuid ? `?version=${encodeURIComponent(vi.versionId)}` : '';"));
+t('configVersionParam only for version installs', src.includes("const configVersionParam = vi && configUuid") && src.includes("?version=${encodeURIComponent(vi.versionId)}"));
+// Task 238: the gear link also stamps &label=<slug> so a version deleted and
+// re-created under the same name still resolves from an old install's link.
+t('Task 238: gear link stamps the label slug fallback', /const configVersionParam = vi && configUuid\s*\?\s*`\?version=\$\{encodeURIComponent\(vi\.versionId\)\}\$\{labelSlug \? `&label=\$\{encodeURIComponent\(labelSlug\)\}` : ''\}`/.test(src));
+t('Task 238: label slug derives from versionLabelSlugOf (byte-parity with the page)', src.includes("const labelSlug = vi && vi.label ? versionLabelSlugOf(vi.label) : '';"));
 t('configURL appends the param', src.includes('`${hostUrl}/stremio/${configUuid}/configure${configVersionParam}`'));
 
 // 2) configure rewrite appends ?version=<slug> without duplicating.
@@ -100,15 +104,28 @@ t('endpoint returns ids + timestamps only', /app\.get\('\/api\/install-hints\/:u
 
 // ── 5) dashboard contract ──
 t('dashboard parses the ?version= param', jsSrc.includes('new URLSearchParams(window.location.search).get("version")'));
+t('Task 238: dashboard parses the &label= param', jsSrc.includes('new URLSearchParams(window.location.search).get("label")'));
 t('pending activation ref seeds from the URL', jsSrc.includes('const pendingVersionActivateRef = useRef(urlVersionParam || null);'));
 const actMatch = jsSrc.match(/const want = pendingVersionActivateRef\.current;[\s\S]*?\}, \[localVersions, sourcesReady, accountTick\]\);/);
+// Task 238: the activation flow moved into the shared resolveAndActivateVersion
+// resolver (store-first WYSIWYG read) — the effect consumes the pending ref
+// and delegates; the resolver carries the matching + apply contract.
 t('auto-activation effect present', Boolean(actMatch));
 t('activation waits for the library restore', actMatch[0].includes('!localVersions.length'));
 t('activation requires the deep-link uuid', actMatch[0].includes('uuid !== urlConfigUuid'));
-t('activation matches version id first', actMatch[0].includes('String(v.id || "").toLowerCase() === key'));
-t('activation falls back to the label slug', actMatch[0].includes('versionLabelSlug(v.label) === key'));
-t('activation applies settings only (never libraries)', /const want = pendingVersionActivateRef\.current;[\s\S]*?applyServerConfig\(version\.config\);\s*\n\s*setActivatedVersionId\(version\.id\);/.test(jsSrc));
-t('unknown slug clears the pending ref (silent degrade)', actMatch[0].includes('pendingVersionActivateRef.current = null;'));
+t('activation delegates to the shared resolver', actMatch[0].includes('resolveAndActivateVersion(want'));
+t('unknown slug clears the pending ref', actMatch[0].includes('pendingVersionActivateRef.current = null;'));
+const resolverMatch = jsSrc.match(/async function resolveAndActivateVersion\(keyRaw, \{ fromDeepLink \} = \{\}\) \{[\s\S]*?\n  \}/);
+t('Task 238: shared resolver present', Boolean(resolverMatch));
+t('activation matches version id first', resolverMatch[0].includes('String(v.id || "").toLowerCase() === key'));
+t('activation falls back to the stamped label slug (Task 238)', resolverMatch[0].includes('versionLabelSlug(v.label) === labelKey'));
+t('activation falls back to the param-as-label-slug (Task 226-era links)', resolverMatch[0].includes('versionLabelSlug(v.label) === key'));
+t('Task 238: WYSIWYG — the resolver applies the version STORE snapshot first', resolverMatch[0].includes('fetch(`/api/config/${encodeURIComponent(version.id)}`'));
+t('Task 238: store snapshot validated by its own sync_id', resolverMatch[0].includes('storeRead.config.sync_id === version.id'));
+t('Task 238: store miss falls back to the library embed', resolverMatch[0].includes('let appliedConfig = version.config;'));
+t('activation applies settings via applyServerConfig', resolverMatch[0].includes('applyServerConfig(appliedConfig);'));
+t('Task 238: unknown deep-link version degrades with an honest note', resolverMatch[0].includes("doesn't match a saved version"));
+t('activation arms the follow (Task 236)', resolverMatch[0].includes('setVersionFollowArmed(true)'));
 
 t('install hints state present', jsSrc.includes('const [installHints, setInstallHints] = useState(null);'));
 t('hints fetched with no-store', /fetch\(`\/api\/install-hints\/\$\{encodeURIComponent\(uuid\)\}`, \{ cache: "no-store" \}\)/.test(jsSrc));
@@ -123,7 +140,7 @@ t('gear-open note names the activated version', jsSrc.includes('its saved settin
 
 // ── release plumbing ──
 t('VERSION bumped to 1.8.3', src.includes("const VERSION = '1.8.3';"));
-t('configure.html serves the v=171 bundle', htmlSrc.includes('configure.js?v=171'));
+t('configure.html serves a buster-stamped bundle (de-pinned Task 238)', /configure\.js\?v=[0-9]+/.test(htmlSrc));
 
 console.log(`task232_unit: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);

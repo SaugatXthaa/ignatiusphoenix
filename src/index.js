@@ -606,8 +606,17 @@ app.get('/manifest.json', (req, res) => {
   // ?version=<versionId>, and the dashboard auto-activates THAT version's
   // saved config after the main-UUID login — copy M&S → gear shows M&S
   // settings, copy AIO → AIO settings, each under the one main uuid.
+  // Task 238: the link ALSO carries &label=<slug> — a version deleted and
+  // re-created under the same name gets a NEW stable id, so an addon
+  // installed before the re-create holds a DEAD ?version= id and its gear
+  // silently degraded to the plain login restore (the "opened test, got aio"
+  // report). The dashboard resolves id → label → param-as-label-slug; the
+  // label rides along so the re-created version still matches by name.
   const configUuid = req.accountUUID || null;
-  const configVersionParam = vi && configUuid ? `?version=${encodeURIComponent(vi.versionId)}` : '';
+  const labelSlug = vi && vi.label ? versionLabelSlugOf(vi.label) : '';
+  const configVersionParam = vi && configUuid
+    ? `?version=${encodeURIComponent(vi.versionId)}${labelSlug ? `&label=${encodeURIComponent(labelSlug)}` : ''}`
+    : '';
   res.json({
     id: manifestId,
     version: manifestVersion,
@@ -3530,19 +3539,32 @@ function accountNewerThanBase(req, stored) {
 // source was client-side (Task 234 fix in configure.js: "Save this change"
 // never persisted the library), but the server must also make the two copies
 // CONVERGE on every durable write so they can never silently disagree again:
-// whenever an account config lands (save / load / update / library-PUT),
-// each embedded version snapshot is ALSO written under the version's own
-// store sid. The library becomes the single source of truth and the store
-// follows it — gear activation, stream resolution and post-deploy seeds all
-// see the same bytes. Invalid ids / oversized configs are skipped silently
+// whenever an account config lands (save / update / library-PUT), each
+// embedded version snapshot is ALSO written under the version's own store
+// sid. The library becomes the single source of truth and the store follows
+// it — gear activation, stream resolution and post-deploy seeds all see the
+// same bytes. Invalid ids / oversized configs are skipped silently
 // (setConfig's own validation answers those).
-function bridgeVersionsIntoStore(config) {
+//
+// Task 238 (live-repro'd poison loop, user: "still same issue… showing aio"):
+// the LOAD route used to run this bridge in full-overwrite mode too — but the
+// load is a READ (a login), and its library bytes can be STALER than the
+// version's own store entry (the store is what the addon actually serves and
+// what "Save this change" / the Task 235 follow POST directly). Every
+// gear→login then STOMPED a healthy store copy with the older library bytes
+// and the leak resurrected itself. The load route now bridges ABSENT-ONLY
+// (mode: seed a fresh instance's empty store exactly as before, never
+// overwrite a live entry); the three USER-WRITE routes (save / update /
+// library-PUT) keep full overwrite — there the library was written by the
+// user's own gesture and is the truth.
+function bridgeVersionsIntoStore(config, { absentOnly = false } = {}) {
   try {
     const versions = Array.isArray(config?.local_versions) ? config.local_versions : [];
     for (const v of versions) {
       if (!v || typeof v.config !== 'object' || !v.config) continue;
       const sid = configSync.normaliseSid(v.id);
       if (!sid) continue;
+      if (absentOnly && configSync.getConfig(sid)) continue;
       configSync.setConfig(sid, { ...v.config, sync_id: sid });
     }
   } catch { /* best-effort consistency — never blocks the response */ }
@@ -3655,8 +3677,11 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
     // the account's library — the gear's auto-activation and the version
     // install seeds read exactly these bytes, so a fresh instance serves the
     // version's real config on its very first request (no cold divergence).
+    // Task 238: ABSENT-ONLY on this READ path — a login must never stomp a
+    // live store entry (possibly fresher: the addon serves the store and the
+    // client POSTs it directly) with the account's embedded library bytes.
     configSync.setConfig(userStore.sidForUuid(userUUID), config);
-    bridgeVersionsIntoStore(config);
+    bridgeVersionsIntoStore(config, { absentOnly: true });
 
     res.json({
       success: true,

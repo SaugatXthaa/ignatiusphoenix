@@ -106,7 +106,10 @@ t('no "Unknown addon version" 404 response in code', !/res\.status\(404\)\.json\
 // + the gear link carrying the version identity.
 t('manifest per-version description (Task 232)', src.includes('manifestDescription = vi && vi.label'));
 t('manifest version string plain (Task 233 supersedes the 232 suffix)', src.includes('const manifestVersion = VERSION;'));
-t('version gear configURL carries ?version=<versionId> (Task 232)', src.includes('const configVersionParam = vi && configUuid ? `?version=${encodeURIComponent(vi.versionId)}` : \'\';'));
+// Task 238: the gear link now stamps ?version=<id>&label=<slug> (the
+// delete+re-create class) — the param stays version-install-only.
+t('version gear configURL carries ?version=<versionId> (Task 232; +label Task 238)',
+  src.includes('const configVersionParam = vi && configUuid') && src.includes('?version=${encodeURIComponent(vi.versionId)}') && src.includes('&label=${encodeURIComponent(labelSlug)}'));
 t('version gear configURL appends the param (Task 232)', src.includes('`${hostUrl}/stremio/${configUuid}/configure${configVersionParam}`'));
 
 console.log(`task231_verurl_unit: ${pass} pass / ${fail} fail`);

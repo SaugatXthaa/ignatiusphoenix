@@ -71,7 +71,7 @@ t('server: the Task 234 bridge still converges on every durable write', (srvSrc.
 t('server bridge library-PUT route intact', /app\.put\('\/api\/config\/library\/:userUUID'[\s\S]*?bridgeVersionsIntoStore\(persistedConfig \|\| patched\)/.test(srvSrc));
 
 // ── 7) release plumbing ──
-t('configure.html serves the v=171 bundle', htmlSrc.includes('configure.js?v=171'));
+t('configure.html serves a buster-stamped bundle (de-pinned Task 238)', /configure\.js\?v=[0-9]+/.test(htmlSrc));
 t('bundle carries the Task 235 markers', jsSrc.includes('draftSnapshotForActivatedVersion') && jsSrc.includes('publishVersionFollow') && jsSrc.includes('versionFollowHideRef'));
 
 console.log(`task235_unit: ${pass} pass / ${fail} fail`);
