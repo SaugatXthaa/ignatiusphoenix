@@ -32,7 +32,7 @@ const mk = (id, on) => {
 const debugCount = async (url) => {
   const r = await jget(`${url}${url.includes('?') ? '&' : '?'}type=movie&id=tmdb:155`);
   const sc = r.j && (r.j.sourceCount ?? (r.j.debug && r.j.debug.sourceCount));
-  return { code: r.code, sourceCount: sc, keys: r.j ? Object.keys(r.j).slice(0, 12) : [] };
+  return { code: r.code, sourceCount: sc, j: r.j, keys: r.j ? Object.keys(r.j).slice(0, 12) : [] };
 };
 
 console.log('══ A. probe account (user shape: 4 versions, test = 7 anime) ══');
@@ -146,7 +146,7 @@ t(man8.code === 200, `DEAD-id manifest still resolves (${man8.code}) via… name
 const dbg8 = await debugCount(`${BASE}/stremio/${UUID}-vdeadbeef00deadbeef00/debug/stream`);
 // Task 240 FIX F: honest empties = {streams:[]} — no sourceCount field, HTTP 200.
 t(dbg8.code === 200 && dbg8.j && Array.isArray(dbg8.j.streams) && dbg8.j.streams.length === 0,
-  `DEAD-id debug stream = honest empties (code=${dbg8.code} body=${JSON.stringify(dbg8.j).slice(0, 60)})`);
+  `DEAD-id debug stream = honest empties (code=${dbg8.code} body=${JSON.stringify(dbg8.j || null).slice(0, 60)})`);
 
 console.log('══ G. the old-client poison POST (pre-241 copy gesture) ══');
 // The pre-Task-241 client POSTed version.config on EVERY copy/install press.
