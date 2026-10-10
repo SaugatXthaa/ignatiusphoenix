@@ -16,6 +16,10 @@ import { CineJoyAllInOne } from './CineJoyAllInOne.js';
 import { NikaStream } from './NikaStream.js';
 // cineby.rocks — movies/TV/anime via VidRock API (8 servers, up to 4K)
 import { CinebyRocks } from './CinebyRocks.js';
+// vidy.st — movies/TV/anime via the wecollege.net city-server API
+// (Task 248: miami/boise 4K ffprobe-verified, austin multi-audio, language
+// dubs, anikoto anime sub+dub leg wired; Referer-gated hosts → /proxy)
+import { Vidy } from './Vidy.js';
 // atlantic.st — movies/TV/anime via Aphrodite (signed CDN) + Artemis (Orbit 4K
 //   / Nova anime) with granite+natsuki subtitles (Task 48 reverse engineering)
 import { Atlantic } from './Atlantic.js';
@@ -345,6 +349,11 @@ export const createSources = (fetcher) => {
     new NikaStream(fetcher),
     // cineby.rocks — movies/TV/anime via VidRock API (8 servers, direct m3u8/mp4, up to 4K)
     new CinebyRocks(fetcher),
+    // vidy.st — movies/TV/anime via the wecollege.net city-server API
+    // (Task 248: enc=2 cipher RE'd byte-for-byte; miami/boise 4K verified
+    // with ffprobe; austin multi-audio; language dubs; anikoto sub+dub leg
+    // wired — upstream honest-zero as of 2026-10-11, self-heals)
+    new Vidy(fetcher),
     // stellarrip REMOVED 2026-09 (user request): stellar.rip gates the
     // stream-encrypted step by egress-IP class incl. every prod-reachable exit
     // (Task 82/83 A/B evidence: relay PoW-session-bound to issuing IP).

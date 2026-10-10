@@ -52,6 +52,8 @@ const SOURCE_TAGS = {
   // vidking REMOVED Task 148 — www.vidking.net DNS A-records empty globally
   // (check-host.net multi-location evidence); source shipped dead embeds.
   'vidsrcsbs':      ['HLS', '1080p', 'Mainstream'],
+  // Task 248 — vidy.st city servers (miami/boise 4K ffprobe-verified)
+  'vidy':           ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'],
   'watchseries':    ['HLS', '1080p', 'Series', 'Classic TV'],
   'necro':          ['HLS', '1080p', 'Multi-Source', 'Anime'],
   'videasy':        ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles'],
