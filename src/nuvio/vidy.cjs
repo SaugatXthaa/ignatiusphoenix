@@ -204,15 +204,28 @@ async function fetchText(path, { query, timeout = REQUEST_TIMEOUT_MS } = {}) {
 
 const seedInflight = new Map();
 // A 429 from the seed endpoint means the per-IP window is exhausted —
-// further calls this window only dig deeper. A 30s module-level cooldown
-// makes every overlapping request an honest fast-zero instead of a 429
-// storm (the source-level 15s/60s empty ladder still paces retries).
+// further calls this window only dig deeper. ADAPTIVE cooldown (measured on
+// prod: Render's egress re-exhausts the window faster than a fixed 30s
+// recovers — the cache-keeper's idle ticks re-enter vidy every cycle): the
+// cooldown DOUBLES on every 429 (45s → 300s cap) and resets to base after a
+// clean sweep, so the long-run demand always converges under the window's
+// refill rate. Overlapping requests get an honest fast-zero.
 let sweepCooldownUntil = 0;
+let sweepCooldownMs = 45000;
+
+function noteSeed429() {
+  sweepCooldownMs = Math.min(sweepCooldownMs * 2, 300000);
+  sweepCooldownUntil = Date.now() + sweepCooldownMs;
+  console.log(`[vidy] seed 429 — cooldown ${Math.round(sweepCooldownMs / 1000)}s`);
+}
+function noteSweepSuccess() {
+  sweepCooldownMs = 45000;
+}
 
 async function fetchSeedOnce(mediaId) {
   const { status, body } = await fetchText('/seed', { query: { mediaId } });
   if (status === 429) {
-    sweepCooldownUntil = Date.now() + 30000;
+    noteSeed429();
     throw new Error('seed HTTP 429');
   }
   if (status !== 200) throw new Error(`seed HTTP ${status}`);
@@ -452,6 +465,8 @@ async function getStreams(opts) {
       if (i + BATCH_SIZE < EXTENDED_CITIES.length) await sleep(BATCH_DELAY_MS);
     }
   }
+
+  if (results.length > 0) noteSweepSuccess();
 
   // Anime leg — sub + dub (currently honest-zero upstream; self-heals)
   if (isAnime && title) {
