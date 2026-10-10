@@ -83,8 +83,10 @@ t((rGhostStream.j?.streams || []).length === 0, 'ghost sid real stream = 0 cards
 console.log('══ C2. the OWNER-MAP REHYDRATION on prod (Neon leg) ══');
 // the version entry was bridged at save time (map stamped). Flood the LRU
 // to evict it, then hit the s-form: the map names the owner → Neon rehydrate
-// → the version's real 7 return.
-{
+// → the version's real 7 return. (T243_SKIP_FLOOD=1 re-runs skip the flood —
+// C2 already passed on prod with the flood.)
+if (process.env.T243_SKIP_FLOOD === '1') console.log('  (flood skipped by env)');
+else {
   const flood = [];
   for (let i = 0; i < 1005; i++) {
     flood.push(fetch(`${BASE}/api/config/p243fl${TS}${i}`, {
@@ -100,9 +102,12 @@ console.log('══ C2. the OWNER-MAP REHYDRATION on prod (Neon leg) ══');
 }
 
 console.log('══ D. embedded-segment form (Task 226-era snapshot installs) ══');
-// proper client encoding: deflate-raw + h<hex> (the same manifestPath pipeline)
-const { deflateSync } = await import('node:zlib');
-const hexSeg = (cfg) => 'h' + Buffer.from(deflateSync(Buffer.from(JSON.stringify(cfg)))).toString('hex');
+// proper client encoding: deflate-RAW + h<hex> (compactConfigSegment uses
+// CompressionStream "deflate-raw"; the server decodes with inflateRawSync —
+// the first harness draft used zlib-wrapped deflateSync, which decodeSegment
+// correctly rejected → the no-config default masqueraded as a leak).
+const { deflateRawSync } = await import('node:zlib');
+const hexSeg = (cfg) => 'h' + Buffer.from(deflateRawSync(Buffer.from(JSON.stringify(cfg)))).toString('hex');
 // the config the user would have frozen at copy time — ALL-ON (main) bytes with sync_id = V_TEST
 const frozen = mk(V_TEST, IDS); // all-on bytes carrying the version's sync_id
 const rEmb = await dbg(`/${hexSeg(frozen)}/debug/stream?type=movie&id=${MOVIE}`);
