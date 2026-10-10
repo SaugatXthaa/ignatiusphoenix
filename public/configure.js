@@ -1483,6 +1483,12 @@ function App() {
   // REACTIVATES for real: the version's own snapshot is applied to the draft
   // and the follow arms, so Save Changes publishes into THAT version.
   const pendingMarkerReactivateRef = useRef(null);
+  // Task 241: set on a PLAIN login (no gear deep link) — when the hints
+  // arrive, the version the app JUST (re)installed (freshest manifest-gesture
+  // stamp within the window, unambiguous) is activated over the durable
+  // marker. This is the "added the test manifest, logged in, aio stayed
+  // selected" fix: the add gesture names the version the user cares about.
+  const pendingHintActivateRef = useRef(null);
   // The MAIN configuration bytes of this session (login copy / last main
   // save / pre-activation draft) — the Deactivate path restores them so the
   // user can always get back to editing main.
@@ -1499,13 +1505,18 @@ function App() {
   // version id and the dashboard reads them here. Refreshed on every
   // Account-tab visit and after each login, so an Install pressed minutes ago
   // shows up without re-signing-in.
+  // Task 241: the response also carries `manifests` — the ADD/re-install
+  // gesture timestamps (the app fetching a version's own manifest.json).
+  // The plain-login activation prefers the version the app JUST installed
+  // over the durable activated marker (the "added the test manifest, logged
+  // in, aio stayed selected" report).
   const [installHints, setInstallHints] = useState(null);
   const refreshInstallHints = useCallback(() => {
     const uuid = accountRef.current?.uuid;
     if (!uuid) { setInstallHints(null); return; }
     fetch(`/api/install-hints/${encodeURIComponent(uuid)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("hints"))))
-      .then((j) => setInstallHints(j && j.versions && typeof j.versions === "object" ? j.versions : {}))
+      .then((j) => setInstallHints(j && j.versions && typeof j.versions === "object" ? { versions: j.versions, manifests: j.manifests && typeof j.manifests === "object" ? j.manifests : {} } : { versions: {}, manifests: {} }))
       .catch(() => { /* keep the last known hints on the page */ });
   }, []);
   useEffect(() => {
@@ -2468,7 +2479,7 @@ function App() {
         setSavingCfg(false);
         return;
       }
-      const config = buildConfig();
+      const config = applyLiveFormatterPair(buildConfig());
       const res = await fetch(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ config, password: account.password, baseVersion: accountBaseRef.current || undefined }),
@@ -2497,7 +2508,7 @@ function App() {
       // publishes the activated version's snapshot (anonymous sessions can
       // hold local versions; the created account must carry the healed copy).
       const follow = draftSnapshotForActivatedVersion();
-      const config = withFollowedLibrary(buildConfig(), follow);
+      const config = withFollowedLibrary(applyLiveFormatterPair(buildConfig()), follow);
       const res = await fetch("/api/config/save", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ config, password: pw1, addonPassword: accountAddonPassword || undefined }),
@@ -2547,6 +2558,11 @@ function App() {
         : null;
       mainDraftBeforeActivationRef.current = j.config || null;
       pendingMarkerReactivateRef.current = (!urlVersionParam && restoredMarker) ? restoredMarker : null;
+      // Task 241: a plain login (no gear deep link) defers to the ADD-gesture
+      // hint — the version whose manifest the app just fetched activates once
+      // the hints response lands (the effect below). A gear deep link skips
+      // this: the deep link already names its own version.
+      pendingHintActivateRef.current = !urlVersionParam ? Date.now() : null;
       // Task 198: libraries:true — the login is the ONE path that restores
       // the saved config's formatter templates, versions and activated
       // marker (server copy only).
@@ -2611,6 +2627,7 @@ function App() {
     clearActivatedVersion(); // nothing is activated anymore — settings are defaults
     setVersionFollowArmed(false); // Task 236: sign-out disarms the draft-follow
     pendingMarkerReactivateRef.current = null; // Task 240: no marker survives sign-out
+    pendingHintActivateRef.current = null; // Task 241: no add-gesture survives sign-out
     mainDraftBeforeActivationRef.current = null; // Task 240: the main bytes belonged to that session
     setSavedBaseline(null);
     setAccountTick((t) => t + 1);
@@ -2670,6 +2687,44 @@ function App() {
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localVersions, sourcesReady, accountTick]);
+
+  // Task 241: the ADD-gesture activation. When the app just fetched a
+  // version's own manifest.json (the user added/re-installed THAT version's
+  // addon) and the user then logs in WITHOUT a gear deep link, the durable
+  // marker (an older activation, e.g. AIO) used to win — "added the test
+  // manifest url and login … still aio is selected". Now the freshest
+  // UNAMBIGUOUS manifest stamp within the window activates instead. Guards:
+  // a gear deep link wins (the ref is never set), ambiguous stamps (two
+  // versions fetched within 5s of each other — an app-wide manifest
+  // revalidation) keep the marker, and an unknown/stale hint is a no-op.
+  useEffect(() => {
+    if (!pendingHintActivateRef.current) return;
+    const hints = installHints && installHints.manifests ? installHints.manifests : null;
+    if (!hints || !sourcesReady || !localVersions.length) return;
+    if (!accountRef.current?.uuid) { pendingHintActivateRef.current = null; return; }
+    pendingHintActivateRef.current = null;
+    if (urlVersionParam) return; // a deep link always names its own version
+    const WINDOW_MS = 15 * 60 * 1000;   // the add→login window
+    const AMBIGUITY_MS = 5 * 1000;      // two stamps this close = app-wide refresh
+    const fresh = Object.entries(hints)
+      .filter(([vid, ts]) => vid && vid !== "__main__" && Number(ts) > 0 && (Date.now() - Number(ts)) < WINDOW_MS)
+      .sort((a, b) => Number(b[1]) - Number(a[1]));
+    if (!fresh.length) return;
+    const [topVid, topTs] = fresh[0];
+    const tied = fresh.some(([, ts]) => Math.abs(Number(ts) - Number(topTs)) < AMBIGUITY_MS && ts !== topTs)
+      || fresh.slice(1).some(([vid, ts]) => Math.abs(Number(ts) - Number(topTs)) < AMBIGUITY_MS);
+    if (tied) return; // a revalidation wave, not a targeted add — keep the marker
+    const version = localVersions.find((v) => v && v.id === topVid);
+    if (!version) return; // unknown id (deleted/re-created) — keep the marker
+    if (activatedVersionId === version.id) return; // already the active draft
+    void (async () => {
+      const ok = await resolveAndActivateVersion(version.id, { fromDeepLink: false });
+      if (ok) {
+        setVersionNote({ text: `Your app just installed the "${version.label || "version"}" addon — its saved settings are now the active draft. Save Configuration stores changes into it.`, at: Date.now() });
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [installHints, localVersions, sourcesReady, accountTick]);
 
   // Task 124: precompute the install URL on every config change so the Copy
   // button never has to await anything inside the click gesture.
@@ -2885,6 +2940,25 @@ function App() {
   // the SAME restore-faithful one that drives "Save this change"
   // (canonicalSettingsForCompare, sync_id excluded) so the follow fires
   // exactly when that button would have been needed.
+  // Task 241 (user: "if i change formatters, or any settings and do save
+  // changes again, then it will reset to default automatically"): a SAVE
+  // press IS a formatter press. buildConfig() ships the COMMITTED pair
+  // (Task 170) — free-typed editor edits were silently dropped by every
+  // save gesture, so the user's formatter change vanished (read back as the
+  // old/default templates) even though the save reported success. Every
+  // explicit save gesture now commits the live editor pair first; the
+  // hide-follow inherits it too (edit-and-close means "keep what I did").
+  // Non-save builds (install URLs, embeds, precomputes) keep Task 170's
+  // committed-pair semantics — a half-typed draft never rides those.
+  function applyLiveFormatterPair(config) {
+    const live = { name: typeof formatterName === "string" ? formatterName : "", description: typeof formatterDescription === "string" ? formatterDescription : "" };
+    if ((committedFormatter.name || "") !== live.name || (committedFormatter.description || "") !== live.description) {
+      setCommittedFormatter(live);
+      if (live.name.trim()) config.formatter_name = live.name; else delete config.formatter_name;
+      if (live.description.trim()) config.formatter_description = live.description; else delete config.formatter_description;
+    }
+    return config;
+  }
   function draftSnapshotForActivatedVersion() {
     if (!activatedVersionId || !sourcesReady) return null;
     // Task 236: the follow only publishes when THIS session applied the
@@ -2897,10 +2971,14 @@ function App() {
     const version = localVersions.find((v) => v.id === activatedVersionId);
     if (!version) return null;
     const stableString = (cfg) => JSON.stringify(canonJson(cfg));
-    const live = canonicalSettingsForCompare(stripLibraries(buildConfig())); delete live.sync_id;
+    // Task 241: compare + snapshot ship the LIVE editor pair (see
+    // applyLiveFormatterPair) — a typed-but-uncommitted formatter edit
+    // registers as dirty and lands in the version like every other change.
+    const liveDraft = applyLiveFormatterPair(buildConfig());
+    const live = canonicalSettingsForCompare(stripLibraries({ ...liveDraft })); delete live.sync_id;
     const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
     if (stableString(live) === stableString(saved)) return null; // draft matches — nothing to follow
-    const snapshot = { ...stripLibraries(buildConfig()), sync_id: version.id };
+    const snapshot = { ...stripLibraries(liveDraft), sync_id: version.id };
     return {
       version,
       snapshot,
@@ -3335,14 +3413,26 @@ function App() {
     setVersionError("");
     const version = localVersions.find((v) => v.id === id);
     if (!version) { setVersionError("Could not build that version's link."); return; }
-    try {
-      fetch(`/api/config/${version.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...(version.config || {}), sync_id: version.id }),
-        keepalive: true,
-      }).catch(() => {});
-    } catch {}
+    // Task 241: the copy/install store-POST previously wrote the version's
+    // LIBRARY embed over its own store entry on EVERY gesture — a stale or
+    // historically-poisoned embed (the pre-238 all-on era) silently
+    // re-poisoned a healthy store copy and the addon went back to serving
+    // off-list sources. Signed-in installs resolve through the version URL,
+    // whose middleware seeds the store ABSENT-ONLY/STALE-ONLY (Task 239) —
+    // the gesture POST is redundant there and only ever harmful. Version
+    // CREATION (confirmVersionSaveDialog), the armed save and "Save this
+    // change" remain the writers of fresh bytes. Anonymous installs (the
+    // embedded-segment URL) keep the POST — their store entry drives live-sync.
+    if (!accountRef.current?.uuid) {
+      try {
+        fetch(`/api/config/${version.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...(version.config || {}), sync_id: version.id }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }
     // Task 231 (direct user order, superseding the Task 230 alias): every
     // version installs ITS OWN addon — the per-version install URL
     // /stremio/<uuid>-<versionId>/manifest.json — running THAT version's
@@ -3369,15 +3459,19 @@ function App() {
     };
     // Task 124: gesture-safe copy — precompute at save time, copy
     // synchronously from the click, async clipboard as backup.
-    try {
-      const payload = JSON.stringify({ ...(version.config || {}), sync_id: version.id });
-      fetch(`/api/config/${version.id}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: payload,
-        keepalive: true,
-      }).catch(() => {});
-    } catch {}
+    // Task 241: the store POST here is now ANONYMOUS-ONLY — same reasoning
+    // as installVersionLink above (a stale embed must never overwrite the
+    // version's own store copy on a mere copy gesture).
+    if (!accountRef.current?.uuid) {
+      try {
+        fetch(`/api/config/${version.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...(version.config || {}), sync_id: version.id }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }
     // Task 231 (direct user order, superseding the Task 230 alias):
     // signed-in → the VERSION'S OWN install URL /stremio/<uuid>-<versionId>/
     // manifest.json — installs as a separate addon running this version's
@@ -3455,7 +3549,17 @@ function App() {
   // the streams. Divergence between the two copies is then healed by the
   // armed follow (Task 235/236): the applied draft differs from the library
   // embed, so the next save/close publishes the store bytes into BOTH.
+  // Task 241: activations are SERIALIZED. The login path can legitimately
+  // trigger two in sequence (the durable marker restore, then the
+  // ADD-gesture hint when the hints response lands) and both are async
+  // (the WYSIWYG store read) — without the chain, interleaved applies made
+  // the FINAL draft depend on network timing (the marker's bytes could land
+  // after the hint's). Chained: strictly the LAST-REQUESTED activation
+  // wins, the earlier one is transient. All callers ride the same chain
+  // (deep link, card Activate, marker restore, add-gesture hint).
+  const activationChainRef = useRef(Promise.resolve());
   async function resolveAndActivateVersion(keyRaw, { fromDeepLink } = {}) {
+    const run = async () => {
     const key = String(keyRaw || "").trim().toLowerCase();
     if (!key) return false;
     const labelKey = urlVersionLabel ? String(urlVersionLabel).trim().toLowerCase() : "";
@@ -3487,6 +3591,10 @@ function App() {
     setActivatedVersionId(version.id);
     if (fromDeepLink) setVersionNote({ text: `Opened from the "${version.label}" addon — its saved settings are now the active draft.`, at: Date.now() });
     return true;
+    };
+    const chained = activationChainRef.current.then(run, run);
+    activationChainRef.current = chained.catch(() => {});
+    return chained;
   }
   // Task 240: the explicit way back to the main configuration. Clears the
   // Activated marker (memory + durable library), restores the session's main
@@ -3531,7 +3639,7 @@ function App() {
     if (!version) return;
     if (activatedVersionId !== id) return; // safety: activated card only
     setVersionFollowArmed(true); // Task 236: an explicit save INTO the version owns the draft
-    const config = buildConfig();
+    const config = applyLiveFormatterPair(buildConfig());
     // Task 198: snapshots never carry the library fields (no recursive
     // nesting — see confirmVersionSaveDialog).
     const updated = { ...version, config: { ...stripLibraries(config), sync_id: version.id } };
@@ -4421,7 +4529,7 @@ function App() {
                     // Task 232: In app badge — this version's addon install URL
                     // was recently used by the player (manifest fetch / stream
                     // call), so it is installed in the user's Stremio/Nuvio.
-                    const seenAt = Number((installHints && installHints[version.id]) || 0);
+                    const seenAt = Number((installHints && (installHints.versions ? installHints.versions[version.id] : installHints[version.id])) || 0);
                     const inApp = seenAt > 0 && (Date.now() - seenAt < INSTALL_HINT_FRESH_MS);
                     // Task 234: show WHAT the version runs — the number of
                     // sources its saved snapshot turns ON. This is the exact

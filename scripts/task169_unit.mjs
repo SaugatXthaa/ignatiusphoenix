@@ -96,7 +96,7 @@ check('committedFormatter state declared', js.includes('const [committedFormatte
 check('buildConfig emits the COMMITTED pair, never the live editor pair', /if \(committedFormatter\.name && committedFormatter\.name\.trim\(\)\) config\.formatter_name = committedFormatter\.name;/.test(js) && /if \(committedFormatter\.description && committedFormatter\.description\.trim\(\)\) config\.formatter_description = committedFormatter\.description;/.test(js));
 check('NO localStorage config/draft persistence (Task 201: server-only sync)', !js.includes('function saveToLocalStorage') && !js.includes('localStorage.setItem(LS.formatterDraft') && !js.includes('localStorage.setItem(LS.config'));
 check('boot does NOT restore drafts (unsaved edits are session-ephemeral, Task 201)', !/bootDraft/.test(js));
-check('commit sites: exactly 9 apply paths (Task 201 recount + the Task 237 Reset apply path)', countAll(/setCommittedFormatter\(/g) === 9, String(countAll(/setCommittedFormatter\(/g)));
+check('commit sites: exactly 10 apply paths (Task 201 recount + Reset + the Task 241 save-gesture commit via applyLiveFormatterPair)', countAll(/setCommittedFormatter\(/g) === 10, String(countAll(/setCommittedFormatter\(/g)));
 check('Default reset commits', /function handleUseDefaultFormatter\(\) \{[\s\S]*?setCommittedFormatter\(\{ name: DEFAULT_FORMATTER_TEMPLATES\.name/.test(js));
 check('preset chip commits', /function applyFormatterPreset\(presetKey\) \{[\s\S]*?setCommittedFormatter\(\{ name: preset\.name/.test(js));
 check('import-apply commits', /setFormatterDescription\(applied\.description\);\s*\n\s*setCommittedFormatter\(\{ name: applied\.name/.test(js));

@@ -611,6 +611,15 @@ app.use(segmentConfigMiddleware);
 
 // ============== MANIFEST ==============
 app.get('/manifest.json', (req, res) => {
+  // Task 241: the manifest FETCH is the ADD/re-install gesture — stamp which
+  // install (main account or config version) the app just (re)installed so a
+  // plain login right after it can activate THAT version (the durable marker
+  // may still name an older activation). Memory-only, never on the critical
+  // path, mirrors the Task 232 install-hit stamping above.
+  try {
+    if (req.versionInstall) userStore.noteManifestHit(req.versionInstall.uuid, req.versionInstall.versionId);
+    else if (req.accountUUID) userStore.noteManifestHit(req.accountUUID, userStore.HINT_MAIN);
+  } catch { /* best-effort */ }
   // Task 195: .origin (never .href) — href carries a trailing slash which
   // birthed the https://host//public/logo.png class of dead URLs.
   const hostUrl = hostUrlFromReq(req).origin;
@@ -4105,7 +4114,10 @@ app.get('/api/install-hints/:uuid', async (req, res) => {
     if (!userStore.isUuid(uuid)) return res.status(400).json({ error: 'Invalid UUID format' });
     const versions = await userStore.getInstallHints(uuid);
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ success: true, versions });
+    // Task 241: the ADD-gesture (manifest fetch) timestamps, memory-only —
+    // the dashboard's plain-login activation prefers the version the app
+    // just (re)installed over the durable activated marker.
+    res.json({ success: true, versions, manifests: userStore.getManifestHints(uuid) });
   } catch (error) {
     logger.error('Install hints error:', error);
     res.status(500).json({ error: 'Failed to load install hints' });

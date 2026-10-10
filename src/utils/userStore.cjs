@@ -787,6 +787,36 @@ async function getInstallHints(userUUID) {
   return out;
 }
 
+// Task 241 (user: "activated is not showing for test when i added test
+// manifest url and login and checked still aio is selected"): the ADD
+// gesture — the app fetching a VERSION's own manifest.json — is the one
+// signal that says WHICH version the user just installed/re-installed, and
+// a plain login right after it must activate THAT version (the durable
+// marker can still name an older activation like AIO). Memory-only: the
+// add→login window is minutes on the same instance, the DB schema stays
+// untouched, and a restart merely degrades to the marker restore.
+const manifestSeenMem = new Map();       // '<uuid>|<versionId>' -> epoch ms
+const MANIFEST_MEM_MAX = 5000;
+function noteManifestHit(userUUID, versionId) {
+  if (!isUuid(userUUID)) return;
+  const vid = String(versionId || HINT_MAIN).slice(0, 48) || HINT_MAIN;
+  const key = userUUID + '|' + vid;
+  manifestSeenMem.set(key, Date.now());
+  if (manifestSeenMem.size > MANIFEST_MEM_MAX) {
+    const oldest = manifestSeenMem.keys().next().value;
+    if (oldest !== undefined) manifestSeenMem.delete(oldest);
+  }
+}
+function getManifestHints(userUUID) {
+  const out = {};
+  if (!isUuid(userUUID)) return out;
+  const prefix = userUUID + '|';
+  for (const [key, ts] of manifestSeenMem) {
+    if (key.startsWith(prefix)) out[key.slice(prefix.length)] = ts;
+  }
+  return out;
+}
+
 // ── diagnostics for /debug/userstore ────────────────────────────────────────
 async function health() {
   if (!enabled()) {
@@ -843,6 +873,8 @@ module.exports = {
   saveUpload, getUpload,
   // Task 232: install hints
   noteInstallHit, getInstallHints, HINT_MAIN,
+  // Task 241: manifest-gesture hints (the ADD/re-install signal)
+  noteManifestHit, getManifestHints,
   // Task 211: compact accounts
   encryptText, decryptText, aesKey, createUserAccount, authenticateUserAccount,
   REHYDRATE_BUDGET_MS,

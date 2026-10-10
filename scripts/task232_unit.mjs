@@ -100,7 +100,7 @@ t('per-version installs stamp their version id', mwSrc.includes('userStore.noteI
 t('endpoint route present', src.includes("app.get('/api/install-hints/:uuid'"));
 t('endpoint validates the uuid', /app\.get\('\/api\/install-hints\/:uuid'[\s\S]*?userStore\.isUuid\(uuid\)/.test(src));
 t('endpoint never caches', /app\.get\('\/api\/install-hints\/:uuid'[\s\S]*?Cache-Control', 'no-store'/s.test(src));
-t('endpoint returns ids + timestamps only', /app\.get\('\/api\/install-hints\/:uuid'[\s\S]*?res\.json\(\{ success: true, versions \}\)/.test(src));
+t('endpoint returns ids + timestamps only (Task 241: versions + the memory-only manifests envelope)', /app\.get\('\/api\/install-hints\/:uuid'[\s\S]*?res\.json\(\{ success: true, versions, manifests: userStore\.getManifestHints\(uuid\) \}\)/.test(src));
 
 // ── 5) dashboard contract ──
 t('dashboard parses the ?version= param', jsSrc.includes('new URLSearchParams(window.location.search).get("version")'));
@@ -132,8 +132,8 @@ t('hints fetched with no-store', /fetch\(`\/api\/install-hints\/\$\{encodeURICom
 t('hints refresh on login', /accountApplyAuth\(j\.userUUID \|\| uuid, loginPw\);\s*\n\s*refreshInstallHints\(\);/.test(jsSrc));
 t('hints refresh on Account-tab visit', /if \(activeTab === "account"\) refreshInstallHints\(\);/.test(jsSrc));
 t('sign-out clears the hints', /setLocalVersions\(\[\]\);[\s\S]*?setInstallHints\(null\);/.test(jsSrc));
-const badgeMatch = jsSrc.match(/const seenAt = Number\(\(installHints && installHints\[version\.id\]\) \|\| 0\);[\s\S]*?"In app"/);
-t('In app badge driven by the version hint', Boolean(badgeMatch));
+const badgeMatch = jsSrc.match(/const seenAt = Number\(\(installHints && \(installHints\.versions \? installHints\.versions\[version\.id\] : installHints\[version\.id\]\)\) \|\| 0\);[\s\S]*?"In app"/);
+t('In app badge driven by the version hint (Task 241: versions/manifests envelope)', Boolean(badgeMatch));
 t('badge freshness window is 48 hours (Task 233: uninstalls fade fast)', jsSrc.includes('INSTALL_HINT_FRESH_MS = 48 * 60 * 60 * 1000') && badgeMatch[0].includes('INSTALL_HINT_FRESH_MS'));
 t('badge title explains the ~2 day detection honestly', jsSrc.includes('used this version\'s own install URL within the last ~2 days'));
 t('gear-open note names the activated version', jsSrc.includes('its saved settings are now the active draft'));
