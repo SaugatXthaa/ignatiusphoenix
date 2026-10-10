@@ -544,20 +544,43 @@ async function versionInstallMiddleware(req, res, next) {
   // (absent-only — page-POST parity, never clobbers), rewrite into the
   // proven s-form so segmentConfigMiddleware owns store resolution, fail-open
   // and normalizeConfig. req.versionInstall carries the manifest identity;
-  // req.accountUUID welds the gear to the MAIN uuid. Every failure path
-  // (unknown uuid, store down, unknown/renamed slug) falls back to the
-  // canonical account alias — a stale link aliases the main install, never
-  // 404s, never plays unconfigured.
+  // req.accountUUID welds the gear to the MAIN uuid. Failure paths (unknown
+  // uuid, store down, unknown/renamed slug): manifest/configure keep the
+  // canonical alias fallback (Task 231 install resilience), but
+  // stream/subtitles/debug serve honest EMPTIES (Task 240) — a version link
+  // must never serve the main install's config.
   let resolved = null;
   try { resolved = await resolveAccountVersion(uuid, slug); } catch { resolved = null; }
   const version = resolved?.version || null;
   const account = resolved?.account || null;
   if (!version) {
+    // Task 240 (user: "make it activate for its own manifest not others" +
+    // "all the config version are just using main configured setting"): a
+    // stream/subtitles/debug request on an unresolvable version link NEVER
+    // aliases the main install — the alias served the MAIN config through a
+    // version addon (deleted version, renamed slug, or a transient store/DB
+    // miss all looked like "the version runs my main settings"). Honest
+    // empties instead: a transient miss self-heals on the very next request,
+    // a deleted version stays honestly dead, and the main addon's config is
+    // never impersonated. The manifest keeps the Task 231 alias (install
+    // resilience) and configure was already rewritten above.
+    if (resourceRaw.startsWith('stream/') || resourceRaw === 'debug/stream') {
+      return res.json({ streams: [] });
+    }
+    if (resourceRaw.startsWith('subtitles/')) {
+      return res.json({ subtitles: [] });
+    }
     req.url = `/stremio/${uuid}/${resourceRaw}${query}`;
     return next();
   }
   const versionSid = configSync.normaliseSid(version.id);
   if (!versionSid) {
+    if (resourceRaw.startsWith('stream/') || resourceRaw === 'debug/stream') {
+      return res.json({ streams: [] });
+    }
+    if (resourceRaw.startsWith('subtitles/')) {
+      return res.json({ subtitles: [] });
+    }
     req.url = `/stremio/${uuid}/${resourceRaw}${query}`;
     return next();
   }

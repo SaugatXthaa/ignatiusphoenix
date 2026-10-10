@@ -135,23 +135,21 @@ try {
   t(fixedCount === 3, `draft fixed to the anime-only whitelist (3 selected, got ${fixedCount})`);
 
   // ── 3) the ORDINARY Save Configuration heals the durable library ──
+  // Task 240 contract change: the save targets THE VERSION ONLY — the main
+  // update route is never called while a version is armed (the main config
+  // is never stomped by a version edit again).
   await page.locator('button.nav-item:has(span:text("Overview"))').click();
-  await page.locator('button.primary:has-text("Save Configuration")').click();
+  await page.locator('button.primary:has-text("Save")').first().click(); // Task 240: armed label is Save into "<label>"
   await page.waitForTimeout(1500);
 
-  t(updateCalls.length === 1, `the update PUT fired exactly once (got ${updateCalls.length})`);
-  const upd = updateCalls[0];
-  const updTest = upd && upd.config && Array.isArray(upd.config.local_versions) ? upd.config.local_versions.find((v) => v.id === V.test) : null;
-  t(Boolean(updTest) && updTest.config && updTest.config.source_cinewave === 'off' && updTest.config.source_anikage === 'on' && updTest.config.source_animo === 'on' && updTest.config.source_hianime === 'on',
-    'THE FIX: the SAVE payload\'s library copy of Test is HEALED (anime-only, cinewave off)');
-  t(Boolean(updTest) && updTest.config && updTest.config.source_vegamovies === 'off' && updTest.config.source_watchseries === 'off',
-    'healed Test snapshot carries explicit off keys for the removed sources');
-  t(Boolean(upd) && upd.config && upd.config.source_cinewave === 'off', 'the save payload\'s MAIN settings carry the draft too (normal save semantics)');
+  t(updateCalls.length === 0, `the ARMED save never calls the main update route (Task 240 — got ${updateCalls.length})`);
 
   t(storePosts.length >= 1, 'the version\'s own store POST fired (live streams follow immediately)');
   const sp = storePosts[storePosts.length - 1];
   t(Boolean(sp) && sp.source_cinewave === 'off' && sp.source_anikage === 'on' && sp.sync_id === V.test,
     'version store POST carries the healed bytes under the version sync id');
+  t(Boolean(sp) && sp.source_vegamovies === 'off' && sp.source_watchseries === 'off',
+    'healed version snapshot carries explicit off keys for the removed sources');
 
   t(libraryCalls.length >= 1, 'the durable library PUT fired');
   const lib = libraryCalls[libraryCalls.length - 1];

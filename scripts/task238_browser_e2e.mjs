@@ -103,7 +103,7 @@ try {
     // ══ W2: the ordinary Save publishes the STORE-derived snapshot ══
     await page.locator('nav button:has-text("Overview")').first().click();
     await page.waitForTimeout(400);
-    await page.locator('button:has-text("Save Configuration")').first().click();
+    await page.locator('button:has-text("Save")').first().click(); // Task 240: armed label is Save into "<label>"
     await page.waitForTimeout(400);
     // create-password dialog → fill pw + confirm
     const pwInputs = page.locator('.dialog input[type="password"]');

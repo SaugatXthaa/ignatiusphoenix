@@ -81,10 +81,12 @@ t('version snapshot seeding is absent-or-stale', /const existing = configSync\.g
 t('rewrite target is the proven s-form', mwSrc.includes('req.url = `/s${versionSid}/${resourceRaw}${query}`;'));
 t('stamps req.versionInstall identity', mwSrc.includes('req.versionInstall = { uuid, versionId: version.id, label: version.label || \'\' }'));
 t('welds req.accountUUID to the MAIN uuid', mwSrc.includes('req.accountUUID = uuid;'));
-// Unknown version / resolution failure → account alias (never 404, never a
-// response from this middleware).
-t('resolution failure → account alias fallback', /if \(!version\) \{[\s\S]*?req\.url = `\/stremio\/\$\{uuid\}\/\$\{resourceRaw\}\$\{query\}`;[\s\S]*?return next\(\);/.test(mwSrc));
-t('falls through after rewrite (next, not response)', !mwSrc.includes('res.status') && !mwSrc.includes('res.json'));
+// Unknown version / resolution failure → Task 240 contract: stream/subtitles/
+// debug serve honest EMPTIES (never the main install's config); the manifest
+// keeps the account alias (install resilience, never 404).
+t('resolution failure → honest empty streams (never the main alias)', /if \(!version\) \{[\s\S]*?res\.json\(\{ streams: \[\] \}\);[\s\S]*?req\.url = `\/stremio\/\$\{uuid\}\/\$\{resourceRaw\}\$\{query\}`;[\s\S]*?return next\(\);/.test(mwSrc));
+t('resolution failure → honest empty subtitles', /if \(!version\) \{[\s\S]*?res\.json\(\{ subtitles: \[\] \}\);/.test(mwSrc));
+t('middleware responds ONLY with the honest empties (no status responses)', !mwSrc.includes('res.status'));
 // Version resolution helpers exist and match label slugs for Task 226-era links.
 t('resolveAccountVersion helper present', src.includes('async function resolveAccountVersion(uuid, slug)'));
 t('versionLabelSlugOf helper present', src.includes('function versionLabelSlugOf(label)'));

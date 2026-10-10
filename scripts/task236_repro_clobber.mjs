@@ -1,23 +1,24 @@
-// Task 236 REPRODUCTION — config versions reset to "default" on the SECOND
-// save (user: "if i change formatters, or any settings and do save changes
-// again, then it will rest to default automatically and automatically changes
-// sources from 4 sources to all 74 sources and default formatters").
+// Task 236/240 REPRODUCTION — config versions reset to "default" on saves
+// (user: "if i change formatters, or any settings and do save changes again,
+// then it will rest to default automatically and automatically changes
+// sources from 4 sources to all 74 sources and default formatters" → later:
+// "all the config version are just using main configured setting").
 //
-// THE MECHANISM UNDER TEST (Task 235 follow machinery):
-//   activatedVersionId is RESTORED from the server on every login (the
-//   durable activated_version_id marker). On a PLAIN login (main dashboard
-//   URL, no ?version= deep link) NO version activation applies — the draft
-//   is the MAIN config. Yet draftSnapshotForActivatedVersion() still sees
-//   the restored marker, compares the main draft against the version's
-//   snapshot, declares "dirty" and EVERY ordinary Save pushes the MAIN
-//   draft INTO the version — the version resets to the main config
-//   (all-sources + default formatters = exactly the user's report).
+// THE MECHANISM UNDER TEST (Task 240 contract):
+//   A login-restored Activated marker now REACTIVATES for real (the
+//   version's own snapshot is applied to the draft — WYSIWYG) and an armed
+//   Save targets THE VERSION ONLY (store POST + durable library PUT). The
+//   main config is never touched by a version save, so no gesture can ever
+//   push the main draft into a version (the Task 236 clobber class is
+//   structurally dead), and no version can ever silently inherit the main
+//   config again.
 //
-// Scenario A (the clobber): plain login → marker restores Test → edit →
-//   Save → the SAVE payload's Test snapshot must STILL be the 4-anime one.
-// Scenario B (deep-link two saves — Task 235's own contract): gear deep
-//   link → Test auto-activates → save → edit → save again → Test follows
-//   with the SAME settings it was activated with (never the main config).
+// Scenario A (was the clobber): plain login → marker reactivates Test →
+//   edit → Save → NO update PUT; the version POST + library PUT carry the
+//   version's own settings.
+// Scenario B (deep link, two saves): gear deep link → Test auto-activates →
+//   save → edit → save again → the version keeps its own settings across
+//   BOTH saves (never the main config).
 import { chromium } from 'playwright';
 
 const BASE = process.env.BASE || 'http://localhost:7161';
@@ -54,15 +55,25 @@ const browser = await chromium.launch();
 try {
   const context = await browser.newContext();
   const updateCalls = [];
+  const storePosts = [];
+  const libraryPuts = [];
   let configVersion = 1770002000000;
   await context.route(`**/api/config/load/${UUID}`, (route) => route.fulfill({
     status: 200, contentType: 'application/json',
     body: JSON.stringify({ success: true, userUUID: UUID, installUrl: `${BASE}/stremio/${UUID}/manifest.json`, config: MAIN_CONFIG }),
   }));
-  await context.route(`**/api/config/library/${UUID}`, (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, userUUID: UUID, configVersion: ++configVersion }) }));
-  await context.route(new RegExp(`/api/config/${V.test}$`), (route) =>
-    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, sid: V.test }) }));
+  await context.route(`**/api/config/library/${UUID}`, async (route) => {
+    try { libraryPuts.push(JSON.parse(route.request().postData() || '{}')); } catch { libraryPuts.push(null); }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ success: true, userUUID: UUID, configVersion: ++configVersion }) });
+  });
+  await context.route(new RegExp(`/api/config/${V.test}$`), async (route) => {
+    if (route.request().method() === 'POST') {
+      try { storePosts.push(JSON.parse(route.request().postData() || '{}')); } catch { storePosts.push(null); }
+    }
+    // GET returns no config — the WYSIWYG read falls back to the library
+    // embed (the same bytes a fresh boot would seed the store with).
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, sid: V.test }) });
+  });
   await context.route(`**/api/config/update/*`, (route) => {
     try { updateCalls.push(JSON.parse(route.request().postData() || '{}')); } catch { updateCalls.push(null); }
     return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ configVersion: ++configVersion }) });
@@ -79,23 +90,25 @@ try {
   };
   const saveFromOverview = async () => {
     await page.locator('button.nav-item:has(span:text("Overview"))').click();
-    await page.locator('button.primary:has-text("Save Configuration")').click();
+    await page.locator('button.primary:has-text("Save")').first().click();
     await page.waitForTimeout(1200);
   };
 
-  // ══ SCENARIO A — the clobber: PLAIN login (no ?version=) + ordinary save ══
+  // ══ SCENARIO A — plain login: the marker REACTIVATES (Task 240) ══
   await page.goto(`${BASE}/stremio/${UUID}/configure`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForSelector('#login-uuid-input', { timeout: 30000 });
   await page.fill('#login-pw-input', PASSWORD);
   await page.locator('.install-modal:has(#login-uuid-input) button.primary', { hasText: 'Load' }).click();
   await page.waitForSelector('#login-uuid-input', { state: 'detached', timeout: 20000 });
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(1200);
 
-  // plain login restores the MAIN config — CineWave selected, Test NOT applied
+  // the reactivation applied the VERSION's own snapshot — NOT the main draft
   await page.locator('button.nav-item:has(span:text("Sources"))').click();
   await page.waitForSelector('.provider-card', { timeout: 15000 });
   const cineSel = await page.locator('.provider-card.is-selected:has(.provider-name:text("CineWave"))').count();
-  t(cineSel === 1, 'A: plain login restores the MAIN config (CineWave selected)');
+  t(cineSel === 0, 'A: plain login does NOT restore the main draft (CineWave NOT selected)');
+  const animeSel = await page.locator('.provider-card.is-selected').count();
+  t(animeSel === 4, `A: the marker reactivated — the version's own 4 anime sources are the draft (got ${animeSel})`);
 
   // the user edits a setting (formatter preset = their "change formatters")
   await page.locator('button.nav-item:has(span:text("Formatter"))').click();
@@ -106,38 +119,48 @@ try {
 
   await saveFromOverview();
 
-  t(updateCalls.length === 1, `A: the update PUT fired once (got ${updateCalls.length})`);
-  const upd = updateCalls[0];
-  const updTest = upd && upd.config && Array.isArray(upd.config.local_versions) ? upd.config.local_versions.find((v) => v.id === V.test) : null;
-  t(Boolean(updTest) && updTest.config && updTest.config.source_cinewave === 'off' && updTest.config.source_anikage === 'on',
-    'A: THE BUG — the SAVE payload clobbered the Test snapshot with the MAIN draft (cinewave on / anikage off inside the version)');
-  const updTestSources = updTest && updTest.config ? ['source_anikage', 'source_animo', 'source_hianime', 'source_itachi'].filter((k) => updTest.config[k] === 'on').length : -1;
-  t(updTestSources === 4, `A: Test snapshot still holds exactly its 4 anime sources (got ${updTestSources})`);
-  const updTestFmt = updTest && updTest.config ? updTest.config.formatter_name : null;
-  t(updTestFmt === 'AnimeFormat', `A: Test snapshot keeps its own formatter ("AnimeFormat", got ${JSON.stringify(updTestFmt)})`);
+  // Task 240: the armed save targets THE VERSION ONLY — the main update
+  // route is never called, so the main config can never be stomped by a
+  // version edit (and the version can never inherit the main draft).
+  t(updateCalls.length === 0, `A: the save NEVER calls the main update route (got ${updateCalls.length})`);
+  t(storePosts.length === 1, `A: the version's own store POST fired once (got ${storePosts.length})`);
+  const sp = storePosts[0];
+  const anikageOff = sp && sp.source_anikage === 'off';
+  t(Boolean(sp) && sp.sync_id === V.test && sp.source_cinewave === 'off' && anikageOff,
+    'A: the version POST carries the EDITED version snapshot (cinewave off / anikage toggled off)');
+  const spSources = sp ? ['source_anikage', 'source_animo', 'source_hianime', 'source_itachi'].filter((k) => sp[k] === 'on').length : -1;
+  t(spSources === (anikageOff ? 3 : 4), `A: the version holds exactly its anime set + the edit (got ${spSources})`);
+  t(libraryPuts.length === 1, `A: the durable library PUT fired once (got ${libraryPuts.length})`);
+  const lib = libraryPuts[0];
+  const libTest = lib && Array.isArray(lib.local_versions) ? lib.local_versions.find((v) => v.id === V.test) : null;
+  t(Boolean(libTest) && libTest.config && libTest.config.source_cinewave === 'off' && libTest.config.source_anikage === 'off',
+    'A: the library PUT carries the edited Test snapshot (post-deploy seeds read this)');
+  t(Boolean(lib) && lib.activated_version_id === V.test && lib.password === PASSWORD,
+    'A: the library PUT keeps the marker and authenticates');
+  const libAio = lib && Array.isArray(lib.local_versions) ? lib.local_versions.find((v) => v.id === V.aio) : null;
+  t(Boolean(libAio) && libAio.config && libAio.config.source_cinewave === 'on',
+    'A: the AIO snapshot rides UNCHANGED (no cross-version bleed)');
 
-  // ══ SCENARIO B — deep link, two in-session saves (Task 235 contract) ══
-  updateCalls.length = 0;
+  // ══ SCENARIO B — deep link, two in-session saves ══
+  storePosts.length = 0; libraryPuts.length = 0;
   await page.goto(`${BASE}/stremio/${UUID}/configure?version=${V.test}`, { waitUntil: 'domcontentloaded', timeout: 60000 });
   await page.waitForSelector('#login-uuid-input', { timeout: 30000 });
   await page.fill('#login-pw-input', PASSWORD);
   await page.locator('.install-modal:has(#login-uuid-input) button.primary', { hasText: 'Load' }).click();
   await page.waitForSelector('#login-uuid-input', { state: 'detached', timeout: 20000 });
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(1200);
 
   await page.locator('button.nav-item:has(span:text("Sources"))').click();
   await page.waitForSelector('.provider-card', { timeout: 15000 });
   const testSel = await page.locator('.provider-card.is-selected').count();
   t(testSel === 4, `B: deep-link auto-activation applied the 4-anime Test snapshot (got ${testSel} selected)`);
 
-  // first save — heals (Task 235) ✓
-  await toggleSource('Itachi'); // off→on (already on? then it flips off — either way a REAL edit)
-  await toggleSource('Itachi'); // back on — draft = the 4 anime again
+  // first save — publishes into the version (a REAL edit: Itachi off)
+  await toggleSource('Itachi'); // on→off — the draft now differs from the snapshot
   await saveFromOverview();
-  t(updateCalls.length === 1, `B: first save fired (got ${updateCalls.length})`);
-  let updTest2 = updateCalls[0] && updateCalls[0].config && Array.isArray(updateCalls[0].config.local_versions) ? updateCalls[0].config.local_versions.find((v) => v.id === V.test) : null;
-  let n2 = updTest2 && updTest2.config ? ['source_anikage', 'source_animo', 'source_hianime', 'source_itachi'].filter((k) => updTest2.config[k] === 'on').length : -1;
-  t(n2 === 4, `B: after the first save Test still holds the 4 anime sources (got ${n2})`);
+  t(storePosts.length === 1, `B: first save published into the version (got ${storePosts.length} store POSTs)`);
+  let n2 = storePosts[0] ? ['source_anikage', 'source_animo', 'source_hianime', 'source_itachi'].filter((k) => storePosts[0][k] === 'on').length : -1;
+  t(n2 === 3, `B: after the first save the version holds the edited anime set (Itachi off — got ${n2})`);
 
   // second save — the user's exact report: change formatters, save again
   await page.locator('button.nav-item:has(span:text("Playback"))').click();
@@ -145,12 +168,12 @@ try {
   const timeoutBtn = page.locator('button:has-text("30s")').first();
   if (await timeoutBtn.count()) { await timeoutBtn.click(); await page.waitForTimeout(300); }
   await saveFromOverview();
-  t(updateCalls.length === 2, `B: second save fired (got ${updateCalls.length})`);
-  updTest2 = updateCalls[1] && updateCalls[1].config && Array.isArray(updateCalls[1].config.local_versions) ? updateCalls[1].config.local_versions.find((v) => v.id === V.test) : null;
-  n2 = updTest2 && updTest2.config ? ['source_anikage', 'source_animo', 'source_hianime', 'source_itachi'].filter((k) => updTest2.config[k] === 'on').length : -1;
-  t(n2 === 4, `B: after the SECOND save Test STILL holds the 4 anime sources (got ${n2})`);
-  const fmt2 = updTest2 && updTest2.config ? updTest2.config.formatter_name : null;
-  t(fmt2 === 'AnimeFormat', `B: Test keeps its own formatter after the second save (got ${JSON.stringify(fmt2)})`);
+  t(updateCalls.length === 0, `B: NEITHER save touched the main config (got ${updateCalls.length} update PUTs)`);
+  t(storePosts.length === 2, `B: second save published into the version too (got ${storePosts.length} store POSTs)`);
+  n2 = storePosts[1] ? ['source_anikage', 'source_animo', 'source_hianime', 'source_itachi'].filter((k) => storePosts[1][k] === 'on').length : -1;
+  t(n2 === 3, `B: after the SECOND save the version STILL holds its own edited set (got ${n2})`);
+  const fmt2 = storePosts[1] ? storePosts[1].formatter_name : null;
+  t(fmt2 === 'AnimeFormat', `B: the version keeps its own formatter after the second save (got ${JSON.stringify(fmt2)})`);
 
   await browser.close();
 } catch (e) {

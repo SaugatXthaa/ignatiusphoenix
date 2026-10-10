@@ -1474,6 +1474,19 @@ function App() {
     try { return new URLSearchParams(window.location.search).get("label") || null; } catch { return null; }
   })();
   const pendingVersionActivateRef = useRef(urlVersionParam || null);
+  // Task 240 (user: "Nothing has solved … all the config version are just using
+  // main configured setting, even though i have configured different as per the
+  // config version"): a login-restored Activated marker used to sit as a card
+  // badge over the MAIN draft with the follow disarmed — the user edited
+  // settings, pressed Save Changes, and the save landed in the MAIN config
+  // only while the card still claimed the version was active. The marker now
+  // REACTIVATES for real: the version's own snapshot is applied to the draft
+  // and the follow arms, so Save Changes publishes into THAT version.
+  const pendingMarkerReactivateRef = useRef(null);
+  // The MAIN configuration bytes of this session (login copy / last main
+  // save / pre-activation draft) — the Deactivate path restores them so the
+  // user can always get back to editing main.
+  const mainDraftBeforeActivationRef = useRef(null);
   const [versionNote, setVersionNote] = useState(null);
   useEffect(() => {
     if (!versionNote) return;
@@ -2426,14 +2439,36 @@ function App() {
   async function saveToAccount() {
     setSavingCfg(true); setAccountMsg(null);
     try {
-      // Task 235: the ACTIVATED version follows the saved draft — if the
-      // live settings differ from its snapshot, the snapshot is refreshed
-      // from the draft in the SAME save (the payload carries the healed
-      // library; the server's Task-234 bridge converges the version's own
-      // store sid). The user's ordinary "Save Changes" is now enough to
-      // make the version addon serve exactly what the UI shows.
-      const follow = draftSnapshotForActivatedVersion();
-      const config = withFollowedLibrary(buildConfig(), follow);
+      // Task 240 (user: "Make only show and get configured as per the config
+      // version … all the config version are just using main configured
+      // setting"): an ACTIVATED version targets THE VERSION ONLY. The old
+      // behavior also saved the version's draft into the MAIN config — every
+      // version edit stomped the main AIO bytes and every copy converged to
+      // the same settings. Now: armed → publish into the version (its own
+      // store entry + the durable library), main untouched. Deactivate on
+      // the card returns to editing the main configuration.
+      if (versionFollowArmed && activatedVersionId) {
+        const version = localVersions.find((v) => v.id === activatedVersionId);
+        const follow = draftSnapshotForActivatedVersion();
+        if (!version || !follow) {
+          setAccountMsg({ kind: "ok", text: `"${version?.label || "This version"}" is already up to date — its addon serves exactly these settings.` });
+          setChipNote({ kind: "ok", text: "Version up to date ✓" });
+          setSavingCfg(false);
+          return;
+        }
+        const ok = await applyVersionFollow(follow);
+        const label = version.label || "version";
+        if (ok) {
+          setAccountMsg({ kind: "ok", text: `Saved into "${label}" — its addon now serves exactly these settings. Your main configuration was not changed.` });
+          setChipNote({ kind: "ok", text: `Saved into ${label} ✓` });
+        } else {
+          setAccountMsg({ kind: "err", text: `Saved into "${label}" on the live addon store, but the server library could not be updated — the change may revert on the next restart. Check your connection and press Save again.` });
+          setChipNote({ kind: "err", text: "Library save failed" });
+        }
+        setSavingCfg(false);
+        return;
+      }
+      const config = buildConfig();
       const res = await fetch(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ config, password: account.password, baseVersion: accountBaseRef.current || undefined }),
@@ -2446,9 +2481,9 @@ function App() {
       // (configSync.setConfig inside the update route) — no client POST.
       // Record the baseline so the Sync card flips to "All changes saved".
       setSavedBaseline(stableConfigJson(config));
-      // Task 235: publish the follow AFTER the save succeeded — the version
-      // card flashes "Saved ✓" and the Account tab explains what happened.
-      if (follow) applyVersionFollow(follow);
+      // Task 240: keep the Deactivate restore point fresh — the next
+      // activation must return to the JUST-SAVED main bytes.
+      mainDraftBeforeActivationRef.current = config;
       setAccountMsg({ kind: "ok", text: "Configuration saved — every device using this UUID is up to date." });
       setChipNote({ kind: "ok", text: "Saved ✓" });
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); setChipNote({ kind: "err", text: "Save failed" }); }
@@ -2499,6 +2534,19 @@ function App() {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Load failed (${res.status}).` }); setLoadingCfg(false); return; }
+      // Task 240: capture the login-time bytes BEFORE the restore — the MAIN
+      // config becomes the Deactivate path's restore point, and a restored
+      // Activated marker schedules its GENUINE reactivation (the version's
+      // own settings become the draft; the card stops lying). A gear deep
+      // link skips the marker reactivation — the deep link names its own
+      // version and that activation wins.
+      const restoredMarker = (typeof j.config?.activated_version_id === "string"
+        && Array.isArray(j.config?.local_versions)
+        && j.config.local_versions.some((v) => v && v.id === j.config.activated_version_id))
+        ? j.config.activated_version_id
+        : null;
+      mainDraftBeforeActivationRef.current = j.config || null;
+      pendingMarkerReactivateRef.current = (!urlVersionParam && restoredMarker) ? restoredMarker : null;
       // Task 198: libraries:true — the login is the ONE path that restores
       // the saved config's formatter templates, versions and activated
       // marker (server copy only).
@@ -2562,6 +2610,8 @@ function App() {
     setInstallHints(null); // Task 232: hints belong to the signed-out uuid too
     clearActivatedVersion(); // nothing is activated anymore — settings are defaults
     setVersionFollowArmed(false); // Task 236: sign-out disarms the draft-follow
+    pendingMarkerReactivateRef.current = null; // Task 240: no marker survives sign-out
+    mainDraftBeforeActivationRef.current = null; // Task 240: the main bytes belonged to that session
     setSavedBaseline(null);
     setAccountTick((t) => t + 1);
     setAccountMsg({ kind: "ok", text: "Signed out — this page is back to the default configuration. The saved configuration stays on the server; installed addons keep working." });
@@ -2596,6 +2646,28 @@ function App() {
     if (!uuid || (urlConfigUuid && uuid !== urlConfigUuid)) return;
     pendingVersionActivateRef.current = null;
     void resolveAndActivateVersion(want, { fromDeepLink: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localVersions, sourcesReady, accountTick]);
+
+  // Task 240: the login-restored Activated marker REACTIVATES for real —
+  // the version's own snapshot is applied to the draft (the WYSIWYG store
+  // read, the exact bytes its addon serves) and the follow arms, so Save
+  // Changes publishes into THAT version. The Task 236 clobber class is then
+  // structurally impossible: the draft IS the version's bytes, so an
+  // ordinary save can never push the main config into the version, and the
+  // card's "Activated ✓" finally means what it says. Skipped when a gear
+  // deep link is pending — the deep link names its own version.
+  useEffect(() => {
+    const marker = pendingMarkerReactivateRef.current;
+    if (!marker || !sourcesReady || !localVersions.length) return;
+    pendingMarkerReactivateRef.current = null;
+    if (!accountRef.current?.uuid) return;
+    void (async () => {
+      const ok = await resolveAndActivateVersion(marker, { fromDeepLink: false });
+      if (ok) {
+        setVersionNote({ text: "Restored your last activated version — its own saved settings are the active draft and Save Configuration stores changes into it. Deactivate on its card returns to your main configuration.", at: Date.now() });
+      }
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [localVersions, sourcesReady, accountTick]);
 
@@ -2672,6 +2744,14 @@ function App() {
   }
 
   const selectedProvidersList = providers().filter(({ key }) => selectedSources?.[key]);
+
+  // Task 240: the armed targeting — when a version is ACTIVATED and armed,
+  // every save affordance targets THAT version (the main config is never
+  // touched). The Sync card, the Overview button and the sidebar chip all
+  // name the version so the user always knows where a save lands.
+  const armedVersion = (versionFollowArmed && activatedVersionId)
+    ? (localVersions.find((v) => v.id === activatedVersionId) || null)
+    : null;
 
   // Provider display order: the user's explicit ordering first, then any
   // selected provider they never ranked, in registry order (/sources.json).
@@ -2844,7 +2924,7 @@ function App() {
       });
     } catch {}
     const uuid = accountRef.current?.uuid;
-    if (!uuid) return;
+    if (!uuid) return false;
     try {
       const res = await fetch(`/api/config/library/${encodeURIComponent(uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
@@ -2858,13 +2938,17 @@ function App() {
       if (res.ok) {
         const j = await res.json().catch(() => ({}));
         if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
+        return true;
       }
-    } catch {}
+      return false;
+    } catch { return false; }
   }
-  function applyVersionFollow(follow) {
-    if (!follow) return;
+  // Task 240: returns the durable half's result so the armed Save can tell
+  // "saved everywhere" from "store-only" honestly.
+  async function applyVersionFollow(follow) {
+    if (!follow) return false;
     persistVersions(follow.nextList);
-    publishVersionFollow(follow);
+    const ok = await publishVersionFollow(follow);
     // The embed-URL changed with the config — drop the stale cached link
     // (same refresh as saveChangesToVersion).
     versionUrlsRef.current.delete(follow.version.id);
@@ -2874,6 +2958,7 @@ function App() {
     setSavedVersionFlash(follow.version.id);
     window.setTimeout(() => setSavedVersionFlash((c) => (c === follow.version.id ? null : c)), 2400);
     setVersionNote({ text: `"${follow.version.label || "Version"}" now follows the saved configuration — its addon serves these settings.`, at: Date.now() });
+    return ok;
   }
   // The save payload with the followed version's healed snapshot in place
   // of the stale library copy (buildConfig() closed over the old state).
@@ -3393,11 +3478,33 @@ function App() {
       ]);
       if (storeRead && storeRead.config && storeRead.config.sync_id === version.id) appliedConfig = storeRead.config;
     } catch { /* library fallback */ }
+    // Task 240: the FIRST activation of a session snapshots the current
+    // draft (the main configuration) so Deactivate restores exactly those
+    // bytes. Switching versions keeps the ORIGINAL main snapshot.
+    if (!versionFollowArmed) mainDraftBeforeActivationRef.current = buildConfig();
     applyServerConfig(appliedConfig);
     setVersionFollowArmed(true); // Task 236: a real activation gesture arms the draft-follow
     setActivatedVersionId(version.id);
     if (fromDeepLink) setVersionNote({ text: `Opened from the "${version.label}" addon — its saved settings are now the active draft.`, at: Date.now() });
     return true;
+  }
+  // Task 240: the explicit way back to the main configuration. Clears the
+  // Activated marker (memory + durable library), restores the session's main
+  // bytes into the draft and disarms the follow — Save Changes then edits
+  // the main config again. The version keeps serving its own saved settings.
+  async function deactivateVersion() {
+    const markerId = activatedVersionId;
+    if (!markerId) return;
+    const label = (localVersions.find((v) => v.id === markerId) || {}).label || "version";
+    const mainBytes = mainDraftBeforeActivationRef.current;
+    clearActivatedVersion();
+    if (mainBytes && typeof mainBytes === "object") applyServerConfig(mainBytes);
+    setVersionNote({ text: `Deactivated "${label}" — the editor is back to your main configuration. Save Configuration stores changes into it. The version keeps serving its own saved settings.`, at: Date.now() });
+    const uuid = accountRef.current?.uuid;
+    if (uuid) {
+      const ok = await persistLibraryToServer(localVersions, null);
+      if (!ok) setVersionError("Deactivated here — the Activated marker clears on the server copy after your next Save Configuration.");
+    }
   }
   function activateVersion(id) {
     setVersionError("");
@@ -3649,9 +3756,9 @@ function App() {
             },
               h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--success)" } }, h(AccountIcon, { size: 16 })),
               h("div", { className: "account-meta" },
-                h("span", { className: "account-name" }, "Saved configuration"),
+                h("span", { className: "account-name" }, armedVersion ? `Saving into "${armedVersion.label}"` : "Saved configuration"),
                 h("span", { className: "account-sub", style: !savingCfg && chipNote ? { color: chipNote.kind === "err" ? "var(--danger, #ef4444)" : chipNote.kind === "ok" ? "var(--success)" : "var(--subtle)" } : undefined },
-                  savingCfg ? "Saving…" : chipNote ? chipNote.text : `${String(accountRef.current.uuid).slice(0, 8)}… · Stored on server · tap to save`),
+                  savingCfg ? "Saving…" : chipNote ? chipNote.text : armedVersion ? `Tap to save this version — main config untouched` : `${String(accountRef.current.uuid).slice(0, 8)}… · Stored on server · tap to save`),
               ),
             )
           : h("button", {
@@ -3701,12 +3808,15 @@ function App() {
             h("div", { className: "kpi-card" },
               h("span", { className: "kpi-label" }, "Sync"),
               h("span", { className: "kpi-value", style: { fontSize: "1rem", display: "flex", alignItems: "center", gap: "7px" } },
-                h("span", { style: { color: !accountRef.current?.uuid ? "var(--muted)" : configDirty ? "#d97706" : "var(--success)", fontWeight: 700 } },
-                  !accountRef.current?.uuid ? "•" : configDirty ? "!" : "✓"),
+                h("span", { style: { color: !accountRef.current?.uuid ? "var(--muted)" : (armedVersion ? activatedVersionDirty : configDirty) ? "#d97706" : "var(--success)", fontWeight: 700 } },
+                  !accountRef.current?.uuid ? "•" : (armedVersion ? activatedVersionDirty : configDirty) ? "!" : "✓"),
                 h("span", { style: { color: "var(--muted)", fontSize: "0.92rem" } },
-                  !accountRef.current?.uuid ? "Draft — not saved" : configDirty ? "Unsaved changes" : "All changes saved"),
+                  !accountRef.current?.uuid ? "Draft — not saved" : (armedVersion ? activatedVersionDirty : configDirty) ? "Unsaved changes" : "All changes saved"),
               ),
-              h("span", { className: "kpi-hint" }, !accountRef.current?.uuid ? "Save Configuration to store it" : configDirty ? "Press Save Configuration to sync" : "Stored on server"),
+              h("span", { className: "kpi-hint" }, !accountRef.current?.uuid ? "Save Configuration to store it"
+                : armedVersion
+                  ? (activatedVersionDirty ? `Press Save into "${armedVersion.label}" — the version's addon gets these settings` : `Saved into "${armedVersion.label}" — its addon serves these settings`)
+                : configDirty ? "Press Save Configuration to sync" : "Stored on server"),
             ),
           ),
           h("div", { className: "overview-grid", style: { gridTemplateColumns: "1fr" } },
@@ -3728,13 +3838,15 @@ function App() {
                 ),
                 h("div", { style: { borderTop: "1px solid var(--line)", marginTop: "12px", paddingTop: "12px", display: "grid", gap: "10px" } },
                   h("p", { style: { margin: 0, textAlign: "center", color: "var(--muted)", fontSize: "0.86rem" } },
-                    accountRef.current?.uuid
-                      ? "Updates your saved configuration on the server."
-                      : "You'll create a password, then get a UUID and install URL."),
+                    armedVersion
+                      ? `Stores these settings into the activated "${armedVersion.label}" version — your main configuration is not changed.`
+                      : accountRef.current?.uuid
+                        ? "Updates your saved configuration on the server."
+                        : "You'll create a password, then get a UUID and install URL."),
                   h("button", { className: "button primary", type: "button", style: { width: "100%", justifyContent: "center", padding: "12px 16px", fontSize: "0.98rem" }, disabled: !canGenerate || savingCfg, onClick: requestSave },
                     savingCfg
                       ? "Saving…"
-                      : h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px" } }, h(SaveIcon, { size: 17 }), "Save Configuration")),
+                      : h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px" } }, h(SaveIcon, { size: 17 }), armedVersion ? `Save into "${armedVersion.label}"` : "Save Configuration")),
                   accountMsg ? h("p", { style: { margin: 0, fontSize: "0.86rem", color: accountMsg.kind === "err" ? "var(--danger)" : "var(--success)" } }, accountMsg.text) : null,
                 ),
               ),
@@ -4293,7 +4405,7 @@ function App() {
                 h("strong", { style: { fontSize: "0.92rem" } }, "Snapshots"),
                 h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
-              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out each version's OWN install URL — every version installs as a separate addon running that version's saved settings, side by side with your main PhoeniX addon. The gear button on any of them opens THIS dashboard with your main UUID login and activates that version's config automatically. The In app badge marks the versions your Stremio/Nuvio app used recently (within ~2 days) — it fades a couple of days after an addon is removed. Delete, Rename and Save as new update the server immediately, no Save press needed."),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft, and while a version is activated every save targets THAT version only (the button says Save into \"<label>\") — your main configuration is never changed by a version edit. Deactivate on the activated card returns the editor to your main configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out each version's OWN install URL — every version installs as a separate addon running that version's saved settings, side by side with your main PhoeniX addon. The gear button on any of them opens THIS dashboard with your main UUID login and activates that version's config automatically. The In app badge marks the versions your Stremio/Nuvio app used recently (within ~2 days) — it fades a couple of days after an addon is removed. Delete, Rename and Save as new update the server immediately, no Save press needed."),
               // Task 239: addons installed before the 1.8.4 update carry an
               // older manifest whose gear URL has no version identity — a
               // one-time Update in the app refreshes it.
@@ -4333,6 +4445,12 @@ function App() {
                         h("button", { className: "clear-button", type: "button", title: accountRef.current?.uuid ? new URL(`/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`, window.location.origin).href : "Embedded-config install link", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
                         h("button", { className: "clear-button", type: "button", onClick: () => installVersionLink(version.id) }, "Install"),
                         h("button", { className: "clear-button", type: "button", style: activatedVersionId === version.id ? { color: "var(--success)", fontWeight: 700 } : null, onClick: () => activateVersion(version.id) }, activatedVersionId === version.id ? "Activated ✓" : "Activate"),
+                        // Task 240: the explicit way back to the main config —
+                        // an activated card must never trap the user in the
+                        // version's targeting.
+                        activatedVersionId === version.id
+                          ? h("button", { className: "clear-button", type: "button", title: "Stop editing this version — the editor returns to your main configuration. The version keeps serving its own saved settings.", onClick: () => deactivateVersion() }, "Deactivate")
+                          : null,
                         // Task 132: "Save this change" lives ONLY on the
                         // activated card, and only while its snapshot differs
                         // from the live settings (plus a short Saved ✓ flash).
