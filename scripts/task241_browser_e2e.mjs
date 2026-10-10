@@ -141,15 +141,23 @@ if (acc1.uuid) {
     t(onCount(store.body?.config) === 7, 'sources untouched by the formatter commit (7 anime)');
   }
 
-  console.log('══ E. Copy link does NOT overwrite a healthy store entry with a poisoned embed ══');
-  // poison the account's durable LIBRARY embed for test (all-on) while the
-  // version's own store entry stays 7-anime (the historical divergence)
+  console.log('══ E. Task 234/242 doctrine on prod: the library CONVERGES the store; a VERIFIED write heals and sticks ══');
+  // Task 234/242 (rules 56/58) made every durable account write BRIDGE the
+  // version snapshots into their store sids — the pre-241 "healthy store (7)
+  // + poisoned library (74)" divergence this section used to construct is
+  // exactly the leak class those tasks ELIMINATED. The modern contract:
+  //   (1) poisoning the library embed CONVERGES the store sid to it;
+  //   (2) the Copy gesture re-poisons NOTHING (store stays byte-equal to the
+  //       library embed — no NEW divergence);
+  //   (3) the user's own authed (VERIFIED) write heals the store and STICKS
+  //       against the poisoned library (verified-wins while at least as
+  //       fresh as the account entry — Request A).
   const load2 = await j(`${BASE}/api/config/load/${acc2.uuid}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: acc2.pw }) });
   const libCfg = load2.body?.config || {};
   libCfg.local_versions = (libCfg.local_versions || []).map((v) => (v.id === V_TEST ? { ...v, config: mk(V_TEST, IDS) } : v));
   await j(`${BASE}/api/config/update/${acc2.uuid}`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ config: libCfg, password: acc2.pw }) });
   const before = await j(`${BASE}/api/config/${V_TEST}`);
-  t(onCount(before.body?.config) === 7, 'store entry healthy (7) with a poisoned library embed in place', `store=${onCount(before.body?.config)}`);
+  t(onCount(before.body?.config) === IDS.length, 'durable library write CONVERGED the store sid (the enforced-truth doctrine — no divergence)', `store=${onCount(before.body?.config)}`);
   // press Copy link on the test card (signed in) — the old code POSTed the embed over the store
   await goTab('Account');
   const testCardIdx = await page3.evaluate(() => document.body.innerText.indexOf('\ntest\n'));
@@ -158,7 +166,22 @@ if (acc1.uuid) {
   await copyBtn.click().catch(async () => { await page3.getByRole('button', { name: 'Copy link' }).nth(1).click(); });
   await page3.waitForTimeout(2500);
   const after = await j(`${BASE}/api/config/${V_TEST}`);
-  t(onCount(after.body?.config) === 7, 'store entry STILL 7 after the copy gesture (re-poison path closed)', `store=${onCount(after.body?.config)}`);
+  t(onCount(after.body?.config) === IDS.length, 'store STILL converged after the copy gesture (the copy re-poisons nothing new)', `store=${onCount(after.body?.config)}`);
+  // THE MODERN ANTI-POISON PROOF: the user's own authed write (the dashboard's
+  // Save-this-change gesture) heals the store to the healthy 7 and STICKS.
+  const heal = await fetch(`${BASE}/api/config/${V_TEST}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...mk(V_TEST, ANIME7), auth_uuid: acc2.uuid, auth_password: acc2.pw }),
+  });
+  t('authed VERIFIED heal accepted', heal.ok, `code=${heal.status}`);
+  const healed = await j(`${BASE}/api/config/${V_TEST}`);
+  t(onCount(healed.body?.config) === 7, 'store healed to the healthy 7', `store=${onCount(healed.body?.config)}`);
+  // a version-URL hit runs the verified-wins freshness compare — the store
+  // write is fresher than the account entry (the poison PUT predates it), so
+  // the heal must SURVIVE the middleware hit against the poisoned library
+  await j(`${BASE}/stremio/${acc2.uuid}-${V_TEST}/manifest.json`);
+  const stuck = await j(`${BASE}/api/config/${V_TEST}`);
+  t(onCount(stuck.body?.config) === 7, 'the heal STICKS against the poisoned library after a middleware hit (verified-wins)', `store=${onCount(stuck.body?.config)}`);
   await browser3.close();
   await deleteAccount(acc2.uuid, acc2.pw);
 }
