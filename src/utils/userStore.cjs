@@ -241,6 +241,18 @@ async function createTables() {
       last_seen BIGINT NOT NULL,
       PRIMARY KEY (user_uuid, version_id)
     )`,
+    // Task 243: which account OWNS each config-version sid. The s-form
+    // (/s<sid>/…) carries no uuid, so a store miss (Render restart wiped
+    // /tmp + memory) could only fail-open to ALL sources — the exact
+    // "version addon serves the main config" class. This map lets the
+    // s-form rehydrate the owner account from Neon and re-bridge the
+    // version's real saved snapshot instead.
+    `CREATE TABLE IF NOT EXISTS version_sids (
+      sid VARCHAR(64) NOT NULL,
+      user_uuid UUID NOT NULL,
+      updated_at BIGINT NOT NULL,
+      PRIMARY KEY (sid)
+    )`,
   ];
   for (const query of queries) await runQuery(query);
 
@@ -254,7 +266,7 @@ async function createTables() {
   // object-level authorization is enforced at the database layer too, not
   // just the API layer. Idempotent: DO blocks swallow duplicate-policy
   // errors so every boot can run this safely.
-  const rlsTables = ['user_configs', 'trusted_uuids', 'users', 'uploads', 'install_hints'];
+  const rlsTables = ['user_configs', 'trusted_uuids', 'users', 'uploads', 'install_hints', 'version_sids'];
   for (const table of rlsTables) {
     try {
       await runQuery(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
@@ -525,6 +537,11 @@ async function deleteUserByUuid(userUUID) {
   await runQuery('DELETE FROM user_configs WHERE user_uuid = $1', [userUUID]);
   await runQuery('DELETE FROM trusted_uuids WHERE user_uuid = $1', [userUUID]);
   await runQuery('DELETE FROM install_hints WHERE user_uuid = $1', [userUUID]);
+  // Task 243: the deleted account's version sids must not rehydrate a dead
+  // account — drop the ownership rows (the s-form then degrades to honest
+  // empties for those versions, never another account's config).
+  try { await runQuery('DELETE FROM version_sids WHERE user_uuid = $1', [userUUID]); } catch { /* best-effort */ }
+  for (const [sid, owner] of versionSidOwnerMem) { if (owner === userUUID) { versionSidOwnerMem.delete(sid); versionSidWriteAt.delete(sid); } }
   await runQuery('DELETE FROM users WHERE uuid = $1', [userUUID]);
   // Cache hygiene: the read-through caches and the stampede guard must not
   // resurrect a deleted account (a stale configCache row would keep serving
@@ -825,6 +842,64 @@ function getManifestHints(userUUID) {
   return out;
 }
 
+// ── Task 243: durable version-sid → owner-uuid map ─────────────────────────
+// bridgeVersionsIntoStore stamps every version sid it writes with its owner
+// uuid (memory-first, throttled Neon upsert, full eager load at boot). The
+// s-form resolver uses it to rehydrate a version's real saved snapshot after
+// a restart instead of failing open to the all-sources default.
+const versionSidOwnerMem = new Map();     // sid -> uuid
+const versionSidWriteAt = new Map();      // sid -> last persisted at
+const VERSION_SID_MEM_MAX = 20000;
+function noteVersionSidOwner(sid, userUUID) {
+  const key = String(sid || '').trim();
+  if (!key || !isUuid(userUUID)) return;
+  if (versionSidOwnerMem.get(key) === userUUID) return; // no churn on hot paths
+  versionSidOwnerMem.set(key, userUUID);
+  if (versionSidOwnerMem.size > VERSION_SID_MEM_MAX) {
+    const oldest = versionSidOwnerMem.keys().next().value;
+    if (oldest !== undefined) versionSidOwnerMem.delete(oldest);
+  }
+  const now = Date.now();
+  const last = versionSidWriteAt.get(key) || 0;
+  if (now - last < HINT_WRITE_THROTTLE_MS) return;
+  versionSidWriteAt.set(key, now);
+  initialize()
+    .then((ok) => (ok ? runQuery(
+      `INSERT INTO version_sids (sid, user_uuid, updated_at) VALUES ($1, $2, $3)
+       ON CONFLICT (sid) DO UPDATE SET user_uuid = EXCLUDED.user_uuid, updated_at = EXCLUDED.updated_at`,
+      [key.slice(0, 64), userUUID, now]
+    ) : null))
+    .catch(() => {}); // best-effort by design — memory copy still answers
+}
+async function getVersionSidOwner(sid) {
+  const key = String(sid || '').trim();
+  if (!key) return null;
+  const mem = versionSidOwnerMem.get(key);
+  if (mem) return mem;
+  if (!enabled() || !(await initialize().catch(() => false))) return null;
+  try {
+    const row = await getQuery('SELECT user_uuid FROM version_sids WHERE sid = $1', [key.slice(0, 64)]);
+    const uuid = row && row.user_uuid ? String(row.user_uuid) : null;
+    if (uuid && isUuid(uuid)) { versionSidOwnerMem.set(key, uuid); return uuid; }
+  } catch { /* memory miss stands */ }
+  return null;
+}
+// Boot-time eager load — the whole table is tiny (one row per version sid
+// ever bridged); a restart re-arms the s-form rehydration with zero queries
+// on the hot path.
+async function loadVersionSidOwners() {
+  if (!enabled() || !(await initialize().catch(() => false))) return 0;
+  try {
+    const result = await runQuery('SELECT sid, user_uuid FROM version_sids LIMIT 50000');
+    for (const row of result.rows || []) {
+      if (row.sid && row.user_uuid && isUuid(String(row.user_uuid))) {
+        versionSidOwnerMem.set(String(row.sid), String(row.user_uuid));
+      }
+    }
+    return versionSidOwnerMem.size;
+  } catch { return 0; }
+}
+
 // ── diagnostics for /debug/userstore ────────────────────────────────────────
 async function health() {
   if (!enabled()) {
@@ -883,6 +958,8 @@ module.exports = {
   noteInstallHit, getInstallHints, HINT_MAIN,
   // Task 241: manifest-gesture hints (the ADD/re-install signal)
   noteManifestHit, getManifestHints,
+  // Task 243: durable version-sid ownership (s-form rehydration)
+  noteVersionSidOwner, getVersionSidOwner, loadVersionSidOwners,
   // Task 211: compact accounts
   encryptText, decryptText, aesKey, createUserAccount, authenticateUserAccount,
   REHYDRATE_BUDGET_MS,

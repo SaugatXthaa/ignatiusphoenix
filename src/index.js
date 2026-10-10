@@ -350,6 +350,38 @@ async function segmentConfigMiddleware(req, res, next) {
     const rehydrated = await userStore.rehydrateIntoSyncStore(uuidSegment).catch(() => null);
     if (rehydrated && rehydrated.config) stored = rehydrated.config;
   }
+  // Task 243: s-form store MISS on a VERSION sid — the fail-open class that
+  // served the MAIN config through a version addon. The s-form carries no
+  // uuid, so after a Render restart (memory + /tmp wiped) a version request
+  // resolved to `rawConfig = {}` and the addon's no-config default served
+  // ALL 74 sources (probe-proven: /s<unknown-version-sid>/stream answered
+  // 59 movie cards for a 7-source anime version). Two-layer cure:
+  //   1. the durable version-sid → owner map (version_sids, stamped by every
+  //      bridge) names the owner account → rehydrate it from Neon and
+  //      re-bridge its versions — the version's REAL saved snapshot comes
+  //      back and the stream proceeds normally;
+  //   2. no owner (pre-deploy versions, deleted account) → req.versionGhost
+  //      → the stream/subtitles routes serve HONEST EMPTIES. A version
+  //      identity never again impersonates the main config; the next
+  //      version-URL hit or login bridge heals the entry.
+  if (!stored && !uuidSegment && isVersionSid(syncId)) {
+    const ownerUuid = await userStore.getVersionSidOwner(syncId).catch(() => null);
+    if (ownerUuid) {
+      // The owner account entry may still be in the store (partial eviction,
+      // or the account is simply hotter than this version) — prefer it and
+      // skip the Neon round trip entirely.
+      let accountConfig = configSync.getConfig(userStore.sidForUuid(ownerUuid));
+      if (!accountConfig) {
+        const rehydrated = await userStore.rehydrateIntoSyncStore(ownerUuid).catch(() => null);
+        if (rehydrated && rehydrated.config) accountConfig = rehydrated.config;
+      }
+      if (accountConfig) {
+        bridgeVersionsIntoStore(accountConfig, { accountWrittenAt: Number(accountConfig && accountConfig.configVersion) || 0, ownerUuid });
+        stored = configSync.getConfig(syncId);
+      }
+    }
+    if (!stored) req.versionGhost = true;
+  }
   if (stored && typeof stored === 'object') {
     // Task 133: the store snapshot IS the whole config — it REPLACES the
     // embedded bootstrap and the query echo, it never merges with them.
@@ -506,6 +538,29 @@ function versionEmbedKey(cfg) {
   }
   return out;
 }
+// Task 243: is this sid a CLIENT-MINTED CONFIG-VERSION id? The dashboard
+// mints them as 'v' + Date.now().toString(36) + a short random suffix — for
+// 2024-2028 the base36 millisecond stamp is 8-9 chars, so the whole id is
+// 9-13 chars after the 'v'. Decoding the head to a plausible epoch is tight
+// enough that an arbitrary user-minted sync id ('solo', 'myaddon', a hex
+// blob) never matches — only real version ids do. This gate decides whether
+// a store miss on the s-form may serve honest empties (a version addon must
+// NEVER fail-open to the all-sources default — that is the main config
+// impersonating a version) instead of the legacy unconfigured behavior.
+const VERSION_SID_EPOCH_MIN = Date.UTC(2024, 0, 1);
+const VERSION_SID_EPOCH_MAX = Date.UTC(2029, 0, 1);
+function isVersionSid(sid) {
+  const s = String(sid || '');
+  if (!/^v[a-z0-9]{8,14}$/i.test(s)) return false;
+  const tail = s.slice(1);
+  for (const cut of [8, 9]) {
+    const head = tail.slice(0, cut);
+    if (!/^[a-z0-9]+$/i.test(head)) continue;
+    const ms = parseInt(head.toLowerCase(), 36);
+    if (Number.isFinite(ms) && ms >= VERSION_SID_EPOCH_MIN && ms <= VERSION_SID_EPOCH_MAX) return true;
+  }
+  return false;
+}
 // Resolve an account's config-version entry by slug: exact version id first
 // (what the dashboard emits — stable across renames), then the slugified
 // label (Task 226-era links). Reads the sync store's account entry and
@@ -626,6 +681,10 @@ async function versionInstallMiddleware(req, res, next) {
   if (version.config && typeof version.config === 'object') {
     const existing = configSync.getEntry(versionSid);
     const accountEntry = configSync.getEntry(userStore.sidForUuid(uuid));
+    // Task 243: this request just PROVED the sid ↔ owner pairing (the uuid's
+    // own account resolved this version) — keep the durable map current so
+    // s-form rehydration after a restart can find these bytes.
+    try { userStore.noteVersionSidOwner(versionSid, uuid); } catch { /* best-effort */ }
     let storeUsable = false;
     if (existing) {
       if (existing.verified) {
@@ -656,6 +715,11 @@ async function versionInstallMiddleware(req, res, next) {
 app.use(stremioUserAuthMiddleware);
 app.use(versionInstallMiddleware);
 app.use(segmentConfigMiddleware);
+
+// Task 243: eager-load the durable version-sid → owner map at boot so the
+// s-form rehydration works from the FIRST request after a restart (no cold
+// Neon lookup on the hot path).
+userStore.loadVersionSidOwners().then((n) => { if (n) logger.log(`[${ADDON_NAME}] version-sid owners loaded: ${n}`); }).catch(() => {});
 
 // ============== MANIFEST ==============
 app.get('/manifest.json', (req, res) => {
@@ -805,6 +869,11 @@ app.get('/stream/:type/:id.json', async (req, res) => {
   } catch (e) {
     return res.status(400).json({ error: e.message });
   }
+  // Task 243: a version-sid store miss that no owner map could heal — the
+  // version's saved snapshot is genuinely unreachable (deleted account,
+  // pre-map version). Honest empties: NEVER the all-sources fail-open that
+  // made a version addon serve the main config's movie sources.
+  if (req.versionGhost) return res.json({ streams: [] });
 
   const ctx = {
     hostUrl: hostUrlFromReq(req),
@@ -2834,6 +2903,13 @@ app.get('/debug/subs', async (req, res) => {
 app.get('/debug/stream', async (req, res) => {
   const type = req.query.type || 'movie';
   const rawId = req.query.id || 'tmdb:155';
+  // Task 243: version-sid ghost — the debug telemetry must tell the same
+  // truth the /stream route serves (honest empties), never a fail-open
+  // "74 sources" reading for a snapshot that is genuinely unreachable.
+  if (req.versionGhost) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.json({ streams: [], debug: { sourceCount: 0, ghost: true }, sourceCount: 0 });
+  }
 
   let parsedId;
   try {
@@ -3147,6 +3223,9 @@ app.get('/status', (req, res) => {
 app.get('/subtitles/:type/:id.json', async (req, res) => {
   const { type, id } = req.params;
   if (type !== 'movie' && type !== 'series') return res.json({ subtitles: [] });
+  // Task 243: version-sid ghost (unreachable saved snapshot) — honest
+  // empties, never the main config's subtitle behavior through a version addon.
+  if (req.versionGhost) { res.setHeader('Cache-Control', 'no-store'); return res.json({ subtitles: [] }); }
   // Task 130: honor "Hide subtitles" here — the manifest advertises the
   // subtitles resource unconditionally now (byte-stable manifest = no
   // "install the new configuration" nag), so the toggle's behavior moved
@@ -3699,13 +3778,18 @@ function accountNewerThanBase(req, stored) {
 // anonymous copy gestures) is UNVERIFIED and re-aligns to the library embed
 // on every durable write and every version-URL hit. keepAllVerified (the
 // login/read path) never touches verified entries at all.
-function bridgeVersionsIntoStore(config, { keepAllVerified = false, accountWrittenAt = 0 } = {}) {
+function bridgeVersionsIntoStore(config, { keepAllVerified = false, accountWrittenAt = 0, ownerUuid = null } = {}) {
   try {
     const versions = Array.isArray(config?.local_versions) ? config.local_versions : [];
     for (const v of versions) {
       if (!v || typeof v.config !== 'object' || !v.config) continue;
       const sid = configSync.normaliseSid(v.id);
       if (!sid) continue;
+      // Task 243: stamp the durable sid → owner map FIRST (even when the
+      // entry below is left untouched) so an s-form request after a restart
+      // can rehydrate THIS version's real snapshot instead of failing open
+      // to the all-sources default (or dying to empties).
+      if (ownerUuid) { try { userStore.noteVersionSidOwner(sid, ownerUuid); } catch { /* best-effort */ } }
       // Task 242: the account's embedded library snapshot IS the durable truth
       // for its versions — every durable account write re-aligns the version's
       // store entry to it. A store entry written WITH server-side account
@@ -3780,7 +3864,7 @@ app.post('/api/config/save', async (req, res) => {
     // the library and the per-version store entries can never diverge.
     // Task 242: VERIFIED (authed route) — these are the user's own bytes.
     configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
-    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp, { accountWrittenAt: (persistedConfig || configWithTimestamp).configVersion || 0 });
+    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp, { accountWrittenAt: (persistedConfig || configWithTimestamp).configVersion || 0, ownerUuid: userUUID });
 
     // Always trust the UUID after creation (AIOMetadata saveConfig).
     await userStore.trustUUID(userUUID);
@@ -3842,7 +3926,7 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
     // configVersion — a login must never look fresher than the user's own
     // verified version writes (whose paired library PUT may have failed).
     configSync.setConfig(userStore.sidForUuid(userUUID), config, { updatedAt: Number(config?.configVersion) || null });
-    bridgeVersionsIntoStore(config, { keepAllVerified: true, accountWrittenAt: config?.configVersion || 0 });
+    bridgeVersionsIntoStore(config, { keepAllVerified: true, accountWrittenAt: config?.configVersion || 0, ownerUuid: userUUID });
 
     res.json({
       success: true,
@@ -3899,7 +3983,7 @@ app.put('/api/config/update/:userUUID', async (req, res) => {
     // Task 234: version snapshots embedded in the saved config bridge into
     // their own store sids as VERIFIED writes (authed route).
     configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
-    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp, { accountWrittenAt: (persistedConfig || configWithTimestamp).configVersion || 0 });
+    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp, { accountWrittenAt: (persistedConfig || configWithTimestamp).configVersion || 0, ownerUuid: userUUID });
 
     res.json({
       success: true,
@@ -3992,7 +4076,7 @@ app.put('/api/config/library/:userUUID', async (req, res) => {
     // re-aligned here, so a rename/delete/save-this-change also heals any
     // poison an old client left under the version's sid.
     configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || patched);
-    bridgeVersionsIntoStore(persistedConfig || patched, { accountWrittenAt: (persistedConfig || patched).configVersion || 0 });
+    bridgeVersionsIntoStore(persistedConfig || patched, { accountWrittenAt: (persistedConfig || patched).configVersion || 0, ownerUuid: userUUID });
 
     res.json({
       success: true,

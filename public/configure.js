@@ -177,6 +177,24 @@ function sanitizeLibraries(config) {
 function versionLabelSlug(label) {
   return String(label || "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
 }
+// Task 243: freshness-stamp an install URL with a one-time `?r=` epoch.
+// Stremio's addon identity is the MANIFEST id, but its transport cache
+// (stored manifest + per-title stream cache) keys on the URL — re-adding
+// the byte-identical URL can serve the OLD stored manifest and CACHED
+// stream cards without touching the server at all (the exact
+// "reinstalled and it still shows all sources" report: the app never made
+// a single request for the new install). A distinct query per copy/install
+// gesture makes every re-add a fresh transport: the manifest is re-fetched
+// (picking up the current identity + gear link) and stream answers come
+// from the live server, never from a stale cache namespace. The server
+// ignores the param (every route splits on '?').
+function withFreshness(urlStr) {
+  try {
+    const u = new URL(urlStr, window.location.origin);
+    u.searchParams.set("r", Date.now().toString(36));
+    return u.href;
+  } catch { return urlStr; }
+}
 // Task 233: a hint is "installed in the app" while the app talked to that
 // install URL within the last 48 hours (manifest fetch on install / app open /
 // update check, or an actual stream call). The user lived the 30-day window:
@@ -1648,12 +1666,12 @@ function App() {
     for (const v of localVersions) {
       if (!v?.id || !v.config) continue;
       if (uuid) {
-        map.set(v.id, new URL(`/stremio/${uuid}-${v.id}/manifest.json`, window.location.origin).href);
+        map.set(v.id, withFreshness(new URL(`/stremio/${uuid}-${v.id}/manifest.json`, window.location.origin).href));
         continue;
       }
       if (!map.has(v.id) || String(map.get(v.id) || "").includes("/stremio/")) {
         manifestPath({ ...(v.config || {}), sync_id: v.id })
-          .then((path) => map.set(v.id, new URL(path, window.location.origin).href))
+          .then((path) => map.set(v.id, withFreshness(new URL(path, window.location.origin).href)))
           .catch(() => {});
       }
     }
@@ -2755,7 +2773,7 @@ function App() {
   // anonymous fallback. Whatever Install PhoeniX opens, the box shows and the
   // copy buttons hand out the very same reconfigurable account URL.
   const overviewInstallUrl = accountRef.current?.uuid
-    ? new URL(`/stremio/${accountRef.current.uuid}/manifest.json`, window.location.origin).href
+    ? withFreshness(new URL(`/stremio/${accountRef.current.uuid}/manifest.json`, window.location.origin).href)
     : installUrl;
 
   // Task 132: keep the Activated marker on the version the user activated
@@ -3031,7 +3049,7 @@ function App() {
     // (same refresh as saveChangesToVersion).
     versionUrlsRef.current.delete(follow.version.id);
     manifestPath(follow.snapshot)
-      .then((path) => versionUrlsRef.current.set(follow.version.id, new URL(path, window.location.origin).href))
+      .then((path) => versionUrlsRef.current.set(follow.version.id, withFreshness(new URL(path, window.location.origin).href)))
       .catch(() => {});
     setSavedVersionFlash(follow.version.id);
     window.setTimeout(() => setSavedVersionFlash((c) => (c === follow.version.id ? null : c)), 2400);
@@ -3442,11 +3460,11 @@ function App() {
     // Anonymous falls back to the embedded segment (no account exists to
     // hang the version URL on).
     if (accountRef.current?.uuid) {
-      window.location.href = `stremio://${window.location.host}/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`;
+      window.location.href = `stremio://${window.location.host}/stremio/${accountRef.current.uuid}-${version.id}/manifest.json?r=${Date.now().toString(36)}`;
       return;
     }
     manifestPath({ ...(version.config || {}), sync_id: version.id }).then((path) => {
-      window.location.href = `stremio://${window.location.host}${path}`;
+      window.location.href = `stremio://${window.location.host}${path}?r=${Date.now().toString(36)}`;
     }).catch(() => setVersionError("Could not build that version's link."));
   }
   async function copyVersionLink(id) {
@@ -3479,7 +3497,7 @@ function App() {
     // dashboard. The store POST above still refreshes the version's own
     // entry (the addon resolves its snapshot through it).
     if (accountRef.current?.uuid) {
-      const shortUrl = new URL(`/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`, window.location.origin).href;
+      const shortUrl = withFreshness(new URL(`/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`, window.location.origin).href);
       const res = copyTextSync(shortUrl);
       if (res.legacyOk) { done(); return; }
       const ok = await res.asyncOk.catch(() => false);
@@ -3498,7 +3516,7 @@ function App() {
     }
     try {
       const path = await manifestPath({ ...(version.config || {}), sync_id: version.id });
-      const url = new URL(path, window.location.origin).href;
+      const url = withFreshness(new URL(path, window.location.origin).href);
       versionUrlsRef.current.set(id, url);
       const res = copyTextSync(url);
       if (res.legacyOk) { done(); return; }
@@ -3691,7 +3709,7 @@ function App() {
     // The embed-URL changed with the config — drop the stale cached link.
     versionUrlsRef.current.delete(version.id);
     manifestPath(updated.config)
-      .then((path) => versionUrlsRef.current.set(version.id, new URL(path, window.location.origin).href))
+      .then((path) => versionUrlsRef.current.set(version.id, withFreshness(new URL(path, window.location.origin).href)))
       .catch(() => {});
     setSavedVersionFlash(id);
     window.setTimeout(() => setSavedVersionFlash((current) => (current === id ? null : current)), 2200);
@@ -4544,6 +4562,7 @@ function App() {
                 h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
               h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft, and while a version is activated every save targets THAT version only (the button says Save into \"<label>\") — your main configuration is never changed by a version edit. Deactivate on the activated card returns the editor to your main configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out each version's OWN install URL — every version installs as a separate addon running that version's saved settings, side by side with your main PhoeniX addon. The gear button on any of them opens THIS dashboard with your main UUID login and activates that version's config automatically. The In app badge marks the versions your Stremio/Nuvio app used recently (within ~2 days) — it fades a couple of days after an addon is removed. Delete, Rename and Save as new update the server immediately, no Save press needed."),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Important when reinstalling: after you REMOVE an addon inside Stremio/Nuvio, force-close the app (swipe it away from recent apps) before re-adding the link — the app can otherwise keep showing the old addon's stored manifest and cached stream results without ever asking this server, which looks exactly like \"my changes don't apply\". Every Copy link press stamps a fresh URL, so a re-add from a new copy always re-fetches the real current settings. The Diagnose link on each card opens that version's stream diagnostic — its sourceCount is the exact number of sources THIS version's addon serves from the server."),
               // Task 239: addons installed before the 1.8.4 update carry an
               // older manifest whose gear URL has no version identity — a
               // one-time Update in the app refreshes it.
@@ -4579,6 +4598,29 @@ function App() {
                           h("span", { style: { fontSize: "0.72rem", color: "var(--muted)" } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
                         ),
                       ),
+                      // Task 243: the honest APP-CONNECTION line. The card can
+                      // only heal what the app actually asks for — an addon
+                      // whose install never (or stopped) reaching the server
+                      // serves whatever its stored manifest + the app's own
+                      // stream cache hold, and "reinstall" gestures that never
+                      // re-fetch look identical to ones that do. This line
+                      // shows the server-detected truth (install hints) and
+                      // the Diagnose link opens the version's /debug/stream so
+                      // the user can compare the SERVER's sourceCount with
+                      // what the app displays.
+                      accountRef.current?.uuid
+                        ? h("div", { style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" } },
+                            (() => {
+                              const mins = seenAt > 0 ? Math.max(1, Math.round((Date.now() - seenAt) / 60000)) : 0;
+                              const ago = mins < 60 ? `${mins} min${mins === 1 ? "" : "s"} ago` : mins < 60 * 48 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / (60 * 24))} d ago`;
+                              const text = seenAt > 0
+                                ? (inApp ? `App connected ${ago}` : `App last connected ${ago} — if its streams look wrong, remove the addon, force-close the app, then re-add with Copy link`)
+                                : "No connection from your app yet — after installing, remove + re-add once if streams look wrong (force-close the app first)";
+                              return h("span", { style: { fontSize: "0.68rem", lineHeight: 1.5, color: inApp ? "var(--muted)" : "#b45309", fontWeight: inApp ? 400 : 600 } }, text);
+                            })(),
+                            h("a", { href: withFreshness(new URL(`/stremio/${accountRef.current.uuid}-${version.id}/debug/stream?type=movie&id=tt1375666`, window.location.origin).href), target: "_blank", rel: "noreferrer", title: "Open this version's stream diagnostic — the JSON's sourceCount is what THIS version's addon really serves", style: { fontSize: "0.68rem", fontWeight: 700, color: "var(--accent, #60a5fa)", textDecoration: "none", border: "1px solid var(--line)", borderRadius: "999px", padding: "1px 8px", whiteSpace: "nowrap" } }, "Diagnose"),
+                          )
+                        : null,
                       h("div", { style: { display: "flex", flexWrap: "wrap", gap: "6px" } },
                         h("button", { className: "clear-button", type: "button", title: accountRef.current?.uuid ? new URL(`/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`, window.location.origin).href : "Embedded-config install link", onClick: () => copyVersionLink(version.id) }, copiedVersion === version.id ? "Copied ✓" : "Copy link"),
                         h("button", { className: "clear-button", type: "button", onClick: () => installVersionLink(version.id) }, "Install"),
