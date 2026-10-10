@@ -11,7 +11,7 @@ import { createExtractors, ExtractorRegistry } from './extractor/index.js';
 import { StreamResolver } from './utils/StreamResolver.js';
 import { ImdbId, TmdbId } from './utils/id.js';
 import { createRequire } from 'module';
-import { randomBytes } from 'crypto';
+import { randomBytes, createHash } from 'crypto';
 import { AsyncLocalStorage } from 'async_hooks';
 // Task 49: shared subtitle module — used by the /debug/subs diagnostic.
 const { fetchUnifiedSubs } = createRequire(import.meta.url)('./utils/siteSubtitles.cjs');
@@ -922,6 +922,20 @@ app.get('/manifest.json', (req, res) => {
   });
 });
 
+// Task 245: the CONFIG IDENTITY that scopes the resolver's in-flight dedup.
+// Store-backed installs (main account, config versions, embedded-with-sync)
+// carry req.configSyncId — the sid IS the identity. Legacy embedded/query
+// configs hash the normalized config so the same install still shares one
+// flight while different configs never cross.
+function configIdentityFor(req, normalizedConfig) {
+  if (req.configSyncId) return `sync:${req.configSyncId}`;
+  try {
+    const keys = Object.keys(normalizedConfig || {}).sort();
+    const stable = keys.map((k) => `${k}\u0000${String(normalizedConfig[k])}`).join('\u0001');
+    return `cfg:${createHash('sha1').update(stable).digest('hex').slice(0, 20)}`;
+  } catch { return 'cfg:unknown'; }
+}
+
 // ============== STREAM ==============
 app.get('/stream/:type/:id.json', async (req, res) => {
   const { type, id } = req.params;
@@ -986,7 +1000,13 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
   const normalizedAddonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
   ctx.addonConfig = normalizedAddonConfig;
-
+  // Task 245: scope the resolver's in-flight dedup to THIS config identity.
+  // Stremio requests the same title from EVERY installed addon at once
+  // (main account + each config version); an identity-less dedup served the
+  // first requester's card set to every other addon identity — versions
+  // showed the main config's sources (CineWave etc.) while Diagnose, run
+  // later in isolation, showed the correct version set.
+  ctx.configIdentity = configIdentityFor(req, normalizedAddonConfig);
   // Task 74: feed the idle cache keeper (records hot titles; no-op when disabled)
   recordUserRequest(type, id);
   logger.log(`[${ADDON_NAME}] stream ${type} ${id}${req.query.sources ? ` (config sources: ${req.query.sources})` : ''}${normalizedAddonConfig.hasAny ? ' (addon config: on)' : ''}${req.configSyncId ? ` (sync ${req.configSyncId}: ${req.configSyncMiss ? 'store miss → bootstrap' : 'store hit'})` : ''}`);
@@ -1016,7 +1036,8 @@ app.get('/stream/:type/:id.json', async (req, res) => {
   try {
     const startTime = Date.now();
     let streams;
-    ({ streams } = await streamResolver.resolve(ctx, activeSources, type, parsedId));
+    const resolveResult = await streamResolver.resolve(ctx, activeSources, type, parsedId);
+    streams = resolveResult.streams;
     const duration = Date.now() - startTime;
     logger.log(`[${ADDON_NAME}] ${type} ${id} → ${streams.length} streams in ${duration}ms`);
     // Task 244: request trace — who streamed from this install and what the
@@ -1041,7 +1062,9 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     // than the 72-source registry (20+ anime sources skipped by Task 69), so
     // the old `streams.length < sources.length` heuristic wrongly no-stored
     // converged responses.
-    const starved = streamResolver._lastResolveWasPartial === true;
+    // Task 245: the flag comes from the PER-RESOLVE result now (the instance
+    // field races under concurrent resolves of different configs).
+    const starved = resolveResult.partial === true;
     // Task 76: cap raised from 60s into the 2-3min range — 150s (2.5min,
     // midpoint). Worst-case URL age at play = ttl+2.5min (≈5.5min for the 3min
     // families, still around the measured movielinkbd rotation edge); re-opens
@@ -1052,8 +1075,11 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     // actually delivered cards (atlantic 60s payloads → 30s, anikage 3min
     // tokens → 90s): a fixed 150s window served payload-expired cards for
     // "browse 60s then play" users — the reported "Atlantic shows an error".
-    const minTtlSec = Number.isFinite(streamResolver._lastMinTtlMs)
-      ? streamResolver._lastMinTtlMs / 1000 : Infinity;
+    // Task 245: use the PER-RESOLVE returned minTtlMs — the instance field
+    // races when two configs resolve concurrently (a slower second resolve
+    // could stamp this response's Cache-Control with its own TTL).
+    const minTtlSec = Number.isFinite(resolveResult.minTtlMs)
+      ? resolveResult.minTtlMs / 1000 : Infinity;
     let maxAgeSec = Number.isFinite(minTtlSec)
       ? Math.max(10, Math.min(150, Math.floor(minTtlSec / 2)))
       : 150;
@@ -3020,6 +3046,11 @@ app.get('/debug/stream', async (req, res) => {
     ? { ...(req.rawConfig || {}) }
     : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
   ctx.addonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
+  // Task 245: same config-identity scoping as the real /stream route — the
+  // debug resolve must never share an in-flight flight with a DIFFERENT
+  // config (a Diagnose press during an app round otherwise answered with
+  // the other config's cards).
+  ctx.configIdentity = configIdentityFor(req, ctx.addonConfig);
 
   // Task 234: the SOURCE WHITELIST now applies here exactly like the real
   // /stream route — the old debug path handed resolve() the FULL registry,
@@ -3038,11 +3069,14 @@ app.get('/debug/stream', async (req, res) => {
   const t0 = Date.now();
   try {
     let streams;
-    ({ streams } = await streamResolver.resolve(ctx, debugSources, type, parsedId));
+    const resolveResult = await streamResolver.resolve(ctx, debugSources, type, parsedId);
+    streams = resolveResult.streams;
     const totalMs = Date.now() - t0;
 
-    // Get per-source timing data (stashed by _resolveInternal)
-    const timings = streamResolver._lastSourceTimings || [];
+    // Get per-source timing data — Task 245: the PER-RESOLVE returned array
+    // (the instance field races under concurrent resolves of different
+    // configs).
+    const timings = resolveResult.sourceTimings || streamResolver._lastSourceTimings || [];
 
     // Sort by duration descending (slowest first)
     const sortedTimings = [...timings].sort((a, b) => b.durationMs - a.durationMs);
@@ -3065,7 +3099,7 @@ app.get('/debug/stream', async (req, res) => {
       // Task 61: report the RESOLVER's actual budget (stashed at resolve
       // time), not a stale local fallback — the old `|| 13000` echo lied
       // whenever the env var was unset (real budget 40s since Task 56).
-      partial: streamResolver._lastResolveWasPartial === true,
+      partial: resolveResult.partial === true,
       clientBudgetMs: streamResolver._clientBudgetMs || 40000,
       // Task 69 early-ship telemetry — fired=true means the response shipped
       // before the budget because only ≤ maxRemaining stragglers were left.

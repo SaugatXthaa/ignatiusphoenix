@@ -978,8 +978,25 @@ export class StreamResolver {
       return { streams: [{ name: 'PhoeniX', title: '⚠️ No sources found', externalUrl: ctx.hostUrl.href }] };
     }
 
-    // Dedup key: type + id + season + episode (so S1E1 and S2E1 don't collide)
-    const dedupKey = `${type}:${id.id || id}${id.season ? `:S${id.season}:E${id.episode || 1}` : ''}`;
+    // Task 245 — CONFIG-IDENTITY-SCOPED IN-FLIGHT DEDUP (the root cause of
+    // "all my config versions show the same/all sources, but diagnose is
+    // correct"). The key used to be type+id ONLY. Stremio fires stream
+    // requests for the SAME video to EVERY installed addon AT ONCE (main
+    // account + every config version), so with the old key every request
+    // after the first reused the FIRST request's in-flight promise: the
+    // AIO/main config's card set (CineWave etc.) was served to the
+    // "PhoeniX Test" addon identity — badged "PhoeniX Test" by the app —
+    // while Diagnose, pressed later when nothing was in flight, resolved
+    // fresh and showed the CORRECT version set. Every sequential probe
+    // suite passed; only real app concurrency collided. The key now carries
+    // the CONFIG IDENTITY (ctx.configIdentity — set by the stream/debug
+    // routes as sync:<sid> for store-backed installs or cfg:<hash> for
+    // legacy embedded ones): identical configs still share one flight,
+    // different configs NEVER share.
+    const configIdentity = ctx.configIdentity || 'legacy';
+    // Dedup key: config identity + type + id + season + episode (so S1E1 and
+    // S2E1 don't collide)
+    const dedupKey = `${configIdentity}:${type}:${id.id || id}${id.season ? `:S${id.season}:E${id.episode || 1}` : ''}`;
     const existing = this.inFlight.get(dedupKey);
     if (existing) {
       this.logger.info(`StreamResolver: dedup hit for ${dedupKey}, reusing in-flight request`);
@@ -1006,6 +1023,13 @@ export class StreamResolver {
     const sourceTtlMap = new Map(sources.map(s => [s.id, Number(s.ttl) || Infinity]));
     this._lastSourceTtlMap = sourceTtlMap;
     this._lastMinTtlMs = Infinity;
+    // Task 245: per-resolve return values — the instance fields race when two
+    // configs resolve concurrently (the stream route read _lastMinTtlMs AFTER
+    // await, so a slower second resolve could stamp the first response's
+    // Cache-Control). The route now uses the RETURNED values; the instance
+    // stashes stay for legacy/debug readers.
+    let minTtlMs = Infinity;
+    let resolvePartial = false;
 
     // Task 49: fire the unified subtitle fetch (granite + natsuki) IN PARALLEL
     // with the source resolves — zero added latency. By the time sources
@@ -1603,7 +1627,8 @@ export class StreamResolver {
           const cardTtl = Number(r.ttl) || Infinity;
           return Math.min(srcTtl, cardTtl);
         };
-        this._lastMinTtlMs = Math.min(...delivered.map(ttlOf));
+        minTtlMs = Math.min(...delivered.map(ttlOf));
+        this._lastMinTtlMs = minTtlMs;
       }
     } catch { /* telemetry only */ }
     if (!allSettled) {
@@ -2277,7 +2302,14 @@ export class StreamResolver {
 
     this.logger.info(`Returning ${streams.length} streams`);
 
-    return { streams };
+    // Task 245: the response contract now carries the per-resolve telemetry
+    // (minTtlMs for the Cache-Control decision, sourceTimings for /debug/
+    // stream, partial for the starved-response cache hint) so concurrent
+    // resolves of different configs can never read each other's instance
+    // state. Instance stashes remain for backward compatibility.
+    resolvePartial = !allSettled;
+    this._lastResolveWasPartial = resolvePartial;
+    return { streams, minTtlMs, partial: resolvePartial, sourceTimings };
   }
 
   buildUrl(urlResult) {
