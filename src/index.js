@@ -4307,6 +4307,32 @@ app.get('/api/proxy-config', async (req, res) => {
     return res.status(400).json({ error: 'Only http(s) links are supported' });
   }
   const PRIVATE_HOST_RE = /^(localhost|.*\.localhost|.*\.local|metadata|router|gateway.*)$/i;
+  // Task 247: expand an IPv6 literal (no brackets/zone) into its 8 hex groups
+  // so embedded-IPv4 forms can be tested on the ACTUAL bytes. Handles the ::
+  // shorthand and the dotted-quad tail; returns null for anything malformed
+  // (the caller refuses malformed literals — fail closed).
+  const expandIPv6 = (raw) => {
+    const h = String(raw || '').trim().toLowerCase();
+    if (!h || !h.includes(':') || !/^[0-9a-f:.]+$/.test(h)) return null;
+    const sides = h.split('::');
+    if (sides.length > 2) return null;
+    const groupsOf = (s) => (s === '' ? [] : s.split(':'));
+    let head = groupsOf(sides[0]);
+    let tail = sides.length === 2 ? groupsOf(sides[1]) : [];
+    if (tail.length && tail[tail.length - 1].includes('.')) {
+      const parts = tail[tail.length - 1].split('.');
+      if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 255)) return null;
+      const [a, b, c, d] = parts.map(Number);
+      const hi = ((a << 8) | b).toString(16).padStart(4, '0');
+      const lo = ((c << 8) | d).toString(16).padStart(4, '0');
+      tail = tail.slice(0, -1).concat([hi, lo]);
+    }
+    const fill = 8 - head.length - tail.length;
+    if (sides.length === 2 ? fill < 1 : fill !== 0) return null;
+    const groups = sides.length === 2 ? head.concat(Array(fill).fill('0'), tail) : head.concat(tail);
+    if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
+    return groups.map((g) => g.padStart(4, '0'));
+  };
   const isPrivateHost = (host) => {
     const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
     if (!h) return true;
@@ -4314,7 +4340,37 @@ app.get('/api/proxy-config', async (req, res) => {
     if (/^127\.|^10\.|^192\.168\.|^169\.254\.|^0\.|^22[4-9]\.|^2[3-5][0-9]\./.test(h)) return true;
     if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(h)) return true;
     if (/^::1$|^f[cd][0-9a-f]{2}:|^fe80:/i.test(h)) return true;
-    if (/^::ffff:/.test(h)) return isPrivateHost(h.slice(7));
+    // Task 247 (bug-hunt finding): URL normalization rewrites IPv4-mapped
+    // literals to HEX form — [::ffff:127.0.0.1] arrives as ::ffff:7f00:1 —
+    // and the old string recursion then compared hex groups against DECIMAL
+    // IPv4 patterns and missed, so every mapped literal (and the same-shaped
+    // NAT64 64:ff9b::/96 and deprecated IPv4-compatible forms) slipped past
+    // the 400-refusal. Expand the address and test the EMBEDDED IPv4 bytes.
+    if (h.includes(':')) {
+      const groups = expandIPv6(h);
+      if (!groups) return true; // malformed literal — refuse
+      const zero = (i) => groups[i] === '0000';
+      if (groups.every((g) => g === '0000')) return true; // :: unspecified
+      const embeddedV4 = () => {
+        const bytes = [];
+        for (const g of groups.slice(6)) bytes.push(parseInt(g.slice(0, 2), 16), parseInt(g.slice(2), 16));
+        return bytes.some((b) => !Number.isFinite(b)) ? null : bytes.join('.');
+      };
+      if (zero(0) && zero(1) && zero(2) && zero(3) && zero(4) && groups[5] === 'ffff') { // IPv4-mapped
+        const v4 = embeddedV4();
+        return v4 ? isPrivateHost(v4) : true;
+      }
+      if (groups[0] === '0064' && groups[1] === 'ff9b' && zero(2) && zero(3) && zero(4) && zero(5)) { // NAT64
+        const v4 = embeddedV4();
+        return v4 ? isPrivateHost(v4) : true;
+      }
+      if (zero(0) && zero(1) && zero(2) && zero(3) && zero(4) && zero(5)) { // IPv4-compatible (incl. ::1 spelled long)
+        const v4 = embeddedV4();
+        return v4 ? isPrivateHost(v4) : true;
+      }
+      if (/^f[cd]/.test(groups[0]) || groups[0] === 'fe80') return true; // ULA / link-local, expanded spellings
+      return false;
+    }
     return false;
   };
   if (isPrivateHost(target.hostname)) {

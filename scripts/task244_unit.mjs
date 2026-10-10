@@ -63,7 +63,7 @@ t('card keeps the stale-endpoint remedy (remove + force-close + re-add)', csrc.i
 t('help paragraph teaches the fresh-copy Nuvio rule', csrc.includes('Nuvio rejects edited or stale URLs'));
 
 // ── 6. buster + version stability ──
-t('asset buster bumped to v=180', hsrc.includes('configure.js?v=181'));
+t('asset buster bumped to v=182', hsrc.includes('configure.js?v=182'));
 t('manifest version unchanged (no update nag)', src.includes("const VERSION = '1.8.4';"));
 
 // ── 7. isVersionSid still strict (regression guard) ──
