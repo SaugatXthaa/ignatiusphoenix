@@ -170,6 +170,23 @@ function lastWriteAgeMs(sid) {
   return typeof ts === 'number' ? Date.now() - ts : Infinity;
 }
 
+// ── Task 237: PERMANENT deletion of one sync-store entry ──────────────────
+// The Danger Zone's "Permanently delete account" route removes the account's
+// own sid AND every config-version sid (the Task 234 bridge writes each
+// version snapshot under its own id — a deletion that left them behind would
+// keep serving the deleted account's version configs to any install still
+// holding their URLs). Also drops the write-age stamp and persists so a
+// restart cannot revive the entry from the disk file.
+function deleteConfig(sid) {
+  loadFromDisk();
+  const id = normaliseSid(sid);
+  if (!id) return { ok: false, error: 'invalid sync id (4-48 chars, letters/digits/-/_)' };
+  entries.delete(id);
+  lastWriteAt.delete(id);
+  schedulePersist();
+  return { ok: true, sid: id };
+}
+
 function stats() {
   loadFromDisk();
   return { entries: entries.size, persistedTo: PERSIST_PATH };
@@ -215,4 +232,4 @@ function seedFromBootstrap(sid, rawConfig) {
   return { config: cfg, injected };
 }
 
-module.exports = { setConfig, getConfig, getEntry, listEntries, seedFromBootstrap, stats, normaliseSid, lastWriteAgeMs };
+module.exports = { setConfig, getConfig, getEntry, deleteConfig, listEntries, seedFromBootstrap, stats, normaliseSid, lastWriteAgeMs };

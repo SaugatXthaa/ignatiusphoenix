@@ -477,6 +477,35 @@ async function untrustUUID(userUUID) {
   await runQuery('DELETE FROM trusted_uuids WHERE user_uuid = $1', [userUUID]);
 }
 
+// ── Task 237: PERMANENT ACCOUNT DELETION (user-ordered Danger Zone) ────────
+// "when someone permanently deletes account make it remove accounts from
+// database also, so we can have free space for other users" — the DELETE
+// route verifies the password FIRST (in the route, reusing the verify+hash
+// machinery), then this removes EVERY stored row for the uuid:
+//   • user_configs   — the config + password (the account itself)
+//   • trusted_uuids  — the addon-password trust grant
+//   • install_hints  — the In-app badge history
+//   • users          — belt+braces: the Task 211 compact-account layer uses
+//                      its own uuid space, but if a row ever shares the uuid
+//                      it dies too (idempotent no-op when absent)
+// The per-version sync-store entries are purged by the ROUTE (it enumerates
+// them from the config before deletion). All deletes are idempotent — a
+// partially-deleted account (crash mid-way) cleans up on a retry.
+async function deleteUserByUuid(userUUID) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!isUuid(userUUID)) throw new Error('invalid user uuid format');
+  await runQuery('DELETE FROM user_configs WHERE user_uuid = $1', [userUUID]);
+  await runQuery('DELETE FROM trusted_uuids WHERE user_uuid = $1', [userUUID]);
+  await runQuery('DELETE FROM install_hints WHERE user_uuid = $1', [userUUID]);
+  await runQuery('DELETE FROM users WHERE uuid = $1', [userUUID]);
+  // Cache hygiene: the read-through caches and the stampede guard must not
+  // resurrect a deleted account (a stale configCache row would keep serving
+  // the deleted config until its TTL).
+  configCache.delete(userUUID);
+  negCache.delete(userUUID);
+  inflight.delete(userUUID);
+}
+
 // ── bridge helpers for the sync-id store ────────────────────────────────────
 // A UUID account's deterministic sync id: 'u' + uuid-without-dashes (33 chars,
 // inside configSync's 4-48 [a-zA-Z0-9_-] rule). Same derivation everywhere
@@ -781,7 +810,7 @@ module.exports = {
   hashPassword, verifyPasswordHash, isLegacyHash, generateUserUUID,
   verifyUserGetConfigAndHash, verifyUserAndGetConfig, rehashDowngradeAsync,
   saveUserConfig, getUserConfig, getUser, verifyPassword,
-  trustUUID, isUUIDTrusted, untrustUUID,
+  trustUUID, isUUIDTrusted, untrustUUID, deleteUserByUuid,
   sidForUuid, isUuid, rehydrateIntoSyncStore,
   saveUpload, getUpload,
   // Task 232: install hints

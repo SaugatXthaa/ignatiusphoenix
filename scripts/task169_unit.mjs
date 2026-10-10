@@ -58,7 +58,7 @@ check('Default reset clears provenance', /function handleUseDefaultFormatter\(\)
 check('preset chips clear provenance', /function applyFormatterPreset\(presetKey\) \{[\s\S]*?rememberEditingSaved\(null\);/.test(js));
 check('deleting the owned format clears provenance', /if \(editingSavedId === id\) rememberEditingSaved\(null\);/.test(js));
 check('version activation clears provenance (applyServerConfig)', /rememberEditingSaved\(null\);\s*\n\s*setEditorBaseline\(\{ name: fmtName, description: fmtDesc \}\);/.test(js));
-check('exactly 8 rememberEditingSaved call sites (9 = decl + 8, no strays; Task 201 recount)', countAll(/rememberEditingSaved\(/g) === 9, String(countAll(/rememberEditingSaved\(/g)));
+check('exactly 9 rememberEditingSaved call sites (10 = decl + 9; Task 201 recount + the Task 237 Reset apply path)', countAll(/rememberEditingSaved\(/g) === 10, String(countAll(/rememberEditingSaved\(/g)));
 
 console.log('== 4. dirty affordance scoped to saved formats, value-based ==');
 check('savedEditDirty = provenance AND value-compare vs the OWNED entry\'s pair', /const savedEditDirty = Boolean\(editingSaved\) && \(formatterName !== \(editingSaved\.name \|\| ""\) \|\| formatterDescription !== \(editingSaved\.description \|\| ""\)\);/.test(js));
@@ -96,7 +96,7 @@ check('committedFormatter state declared', js.includes('const [committedFormatte
 check('buildConfig emits the COMMITTED pair, never the live editor pair', /if \(committedFormatter\.name && committedFormatter\.name\.trim\(\)\) config\.formatter_name = committedFormatter\.name;/.test(js) && /if \(committedFormatter\.description && committedFormatter\.description\.trim\(\)\) config\.formatter_description = committedFormatter\.description;/.test(js));
 check('NO localStorage config/draft persistence (Task 201: server-only sync)', !js.includes('function saveToLocalStorage') && !js.includes('localStorage.setItem(LS.formatterDraft') && !js.includes('localStorage.setItem(LS.config'));
 check('boot does NOT restore drafts (unsaved edits are session-ephemeral, Task 201)', !/bootDraft/.test(js));
-check('commit sites: exactly 8 apply paths (Task 201 recount)', countAll(/setCommittedFormatter\(/g) === 8, String(countAll(/setCommittedFormatter\(/g)));
+check('commit sites: exactly 9 apply paths (Task 201 recount + the Task 237 Reset apply path)', countAll(/setCommittedFormatter\(/g) === 9, String(countAll(/setCommittedFormatter\(/g)));
 check('Default reset commits', /function handleUseDefaultFormatter\(\) \{[\s\S]*?setCommittedFormatter\(\{ name: DEFAULT_FORMATTER_TEMPLATES\.name/.test(js));
 check('preset chip commits', /function applyFormatterPreset\(presetKey\) \{[\s\S]*?setCommittedFormatter\(\{ name: preset\.name/.test(js));
 check('import-apply commits', /setFormatterDescription\(applied\.description\);\s*\n\s*setCommittedFormatter\(\{ name: applied\.name/.test(js));

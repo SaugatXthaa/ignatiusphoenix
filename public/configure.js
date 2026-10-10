@@ -58,6 +58,12 @@ const LogOutIcon = (p) => _ic(["M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4", "M16 1
 const XIcon = (p) => _ic(["M18 6 6 18", "M6 6l12 12"], p);
 const EyeIcon = (p) => _ic(["M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z", "M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z"], p);
 const EyeOffIcon = (p) => _ic(["M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24", "M1 1l22 22"], p);
+// Task 237: Import/Export + Danger Zone icons (aiometadata-parity).
+const ShieldIcon = (p) => _ic(["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"], p);
+const AlertTriangleIcon = (p) => _ic(["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3", "M12 9v4", "M12 17h.01"], p);
+const LinkIcon = (p) => _ic(["M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71", "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"], p);
+const FileTextIcon = (p) => _ic(["M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z", "M14 2v4a2 2 0 0 0 2 2h4", "M10 9H8", "M16 13H8", "M16 17H8"], p);
+const TrashIcon = (p) => _ic(["M3 6h18", "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2", "M10 11v6", "M14 11v6"], p);
 
 // Task 196: ABSOLUTE path. The gear (Configure) deep link serves this shell
 // from /stremio/<uuid>/configure — a relative src there resolved to
@@ -1488,8 +1494,44 @@ function App() {
   useEffect(() => {
     fetch("/api/config/addon-info").then((r) => r.json()).then((j) => {
       setRequiresAddonPassword(!!j?.requiresAddonPassword);
+      // Task 237: the export stamps the running addon version into the file
+      // (aiometadata-parity) and the import warns on a version mismatch.
+      if (j?.version) setAddonVersion(String(j.version));
     }).catch(() => {});
   }, []);
+  // ── Task 237: Import / Export Configuration + Danger Zone ──────────────
+  // aiometadata-parity (user order: "copy same to same … only copy import
+  // and export, import configuration and configuration url to danger zone
+  // all with working same like our other configuration ui settings and
+  // options"). The section lives in the Account tab ABOVE Session and
+  // carries: Export (file download with the include/exclude API-keys
+  // switch — the option exists NOW so the upcoming API-based settings flow
+  // through it), Import from a file or from a Configuration URL (client
+  // fetch first, the SSRF-guarded /api/proxy-config fallback second),
+  // Reset-to-defaults (EVERY user, confirm-gated) and Permanently Delete
+  // Account (signed-in users only, password + warning double-confirm,
+  // removes the account from the server store).
+  const [addonVersion, setAddonVersion] = useState("");
+  const [impexExcludeApiKeys, setImpexExcludeApiKeys] = useState(true);
+  const [impexExporting, setImpexExporting] = useState(false);
+  const [impexImporting, setImpexImporting] = useState(false);
+  const [impexUrl, setImpexUrl] = useState("");
+  const [impexMsg, setImpexMsg] = useState(null); // { ok, text }
+  // Keys a previous import carried (future API-based settings). They ride
+  // re-exports subject to the same include/exclude switch.
+  const importedApiKeysRef = useRef(null);
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [deletePwOpen, setDeletePwOpen] = useState(false);
+  const [deleteFinalOpen, setDeleteFinalOpen] = useState(false);
+  const [deletePw, setDeletePw] = useState("");
+  const [deleteAddonPw, setDeleteAddonPw] = useState("");
+  const [deletePwShow, setDeletePwShow] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  useEffect(() => {
+    if (!impexMsg) return;
+    const t = window.setTimeout(() => setImpexMsg((cur) => (cur === impexMsg ? null : cur)), 7000);
+    return () => window.clearTimeout(t);
+  }, [impexMsg]);
   // Task 132: is the live config different from the activated version's
   // saved snapshot? Drives the "Save this change" button (activated card
   // only). Order-independent value compare, sync_id excluded. Task 198:
@@ -2879,6 +2921,259 @@ function App() {
       return true;
     } catch { return false; }
   }
+  // ── Task 237: Import / Export Configuration (aiometadata-parity) ────────
+  // Export shape mirrors the reference engine byte-for-byte:
+  //   { version, exportedAt, config, metadata: { apiKeysExcluded, … } }
+  // The config is the FULL buildConfig() output — every setting, every
+  // quality/format/timeout/subtitle option, every saved formatter template
+  // and every config version (with its activated marker). API keys: the
+  // option ships NOW so the upcoming API-based settings flow through it —
+  // known key-shaped fields (and any stashed import) are stripped when
+  // "Exclude API keys" is on and kept when it is off.
+  const API_KEY_FIELD_NAMES = new Set([
+    "api_key", "apikey", "tmdb_api_key", "gemini_api_key", "tvdb_api_key", "fanart_api_key",
+    "rpdb_api_key", "topposter_api_key", "mdblist_api_key", "openrouter_api_key",
+    "trakt_token", "trakt_token_id", "simkl_token", "simkl_token_id", "anilist_token", "anilist_token_id",
+  ]);
+  function isApiKeyField(key) {
+    const k = String(key || "").toLowerCase();
+    return API_KEY_FIELD_NAMES.has(k) || /_api_?key$/.test(k) || /_token(_id)?$/.test(k);
+  }
+  function exportConfigurationFile() {
+    setImpexExporting(true);
+    try {
+      const base = buildConfig();
+      delete base.sync_id; // identity rides the session/device, not the file
+      // Merge the stashed API-key fields of a previous import (subject to
+      // the same switch below) so a round-trip keeps them.
+      const withStashed = { ...(importedApiKeysRef.current || {}), ...base };
+      const configToExport = {};
+      for (const [k, v] of Object.entries(withStashed)) {
+        if (impexExcludeApiKeys && isApiKeyField(k)) continue;
+        configToExport[k] = v;
+      }
+      const versions = Array.isArray(base.local_versions) ? base.local_versions : [];
+      const templates = Array.isArray(base.formatter_templates) ? base.formatter_templates : [];
+      const sourcesOn = Object.entries(base).filter(([k, v]) => k.startsWith("source_") && (v === "on" || v === true)).length;
+      const exportData = {
+        version: addonVersion || "unknown",
+        exportedAt: new Date().toISOString(),
+        config: configToExport,
+        metadata: {
+          app: "phoenix",
+          apiKeysExcluded: impexExcludeApiKeys,
+          versions: versions.length,
+          templates: templates.length,
+          sourcesOn,
+        },
+      };
+      const stamp = new Date().toISOString().slice(0, 10);
+      const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `phoenix-config-${stamp}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setImpexMsg({ ok: true, text: impexExcludeApiKeys
+        ? `Exported ${versions.length} version${versions.length === 1 ? "" : "s"}, ${templates.length} format${templates.length === 1 ? "" : "s"} and every setting — API keys were excluded.`
+        : `Full configuration exported (API keys included) — ${versions.length} version${versions.length === 1 ? "" : "s"}, ${templates.length} format${templates.length === 1 ? "" : "s"}.` });
+    } catch (e) {
+      setImpexMsg({ ok: false, text: "Export failed: " + (e?.message || e) });
+    } finally {
+      setImpexExporting(false);
+    }
+  }
+  // Import core: validates the shape, warns on a version mismatch, applies
+  // EVERYTHING (settings + libraries) into the live draft. The server is
+  // NOT touched — the imported configuration becomes the current draft and
+  // reaches the server (and every device) only through Save Configuration
+  // (Task 196 contract). A login-restored/activated marker inside the file
+  // never arms the version-follow (Task 236 gate — an import is not an
+  // activation gesture).
+  function importConfigurationData(data, sourceLabel) {
+    if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Not a PhoeniX configuration file");
+    const config = (data.config && typeof data.config === "object" && !Array.isArray(data.config)) ? data.config : data;
+    if (!config || typeof config !== "object") throw new Error("Invalid configuration file format");
+    if (typeof config.sync_id !== "undefined" && !config.local_versions && !config.formatter_name && !Object.keys(config).some((k) => k.startsWith("source_"))) {
+      throw new Error("Invalid configuration file format");
+    }
+    const fileVersion = typeof data.version === "string" ? data.version : "";
+    const keysExcluded = !!(data.metadata && data.metadata.apiKeysExcluded);
+    // Stash key-shaped fields the file carried (future API-based settings)
+    // so re-exports can keep them; nothing unknown reaches the draft state.
+    const stash = {};
+    for (const [k, v] of Object.entries(config)) {
+      if (isApiKeyField(k) && v != null && v !== "") stash[k] = v;
+    }
+    importedApiKeysRef.current = keysExcluded ? (importedApiKeysRef.current || null) : (Object.keys(stash).length ? stash : null);
+    // Version mismatch is a WARNING, not a blocker (aiometadata-parity).
+    const mismatch = fileVersion && addonVersion && fileVersion !== addonVersion;
+    applyServerConfig(config, { libraries: true });
+    // The import is a draft-level restore of ANOTHER config: the follow must
+    // not ride it (the restored activated marker is data, not a gesture).
+    setVersionFollowArmed(false);
+    setSavedBaseline(null); // nothing was saved — the Sync card must read "Unsaved changes"
+    const versions = Array.isArray(config.local_versions) ? config.local_versions.length : 0;
+    const templates = Array.isArray(config.formatter_templates) ? config.formatter_templates.length : 0;
+    const keysNote = keysExcluded ? " API keys were not in the file — re-enter them after import." : "";
+    setImpexMsg({ ok: true, text: `Imported from ${sourceLabel}: ${versions} version${versions === 1 ? "" : "s"}, ${templates} format${templates === 1 ? "" : "s"} and every setting.${mismatch ? ` (File was exported from v${fileVersion}; this addon runs v${addonVersion} — check your settings.)` : ""}${keysNote} Press Save Configuration to store it on the server.` });
+  }
+  function importConfigurationFile() {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.onchange = async (event) => {
+      const file = event.target?.files?.[0];
+      input.value = "";
+      if (!file) return;
+      setImpexImporting(true);
+      try {
+        const parsed = JSON.parse(await file.text());
+        importConfigurationData(parsed, `the file "${file.name}"`);
+      } catch (e) {
+        setImpexMsg({ ok: false, text: e?.message === "Not a PhoeniX configuration file" || e?.message === "Invalid configuration file format" ? e.message : `Could not import "${file.name}": not valid JSON.` });
+      } finally {
+        setImpexImporting(false);
+      }
+    };
+    input.click();
+  }
+  async function readJsonTarget(target) {
+    const response = await fetch(target, { cache: "no-store" });
+    const body = await response.text();
+    if (!response.ok) {
+      let message = `The link returned ${response.status}`;
+      try { message = JSON.parse(body)?.error || message; } catch {}
+      throw new Error(message);
+    }
+    try {
+      const parsed = JSON.parse(body);
+      return typeof parsed === "string" ? JSON.parse(parsed) : parsed;
+    } catch {
+      throw new Error("That link did not return JSON");
+    }
+  }
+  async function importConfigurationFromUrl() {
+    const url = impexUrl.trim();
+    try {
+      const { protocol } = new URL(url);
+      if (protocol !== "http:" && protocol !== "https:") throw new Error("unsupported protocol");
+    } catch {
+      setImpexMsg({ ok: false, text: "Enter a valid link — it has to start with http:// or https://" });
+      return;
+    }
+    setImpexImporting(true);
+    try {
+      let data;
+      try {
+        data = await readJsonTarget(url);
+      } catch (error) {
+        // CORS/network blocks fall back to the server-side proxy (same
+        // ladder as the reference engine's proxy-manifest fallback).
+        if (!(error instanceof TypeError)) throw error;
+        data = await readJsonTarget(`/api/proxy-config?url=${encodeURIComponent(url)}`);
+      }
+      importConfigurationData(data, "the configuration URL");
+      setImpexUrl("");
+    } catch (e) {
+      setImpexMsg({ ok: false, text: "Could not import from that link: " + (e?.message || e) });
+    } finally {
+      setImpexImporting(false);
+    }
+  }
+  // ── Task 237: Danger Zone ────────────────────────────────────────────────
+  // Reset: EVERY user gets it (fresh + signed-in). It resets the working
+  // configuration — every setting, both libraries and the activated marker —
+  // back to the defaults. The SERVER copy is only ever touched by Save
+  // (Task 196): a signed-in user who resets and then presses Save
+  // Configuration publishes the reset; who closes instead loses nothing on
+  // the server. Delete: signed-in users only; the password is asked again
+  // (irreversible), the final warning confirms, and the server removes the
+  // account and every stored byte of it.
+  function requestResetConfiguration() {
+    setResetConfirmOpen(true);
+  }
+  function confirmResetConfiguration() {
+    setResetConfirmOpen(false);
+    // Same reset shape as accountSignOut's "back to the default
+    // configuration" block, minus the session teardown — Reset keeps the
+    // user signed in (their saved configuration is one Load away).
+    setSelectedSources(Object.fromEntries(providers().map((p) => [p.key, true])));
+    setSelectedQualities(initialSelectedQualities);
+    setSubtitlesDisabled(false);
+    setDisableDirect(false);
+    setQualityLimits({});
+    setGroupBy("none");
+    setSortBy("quality");
+    setProviderOrder([]);
+    setMaxTimeout(15);
+    setMinSizeGb("");
+    setMaxSizeGb("");
+    const defPair = { name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description };
+    setFormatterName(defPair.name);
+    setFormatterDescription(defPair.description);
+    setCommittedFormatter(defPair);
+    setFormatterPreset(detectFormatterPreset(defPair.name, defPair.description));
+    setActiveTemplateId(null);
+    rememberEditingSaved(null);
+    setEditorBaseline(defPair);
+    setSavedTemplates([]); // Task 198: libraries reset — the server copy comes back with the next login/Load
+    setLocalVersions([]);
+    clearActivatedVersion();
+    setVersionFollowArmed(false); // Task 236: nothing is armed on a fresh default draft
+    setInstallHints(null);
+    setSavedBaseline(null);
+    importedApiKeysRef.current = null;
+    setAccountTick((t) => t + 1);
+    setImpexMsg({ ok: true, text: "Configuration reset to defaults. Press Save Configuration to publish the reset to your saved configuration on the server — or Load your saved configuration to get everything back." });
+  }
+  function requestDeleteAccount() {
+    if (!accountRef.current?.uuid) { setImpexMsg({ ok: false, text: "You must be signed in to delete your account." }); return; }
+    setDeletePw(""); setDeleteAddonPw(""); setDeletePwShow(false);
+    setImpexMsg(null);
+    setDeletePwOpen(true);
+  }
+  function confirmDeletePassword() {
+    if (!deletePw.trim()) return;
+    if (requiresAddonPassword && !deleteAddonPw.trim()) return;
+    setDeletePwOpen(false);
+    setDeleteFinalOpen(true);
+  }
+  async function confirmDeleteAccountFinal() {
+    const uuid = accountRef.current?.uuid;
+    if (!uuid || deletingAccount) return;
+    setDeletingAccount(true);
+    try {
+      const res = await fetch(`/api/config/delete-user/${encodeURIComponent(uuid)}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: deletePw, addonPassword: deleteAddonPw || undefined }),
+      });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j?.error || `Delete failed (${res.status}).`);
+      // The account is gone server-side: forget the local registry entry and
+      // return the page to a clean anonymous default (accountSignOut's reset).
+      try {
+        const raw = JSON.parse(localStorage.getItem(LS.savedAccounts) || "[]");
+        localStorage.setItem(LS.savedAccounts, JSON.stringify(raw.filter((e) => e && e.uuid !== uuid)));
+      } catch {}
+      accountSignOut();
+      setDeleteFinalOpen(false); setDeletePw(""); setDeleteAddonPw("");
+      setAccountMsg({ kind: "ok", text: "Account permanently deleted — your saved configuration and every setting were removed from the server." });
+    } catch (e) {
+      // Honest recovery: a rejected delete (wrong password / gate) returns
+      // to the password step with the server's error — the final warning
+      // never lingers as a dead end.
+      setDeleteFinalOpen(false);
+      setDeletePwOpen(true);
+      setImpexMsg({ ok: false, text: "Delete failed: " + (e?.message || e) });
+    } finally {
+      setDeletingAccount(false);
+    }
+  }
   // Task 130: versions get the formatter section's save UX — the SAME naming
   // dialog handles Save (empty name) and Rename (prefilled).
   function openVersionSaveDialog() {
@@ -4008,6 +4303,70 @@ function App() {
                     );
                   }),
             ),
+            // ── Task 237: Import & Export — sits in the Account tab ABOVE the
+            // Session section (user order). aiometadata-parity: Export card
+            // (include/exclude API keys) + Import card (file + Configuration
+            // URL), same working semantics as the reference engine.
+            h("section", { className: "section" },
+              h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Upload, { size: 14 }), "Import & Export")),
+              h("div", { style: { display: "grid", gap: "10px" } },
+                h("div", { style: { display: "grid", gap: "8px", padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--line)", background: "var(--surface-2)" } },
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "6px" } }, h(Download, { size: 15 }), h("strong", { style: { fontSize: "0.92rem" } }, "Export configuration")),
+                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Downloads every setting, saved format, config version and the activated marker as one JSON file — a full backup you can import on any device."),
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+                    h("button", { type: "button", className: `toggle-switch${impexExcludeApiKeys ? " is-on" : ""}`, role: "switch", "aria-checked": impexExcludeApiKeys, "aria-label": "Exclude API keys from export", onClick: () => setImpexExcludeApiKeys((v) => !v) }),
+                    h("span", { style: { display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "0.85rem", color: "var(--text)" } }, h(ShieldIcon, { size: 14 }), "Exclude API keys from export"),
+                  ),
+                  h("p", { style: { margin: 0, display: "flex", gap: "6px", alignItems: "flex-start", color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } },
+                    impexExcludeApiKeys
+                      ? h("span", { style: { display: "inline-flex", gap: "6px", alignItems: "flex-start", color: "#d9a03f" } }, h(AlertTriangleIcon, { size: 13, style: { flex: "none", marginTop: "2px" } }), "API keys will be excluded for security. You'll need to re-enter them after import.")
+                      : h("span", { style: { display: "inline-flex", gap: "6px", alignItems: "flex-start", color: "var(--accent)" } }, h(FileTextIcon, { size: 13, style: { flex: "none", marginTop: "2px" } }), "Full configuration including API keys will be exported.")),
+                  h("button", { className: "button primary", type: "button", onClick: exportConfigurationFile, disabled: impexExporting, style: { width: "100%", justifyContent: "center" } },
+                    h(Download, { size: 15 }), impexExporting ? "Exporting…" : "Export configuration"),
+                ),
+                h("div", { style: { display: "grid", gap: "8px", padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--line)", background: "var(--surface-2)" } },
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "6px" } }, h(Upload, { size: 15 }), h("strong", { style: { fontSize: "0.92rem" } }, "Import configuration")),
+                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "This replaces the current draft — settings, formats, timeouts, subtitles and config versions are all applied. The server copy only changes after you press Save Configuration."),
+                  h("p", { style: { margin: 0, display: "flex", gap: "6px", alignItems: "flex-start", color: "#d9a03f", fontSize: "0.76rem", lineHeight: 1.5 } }, h(AlertTriangleIcon, { size: 13, style: { flex: "none", marginTop: "2px" } }), "Make sure to export a backup first — importing overwrites the draft."),
+                  h("button", { className: "button", type: "button", onClick: importConfigurationFile, disabled: impexImporting, style: { width: "100%", justifyContent: "center" } },
+                    h(Upload, { size: 15 }), impexImporting ? "Importing…" : "Import from file"),
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "10px", margin: "2px 0" } },
+                    h("span", { style: { flex: 1, height: "1px", background: "var(--line)" } }),
+                    h("span", { style: { color: "var(--subtle)", fontSize: "0.72rem" } }, "or from a link"),
+                    h("span", { style: { flex: 1, height: "1px", background: "var(--line)" } })),
+                  h("label", { htmlFor: "impex-url-input", style: { display: "flex", alignItems: "center", gap: "5px", fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" } }, h(LinkIcon, { size: 13 }), "Configuration URL"),
+                  h("div", { style: { display: "flex", gap: "8px" } },
+                    h("input", { id: "impex-url-input", type: "url", inputMode: "url", value: impexUrl, onChange: (e) => setImpexUrl(e.target.value), placeholder: "https://example.com/phoenix-config.json", disabled: impexImporting, onKeyDown: (e) => { if (e.key === "Enter" && impexUrl.trim()) { e.preventDefault(); void importConfigurationFromUrl(); } }, "aria-label": "Configuration URL", style: { ...inputModalStyle, flex: 1 } }),
+                    h("button", { className: "button", type: "button", onClick: () => void importConfigurationFromUrl(), disabled: impexImporting || !impexUrl.trim(), style: { flex: "none" } }, impexImporting ? "…" : "Fetch"),
+                  ),
+                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.72rem", lineHeight: 1.5 } }, "Point this at a hosted export — a raw file link or a paste. Only the person you got the link from can see what it holds, so treat it the way you would treat a config file someone sent you."),
+                ),
+                impexMsg ? h("p", { role: "status", style: { margin: 0, color: impexMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", lineHeight: 1.5 } }, impexMsg.text) : null,
+              ),
+            ),
+          ),
+          h("div", { className: "overview-grid", style: { marginTop: "16px" } },
+            // ── Task 237: Danger Zone — red warning styling; Reset for EVERY
+            // user (fresh + signed-in), Permanently delete ONLY for signed-in
+            // users (both confirm-gated, Task 216 button order).
+            h("section", { className: "section", style: { borderColor: "color-mix(in srgb, var(--danger) 45%, var(--line))" } },
+              h("div", { className: "section-header" }, h("h3", { className: "section-title", style: { color: "var(--danger)" } }, h(AlertTriangleIcon, { size: 14 }), "Danger Zone")),
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Destructive actions live here. Every one of them asks before it runs."),
+              h("div", { style: { display: "grid", gap: "8px" } },
+                h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", padding: "10px 12px", borderRadius: "10px", border: "1px solid color-mix(in srgb, var(--danger) 30%, var(--line))", background: "var(--surface-2)" } },
+                  h("div", { style: { display: "grid", gap: "4px" } },
+                    h("strong", { style: { fontSize: "0.9rem" } }, "Reset to defaults"),
+                    h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Returns every setting, saved format and config version on this page to the defaults. Nothing on the server changes unless you press Save Configuration afterwards — your saved configuration can always be loaded again.")),
+                  h("button", { className: "clear-button", type: "button", style: { flex: "none", color: "var(--danger)", border: "1px solid color-mix(in srgb, var(--danger) 40%, transparent)", borderRadius: "8px", padding: "6px 12px" }, onClick: requestResetConfiguration }, "Reset"),
+                ),
+                accountRef.current?.uuid ? h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", padding: "10px 12px", borderRadius: "10px", border: "1px solid color-mix(in srgb, var(--danger) 45%, var(--line))", background: "color-mix(in srgb, var(--danger) 6%, var(--surface-2))" } },
+                  h("div", { style: { display: "grid", gap: "4px" } },
+                    h("strong", { style: { fontSize: "0.9rem", color: "var(--danger)" } }, "Permanently delete account"),
+                    h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Removes your account, your saved configuration and every config version from the server — installs using this UUID stop working. This cannot be undone.")),
+                  h("button", { className: "clear-button", type: "button", style: { flex: "none", display: "inline-flex", alignItems: "center", gap: "5px", background: "var(--danger)", color: "#fff", border: "1px solid var(--danger)", borderRadius: "8px", padding: "6px 12px" }, onClick: requestDeleteAccount, disabled: deletingAccount }, h(TrashIcon, { size: 13 }), deletingAccount ? "Deleting…" : "Delete account"),
+                ) : null,
+              ),
+            ),
             h("section", { className: "section" },
               h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Gauge, { size: 14 }), "Session")),
               h("div", { style: { display: "grid", gap: "8px", fontSize: "0.88rem", color: "var(--muted)" } },
@@ -4101,6 +4460,63 @@ function App() {
             h("div", { className: "install-modal-actions" },
               h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeleteVersion }, "Delete"),
               h("button", { className: "button", type: "button", onClick: () => setVersionDeleteConfirm(null) }, "Cancel"),
+            ),
+          ),
+        ) : null,
+
+        // ── Task 237: Danger Zone dialogs (Reset + Permanently delete) ──
+        // Reset confirmation — every user. Proceed FIRST / Cancel LAST (Task 216).
+        resetConfirmOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setResetConfirmOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "reset-modal-title", style: { maxWidth: "420px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "reset-modal-title", className: "install-modal-title", style: { display: "flex", alignItems: "center", gap: "8px" } }, h(AlertTriangleIcon, { size: 18, style: { color: "var(--danger)" } }), "Reset configuration?"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setResetConfirmOpen(false) }, "Cancel"),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, "Every setting, saved format and config version on this page returns to the default configuration.\n\nNothing on the server changes unless you press Save Configuration afterwards — a saved configuration can always be loaded again. This step cannot be undone for unsaved edits."),
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmResetConfiguration }, "Reset to defaults"),
+              h("button", { className: "button", type: "button", onClick: () => setResetConfirmOpen(false) }, "Cancel"),
+            ),
+          ),
+        ) : null,
+        // Delete password step — the irreversible action re-verifies the
+        // account password (and the addon password when the deployment sets
+        // one) before the final warning shows.
+        deletePwOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setDeletePwOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "delete-pw-modal-title", style: { maxWidth: "440px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "delete-pw-modal-title", className: "install-modal-title", style: { display: "flex", alignItems: "center", gap: "8px" } }, h(KeyIcon, { size: 17, style: { color: "var(--danger)" } }), "Confirm password"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setDeletePwOpen(false) }, "Cancel"),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, "Enter your password to confirm the deletion of your account and all associated data."),
+              h("div", { style: { position: "relative", marginBottom: requiresAddonPassword ? "10px" : "0" } },
+                h("input", { id: "delete-pw-input", type: deletePwShow ? "text" : "password", value: deletePw, onChange: (e) => setDeletePw(e.target.value), placeholder: "Enter your password", "aria-label": "Password", autoFocus: true, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmDeletePassword(); } }, style: { ...inputModalStyle, paddingRight: "40px" } }),
+                h("button", { type: "button", className: "clear-button", "aria-label": deletePwShow ? "Hide password" : "Show password", onClick: () => setDeletePwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)" } }, deletePwShow ? h(EyeOffIcon, { size: 15 }) : h(EyeIcon, { size: 15 })),
+              ),
+              requiresAddonPassword ? h("input", { id: "delete-addon-pw-input", type: "password", value: deleteAddonPw, onChange: (e) => setDeleteAddonPw(e.target.value), placeholder: "Enter the addon password", "aria-label": "Addon Password", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmDeletePassword(); } }, style: inputModalStyle }) : null,
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeletePassword, disabled: !deletePw.trim() || (requiresAddonPassword && !deleteAddonPw.trim()) }, "Confirm password"),
+              h("button", { className: "button", type: "button", onClick: () => setDeletePwOpen(false) }, "Cancel"),
+            ),
+          ),
+        ) : null,
+        // Delete FINAL warning — red, explicit, cannot-be-undone copy.
+        deleteFinalOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget && !deletingAccount) setDeleteFinalOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "delete-final-modal-title", style: { maxWidth: "460px", borderColor: "var(--danger)" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "delete-final-modal-title", className: "install-modal-title", style: { display: "flex", alignItems: "center", gap: "8px", color: "var(--danger)" } }, h(AlertTriangleIcon, { size: 18 }), "WARNING — delete everything?"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => { if (!deletingAccount) setDeleteFinalOpen(false); } }, "Cancel"),
+            ),
+            h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px", color: "var(--danger)", fontWeight: 600, whiteSpace: "pre-line" } }, "⚠️ This will permanently delete ALL your data:\n\n• Your user account\n• Your saved configuration\n• Every config version\n• All associated data\n\nThis action CANNOT be undone. Are you absolutely sure?"),
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeleteAccountFinal, disabled: deletingAccount }, h(TrashIcon, { size: 14 }), deletingAccount ? "Deleting…" : "Delete all data"),
+              h("button", { className: "button", type: "button", onClick: () => setDeleteFinalOpen(false), disabled: deletingAccount }, "Cancel"),
             ),
           ),
         ) : null,

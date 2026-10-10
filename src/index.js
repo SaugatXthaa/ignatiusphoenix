@@ -3830,6 +3830,137 @@ app.get('/api/config/is-trusted/:uuid', async (req, res) => {
   }
 });
 
+// ──────────── Task 237: Danger Zone — PERMANENT ACCOUNT DELETION ────────────
+// DELETE /api/config/delete-user/:userUUID { password, addonPassword? }
+// aiometadata-parity (their addon.delete('/api/config/delete-user/:userUUID'))
+// with our store's machinery: the password is re-verified even though the
+// client is signed in (deleting is irreversible), the addon-password gate
+// follows the same untrusted rule as /update, and the deletion removes EVERY
+// stored byte of the account: user_configs (config + password),
+// trusted_uuids, install_hints, the sync-store entry under the account's own
+// sid AND every per-version sid the Task 234 bridge wrote (they are
+// enumerated from the stored config BEFORE the rows die). Freeing the row is
+// the user's explicit goal ("remove accounts from database also, so we can
+// have free space for other users"). Installed addons using this uuid
+// degrade to the unconfigured fail-open path — there is no account left to
+// serve, which is the point.
+app.delete('/api/config/delete-user/:userUUID', async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const { password, addonPassword } = req.body || {};
+    if (!userUUID || !userStore.isUuid(userUUID)) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+
+    // Same verified-verify as /update — a wrong password never deletes.
+    const [verified, isTrusted] = await Promise.all([
+      userStore.verifyUserGetConfigAndHash(userUUID, password),
+      userStore.isUUIDTrusted(userUUID),
+    ]);
+    if (!verified) return res.status(404).json({ error: 'User not found' });
+    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
+        return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+      }
+    }
+
+    // Enumerate the sync-store sids from the config BEFORE deletion: the
+    // account sid plus one per embedded config version (Task 234 bridge).
+    const sidsToPurge = [userStore.sidForUuid(userUUID)];
+    if (Array.isArray(verified.config?.local_versions)) {
+      for (const v of verified.config.local_versions) {
+        const sid = configSync.normaliseSid(v?.id);
+        if (sid && !sidsToPurge.includes(sid)) sidsToPurge.push(sid);
+      }
+    }
+
+    await userStore.deleteUserByUuid(userUUID);
+    for (const sid of sidsToPurge) configSync.deleteConfig(sid);
+    logger.info(`[Delete User] Account ${userUUID} permanently deleted (${sidsToPurge.length} sync-store sids purged)`);
+    res.json({ success: true, message: 'User account and all associated data have been permanently deleted' });
+  } catch (error) {
+    logger.error('Delete user error:', error);
+    res.status(500).json({ error: 'Failed to delete user account' });
+  }
+});
+
+// ──────────── Task 237: Import-from-URL proxy fallback ──────────────────────
+// GET /api/proxy-config?url=<encoded> — the Import Configuration card fetches
+// the link from the BROWSER first (the reference engine's ladder); when CORS
+// or the network blocks it, this server-side fallback fetches the JSON
+// instead. Hardened like any public fetch shim:
+//   • http/https only, no credentials/cookies forwarded, no redirects into
+//     private space (redirects are followed manually and re-checked)
+//   • hostname-pattern blocklist (loopback / RFC1918 / link-local / UDS /
+//     .localhost / [::1] / IPv4-mapped IPv6), plus DNS resolution re-checked
+//     against the same ranges so a name→private-IP rebinding is refused
+//   • 15s timeout, 2MB cap, JSON-in-text-out, never cached
+app.get('/api/proxy-config', async (req, res) => {
+  const raw = String(req.query.url || '');
+  let target;
+  try { target = new URL(raw); } catch { return res.status(400).json({ error: 'Invalid URL' }); }
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+    return res.status(400).json({ error: 'Only http(s) links are supported' });
+  }
+  const PRIVATE_HOST_RE = /^(localhost|.*\.localhost|.*\.local|metadata|router|gateway.*)$/i;
+  const isPrivateHost = (host) => {
+    const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+    if (!h) return true;
+    if (PRIVATE_HOST_RE.test(h)) return true;
+    if (/^127\.|^10\.|^192\.168\.|^169\.254\.|^0\.|^22[4-9]\.|^2[3-5][0-9]\./.test(h)) return true;
+    if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(h)) return true;
+    if (/^::1$|^f[cd][0-9a-f]{2}:|^fe80:/i.test(h)) return true;
+    if (/^::ffff:/.test(h)) return isPrivateHost(h.slice(7));
+    return false;
+  };
+  if (isPrivateHost(target.hostname)) {
+    return res.status(400).json({ error: 'That link points at a private address and cannot be fetched' });
+  }
+  const fetchWithGuard = async (u) => {
+    const dnsMod = await import('node:dns/promises');
+    try {
+      const addrs = await dnsMod.lookup(u.hostname, { all: true });
+      if (Array.isArray(addrs) && addrs.length && addrs.some((a) => isPrivateHost(a.address))) {
+        throw new Error('private');
+      }
+    } catch (e) {
+      if (e?.message === 'private') throw e;
+      /* DNS failure is the fetch's problem, not a security block */
+    }
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(), 15000);
+    try {
+      return await fetch(u, { signal: ac.signal, redirect: 'manual', headers: { 'user-agent': 'PhoeniX-ConfigProxy/1.0', accept: 'application/json,text/plain;q=0.8,*/*;q=0.5' } });
+    } finally { clearTimeout(timer); }
+  };
+  try {
+    let response = await fetchWithGuard(target);
+    // One manual redirect hop, re-guarded (a public URL must not bounce into
+    // private space — redirect:'manual' makes that visible instead of silent).
+    if (response.status >= 300 && response.status < 400) {
+      const loc = response.headers.get('location');
+      if (loc) {
+        const next = new URL(loc, target);
+        if (next.protocol !== 'http:' && next.protocol !== 'https:') throw new Error('bad redirect');
+        if (isPrivateHost(next.hostname)) throw new Error('private');
+        response = await fetchWithGuard(next);
+      }
+    }
+    if (!response.ok) return res.status(response.status === 404 ? 404 : 502).json({ error: `The link returned ${response.status}` });
+    const text = await response.text();
+    if (Buffer.byteLength(text) > 2 * 1024 * 1024) return res.status(413).json({ error: 'That link holds more than 2MB — not a configuration file' });
+    // JSON-in/text-out: the client applies the same parse+shape validation
+    // as a direct fetch, so no content-type sniffing is needed here.
+    res.set('Cache-Control', 'no-store');
+    res.set('Content-Type', 'application/json; charset=utf-8');
+    res.send(text);
+  } catch (error) {
+    if (error?.message === 'private') return res.status(400).json({ error: 'That link points at a private address and cannot be fetched' });
+    logger.error('proxy-config error:', error?.message || error);
+    res.status(502).json({ error: 'Could not fetch that link' });
+  }
+});
+
 // ──────────── Task 232: install hints (which versions are in the app) ────────────
 // The Account tab's version cards badge the versions Stremio/Nuvio actually
 // use. There is no install callback in the protocol — the honest signal is
