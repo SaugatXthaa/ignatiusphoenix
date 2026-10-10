@@ -94,7 +94,9 @@ try {
     t(note > 0, 'W: deep-link note names the activated version (Account tab)');
     const cardText = await page.evaluate(() => document.body.innerText).then((txt) => {
       const i = txt.indexOf('CONFIG VERSIONS');
-      return txt.slice(i, i + 1200);
+      // Task 239: the section gained a second help paragraph (the one-time
+      // addon-update note) — widen the window so the card text stays in it.
+      return txt.slice(i, i + 2400);
     });
     t(/test[\s\S]{0,200}Activated ✓/.test(cardText), 'W: test card shows Activated ✓');
 

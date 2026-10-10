@@ -3219,7 +3219,10 @@ function App() {
     // Task 198: the snapshot strips the LIBRARY fields — versions nest
     // inside versions otherwise, growing the payload on every save.
     const version = {
-      id: `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+      // Task 239: +2 chars of entropy — the id is the capability token for
+      // the version's store sid (streams resolve through it), so a longer
+      // random tail keeps timestamp-adjacent ids from being enumerable.
+      id: `v${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`,
       label,
       createdAt: new Date().toISOString(),
       config: stripLibraries(config),
@@ -4291,6 +4294,10 @@ function App() {
                 h("button", { className: "clear-button", type: "button", onClick: openVersionSaveDialog }, "Save current as new"),
               ),
               h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Each version is a full named snapshot — options, sources and formats. Activating applies every saved setting back into the editor as the current draft; press Save Configuration to push it to your saved configuration. Change settings while a version is activated and Save this change appears on its card to store them into it. Copy link and Install hand out each version's OWN install URL — every version installs as a separate addon running that version's saved settings, side by side with your main PhoeniX addon. The gear button on any of them opens THIS dashboard with your main UUID login and activates that version's config automatically. The In app badge marks the versions your Stremio/Nuvio app used recently (within ~2 days) — it fades a couple of days after an addon is removed. Delete, Rename and Save as new update the server immediately, no Save press needed."),
+              // Task 239: addons installed before the 1.8.4 update carry an
+              // older manifest whose gear URL has no version identity — a
+              // one-time Update in the app refreshes it.
+              h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Addon installed earlier and its gear lands on your main config instead of this version's? Press Update on that addon in Stremio/Nuvio once (PhoeniX 1.8.4) — the refreshed install carries the version identity, so the gear always opens and activates its own version. Until then, Activate below opens the same settings manually."),
               versionError ? h("div", { className: "auth-error", role: "alert" }, versionError) : null,
               // Task 232: what the version gear deep link did, in one line.
               versionNote ? h("p", { style: { margin: "0 0 8px", color: "var(--success)", fontSize: "0.8rem", lineHeight: 1.5 } }, versionNote.text) : null,

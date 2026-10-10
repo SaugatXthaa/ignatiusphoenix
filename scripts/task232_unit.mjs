@@ -139,7 +139,7 @@ t('badge title explains the ~2 day detection honestly', jsSrc.includes('used thi
 t('gear-open note names the activated version', jsSrc.includes('its saved settings are now the active draft'));
 
 // ── release plumbing ──
-t('VERSION bumped to 1.8.3', src.includes("const VERSION = '1.8.3';"));
+t('VERSION bumped to 1.8.4', src.includes("const VERSION = '1.8.4';"));
 t('configure.html serves a buster-stamped bundle (de-pinned Task 238)', /configure\.js\?v=[0-9]+/.test(htmlSrc));
 
 console.log(`task232_unit: ${pass} pass / ${fail} fail`);

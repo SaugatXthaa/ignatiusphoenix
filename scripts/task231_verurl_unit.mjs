@@ -75,8 +75,9 @@ t('dot alias → canonical account form', mwSrc.includes('req.url = `/stremio/${
 t('configure → main uuid deep link (+ version param)', mwSrc.includes('req.url = `/stremio/${uuid}/configure${query}${versionParam}`;'));
 t('configure rewrite appends the version param only when absent', mwSrc.includes("const versionParam = hasVersionParam ? '' : `${query ? '&' : '?'}version=${encodeURIComponent(slug)}`;"));
 t('configure rewrite never duplicates an existing version param', mwSrc.includes('/[?&]version=/.test(query)'));
-// Version path: absent-only store seeding (page-POST parity) + s-form rewrite.
-t('version snapshot seeding is absent-only', /!configSync\.getConfig\(versionSid\)\)\s*\{?\s*\n?\s*configSync\.setConfig\(versionSid/.test(mwSrc));
+// Version path: absent-or-stale store seeding (Task 239: fresh entries from
+// page-POSTs are never clobbered, pre-238 poison leftovers heal) + s-form rewrite.
+t('version snapshot seeding is absent-or-stale', /const existing = configSync\.getEntry\(versionSid\);[\s\S]*?if \(!existing \|\| stale\) \{\s*\n?\s*configSync\.setConfig\(versionSid/.test(mwSrc));
 t('rewrite target is the proven s-form', mwSrc.includes('req.url = `/s${versionSid}/${resourceRaw}${query}`;'));
 t('stamps req.versionInstall identity', mwSrc.includes('req.versionInstall = { uuid, versionId: version.id, label: version.label || \'\' }'));
 t('welds req.accountUUID to the MAIN uuid', mwSrc.includes('req.accountUUID = uuid;'));

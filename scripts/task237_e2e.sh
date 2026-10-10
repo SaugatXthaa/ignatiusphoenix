@@ -9,7 +9,7 @@ t() { if [ "$1" = "0" ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "  F
 code() { curl -s -o /dev/null -w "%{http_code}" "$@" --max-time 20; }
 
 # 0) health + bundle plumbing
-[ "$(curl -s "$BASE/health" --max-time 15 | grep -o '"version":"[^"]*"' | cut -d'"' -f4)" = "1.8.3" ]; t $? "local boot serves 1.8.3"
+[ "$(curl -s "$BASE/health" --max-time 15 | grep -o '"version":"[^"]*"' | cut -d'"' -f4)" = "1.8.4" ]; t $? "local boot serves 1.8.4"
 html=$(curl -s "$BASE/configure" --max-time 15)
 V=$(printf '%s' "$html" | grep -o 'configure.js?v=[0-9]*' | head -1 | cut -d= -f2)
 [ -n "$V" ]; t $? "html references a versioned bundle (v=$V)"

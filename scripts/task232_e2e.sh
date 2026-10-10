@@ -3,7 +3,7 @@
 # Local boot against a SEEDED 3-version account (AIO / Movies & Series / Anime),
 # exactly what a real Save Configuration writes into the store / Neon:
 #   1. version manifest (M&S)   → distinct id, per-version description,
-#                                 plain version 1.8.3 (Task 233 naming), configURL with
+#                                 plain version 1.8.4 (Task 233 naming), configURL with
 #                                 ?version=<vid> (gear carries the identity)
 #   2. AIO manifest             → "PhoeniX AIO" name (Task 233 clean naming)
 #   3. label-slug URL           → still resolves to the version identity
@@ -15,7 +15,23 @@
 #   7. configure deep links     → shell 200 with and without ?version=
 #   8. Task 231 regression      → snapshot seeding stays absent-only
 # BASE=http://localhost:7161 node-independent; jqf uses node for JSON fields.
-BASE="${BASE:-http://localhost:7161}"
+# Task 239: self-booted with a CONFIG_SYNC_FILE-seeded account entry — the
+# raw POST /api/config/<account-sid> route is blocked (object-level authz).
+SELF_PORT="${T232_PORT:-7266}"
+BASE="http://localhost:$SELF_PORT"
+SYNC_FILE="$(mktemp -u /tmp/t232-sync.XXXXXX)"
+LOG=/tmp/t232-server.log
+CHILD_PID=""
+boot_server() {
+  PORT=$SELF_PORT CONFIG_SYNC_FILE="${1}" node src/index.js > "$LOG" 2>&1 &
+  CHILD_PID=$!
+  for _ in $(seq 1 80); do
+    curl -sf "$BASE/health" > /dev/null 2>&1 && return 0
+    sleep 0.5
+  done
+  echo "server failed to boot (see $LOG)"; exit 1
+}
+trap '[ -n "$CHILD_PID" ] && kill -9 "$CHILD_PID" 2>/dev/null; rm -f "$SYNC_FILE"' EXIT
 U="55057f5a-43f1-42e1-ae5e-165355f80621"
 SID="u55057f5a43f142e1ae5e165355f80621"
 V_AIO="vaio232e2e1"
@@ -33,8 +49,16 @@ cat > /tmp/task232_account.json <<EOF
  {"id":"$V_MS","label":"Movies & Series","createdAt":"2026-10-10T00:00:00.000Z","config":{"res_1080":"on","max_timeout":6,"sync_id":"$V_MS"}},
  {"id":"$V_ANI","label":"Anime","createdAt":"2026-10-10T00:00:00.000Z","config":{"res_1080":"on","max_timeout":7,"sync_id":"$V_ANI"}}]}
 EOF
-code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: application/json' --data-binary @/tmp/task232_account.json "$BASE/api/config/$SID" --max-time 15)
-[ "$code" = "200" ]; t $? "seed 3-version account (got $code)"
+T_SAVE=$(( $(date +%s) * 1000 - 60000 ))
+node -e "
+const fs = require('fs');
+const acc = JSON.parse(fs.readFileSync('/tmp/task232_account.json', 'utf8'));
+acc.configVersion = $T_SAVE;
+fs.writeFileSync('/tmp/task232_account_seeded.json', JSON.stringify(acc));
+fs.writeFileSync(process.argv[1], JSON.stringify({ savedAt: new Date().toISOString(), entries: [{ sid: acc.sync_id, config: acc, updatedAt: $T_SAVE }] }));
+" "$SYNC_FILE"
+boot_server "$SYNC_FILE"
+[ -s "$SYNC_FILE" ]; t $? "seed 3-version account via persist file"
 
 # 1) Movies & Series manifest — the user's exact complaint: the copied M&S
 #    addon must carry the M&S identity everywhere, and its gear link must
@@ -44,17 +68,17 @@ body=$(curl -s "$BASE/stremio/$U-$V_MS/manifest.json" --max-time 15)
 [ "$(printf '%s' "$body" | jqf ".name")" = "PhoeniX Movies & Series" ]; t $? "M&S addon name (got: $(printf '%s' "$body" | jqf ".name"))"
 printf '%s' "$body" | jqf ".description" | grep -q 'Runs the "Movies & Series" saved settings'; t $? "M&S description names the version (got: $(printf '%s' "$body" | jqf ".description"))"
 printf '%s' "$body" | jqf ".description" | grep -q 'gear button opens your main PhoeniX dashboard'; t $? "M&S description explains the gear contract"
-[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "M&S version string plain 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
+[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.4" ]; t $? "M&S version string plain 1.8.4 (got: $(printf '%s' "$body" | jqf ".version"))"
 # Task 238: the gear link also stamps &label=<slug> (delete+re-create class).
 printf '%s' "$body" | jqf ".configURL" | grep -q "configure?version=$V_MS&label="; t $? "M&S gear link carries ?version=<id>&label=<slug> (got: $(printf '%s' "$body" | jqf ".configURL"))"
 
 # 2) AIO + Anime manifests — every version names itself ("PhoeniX <label>",
 #    Task 233); the version string stays the plain release VERSION.
 body=$(curl -s "$BASE/stremio/$U-$V_AIO.manifest.json" --max-time 15)
-[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "AIO version string plain 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
+[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.4" ]; t $? "AIO version string plain 1.8.4 (got: $(printf '%s' "$body" | jqf ".version"))"
 printf '%s' "$body" | jqf ".configURL" | grep -q "configure?version=$V_AIO&label="; t $? "AIO gear link carries its own version id + label (Task 238)"
 body=$(curl -s "$BASE/stremio/$U-$V_ANI/manifest.json" --max-time 15)
-[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "Anime version string plain 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
+[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.4" ]; t $? "Anime version string plain 1.8.4 (got: $(printf '%s' "$body" | jqf ".version"))"
 
 # 3) Task 226-era label slug still resolves to the version identity.
 body=$(curl -s "$BASE/stremio/$U-movies-series.manifest.json" --max-time 15)
@@ -70,7 +94,7 @@ body=$(curl -s "$BASE/stremio/$U-some-renamed-slug.manifest.json" --max-time 15)
 body=$(curl -s "$BASE/stremio/$U/manifest.json" --max-time 15)
 [ "$(printf '%s' "$body" | jqf ".id")" = "community.phoenix.addon" ]; t $? "main manifest keeps the one identity"
 [ "$(printf '%s' "$body" | jqf ".name")" = "PhoeniX" ]; t $? "main manifest name"
-[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "main manifest 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
+[ "$(printf '%s' "$body" | jqf ".version")" = "1.8.4" ]; t $? "main manifest 1.8.4 (got: $(printf '%s' "$body" | jqf ".version"))"
 printf '%s' "$body" | jqf ".configURL" | grep -q "/stremio/$U/configure$"; t $? "main configURL carries NO version param (got: $(printf '%s' "$body" | jqf ".configURL"))"
 
 # 6) Install hints — the "which ones are installed in the app" signal.
@@ -98,14 +122,15 @@ for u in "/stremio/$U/configure" "/stremio/$U/configure?version=$V_MS" "/stremio
   [ "$code" = "200" ]; t $? "configure shell 200 for $u (got $code)"
 done
 
-# 8) Task 231 regression: version snapshot seeding stays ABSENT-ONLY — a
-#    dashboard POST must survive version manifest re-fetches.
+# 8) Task 231 + 239 regression: version snapshot seeding stays fresh-only — a
+#    dashboard POST (post-save) must survive version manifest re-fetches, and
+#    the account-sid raw route now answers 403 (object-level authz).
 curl -s -o /dev/null -X POST -H 'Content-Type: application/json' -d "{\"sync_id\":\"$V_MS\",\"max_timeout\":30}" "$BASE/api/config/$V_MS" --max-time 15
 curl -s -o /dev/null "$BASE/stremio/$U-$V_MS/manifest.json" --max-time 15
 seeded=$(curl -s "$BASE/api/config/$V_MS" --max-time 15)
 [ "$(printf '%s' "$seeded" | jqf ".config.max_timeout")" = "30" ]; t $? "re-fetch never clobbers the dashboard POST (got: $(printf '%s' "$seeded" | jqf ".config.max_timeout"))"
-acct=$(curl -s "$BASE/api/config/$SID" --max-time 15)
-[ "$(printf '%s' "$acct" | jqf ".config.max_timeout")" = "45" ]; t $? "account entry untouched (got: $(printf '%s' "$acct" | jqf ".config.max_timeout"))"
+acct_code=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/config/$SID" --max-time 15)
+[ "$acct_code" = "403" ]; t $? "account-sid raw route is 403 (object-level authz) (got: $acct_code)"
 # ...and the version manifest still advertises the M&S identity after the POST.
 body=$(curl -s "$BASE/stremio/$U-$V_MS/manifest.json" --max-time 15)
 [ "$(printf '%s' "$body" | jqf ".id")" = "community.phoenix.addon.$V_MS" ]; t $? "M&S identity stable across re-fetches"

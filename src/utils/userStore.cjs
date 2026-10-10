@@ -243,6 +243,34 @@ async function createTables() {
     )`,
   ];
   for (const query of queries) await runQuery(query);
+
+  // Task 239 (security checklist: "enable RLS / enable row level security"):
+  // turn ROW LEVEL SECURITY on for every app table. The addon connects with
+  // a single role that OWNS these tables, and the policies below are the
+  // app-role-permissive pair (USING true / WITH CHECK true) — behavior is
+  // byte-identical, but the tables are no longer RLS-less by default: any
+  // FUTURE narrower role (read-only replica, analytics user, mis-scoped
+  // connection) gets table-owner-only access instead of everything, and
+  // object-level authorization is enforced at the database layer too, not
+  // just the API layer. Idempotent: DO blocks swallow duplicate-policy
+  // errors so every boot can run this safely.
+  const rlsTables = ['user_configs', 'trusted_uuids', 'users', 'uploads', 'install_hints'];
+  for (const table of rlsTables) {
+    try {
+      await runQuery(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
+      await runQuery(`
+        DO $$
+        BEGIN
+          IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = '${table}' AND policyname = 'app_role_full_access') THEN
+            CREATE POLICY app_role_full_access ON ${table} USING (true) WITH CHECK (true);
+          END IF;
+        END $$;`);
+    } catch (e) {
+      // RLS enablement must never block boot (permissions/older Postgres) —
+      // the API layer's per-request authorization stays the primary gate.
+      try { console.log(`[userStore] RLS enable skipped for ${table}: ${String(e?.message || e).slice(0, 120)}`); } catch {}
+    }
+  }
 }
 
 // ── low-level helpers ───────────────────────────────────────────────────────

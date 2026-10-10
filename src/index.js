@@ -80,7 +80,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.8.3';
+const VERSION = '1.8.4';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -117,12 +117,56 @@ const extractorRegistry = new ExtractorRegistry(logger, extractors);
 const streamResolver = new StreamResolver(logger, extractorRegistry, fetcher);
 
 const app = express();
-app.use(cors());
+app.use(cors({ methods: ['GET', 'HEAD', 'OPTIONS'] }));
 // Task 198: the saved config now carries the LIBRARY fields (formatter
 // templates + up to 20 full config-version snapshots), which pushes real
 // payloads past express.json()'s 100kb default — saves would 413 and the
 // UI would show "Save failed (413)". 2mb leaves ~40x headroom.
 app.use(express.json({ limit: "2mb" }));
+
+// ──────────── Task 239: API hardening (CSRF + content-type) ────────────
+// Checklist items: "block cross-site scripting, add csrf protection",
+// "tighten cors settings", "enforce permission server side".
+//
+//   1. CORS is TIGHTENED to read-only methods (GET/HEAD/OPTIONS): the addon
+//      protocol (manifest / stream / subtitles) is GET-only and Stremio Web
+//      needs cross-origin READS, but nothing legit may WRITE from another
+//      origin — browsers now cannot even complete a cross-origin POST/PUT/
+//      DELETE (no CORS approval), which kills the classic CSRF class.
+//   2. State-changing /api/* calls get a SAME-ORIGIN check: browsers attach
+//      an Origin header to every non-GET fetch, and a cross-site attacker's
+//      origin can never equal this deployment's host (host header or the
+//      x-forwarded-host behind Render's proxy). Requests without an Origin
+//      (curl, server-to-server, the Stremio apps' GETs) are unaffected —
+//      and GETs are never blocked.
+//   3. /api/* mutations must send JSON (or the raw-octet-stream the upload
+//      lane uses): HTML forms cannot send those content types, so a forged
+//      form POST cannot reach any state-changing route even in theory.
+//      The dashboard's own fetches all send exactly these.
+const API_MUTABLE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+const API_MUTABLE_CT = /^application\/(?:json|octet-stream)\s*(?:;.*)?$/i;
+function sameOriginApiGuard(req, res, next) {
+  if (!API_MUTABLE_METHODS.has(req.method) || !req.path.startsWith('/api/')) return next();
+  const origin = String(req.headers.origin || '');
+  if (origin) {
+    const hostHeader = String(req.headers.host || '').trim();
+    const xfHost = String(req.headers['x-forwarded-host'] || '').split(',')[0].trim();
+    try {
+      const o = new URL(origin);
+      if (o.host !== hostHeader && (!xfHost || o.host !== xfHost)) {
+        return res.status(403).json({ error: 'Cross-site request blocked.' });
+      }
+    } catch {
+      return res.status(403).json({ error: 'Malformed Origin header.' });
+    }
+  }
+  const ct = String(req.headers['content-type'] || '');
+  if (!API_MUTABLE_CT.test(ct)) {
+    return res.status(415).json({ error: 'Unsupported Media Type — application/json required.' });
+  }
+  next();
+}
+app.use(sameOriginApiGuard);
 // Task 195: heal double leading slashes (legacy manifest URLs pointed players
 // at https://host//public/... — Express never matched those; see the durable
 // uploads block below the static mount for the full story).
@@ -451,8 +495,10 @@ function versionLabelSlugOf(label) {
 // (what the dashboard emits — stable across renames), then the slugified
 // label (Task 226-era links). Reads the sync store's account entry and
 // rehydrates it from Neon on a miss (same durability contract as the main
-// account install). Returns the raw version entry or null (unknown uuid /
-// store down / no match → caller falls back to the account alias).
+// account install). Returns { version, account } — the raw version entry plus
+// the account config that resolved it (its configVersion drives the Task 239
+// stale-store heal) — or null (unknown uuid / store down / no match → caller
+// falls back to the account alias).
 async function resolveAccountVersion(uuid, slug) {
   if (!userStore.isUuid(uuid) || !slug) return null;
   const accountSid = userStore.sidForUuid(uuid);
@@ -462,9 +508,10 @@ async function resolveAccountVersion(uuid, slug) {
     if (rehydrated && rehydrated.config) account = rehydrated.config;
   }
   const versions = Array.isArray(account?.local_versions) ? account.local_versions : [];
-  return versions.find((v) => v && typeof v.id === 'string' && v.id === slug)
+  const version = versions.find((v) => v && typeof v.id === 'string' && v.id === slug)
     || versions.find((v) => v && versionLabelSlugOf(v.label) === slug)
     || null;
+  return version ? { version, account } : null;
 }
 async function versionInstallMiddleware(req, res, next) {
   const m = VERSION_URL_RE.exec(req.url.split('?')[0]);
@@ -501,8 +548,10 @@ async function versionInstallMiddleware(req, res, next) {
   // (unknown uuid, store down, unknown/renamed slug) falls back to the
   // canonical account alias — a stale link aliases the main install, never
   // 404s, never plays unconfigured.
-  let version = null;
-  try { version = await resolveAccountVersion(uuid, slug); } catch { version = null; }
+  let resolved = null;
+  try { resolved = await resolveAccountVersion(uuid, slug); } catch { resolved = null; }
+  const version = resolved?.version || null;
+  const account = resolved?.account || null;
   if (!version) {
     req.url = `/stremio/${uuid}/${resourceRaw}${query}`;
     return next();
@@ -512,8 +561,18 @@ async function versionInstallMiddleware(req, res, next) {
     req.url = `/stremio/${uuid}/${resourceRaw}${query}`;
     return next();
   }
-  if (version.config && typeof version.config === 'object' && !configSync.getConfig(versionSid)) {
-    configSync.setConfig(versionSid, { ...version.config, sync_id: versionSid });
+  // Task 239: seed the version's own store entry from the library embed when
+  // ABSENT (fresh-instance warming, Task 231 contract) or STALE — older than
+  // the account row's own configVersion, which can only be a pre-238 poison
+  // leftover (the durable cinewave-leak class: the addon serves exactly these
+  // bytes). A FRESHER entry ("Save this change" / the Task 235 follow POSTed
+  // it after the last account save) is never touched.
+  if (version.config && typeof version.config === 'object') {
+    const existing = configSync.getEntry(versionSid);
+    const stale = existing && Number(existing.updatedAt) <= Number(account?.configVersion || 0);
+    if (!existing || stale) {
+      configSync.setConfig(versionSid, { ...version.config, sync_id: versionSid });
+    }
   }
   req.accountUUID = uuid;
   req.versionInstall = { uuid, versionId: version.id, label: version.label || '' };
@@ -3557,14 +3616,32 @@ function accountNewerThanBase(req, stored) {
 // overwrite a live entry); the three USER-WRITE routes (save / update /
 // library-PUT) keep full overwrite — there the library was written by the
 // user's own gesture and is the truth.
-function bridgeVersionsIntoStore(config, { absentOnly = false } = {}) {
+function bridgeVersionsIntoStore(config, { absentOnly = false, staleBefore = 0 } = {}) {
   try {
     const versions = Array.isArray(config?.local_versions) ? config.local_versions : [];
     for (const v of versions) {
       if (!v || typeof v.config !== 'object' || !v.config) continue;
       const sid = configSync.normaliseSid(v.id);
       if (!sid) continue;
-      if (absentOnly && configSync.getConfig(sid)) continue;
+      // Task 239 (user: "still same issue … still aio is activated … still
+      // cinewave is showing while i haven't choose that source"): accounts
+      // poisoned by the PRE-238 full-overwrite era still carry poisoned
+      // per-version store entries (the exact cinewave-on-a-7-source-version
+      // leak) and the absent-only bridge preserved them forever. Heal rule:
+      // when the caller proves the library embed is at least as fresh as the
+      // store entry — staleBefore = the account row's configVersion, which
+      // every save / update / library-PUT stamps with Date.now() — the store
+      // entry predates the user's own last gesture and the library embed IS
+      // the configured truth: overwrite it. Entries written AFTER the last
+      // account save ("Save this change" / the Task 235 follow POST directly
+      // to the store) stay untouched — those bytes are fresher than any
+      // library copy. A legacy row whose configVersion is not an epoch-ms
+      // number fails the comparison and heals nothing (conservative no-op).
+      if (configSync.getConfig(sid)) {
+        const entry = staleBefore ? configSync.getEntry(sid) : null;
+        const stale = Boolean(entry) && Number(entry.updatedAt) <= Number(staleBefore);
+        if (!stale) continue;   // absent-only guard: a live, fresh entry wins
+      }
       configSync.setConfig(sid, { ...v.config, sync_id: sid });
     }
   } catch { /* best-effort consistency — never blocks the response */ }
@@ -3680,8 +3757,12 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
     // Task 238: ABSENT-ONLY on this READ path — a login must never stomp a
     // live store entry (possibly fresher: the addon serves the store and the
     // client POSTs it directly) with the account's embedded library bytes.
+    // Task 239: with one refinement — an entry OLDER than the account row's
+    // own configVersion predates the user's last save, so it can only be a
+    // pre-238 poison leftover; the login heals it from the library embed.
+    // Fresher entries (post-save store POSTs) are never touched.
     configSync.setConfig(userStore.sidForUuid(userUUID), config);
-    bridgeVersionsIntoStore(config, { absentOnly: true });
+    bridgeVersionsIntoStore(config, { staleBefore: config?.configVersion || 0 });
 
     res.json({
       success: true,
@@ -4055,8 +4136,23 @@ app.post('/api/user', async (req, res) => {
   }
 });
 
+// Task 239 (broken object level authorization): the raw store routes are a
+// capability-token API for DEVICE and VERSION segments (h<hex>/z<b64>/s<id>/
+// v<id> — unguessable ids carried only by their owner's install URL). The
+// ACCOUNT segment (u<32-hex>, derived from the uuid that also rides install
+// URLs and screenshots) must never be readable or writable here: every
+// legitimate account read/write goes through the password-verified routes
+// (/api/config/load, /update, /library, /delete-user). Anyone holding the
+// raw account sid used to be able to overwrite the whole live account
+// config (installed addons would serve the attacker's bytes) — blocked.
+function isAccountSegmentSid(sid) {
+  return /^u[0-9a-f]{32}$/i.test(String(sid || ''));
+}
 app.post('/api/config/:sid', (req, res) => {
   const sid = req.params.sid;
+  if (isAccountSegmentSid(configSync.normaliseSid(sid) || sid)) {
+    return res.status(403).json({ ok: false, error: 'Account configurations are protected — use /api/config/update/<uuid> with the account password.' });
+  }
   const out = configSync.setConfig(sid, req.body);
   if (!out.ok) return res.status(400).json(out);
   res.setHeader('Cache-Control', 'no-store');
@@ -4066,6 +4162,9 @@ app.post('/api/config/:sid', (req, res) => {
 app.get('/api/config/:sid', (req, res) => {
   const sid = configSync.normaliseSid(req.params.sid);
   if (!sid) return res.status(400).json({ ok: false, error: 'invalid sync id' });
+  if (isAccountSegmentSid(sid)) {
+    return res.status(403).json({ ok: false, error: 'Account configurations are protected — use /api/config/load/<uuid> with the account password.' });
+  }
   const config = configSync.getConfig(sid);
   if (!config) return res.status(404).json({ ok: false, error: 'unknown sync id' });
   res.setHeader('Cache-Control', 'no-store');

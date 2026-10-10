@@ -12,7 +12,23 @@
 #   5. Task 226-era label slug      → still resolves to the version identity
 #   6. slug configure deep link     → main dashboard shell 200
 #   7. client bundle markers
-BASE="${BASE:-http://localhost:7161}"
+# Task 239: self-booted with a CONFIG_SYNC_FILE-seeded account entry — the
+# raw POST /api/config/<account-sid> route is blocked (object-level authz).
+SELF_PORT="${T231_PORT:-7267}"
+BASE="http://localhost:$SELF_PORT"
+SYNC_FILE="$(mktemp -u /tmp/t231-sync.XXXXXX)"
+LOG=/tmp/t231-server.log
+CHILD_PID=""
+boot_server() {
+  PORT=$SELF_PORT CONFIG_SYNC_FILE="${1}" node src/index.js > "$LOG" 2>&1 &
+  CHILD_PID=$!
+  for _ in $(seq 1 80); do
+    curl -sf "$BASE/health" > /dev/null 2>&1 && return 0
+    sleep 0.5
+  done
+  echo "server failed to boot (see $LOG)"; exit 1
+}
+trap '[ -n "$CHILD_PID" ] && kill -9 "$CHILD_PID" 2>/dev/null; rm -f "$SYNC_FILE"' EXIT
 U="55057f5a-43f1-42e1-ae5e-165355f80621"
 SID="u55057f5a43f142e1ae5e165355f80621"
 # Task 231 hardening (Task 232 session): the version id is DYNAMIC per run —
@@ -29,8 +45,15 @@ jqf() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{con
 cat > /tmp/task231_account.json <<EOF
 {"sync_id":"$SID","res_1080":"on","max_timeout":45,"local_versions":[{"id":"$VID","label":"AIO","createdAt":"2026-10-10T00:00:00.000Z","config":{"res_1080":"on","max_timeout":5,"sync_id":"$VID"}}]}
 EOF
-code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: application/json' --data-binary @/tmp/task231_account.json "$BASE/api/config/$SID" --max-time 15)
-[ "$code" = "200" ]; t $? "seed account store entry (got $code)"
+T_SAVE=$(( $(date +%s) * 1000 - 60000 ))
+node -e "
+const fs = require('fs');
+const acc = JSON.parse(fs.readFileSync('/tmp/task231_account.json', 'utf8'));
+acc.configVersion = $T_SAVE;
+fs.writeFileSync(process.argv[1], JSON.stringify({ savedAt: new Date().toISOString(), entries: [{ sid: acc.sync_id, config: acc, updatedAt: $T_SAVE }] }));
+" "$SYNC_FILE"
+boot_server "$SYNC_FILE"
+[ -s "$SYNC_FILE" ]; t $? "seed account store entry via persist file"
 
 # 1) Main account manifest: the ONE main identity + main uuid configURL.
 body=$(curl -s "$BASE/stremio/$U/manifest.json" --max-time 15)
@@ -47,7 +70,7 @@ for u in "/stremio/$U-$VID.manifest.json" "/stremio/$U-$VID/manifest.json"; do
   # Task 232: the gear link carries the version identity — the dashboard
   # auto-activates THIS version's config after the main-uuid login.
   printf '%s' "$body" | jqf ".configURL" | grep -q "/stremio/$U/configure?version=$VID"; t $? "MAIN uuid + version param configURL for $u (got: $(printf '%s' "$body" | jqf ".configURL"))"
-  [ "$(printf '%s' "$body" | jqf ".version")" = "1.8.3" ]; t $? "version manifest advertises plain 1.8.3 (got: $(printf '%s' "$body" | jqf ".version"))"
+  [ "$(printf '%s' "$body" | jqf ".version")" = "1.8.4" ]; t $? "version manifest advertises plain 1.8.4 (got: $(printf '%s' "$body" | jqf ".version"))"
   printf '%s' "$body" | jqf ".description" | grep -q 'Runs the "AIO" saved settings'; t $? "version manifest per-version description (got: $(printf '%s' "$body" | jqf ".description"))"
 done
 
@@ -56,11 +79,11 @@ done
 #    must NOT have clobbered or replaced the account entry (45).
 seeded=$(curl -s "$BASE/api/config/$VID" --max-time 15)
 [ "$(printf '%s' "$seeded" | jqf ".config.max_timeout")" = "5" ]; t $? "version store entry seeded from local_versions (got: $(printf '%s' "$seeded" | jqf ".config.max_timeout"))"
-acct=$(curl -s "$BASE/api/config/$SID" --max-time 15)
-[ "$(printf '%s' "$acct" | jqf ".config.max_timeout")" = "45" ]; t $? "account entry untouched by seeding (got: $(printf '%s' "$acct" | jqf ".config.max_timeout"))"
+acct_code=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/config/$SID" --max-time 15)
+[ "$acct_code" = "403" ]; t $? "account-sid raw route is 403 (object-level authz) (got: $acct_code)"
 
-# 3b) Seeding is ABSENT-ONLY: a dashboard POST (fresher) must survive a
-#     version manifest re-fetch.
+# 3b) Seeding is FRESH-ONLY (Task 239): a dashboard POST (fresher) must
+#     survive a version manifest re-fetch.
 curl -s -o /dev/null -X POST -H 'Content-Type: application/json' -d "{\"sync_id\":\"$VID\",\"max_timeout\":30}" "$BASE/api/config/$VID" --max-time 15
 curl -s -o /dev/null "$BASE/stremio/$U-$VID/manifest.json" --max-time 15
 still=$(curl -s "$BASE/api/config/$VID" --max-time 15)
