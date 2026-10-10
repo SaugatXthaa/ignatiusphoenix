@@ -22,8 +22,8 @@ V_TEST="v238pv${TS}t"
 V_AIO="v238pv${TS}a"
 ON_TEST='"source_anikototv":"on","source_animesdigital":"on","source_itachi":"on","source_reanime":"on"'
 mk_on() { curl -s "$BASE/sources.json" --max-time 20 | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const on=JSON.parse(process.argv[1]);try{console.log(JSON.parse(d).map(p=>'\\\"source_'+p.id+'\\\":'+(on.includes(p.id)?'\\\"on\\\"':'\\\"off\\\"')).join(','))}catch{console.log('')}})" "$1"; }
-TEST_ON=$(mk_on "anikototv animesdigital itachi reanime")
-AIO_ON=$(mk_on "anikototv")
+TEST_ON=$(mk_on '["anikototv","animesdigital","itachi","reanime"]')
+AIO_ON=$(mk_on '["anikototv"]')
 
 echo "══ 0) health + bundle ══"
 H=$(curl -s "$BASE/health" --max-time 30)
