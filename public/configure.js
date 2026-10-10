@@ -3181,11 +3181,22 @@ function App() {
   // activation gesture).
   function importConfigurationData(data, sourceLabel) {
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Not a PhoeniX configuration file");
-    const config = (data.config && typeof data.config === "object" && !Array.isArray(data.config)) ? data.config : data;
+    const hasConfigKey = !!(data.config && typeof data.config === "object" && !Array.isArray(data.config));
+    const config = hasConfigKey ? data.config : data;
     if (!config || typeof config !== "object") throw new Error("Invalid configuration file format");
-    if (typeof config.sync_id !== "undefined" && !config.local_versions && !config.formatter_name && !Object.keys(config).some((k) => k.startsWith("source_"))) {
-      throw new Error("Invalid configuration file format");
-    }
+    // Task 245: reference-parity shape gate (the reference requires a config
+    // object). A bare non-config JSON — an addon manifest, sources.json, any
+    // random link's payload — used to be accepted as "the config itself" and
+    // silently WIPED the draft (applyServerConfig with no source_ keys = every
+    // source off). Accept a bare object ONLY when it actually looks like a
+    // PhoeniX config (source keys / formatter / a library array / sync_id);
+    // anything else is refused honestly, exactly like the reference engine.
+    const looksLikeConfig = typeof config.sync_id !== "undefined"
+      || Array.isArray(config.local_versions)
+      || Array.isArray(config.formatter_templates)
+      || typeof config.formatter_name === "string"
+      || Object.keys(config).some((k) => k.startsWith("source_"));
+    if (!looksLikeConfig) throw new Error("Invalid configuration file format");
     const fileVersion = typeof data.version === "string" ? data.version : "";
     const keysExcluded = !!(data.metadata && data.metadata.apiKeysExcluded);
     // Stash key-shaped fields the file carried (future API-based settings)
