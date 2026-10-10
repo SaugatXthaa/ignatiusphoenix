@@ -105,7 +105,7 @@ t('help paragraph teaches the fresh-copy rule (Nuvio rejects edited URLs)', csrc
 
 // ── buster bumped ──
 const hsrc = readFileSync(new URL('../public/configure.html', import.meta.url), 'utf8');
-t('asset buster bumped to v=180', hsrc.includes('configure.js?v=180'));
+t('asset buster bumped to v=180', hsrc.includes('configure.js?v=181'));
 t('manifest version unchanged (no update nag)', src.includes("const VERSION = '1.8.4';"));
 
 console.log(`\n  ${pass} pass / ${fail} fail`);

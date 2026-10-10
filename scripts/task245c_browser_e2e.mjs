@@ -193,10 +193,16 @@ try {
   await page.click('nav >> text=Account').catch(async () => { await page.click('text=Account').catch(() => {}); });
   await page.waitForSelector('#impex-url-input', { timeout: 15000 });
   if (pasteUrl) {
+    // The page's DIRECT fetch of a third-party link is region-dependent
+    // (dpaste answers this sandbox 400), so exercise the ladder's SAME-ORIGIN
+    // leg: /api/proxy-config?url=<raw paste> is our own origin (no CORS), the
+    // proxy is proven above to fetch the paste, and the page then parses +
+    // validates + applies the JSON exactly like any fetched link.
     const rawUrl = pasteUrl.replace(/\/$/, '') + '.txt';
-    await page.fill('#impex-url-input', rawUrl);
+    const sameOrigin = `/api/proxy-config?url=${encodeURIComponent(rawUrl)}`;
+    await page.fill('#impex-url-input', `${BASE}${sameOrigin}`);
     await page.click('button:has-text("Fetch")');
-    await page.waitForTimeout(6000);
+    await page.waitForFunction(() => document.body.textContent.includes('Imported from the configuration URL') || document.body.textContent.includes('Could not import'), { timeout: 25000 }).catch(() => {});
     const afterUrl = await page.evaluate(() => document.body.textContent);
     t('[6] URL import success message shown (hosted raw link)', afterUrl.includes('Imported from the configuration URL'), '');
   } else {
@@ -207,16 +213,21 @@ try {
   // honestly and never wipes the draft (Task 245 shape gate).
   await page.fill('#impex-url-input', `${BASE}/stremio/${PROBE}/manifest.json`);
   await page.click('button:has-text("Fetch")');
-  await page.waitForTimeout(4000);
+  await page.waitForFunction(() => document.body.textContent.includes('Invalid configuration file format') || document.body.textContent.includes('Could not import'), { timeout: 20000 }).catch(() => {});
   const afterMan = await page.evaluate(() => document.body.textContent);
   t('[6b] non-config link refused with the shape error', afterMan.includes('Invalid configuration file format'), '');
 
-  // [7] private-address URL import is refused honestly (SSRF guard)
+  // [7] private-address URL import is refused honestly (SSRF guard). The
+  // page's direct fetch to the link-local IP can hang on the browser's
+  // private-network preflight before the proxy leg answers — wait for the
+  // message, not a fixed delay.
   await page.click('nav >> text=Account').catch(async () => { await page.click('text=Account').catch(() => {}); });
   await page.waitForSelector('#impex-url-input', { timeout: 15000 });
-  await page.fill('#impex-url-input', 'http://169.254.169.254/latest/meta-data');
+  await page.fill('#impex-url-input', 'http://127.0.0.1:1/x.json');
+  // the [6b] message auto-clears after ~7s — never let [7]'s wait match it
+  await page.waitForFunction(() => !document.body.textContent.includes('Invalid configuration file format'), { timeout: 12000 }).catch(() => {});
   await page.click('button:has-text("Fetch")');
-  await page.waitForTimeout(3500);
+  await page.waitForFunction(() => document.body.textContent.includes('private address') || document.body.textContent.includes('Could not import'), { timeout: 30000 }).catch(() => {});
   const afterPriv = await page.evaluate(() => document.body.textContent);
   t('[7] private-address import refused with the guard message', afterPriv.includes('private address'), '');
 } finally {
