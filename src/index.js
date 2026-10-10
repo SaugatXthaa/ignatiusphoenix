@@ -312,6 +312,15 @@ async function segmentConfigMiddleware(req, res, next) {
   // URL resolves the SAME store entry, rehydrated from Neon on a store miss.
   let uuidSegment = null;
   if (!raw && !underStremio && /^s[a-z0-9_-]{3,47}$/i.test(m[1])) syncId = m[1].slice(1);
+  // Task 244: the BARE version-sid form (/<versionId>/stream/…) — a client
+  // that stored the addon endpoint as the bare id path (no /stremio/ prefix,
+  // no s prefix) previously resolved syncId = null → rawConfig {} → the
+  // all-on no-config default THROUGH a version identity (the last remaining
+  // fail-open form). isVersionSid is strict enough (v + base36 epoch + short
+  // suffix) that arbitrary user sync ids never match; the Task 243 owner-map
+  // gate below then rehydrates the version's real snapshot or serves honest
+  // empties — never the main config.
+  else if (!raw && !underStremio && isVersionSid(m[1])) syncId = m[1];
   else if (!raw && userStore.isUuid(m[1])) { syncId = userStore.sidForUuid(m[1]); uuidSegment = m[1]; }
   else if (raw) syncId = typeof raw.sync_id === 'string' && raw.sync_id.trim() ? raw.sync_id : (typeof raw.syncId === 'string' && raw.syncId.trim() ? raw.syncId : null);
   // Task 232: an account-URL hit on a real resource (manifest / stream /
@@ -452,6 +461,47 @@ async function segmentConfigMiddleware(req, res, next) {
 // database / SECRET_KEY outages = 503 (infra, debuggable, mirrors the
 // account endpoints' accountStoreUnavailable contract).
 const STREMIO_USER_RE = /^\/stremio\/([^/]+)\/([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+|debug\/stream|configure))\/?$/;
+
+// ── Task 244: per-install REQUEST TRACE (the end of guesswork) ─────────────
+// The user's app can keep a stale stored endpoint while the dashboard's own
+// Diagnose press stamps the SAME install hint the app would — "App connected
+// 1 min ago" was ambiguous evidence. This ring buffer records the last
+// requests per install key (uuid|versionId, uuid|main) with the client kind:
+// an APP user-agent (Stremio/Nuvio/okhttp class) vs a BROWSER (the dashboard
+// itself), plus what the stream route actually SERVED (card count). The
+// dashboard renders it on each version card, so the next report shows
+// exactly who asked for what and what the server answered.
+const versionTraceMem = new Map();      // key -> [{ts, kind, app, served, ua}]
+const VERSION_TRACE_MAX = 12;
+function uaIsApp(ua) {
+  const s = String(ua || '');
+  if (!s) return false;
+  if (/Mozilla|Chrome\/|Safari\/|Firefox|Edge\//.test(s) && !/Stremio|Nuvio/i.test(s)) return false;
+  return /Stremio|Nuvio|okhttp|Dalvik|dart:io|Go-http|python-requests|curl/i.test(s);
+}
+function noteVersionTrace(key, kind, req, served) {
+  try {
+    if (!key) return;
+    const arr = versionTraceMem.get(key) || [];
+    arr.push({ ts: Date.now(), kind, app: uaIsApp(req && req.headers && req.headers['user-agent']), served: Number.isFinite(served) ? served : null, ua: String((req && req.headers && req.headers['user-agent']) || '').slice(0, 80) });
+    while (arr.length > VERSION_TRACE_MAX) arr.shift();
+    versionTraceMem.set(key, arr);
+    if (versionTraceMem.size > 5000) {
+      const oldest = versionTraceMem.keys().next().value;
+      if (oldest !== undefined) versionTraceMem.delete(oldest);
+    }
+  } catch { /* diagnostics only */ }
+}
+function getVersionTrace(key) {
+  return versionTraceMem.get(key) || [];
+}
+// The trace key for the request's own install identity (null = not traceable).
+function traceKeyFor(req) {
+  const vi = req && req.versionInstall;
+  if (vi && vi.versionId) return `${req.accountUUID || '?'}|${vi.versionId}`;
+  if (req && req.accountUUID) return `${req.accountUUID}|main`;
+  return null;
+}
 async function stremioUserAuthMiddleware(req, res, next) {
   const m = STREMIO_USER_RE.exec(req.url.split('?')[0]);
   if (!m) return next();
@@ -732,6 +782,9 @@ app.get('/manifest.json', (req, res) => {
     if (req.versionInstall) userStore.noteManifestHit(req.versionInstall.uuid, req.versionInstall.versionId);
     else if (req.accountUUID) userStore.noteManifestHit(req.accountUUID, userStore.HINT_MAIN);
   } catch { /* best-effort */ }
+  // Task 244: request trace — who fetched this install's manifest (app vs
+  // the dashboard itself).
+  noteVersionTrace(traceKeyFor(req), 'manifest', req);
   // Task 195: .origin (never .href) — href carries a trailing slash which
   // birthed the https://host//public/logo.png class of dead URLs.
   const hostUrl = hostUrlFromReq(req).origin;
@@ -820,11 +873,31 @@ app.get('/manifest.json', (req, res) => {
   const configVersionParam = vi && configUuid
     ? `?version=${encodeURIComponent(vi.versionId)}${labelSlug ? `&label=${encodeURIComponent(labelSlug)}` : ''}`
     : '';
+  // Task 244: the PROTOCOL endpoint advertisement. The manifest never carried
+  // a `url` field, so every client had to DERIVE the transport base from the
+  // install URL — and Nuvio-class derivations vary (pop-last-segment, origin
+  // fallbacks). Cinemeta and the protocol spec advertise `url` = the addon's
+  // own endpoint; clients that honor it (exactly the class that broke:
+  // origin-fallback derivers) now get the RIGHT base per install:
+  //   • version install → /stremio/<uuid>-<versionId>  (the version's own base)
+  //   • account install → /stremio/<uuid>
+  //   • generic         → the site root (unchanged de-facto behavior)
+  // Byte-stability (Task 130) holds: the field derives from the install URL
+  // itself, never from config state — each install's manifest is stable
+  // across re-fetches of that URL. One-time byte change → one honest
+  // "update available" per install (same class as the Task 231 configURL).
+  const manifestUrlField = vi && configUuid
+    ? `${hostUrl}/stremio/${configUuid}-${vi.versionId}`
+    : configUuid
+      ? `${hostUrl}/stremio/${configUuid}`
+      : hostUrl;
   res.json({
     id: manifestId,
     version: manifestVersion,
     name: manifestName,
     description: manifestDescription,
+    // Task 244: the endpoint advertisement (see manifestUrlField above).
+    url: manifestUrlField,
     logo: `${hostUrl}/public/logo.png?v=${VERSION}`,
     resources,
     types: ['movie', 'series'],
@@ -873,7 +946,10 @@ app.get('/stream/:type/:id.json', async (req, res) => {
   // version's saved snapshot is genuinely unreachable (deleted account,
   // pre-map version). Honest empties: NEVER the all-sources fail-open that
   // made a version addon serve the main config's movie sources.
-  if (req.versionGhost) return res.json({ streams: [] });
+  if (req.versionGhost) {
+    noteVersionTrace(traceKeyFor(req), 'stream', req, 0);
+    return res.json({ streams: [] });
+  }
 
   const ctx = {
     hostUrl: hostUrlFromReq(req),
@@ -943,6 +1019,9 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     ({ streams } = await streamResolver.resolve(ctx, activeSources, type, parsedId));
     const duration = Date.now() - startTime;
     logger.log(`[${ADDON_NAME}] ${type} ${id} → ${streams.length} streams in ${duration}ms`);
+    // Task 244: request trace — who streamed from this install and what the
+    // server actually served (card count).
+    noteVersionTrace(traceKeyFor(req), 'stream', req, streams.length);
 
     // Starved-response cache hint: when a response carries fewer streams than
     // the resolver had sources available, the request almost certainly hit the
@@ -2968,6 +3047,12 @@ app.get('/debug/stream', async (req, res) => {
     // Sort by duration descending (slowest first)
     const sortedTimings = [...timings].sort((a, b) => b.durationMs - a.durationMs);
 
+    // Task 244: the debug route is traced too (kind 'debug') — the dashboard's
+    // own Diagnose press lands here (browser UA → app=false), and an app-class
+    // client probing its diagnostic lands as app=true. The card's connection
+    // line can therefore distinguish "the app asked" from "I pressed Diagnose".
+    noteVersionTrace(traceKeyFor(req), 'debug', req, streams.length);
+
     return res.json({
       type,
       id: rawId,
@@ -4252,7 +4337,18 @@ app.get('/api/install-hints/:uuid', async (req, res) => {
     // Task 241: the ADD-gesture (manifest fetch) timestamps, memory-only —
     // the dashboard's plain-login activation prefers the version the app
     // just (re)installed over the durable activated marker.
-    res.json({ success: true, versions, manifests: userStore.getManifestHints(uuid) });
+    // Task 244: the per-install REQUEST TRACE (last ~12 manifest/stream
+    // requests with app-vs-browser classification and the served card count).
+    // Memory-only, bounded; keys are `<uuid>|<versionId>` (and `<uuid>|main`)
+    // — this endpoint filters to the caller's own keys, so the payload stays
+    // free of other accounts' diagnostic rows.
+    const trace = {};
+    for (const [key, events] of versionTraceMem) {
+      if (!key.startsWith(`${uuid}|`)) continue;
+      const shortKey = key.slice(uuid.length + 1);
+      trace[shortKey] = events.slice(-8);
+    }
+    res.json({ success: true, versions, manifests: userStore.getManifestHints(uuid), trace });
   } catch (error) {
     logger.error('Install hints error:', error);
     res.status(500).json({ error: 'Failed to load install hints' });

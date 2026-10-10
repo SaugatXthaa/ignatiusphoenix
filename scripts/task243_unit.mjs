@@ -55,7 +55,7 @@ t('unresolvable ghost marks req.versionGhost', seg.includes('req.versionGhost = 
 t('ghost gate only fires WITHOUT a uuid segment', /if \(!stored && !uuidSegment && isVersionSid\(syncId\)\)/.test(seg));
 
 // ── stream/subtitles honest empties for ghosts ──
-t('stream route serves honest empties for ghosts', /if \(req\.versionGhost\) return res\.json\(\{ streams: \[\] \}\);/.test(src));
+t('stream route serves honest empties for ghosts', /if \(req\.versionGhost\) \{\n    noteVersionTrace\(traceKeyFor\(req\), 'stream', req, 0\);\n    return res\.json\(\{ streams: \[\] \}\);\n  \}/.test(src));
 t('subtitles route serves honest empties for ghosts', /if \(req\.versionGhost\) \{ res\.setHeader\('Cache-Control', 'no-store'\); return res\.json\(\{ subtitles: \[\] \}\); \}/.test(src));
 t('debug/stream tells the same ghost truth (sourceCount 0 + flag)', /if \(req\.versionGhost\) \{\n    res\.setHeader\('Cache-Control', 'no-store'\);\n    return res\.json\(\{ streams: \[\], debug: \{ sourceCount: 0, ghost: true \}, sourceCount: 0 \}\);\n  \}/.test(src));
 t('manifest route has NO ghost gate (install resilience kept)', (src.match(/versionGhost/g) || []).length === 5); // seg comment + seg gate + stream + subtitles + debug
@@ -78,27 +78,34 @@ t('boot eager load bounded', usrc.includes('SELECT sid, user_uuid FROM version_s
 t('account deletion purges ownership rows', usrc.includes("DELETE FROM version_sids WHERE user_uuid = $1"));
 t('exports carry the map API', usrc.includes('noteVersionSidOwner, getVersionSidOwner, loadVersionSidOwners'));
 
-// ── client: freshness stamps on EVERY install-URL emission ──
-t('withFreshness helper present', csrc.includes('function withFreshness(urlStr)'));
-t('overview install URL stamped', /overviewInstallUrl = accountRef\.current\?\.uuid\s*\n\s*\? withFreshness\(/.test(csrc));
-t('version map build (signed-in short URL) stamped', /map\.set\(v\.id, withFreshness\(new URL\(`\/stremio\/\$\{uuid\}-\$\{v\.id\}\/manifest\.json`/.test(csrc));
-t('version map build (anonymous embed) stamped', /\.then\(\(path\) => map\.set\(v\.id, withFreshness\(new URL\(path, window\.location\.origin\)\.href\)\)\)/.test(csrc));
-t('armed-save map refresh stamped', /\.then\(\(path\) => versionUrlsRef\.current\.set\(follow\.version\.id, withFreshness\(/.test(csrc));
-t('create/save-as-new map refresh stamped', /\.then\(\(path\) => versionUrlsRef\.current\.set\(version\.id, withFreshness\(/.test(csrc));
-t('copy gesture (signed-in) stamped', /const shortUrl = withFreshness\(new URL\(`\/stremio\/\$\{accountRef\.current\.uuid\}-\$\{version\.id\}\/manifest\.json`/.test(csrc));
-t('install gesture (signed-in) stamped', /manifest\.json\?r=\$\{Date\.now\(\)\.toString\(36\)\}`;/.test(csrc));
-t('install gesture (anonymous embed) stamped', /window\.location\.href = `stremio:\/\/\$\{window\.location\.host\}\$\{path\}\?r=\$\{Date\.now\(\)\.toString\(36\)\}`;/.test(csrc));
-t('copy gesture (anonymous) stamped', /const url = withFreshness\(new URL\(path, window\.location\.origin\)\.href\);/.test(csrc));
+// ── client: CLEAN install URLs (Task 244 revision — ?r= stamps REVERTED) ──
+// Nuvio-class clients validate/derive from the addon URL: nuvioweb THROWS on
+// anything not ending in manifest.json; RN builds append '/manifest.json' to
+// whatever they get. Query-stamped URLs broke the user's re-install gesture
+// (the app kept its stale stored endpoint) — every install/copy emission is
+// CLEAN manifest.json again; only the Diagnose debug link keeps withFreshness.
+t('withFreshness helper present (Diagnose link only)', csrc.includes('function withFreshness(urlStr)'));
+t('overview install URL CLEAN (no freshness stamp)', /overviewInstallUrl = accountRef\.current\?\.uuid\s*\n\s*\? new URL\(/.test(csrc));
+t('version map build (signed-in short URL) CLEAN', /map\.set\(v\.id, new URL\(`\/stremio\/\$\{uuid\}-\$\{v\.id\}\/manifest\.json`/.test(csrc));
+t('version map build (anonymous embed) CLEAN', /\.then\(\(path\) => map\.set\(v\.id, new URL\(path, window\.location\.origin\)\.href\)\)/.test(csrc));
+t('armed-save map refresh CLEAN', /\.then\(\(path\) => versionUrlsRef\.current\.set\(follow\.version\.id, new URL\(/.test(csrc));
+t('create/save-as-new map refresh CLEAN', /\.then\(\(path\) => versionUrlsRef\.current\.set\(version\.id, new URL\(/.test(csrc));
+t('copy gesture (signed-in) CLEAN', /const shortUrl = new URL\(`\/stremio\/\$\{accountRef\.current\.uuid\}-\$\{version\.id\}\/manifest\.json`/.test(csrc));
+t('install gesture (signed-in) CLEAN', /manifest\.json`;/g.test(csrc) && !/manifest\.json\?r=\$\{Date\.now\(\)\.toString\(36\)\}`;/.test(csrc));
+t('install gesture (anonymous embed) CLEAN', !/stremio:\/\/\$\{window\.location\.host\}\$\{path\}\?r=/.test(csrc));
+t('copy gesture (anonymous) CLEAN', /const url = new URL\(path, window\.location\.origin\)\.href;/.test(csrc));
+t('Diagnose link KEEPS the freshness stamp (debug URL, never installed)', /withFreshness\(new URL\(`\/stremio\/\$\{accountRef\.current\.uuid\}-\$\{version\.id\}\/debug\/stream/.test(csrc));
 
-// ── client: the app-connection line + Diagnose link ──
-t('version card shows the app-connection line', csrc.includes('App connected') && csrc.includes('No connection from your app yet'));
+// ── client: the trace-aware connection line + Diagnose link ──
+t('version card shows the trace-aware connection line', csrc.includes('App requested streams') && csrc.includes('Only this dashboard used this version'));
 t('stale connection carries the force-close guidance', csrc.includes('force-close the app, then re-add with Copy link'));
 t('Diagnose link opens the version debug stream', csrc.includes('/debug/stream?type=movie&id=tt1375666'));
 t('help paragraph teaches the force-close reinstall', csrc.includes('swipe it away from recent apps'));
+t('help paragraph teaches the fresh-copy rule (Nuvio rejects edited URLs)', csrc.includes('Nuvio rejects edited or stale URLs'));
 
 // ── buster bumped ──
 const hsrc = readFileSync(new URL('../public/configure.html', import.meta.url), 'utf8');
-t('asset buster bumped to v=179', hsrc.includes('configure.js?v=179'));
+t('asset buster bumped to v=180', hsrc.includes('configure.js?v=180'));
 t('manifest version unchanged (no update nag)', src.includes("const VERSION = '1.8.4';"));
 
 console.log(`\n  ${pass} pass / ${fail} fail`);

@@ -100,7 +100,7 @@ t('per-version installs stamp their version id', mwSrc.includes('userStore.noteI
 t('endpoint route present', src.includes("app.get('/api/install-hints/:uuid'"));
 t('endpoint validates the uuid', /app\.get\('\/api\/install-hints\/:uuid'[\s\S]*?userStore\.isUuid\(uuid\)/.test(src));
 t('endpoint never caches', /app\.get\('\/api\/install-hints\/:uuid'[\s\S]*?Cache-Control', 'no-store'/s.test(src));
-t('endpoint returns ids + timestamps only (Task 241: versions + the memory-only manifests envelope)', /app\.get\('\/api\/install-hints\/:uuid'[\s\S]*?res\.json\(\{ success: true, versions, manifests: userStore\.getManifestHints\(uuid\) \}\)/.test(src));
+t('endpoint returns ids + timestamps only (Task 241: versions + manifests; Task 244 adds the memory-only trace)', /app\.get\('\/api\/install-hints\/:uuid'[\s\S]*?res\.json\(\{ success: true, versions, manifests: userStore\.getManifestHints\(uuid\), trace \}\)/.test(src));
 
 // ── 5) dashboard contract ──
 t('dashboard parses the ?version= param', jsSrc.includes('new URLSearchParams(window.location.search).get("version")'));
