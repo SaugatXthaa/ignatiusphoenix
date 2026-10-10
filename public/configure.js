@@ -1335,8 +1335,24 @@ function App() {
   // config.activated_version_id) — the localStorage mirror is gone.
   const [activatedVersionId, setActivatedVersionId] = useState(null);
   const [savedVersionFlash, setSavedVersionFlash] = useState(null);
+  // Task 236: the Task-235 follow ("the activated version follows the saved
+  // draft") may only publish when the version's settings were APPLIED to
+  // this session's draft — a deep-link auto-activation, a manual Activate
+  // press, or an explicit "Save this change". A login RESTORES the marker
+  // (activated_version_id rides the saved config) but the restored draft is
+  // the MAIN config, never the version's snapshot — repro'd (task236_repro
+  // _clobber): plain login → marker = Test (4 anime) restored → edit the
+  // main draft → Save → the follow pushed the MAIN config INTO Test (all
+  // sources + default formatter — the user's exact "resets to default"
+  // report). The marker alone no longer arms the follow; arming happens at
+  // the three real activation gestures, disarming at sign-out and login.
+  // STATE (not a ref) so the render gate can use it too — the "Save this
+  // change" button must not light on a restored marker whose draft is the
+  // MAIN config (pressing it would push the main draft into the version).
+  const [versionFollowArmed, setVersionFollowArmed] = useState(false);
   function clearActivatedVersion() {
     setActivatedVersionId(null);
+    setVersionFollowArmed(false);
   }
   // Keep the marker honest about EXISTENCE only: if the activated version is
   // gone from the list (deleted), the marker goes with it.
@@ -1506,7 +1522,10 @@ function App() {
   // it never fires while signed out or with no version activated.
   const versionFollowHideRef = useRef(false);
   useEffect(() => {
-    if (!account.authed || !activatedVersionId || !sourcesReady) return;
+    // Task 236: the publisher rides the same arm gate as every other follow
+    // path — a login-restored marker with the MAIN draft must never publish
+    // on hide (that was the no-save variant of the clobber).
+    if (!account.authed || !activatedVersionId || !sourcesReady || !versionFollowArmed) return;
     const publish = () => {
       if (versionFollowHideRef.current) return;
       if (!accountRef.current?.uuid || !account.password) return;
@@ -1526,7 +1545,7 @@ function App() {
       document.removeEventListener("visibilitychange", onVisChange);
       window.removeEventListener("pagehide", publish);
     };
-  }, [account.authed, account.password, activatedVersionId, localVersions, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter]);
+  }, [account.authed, account.password, activatedVersionId, localVersions, sourcesReady, versionFollowArmed, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter]);
   // Task 196: do the live settings differ from what was last saved/loaded
   // for this session? Drives the Overview Sync card ("Unsaved changes" vs
   // "All changes saved"). Same stable-compare shape as activatedVersionDirty;
@@ -2433,6 +2452,11 @@ function App() {
       // the saved config's formatter templates, versions and activated
       // marker (server copy only).
       applyServerConfig(j.config || {}, { libraries: true });
+      // Task 236: a fresh login disarms the draft-follow — the restored
+      // draft is the MAIN config; the restored activated marker alone must
+      // never publish the main draft into the version (the Task 236 clobber
+      // repro). Arming happens only at real activation gestures.
+      setVersionFollowArmed(false);
       accountBaseRef.current = Number(j.config?.configVersion) || null;
       accountApplyAuth(j.userUUID || uuid, loginPw);
       refreshInstallHints(); // Task 232: badge the version cards with what's actually in the app
@@ -2486,6 +2510,7 @@ function App() {
     setLocalVersions([]);  // Task 198: library reset — server-side data of the signed-out uuid
     setInstallHints(null); // Task 232: hints belong to the signed-out uuid too
     clearActivatedVersion(); // nothing is activated anymore — settings are defaults
+    setVersionFollowArmed(false); // Task 236: sign-out disarms the draft-follow
     setSavedBaseline(null);
     setAccountTick((t) => t + 1);
     setAccountMsg({ kind: "ok", text: "Signed out — this page is back to the default configuration. The saved configuration stays on the server; installed addons keep working." });
@@ -2523,6 +2548,7 @@ function App() {
       || localVersions.find((v) => versionLabelSlug(v.label) === key);
     if (!version || !version.config) return;
     applyServerConfig(version.config);
+    setVersionFollowArmed(true); // Task 236: in-session activation arms the draft-follow
     setActivatedVersionId(version.id);
     setVersionNote({ text: `Opened from the "${version.label}" addon — its saved settings are now the active draft.`, at: Date.now() });
   }, [localVersions, sourcesReady, accountTick]);
@@ -2735,6 +2761,13 @@ function App() {
   // exactly when that button would have been needed.
   function draftSnapshotForActivatedVersion() {
     if (!activatedVersionId || !sourcesReady) return null;
+    // Task 236: the follow only publishes when THIS session applied the
+    // version's settings to the draft (deep link / Activate / Save this
+    // change). A login-restored marker with the MAIN draft is NOT a follow
+    // candidate — publishing there reset the version to the main config on
+    // every ordinary save (the Task 236 repro). Nothing else changes: an
+    // armed session keeps following on every save/close exactly as before.
+    if (!versionFollowArmed) return null;
     const version = localVersions.find((v) => v.id === activatedVersionId);
     if (!version) return null;
     const stableString = (cfg) => JSON.stringify(canonJson(cfg));
@@ -3027,6 +3060,7 @@ function App() {
     const version = localVersions.find((v) => v.id === id);
     if (!version || !version.config) { setVersionError("That version is gone."); return; }
     applyServerConfig(version.config);
+    setVersionFollowArmed(true); // Task 236: an explicit Activate press IS a draft-application gesture
     setActivatedVersionId(id);
   }
   // Task 132: "Save this change" — offered ONLY on the activated version's
@@ -3047,6 +3081,7 @@ function App() {
     const version = localVersions.find((v) => v.id === id);
     if (!version) return;
     if (activatedVersionId !== id) return; // safety: activated card only
+    setVersionFollowArmed(true); // Task 236: an explicit save INTO the version owns the draft
     const config = buildConfig();
     // Task 198: snapshots never carry the library fields (no recursive
     // nesting — see confirmVersionSaveDialog).
@@ -3960,8 +3995,11 @@ function App() {
                         // (configDirty) AND the live settings differ from the
                         // version's snapshot — pre-existing drift between an
                         // old snapshot and the saved configuration must not
-                        // light the button on every login.
-                        activatedVersionId === version.id && ((configDirty && activatedVersionDirty) || savedVersionFlash === version.id)
+                        // light the button on every login. Task 236: nor on a
+                        // login-RESTORED marker whose draft is the main
+                        // config — pressing it would push the main draft
+                        // into the version (the reset-to-default class).
+                        activatedVersionId === version.id && versionFollowArmed && ((configDirty && activatedVersionDirty) || savedVersionFlash === version.id)
                           ? h("button", { className: "clear-button", type: "button", style: { color: savedVersionFlash === version.id ? "var(--success)" : "var(--text)", fontWeight: 700 }, onClick: () => saveChangesToVersion(version.id) }, savedVersionFlash === version.id ? "Saved ✓" : "Save this change")
                           : null,
                         h("button", { className: "clear-button", type: "button", onClick: () => openVersionRenameDialog(version.id) }, "Rename"),

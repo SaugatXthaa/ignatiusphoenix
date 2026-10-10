@@ -28,6 +28,14 @@ jqf() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{con
 
 ANIME_ON='"source_anikage":"on","source_animo":"on","source_hianime":"on"'
 ANIME_OFF='"source_cinewave":"off","source_hdhub4uv2":"off","source_watchseries":"off","source_vegamovies":"off","source_vidfast":"off","source_movieshuntv2":"off"'
+# Task 236 drift guard: the registry grows (new sources fail-open ON for
+# snapshots that predate them — the DESIGNED absent=fail-open contract), so a
+# fixed off-list slowly leaks new sources into the whitelist count. Build the
+# off-keys for every CURRENT registry source that is not whitelisted — the
+# exact shape a real post-Task-168 save emits (buildConfig writes explicit
+# offs for every provider).
+ALL_OFF=$(curl -s "$BASE/sources.json" --max-time 15 | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const on=['anikage','animo','hianime'];try{console.log(JSON.parse(d).filter(p=>!on.includes(p.id)).map(p=>'\\\"source_'+p.id+'\\\":\\\"off\\\"').join(','))}catch{console.log('')}})")
+ALL_OFF_AIO=$(curl -s "$BASE/sources.json" --max-time 15 | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const on=['cinewave','anikage','animo','hianime'];try{console.log(JSON.parse(d).filter(p=>!on.includes(p.id)).map(p=>'\\\"source_'+p.id+'\\\":\\\"off\\\"').join(','))}catch{console.log('')}})")
 
 # 0) Health + bundle marker.
 [ "$(curl -s "$BASE/health" --max-time 15 | jqf '.version')" = "1.8.3" ]; t $? "local boot serves 1.8.3"
@@ -39,8 +47,8 @@ cat > /tmp/task234_account.json <<EOF
 {"sync_id":"$SID","res_1080":"on","max_timeout":45,
  "source_cinewave":"on","source_anikage":"on","source_animo":"on","source_hianime":"on",
  "local_versions":[
-  {"id":"$V_TEST","label":"Test","createdAt":"2026-10-10T00:00:00.000Z","config":{$ANIME_ON,$ANIME_OFF,"res_1080":"on","max_timeout":5,"sync_id":"$V_TEST"}},
-  {"id":"$V_AIO","label":"AIO","createdAt":"2026-10-10T00:00:00.000Z","config":{"source_cinewave":"on","source_anikage":"on","source_animo":"on","source_hianime":"on","res_1080":"on","max_timeout":6,"sync_id":"$V_AIO"}}],
+  {"id":"$V_TEST","label":"Test","createdAt":"2026-10-10T00:00:00.000Z","config":{$ANIME_ON,$ANIME_OFF,$ALL_OFF,"res_1080":"on","max_timeout":5,"sync_id":"$V_TEST"}},
+  {"id":"$V_AIO","label":"AIO","createdAt":"2026-10-10T00:00:00.000Z","config":{"source_cinewave":"on","source_anikage":"on","source_animo":"on","source_hianime":"on",$ALL_OFF_AIO,"res_1080":"on","max_timeout":6,"sync_id":"$V_AIO"}}],
  "activated_version_id":"$V_AIO"}
 EOF
 code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: application/json' --data-binary @/tmp/task234_account.json "$BASE/api/config/$SID" --max-time 15)

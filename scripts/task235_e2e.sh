@@ -28,8 +28,13 @@ countCards() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
 # 0) Health + bundle plumbing.
 [ "$(curl -s "$BASE/health" --max-time 15 | jqf '.version')" = "1.8.3" ]; t $? "local boot serves 1.8.3"
 html=$(curl -s "$BASE/configure" --max-time 15)
-echo "$html" | grep -q "configure.js?v=171"; t $? "html references the v=171 bundle"
-js=$(curl -s "$BASE/public/configure.js?v=171" --max-time 15)
+# Task 236: the buster is de-pinned (derive V from the served html) — the
+# suite must survive future buster bumps without edits.
+V=$(printf '%s' "$html" | grep -o 'configure.js?v=[0-9]*' | head -1 | cut -d= -f2)
+[ -n "$V" ]; t $? "html references a versioned bundle (got v=$V)"
+[ "$(printf '%s' "$html" | grep -c "configure.js?v=$V")" -ge 1 ]; t $? "html bundle reference intact"
+js=$(curl -s "$BASE/public/configure.js?v=$V" --max-time 15)
+echo "$js" | grep -q "versionFollowArmed"; t $? "bundle carries the Task 236 follow arm gate"
 echo "$js" | grep -q "draftSnapshotForActivatedVersion"; t $? "bundle carries the follow compare"
 echo "$js" | grep -q "publishVersionFollow"; t $? "bundle carries the durable publisher"
 echo "$js" | grep -q "versionFollowHideRef"; t $? "bundle carries the hide publisher"
