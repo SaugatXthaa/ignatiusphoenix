@@ -126,7 +126,10 @@ console.log("[3] Save-into-version (the armed dashboard's store POST) re-targets
   const healthy = mkCfg(V_TEST, ["anikototv", "reanime"]); // the user's edit: 2 anime
   const post = await fetch(`${BASE}/api/config/${V_TEST}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(healthy),
+    // Task 242: the dashboard's armed save sends the account verification —
+    // the entry lands VERIFIED and wins over the library embed (the direct
+    // anonymous POST of the old contract is now healable by design).
+    body: JSON.stringify({ ...healthy, auth_uuid: U, auth_password: 'pw-240' }),
   });
   t(post.ok, "version store POST accepted (Task 240 armed-save contract)");
   const d = await dbg(`/stremio/${U}-${V_TEST}/debug/stream?type=movie&id=tt0117731`);

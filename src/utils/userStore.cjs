@@ -571,7 +571,15 @@ async function rehydrateIntoSyncStore(userUUID) {
     }
     negCache.delete(userUUID);
     const { setConfig } = require('./configSync.cjs');
-    const out = setConfig(sid, config);
+    // Task 242: the rehydrated account entry's store timestamp is the row's
+    // own DURABLE configVersion (epoch-ms stamped by every save / update /
+    // library-PUT), not Date.now(). The version-install heal compares a
+    // verified version entry's write time against this timestamp — a login
+    // must not look "newer" than the user's own verified armed save (whose
+    // paired library PUT may have failed), or the heal would roll the addon
+    // back to staler library bytes.
+    const durableAt = Number(config && config.configVersion) || Date.now();
+    const out = setConfig(sid, config, { verified: false, updatedAt: durableAt });
     return out.ok ? { sid, config } : null;
   } catch {
     return null;

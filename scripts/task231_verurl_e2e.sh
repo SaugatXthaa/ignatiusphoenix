@@ -84,7 +84,7 @@ acct_code=$(curl -s -o /dev/null -w "%{http_code}" "$BASE/api/config/$SID" --max
 
 # 3b) Seeding is FRESH-ONLY (Task 239): a dashboard POST (fresher) must
 #     survive a version manifest re-fetch.
-curl -s -o /dev/null -X POST -H 'Content-Type: application/json' -d "{\"sync_id\":\"$VID\",\"max_timeout\":30}" "$BASE/api/config/$VID" --max-time 15
+curl -s -o /dev/null -X POST -H 'Content-Type: application/json' -d "{\"sync_id\":\"$VID\",\"max_timeout\":30,\"auth_uuid\":\"$U\",\"auth_password\":\"pw\"}" "$BASE/api/config/$VID" --max-time 15
 curl -s -o /dev/null "$BASE/stremio/$U-$VID/manifest.json" --max-time 15
 still=$(curl -s "$BASE/api/config/$VID" --max-time 15)
 [ "$(printf '%s' "$still" | jqf ".config.max_timeout")" = "30" ]; t $? "re-fetch never clobbers the dashboard POST (got: $(printf '%s' "$still" | jqf ".config.max_timeout"))"

@@ -123,8 +123,16 @@ try {
   // route is never called, so the main config can never be stomped by a
   // version edit (and the version can never inherit the main draft).
   t(updateCalls.length === 0, `A: the save NEVER calls the main update route (got ${updateCalls.length})`);
-  t(storePosts.length === 1, `A: the version's own store POST fired once (got ${storePosts.length})`);
-  const sp = storePosts[0];
+  // Task 242: the activation's WYSIWYG read found NO usable store bytes (the
+  // mock returns none — a wiped entry) → the ACTIVATION HEAL publishes the
+  // applied (library) bytes once, then the save publishes the edited draft.
+  t(storePosts.length === 2, `A: the activation heal + the save each fired one store POST (got ${storePosts.length})`);
+  const healPost = storePosts[0];
+  t(Boolean(healPost) && healPost.sync_id === V.test && healPost.source_cinewave === 'off' && healPost.source_itachi === 'on' && healPost.formatter_name === 'AnimeFormat',
+    'A: the ACTIVATION HEAL published the version\'s own snapshot (the bytes the addon will serve)');
+  t(Boolean(healPost) && healPost.auth_uuid === UUID && typeof healPost.auth_password === 'string' && healPost.auth_password.length > 0,
+    'A: the heal POST carries the account verification (lands VERIFIED)');
+  const sp = storePosts[storePosts.length - 1];
   const anikageOff = sp && sp.source_anikage === 'off';
   t(Boolean(sp) && sp.sync_id === V.test && sp.source_cinewave === 'off' && anikageOff,
     'A: the version POST carries the EDITED version snapshot (cinewave off / anikage toggled off)');
@@ -158,8 +166,8 @@ try {
   // first save — publishes into the version (a REAL edit: Itachi off)
   await toggleSource('Itachi'); // on→off — the draft now differs from the snapshot
   await saveFromOverview();
-  t(storePosts.length === 1, `B: first save published into the version (got ${storePosts.length} store POSTs)`);
-  let n2 = storePosts[0] ? ['source_anikage', 'source_animo', 'source_hianime', 'source_itachi'].filter((k) => storePosts[0][k] === 'on').length : -1;
+  t(storePosts.length === 2, `B: the activation heal + the first save published into the version (got ${storePosts.length} store POSTs)`);
+  let n2 = storePosts[1] ? ['source_anikage', 'source_animo', 'source_hianime', 'source_itachi'].filter((k) => storePosts[1][k] === 'on').length : -1;
   t(n2 === 3, `B: after the first save the version holds the edited anime set (Itachi off — got ${n2})`);
 
   // second save — the user's exact report: change formatters, save again
@@ -169,10 +177,10 @@ try {
   if (await timeoutBtn.count()) { await timeoutBtn.click(); await page.waitForTimeout(300); }
   await saveFromOverview();
   t(updateCalls.length === 0, `B: NEITHER save touched the main config (got ${updateCalls.length} update PUTs)`);
-  t(storePosts.length === 2, `B: second save published into the version too (got ${storePosts.length} store POSTs)`);
-  n2 = storePosts[1] ? ['source_anikage', 'source_animo', 'source_hianime', 'source_itachi'].filter((k) => storePosts[1][k] === 'on').length : -1;
+  t(storePosts.length === 3, `B: second save published into the version too (got ${storePosts.length} store POSTs)`);
+  n2 = storePosts[2] ? ['source_anikage', 'source_animo', 'source_hianime', 'source_itachi'].filter((k) => storePosts[2][k] === 'on').length : -1;
   t(n2 === 3, `B: after the SECOND save the version STILL holds its own edited set (got ${n2})`);
-  const fmt2 = storePosts[1] ? storePosts[1].formatter_name : null;
+  const fmt2 = storePosts[2] ? storePosts[2].formatter_name : null;
   t(fmt2 === 'AnimeFormat', `B: the version keeps its own formatter after the second save (got ${JSON.stringify(fmt2)})`);
 
   await browser.close();

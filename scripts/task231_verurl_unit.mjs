@@ -75,9 +75,13 @@ t('dot alias → canonical account form', mwSrc.includes('req.url = `/stremio/${
 t('configure → main uuid deep link (+ version param)', mwSrc.includes('req.url = `/stremio/${uuid}/configure${query}${versionParam}`;'));
 t('configure rewrite appends the version param only when absent', mwSrc.includes("const versionParam = hasVersionParam ? '' : `${query ? '&' : '?'}version=${encodeURIComponent(slug)}`;"));
 t('configure rewrite never duplicates an existing version param', mwSrc.includes('/[?&]version=/.test(query)'));
-// Version path: absent-or-stale store seeding (Task 239: fresh entries from
-// page-POSTs are never clobbered, pre-238 poison leftovers heal) + s-form rewrite.
-t('version snapshot seeding is absent-or-stale', /const existing = configSync\.getEntry\(versionSid\);[\s\S]*?if \(!existing \|\| stale\) \{\s*\n?\s*configSync\.setConfig\(versionSid/.test(mwSrc));
+// Version path: Task 242 self-healing seed — the store entry is usable only
+// when VERIFIED-and-fresh (the user's own password-proved write) or when an
+// unverified copy already MATCHES the durable library embed (content key);
+// anything else re-aligns to the library embed right here. + s-form rewrite.
+t('version snapshot seeding is verified-or-aligned (Task 242)', /const existing = configSync\.getEntry\(versionSid\);[\s\S]*?storeUsable = versionEmbedKey\(existing\.config\) === versionEmbedKey\(version\.config\);[\s\S]*?configSync\.setConfig\(versionSid/.test(mwSrc));
+t('verified entries win by freshness over the account entry', mwSrc.includes('Number(existing.updatedAt) >= Number((accountEntry && accountEntry.updatedAt) || 0)'));
+t('unverified re-alignment writes the library embed with sync_id stamped', mwSrc.includes('configSync.setConfig(versionSid, { ...version.config, sync_id: versionSid }, { verified: false })'));
 t('rewrite target is the proven s-form', mwSrc.includes('req.url = `/s${versionSid}/${resourceRaw}${query}`;'));
 t('stamps req.versionInstall identity', mwSrc.includes('req.versionInstall = { uuid, versionId: version.id, label: version.label || \'\' }'));
 t('welds req.accountUUID to the MAIN uuid', mwSrc.includes('req.accountUUID = uuid;'));

@@ -125,7 +125,7 @@ done
 # 8) Task 231 + 239 regression: version snapshot seeding stays fresh-only — a
 #    dashboard POST (post-save) must survive version manifest re-fetches, and
 #    the account-sid raw route now answers 403 (object-level authz).
-curl -s -o /dev/null -X POST -H 'Content-Type: application/json' -d "{\"sync_id\":\"$V_MS\",\"max_timeout\":30}" "$BASE/api/config/$V_MS" --max-time 15
+curl -s -o /dev/null -X POST -H 'Content-Type: application/json' -d "{\"sync_id\":\"$V_MS\",\"max_timeout\":30,\"auth_uuid\":\"$U\",\"auth_password\":\"pw\"}" "$BASE/api/config/$V_MS" --max-time 15
 curl -s -o /dev/null "$BASE/stremio/$U-$V_MS/manifest.json" --max-time 15
 seeded=$(curl -s "$BASE/api/config/$V_MS" --max-time 15)
 [ "$(printf '%s' "$seeded" | jqf ".config.max_timeout")" = "30" ]; t $? "re-fetch never clobbers the dashboard POST (got: $(printf '%s' "$seeded" | jqf ".config.max_timeout"))"

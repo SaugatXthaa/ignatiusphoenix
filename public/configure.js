@@ -2998,7 +2998,7 @@ function App() {
     try {
       await fetch(`/api/config/${follow.version.id}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(follow.snapshot), keepalive: !!keepalive,
+        body: JSON.stringify({ ...follow.snapshot, ...versionStoreAuthFields() }), keepalive: !!keepalive,
       });
     } catch {}
     const uuid = accountRef.current?.uuid;
@@ -3397,7 +3397,7 @@ function App() {
       fetch(`/api/config/${version.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(version.config),
+        body: JSON.stringify({ ...version.config, ...versionStoreAuthFields() }),
         keepalive: true,
       }).catch(() => {});
     } catch {}
@@ -3530,6 +3530,17 @@ function App() {
       } catch {}
     }
   }
+  // Task 242: version-store writes made by the SIGNED-IN dashboard carry the
+  // account credentials — the server proves the password and marks the entry
+  // VERIFIED (the user's own durable write). Verified entries win over the
+  // durable library embed until the account itself moves past them; anything
+  // unverified (old clients, stale tabs, anonymous copy gestures) is
+  // re-aligned to the library by the version-install path — the sticky-poison
+  // leak class (img_5109: a 7-source version serving all 74) is dead.
+  function versionStoreAuthFields() {
+    if (!accountRef.current?.uuid || !account.password) return {};
+    return { auth_uuid: accountRef.current.uuid, auth_password: account.password };
+  }
   // Activate = restore EVERY saved option/source/format into the live UI as
   // the current draft. Task 196: activation NO LONGER syncs anything — no
   // store push under the device id or version ids. Like every other edit,
@@ -3573,6 +3584,7 @@ function App() {
     // WYSIWYG store read — bounded so a stalled request can't hang the
     // activation; any failure falls back to the library embed.
     let appliedConfig = version.config;
+    let storeReadOk = false;
     try {
       const storeRead = await Promise.race([
         fetch(`/api/config/${encodeURIComponent(version.id)}`, { cache: "no-store" })
@@ -3580,8 +3592,26 @@ function App() {
           .catch(() => null),
         new Promise((resolve) => setTimeout(() => resolve(null), 4000)),
       ]);
-      if (storeRead && storeRead.config && storeRead.config.sync_id === version.id) appliedConfig = storeRead.config;
+      if (storeRead && storeRead.config && storeRead.config.sync_id === version.id) {
+        appliedConfig = storeRead.config;
+        storeReadOk = true;
+      }
     } catch { /* library fallback */ }
+    // Task 242 ACTIVATION HEAL: when the store read failed, 404'd (wiped by a
+    // deploy/spin-down) or carried a mismatched sync_id, the bytes the addon
+    // would serve are NOT the bytes being applied — publish the applied bytes
+    // into the version's own store entry right now (with account verification
+    // when signed in), so the dashboard and the addon agree from this very
+    // session on. Fire-and-forget: the activation never blocks on it.
+    if (!storeReadOk && accountRef.current?.uuid) {
+      try {
+        fetch(`/api/config/${encodeURIComponent(version.id)}`, {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...(appliedConfig || {}), sync_id: version.id, ...versionStoreAuthFields() }),
+          keepalive: true,
+        }).catch(() => {});
+      } catch {}
+    }
     // Task 240: the FIRST activation of a session snapshots the current
     // draft (the main configuration) so Deactivate restores exactly those
     // bytes. Switching versions keeps the ORIGINAL main snapshot.
@@ -3649,7 +3679,7 @@ function App() {
       fetch(`/api/config/${version.id}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(updated.config),
+        body: JSON.stringify({ ...updated.config, ...versionStoreAuthFields() }),
         keepalive: true,
       }).catch(() => {});
     } catch {}

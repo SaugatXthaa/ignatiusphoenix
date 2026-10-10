@@ -90,10 +90,10 @@ body=$(curl -s "$BASE/stremio/$U-$V_TEST/manifest.json" --max-time 15)
 
 # 3) THE HEAL — publishVersionFollow's store POST; then the version addon
 #    must run ONLY the healed whitelist.
-HEAL='{"source_anikage":"on","source_animo":"on","source_hianime":"on","source_anikototv":"on","source_cinewave":"off","source_hdhub4uv2":"off","source_watchseries":"off","source_vegamovies":"off","res_1080":"on","max_timeout":5,"sync_id":"'"$V_TEST"'"}'
+HEAL='{"source_anikage":"on","source_animo":"on","source_hianime":"on","source_anikototv":"on","source_cinewave":"off","source_hdhub4uv2":"off","source_watchseries":"off","source_vegamovies":"off","res_1080":"on","max_timeout":5,"sync_id":"'"$V_TEST"'","auth_uuid":"'"$U"'","auth_password":"pw"}'
 printf '%s' "$HEAL" > /tmp/task235_heal.json
 code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: application/json' --data-binary @/tmp/task235_heal.json "$BASE/api/config/$V_TEST" --max-time 15)
-[ "$code" = "200" ]; t $? "heal: version store POST accepted (client parity) (got $code)"
+[ "$code" = "200" ]; t $? "heal: version store POST accepted (client parity + Task 242 auth) (got $code)"
 dbg=$(curl -s "$BASE/stremio/$U-$V_TEST/debug/stream?type=movie&id=tt1375666" --max-time 150)
 [ "$(printf '%s' "$dbg" | jqf '.sourceCount')" = "4" ]; t $? "healed version runs EXACTLY the 4 anime sources (got: $(printf '%s' "$dbg" | jqf '.sourceCount'))"
 printf '%s' "$dbg" | grep -q '"id":"cinewave"'; [ $? != "0" ]; t $? "no cinewave in the healed version's timings"

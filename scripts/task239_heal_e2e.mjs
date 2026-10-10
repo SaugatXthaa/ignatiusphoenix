@@ -84,13 +84,17 @@ const seedEntries = [
   { sid: SID, config: accountCfg, updatedAt: T1 },
   // POISONED: all-on copy written by the old buggy era BEFORE the last save
   { sid: V_POISON, config: mkCfg(V_POISON, ALL), updatedAt: T1 - 30000 },
-  // FRESH: "Save this change" wrote 2 sources AFTER the last save — must win
-  { sid: V_FRESH, config: mkCfg(V_FRESH, ["animesdigital", "reanime"]), updatedAt: T1 + 30000 },
-  // LEGACY: poisoned, but its account has NO epoch configVersion → no-op
+  // FRESH: a VERIFIED armed-save write (password-proved — Task 242) landed
+  // 2 sources AFTER the last account write — must win over the library
+  { sid: V_FRESH, config: mkCfg(V_FRESH, ["animesdigital", "reanime"]), updatedAt: T1 + 30000, verified: true },
+  // LEGACY: poisoned + unverified on an account without an epoch
+  // configVersion — Task 242 heals it anyway (the conservative no-op class
+  // kept the user's own legacy-era poison alive; that is exactly the leak).
   { sid: V_LEGACY, config: mkCfg(V_LEGACY, ALL), updatedAt: T1 - 30000 },
 ];
 // A SECOND account without an epoch configVersion (the legacy-row class):
-// its poisoned version must survive untouched (conservative no-op).
+// its poisoned version store entry is UNVERIFIED, so Task 242 re-aligns it to
+// the library embed on the first version-URL hit regardless of the row's age.
 {
   const U2 = `239b${Math.random().toString(16).slice(2, 6)}-22a2-4b33-8c44-d555e66677aa`.replace(/(.{8})(.+)/, (m, a, b) => a.length === 8 ? a + b : (a + "0").slice(0, 8) + b);
   const legacySid = `u${U2.replace(/-/g, "")}`;
@@ -114,21 +118,21 @@ console.log("[1] poisoned version store entry heals on the first version-URL hit
   t(Number(dbg.sourceCount) === 3, "debug sourceCount = 3 (healed, no cinewave whitelist)", String(dbg.sourceCount));
 }
 
-console.log("[2] fresh post-save store entry is NEVER healed (Save-this-change parity)");
+console.log("[2] VERIFIED post-save store entry is NEVER healed (armed-save parity)");
 {
   const store = await (await fetch(`${BASE}/api/config/${V_FRESH}`)).json().catch(() => null);
-  t(onCount(store?.config) === 2, "fresh 2-source entry survives untouched", `on=${onCount(store?.config)}`);
+  t(onCount(store?.config) === 2, "verified 2-source entry survives untouched", `on=${onCount(store?.config)}`);
   const dbg = await (await fetch(`${BASE}/stremio/${U}-${V_FRESH}/debug/stream?type=movie&id=tt0117731`)).json();
-  t(Number(dbg.sourceCount) === 2, "debug sourceCount = 2 (freshest write wins)", String(dbg.sourceCount));
+  t(Number(dbg.sourceCount) === 2, "debug sourceCount = 2 (the password-proved write wins)", String(dbg.sourceCount));
 }
 
-console.log("[3] legacy account (no epoch configVersion) heals nothing (conservative no-op)");
+console.log("[3] legacy account (no epoch configVersion): UNVERIFIED poison heals too");
 {
   const legacyUuid = globalThis.__legacyUuid;
   const man = await (await fetch(`${BASE}/stremio/${legacyUuid}-${V_LEGACY}/manifest.json`)).json();
   t(man.id === `community.phoenix.addon.${V_LEGACY}`, "legacy-account version resolves", man.id);
   const store = await (await fetch(`${BASE}/api/config/${V_LEGACY}`)).json().catch(() => null);
-  t(onCount(store?.config) === ALL.length, "poisoned entry kept (old semantics, no false heal)", `on=${onCount(store?.config)}`);
+  t(onCount(store?.config) === 3, "legacy poisoned entry healed from the library (Task 242: unverified never wins)", `on=${onCount(store?.config)}`);
 }
 
 console.log("[4] healing is idempotent — second hit keeps the healed bytes");

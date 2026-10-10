@@ -491,6 +491,21 @@ const VERSION_URL_RE = /^\/(?:stremio\/)?([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0
 function versionLabelSlugOf(label) {
   return String(label || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
 }
+// Task 242: order-stable content key for the version-embed divergence check —
+// sync_id excluded (the store stamps it per sid), values stringified so the
+// comparison is key-for-key regardless of property order. Used by the
+// version-install heal to skip the store write when an unverified entry
+// already matches the durable library embed.
+function versionEmbedKey(cfg) {
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return '';
+  const keys = Object.keys(cfg).filter((k) => k !== 'sync_id').sort();
+  let out = '';
+  for (const k of keys) {
+    const v = cfg[k];
+    out += `${k}\u0000${typeof v === 'string' ? v : JSON.stringify(v)}\u0001`;
+  }
+  return out;
+}
 // Resolve an account's config-version entry by slug: exact version id first
 // (what the dashboard emits — stable across renames), then the slugified
 // label (Task 226-era links). Reads the sync store's account entry and
@@ -590,11 +605,44 @@ async function versionInstallMiddleware(req, res, next) {
   // leftover (the durable cinewave-leak class: the addon serves exactly these
   // bytes). A FRESHER entry ("Save this change" / the Task 235 follow POSTed
   // it after the last account save) is never touched.
+  //
+  // Task 242 (user img_5109/5110/5111: "activated is showing correctly, but
+  // still not working as per i configured"): the timestamp heuristic had a
+  // FATAL blind spot — ANY unverified store write (an old client's copy
+  // gesture, a stale tab's publish, an anonymous POST) lands with a FRESH
+  // updatedAt, beats the stale rule forever, and keeps serving its bytes: the
+  // probe proved a 7-source version serving all 74 sources with the store
+  // entry poisoned by exactly such a write. THE LIBRARY EMBED IS THE DURABLE
+  // TRUTH (Task 234's own doctrine) — so the resolution now distinguishes
+  // WHO wrote the store entry:
+  //   • VERIFIED (the account password proved server-side — the dashboard's
+  //     own saves): wins while it is at least as fresh as the account entry
+  //     itself (a verified write paired with a FAILED library PUT keeps its
+  //     bytes; a succeeded library PUT carries the same bytes anyway).
+  //   • UNVERIFIED (old clients / stale tabs / anonymous): NEVER wins — the
+  //     entry is re-aligned to the library embed on THIS hit. The leak dies
+  //     on the addon's very next request after the deploy, with no user
+  //     gesture at all.
   if (version.config && typeof version.config === 'object') {
     const existing = configSync.getEntry(versionSid);
-    const stale = existing && Number(existing.updatedAt) <= Number(account?.configVersion || 0);
-    if (!existing || stale) {
-      configSync.setConfig(versionSid, { ...version.config, sync_id: versionSid });
+    const accountEntry = configSync.getEntry(userStore.sidForUuid(uuid));
+    let storeUsable = false;
+    if (existing) {
+      if (existing.verified) {
+        // the user's own password-proved write — wins while at least as fresh
+        // as the account entry itself (a paired library PUT carries the same
+        // bytes, so a re-align would be a no-op anyway; a FAILED library PUT
+        // keeps the store's fresher verified bytes — Request A stays safe).
+        storeUsable = Number(existing.updatedAt) >= Number((accountEntry && accountEntry.updatedAt) || 0);
+      } else {
+        // unverified copy — usable only when it already MATCHES the library
+        // embed (key-for-key; the content compare avoids a store write on
+        // every hot stream request for the common aligned case).
+        storeUsable = versionEmbedKey(existing.config) === versionEmbedKey(version.config);
+      }
+    }
+    if (!storeUsable) {
+      configSync.setConfig(versionSid, { ...version.config, sync_id: versionSid }, { verified: false });
     }
   }
   req.accountUUID = uuid;
@@ -3643,38 +3691,40 @@ function accountNewerThanBase(req, stored) {
 // version's own store entry (the store is what the addon actually serves and
 // what "Save this change" / the Task 235 follow POST directly). Every
 // gear→login then STOMPED a healthy store copy with the older library bytes
-// and the leak resurrected itself. The load route now bridges ABSENT-ONLY
-// (mode: seed a fresh instance's empty store exactly as before, never
-// overwrite a live entry); the three USER-WRITE routes (save / update /
-// library-PUT) keep full overwrite — there the library was written by the
-// user's own gesture and is the truth.
-function bridgeVersionsIntoStore(config, { absentOnly = false, staleBefore = 0 } = {}) {
+// and the leak resurrected itself.
+//
+// Task 242: verified/unverified distinction resolves the flip-flop — writes
+// that proved the account password (VERIFIED) are the user's own durable
+// gestures and win by freshness; everything else (old clients, stale tabs,
+// anonymous copy gestures) is UNVERIFIED and re-aligns to the library embed
+// on every durable write and every version-URL hit. keepAllVerified (the
+// login/read path) never touches verified entries at all.
+function bridgeVersionsIntoStore(config, { keepAllVerified = false, accountWrittenAt = 0 } = {}) {
   try {
     const versions = Array.isArray(config?.local_versions) ? config.local_versions : [];
     for (const v of versions) {
       if (!v || typeof v.config !== 'object' || !v.config) continue;
       const sid = configSync.normaliseSid(v.id);
       if (!sid) continue;
-      // Task 239 (user: "still same issue … still aio is activated … still
-      // cinewave is showing while i haven't choose that source"): accounts
-      // poisoned by the PRE-238 full-overwrite era still carry poisoned
-      // per-version store entries (the exact cinewave-on-a-7-source-version
-      // leak) and the absent-only bridge preserved them forever. Heal rule:
-      // when the caller proves the library embed is at least as fresh as the
-      // store entry — staleBefore = the account row's configVersion, which
-      // every save / update / library-PUT stamps with Date.now() — the store
-      // entry predates the user's own last gesture and the library embed IS
-      // the configured truth: overwrite it. Entries written AFTER the last
-      // account save ("Save this change" / the Task 235 follow POST directly
-      // to the store) stay untouched — those bytes are fresher than any
-      // library copy. A legacy row whose configVersion is not an epoch-ms
-      // number fails the comparison and heals nothing (conservative no-op).
-      if (configSync.getConfig(sid)) {
-        const entry = staleBefore ? configSync.getEntry(sid) : null;
-        const stale = Boolean(entry) && Number(entry.updatedAt) <= Number(staleBefore);
-        if (!stale) continue;   // absent-only guard: a live, fresh entry wins
+      // Task 242: the account's embedded library snapshot IS the durable truth
+      // for its versions — every durable account write re-aligns the version's
+      // store entry to it. A store entry written WITH server-side account
+      // verification survives only when it is FRESHER than this account row
+      // (a just-landed armed save whose paired library PUT is still in
+      // flight — its bytes reach the library through that PUT anyway).
+      // keepAllVerified (the login/read path) additionally never touches a
+      // verified entry regardless of age — a login must never stomp the
+      // addon's own verified bytes (the Task 238 poison-loop guard, kept).
+      // Everything UNVERIFIED (old clients, stale tabs, anonymous copy
+      // gestures) is re-aligned right here — the sticky-poison class dies.
+      const entry = configSync.getEntry(sid);
+      if (entry) {
+        if (entry.verified) {
+          if (keepAllVerified) continue;
+          if (Number(entry.updatedAt) > Number(accountWrittenAt || 0)) continue;
+        }
       }
-      configSync.setConfig(sid, { ...v.config, sync_id: sid });
+      configSync.setConfig(sid, { ...v.config, sync_id: sid }, { verified: true });
     }
   } catch { /* best-effort consistency — never blocks the response */ }
 }
@@ -3726,12 +3776,11 @@ app.post('/api/config/save', async (req, res) => {
     configWithTimestamp.configVersion = Date.now();
     const persistedConfig = await userStore.saveUserConfig(userUUID, passwordHash, configWithTimestamp);
 
-    // Bridge into the live sync-id store: devices installed with this account's
-    // URL resolve through configSync and see the change immediately.
     // Task 234: embedded version snapshots ride along under their own sids —
     // the library and the per-version store entries can never diverge.
+    // Task 242: VERIFIED (authed route) — these are the user's own bytes.
     configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
-    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp);
+    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp, { accountWrittenAt: (persistedConfig || configWithTimestamp).configVersion || 0 });
 
     // Always trust the UUID after creation (AIOMetadata saveConfig).
     await userStore.trustUUID(userUUID);
@@ -3786,15 +3835,14 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
     // the account's library — the gear's auto-activation and the version
     // install seeds read exactly these bytes, so a fresh instance serves the
     // version's real config on its very first request (no cold divergence).
-    // Task 238: ABSENT-ONLY on this READ path — a login must never stomp a
-    // live store entry (possibly fresher: the addon serves the store and the
-    // client POSTs it directly) with the account's embedded library bytes.
-    // Task 239: with one refinement — an entry OLDER than the account row's
-    // own configVersion predates the user's last save, so it can only be a
-    // pre-238 poison leftover; the login heals it from the library embed.
-    // Fresher entries (post-save store POSTs) are never touched.
-    configSync.setConfig(userStore.sidForUuid(userUUID), config);
-    bridgeVersionsIntoStore(config, { staleBefore: config?.configVersion || 0 });
+    // Task 242: the login is a natural heal gesture — absent entries seed and
+    // UNVERIFIED entries re-align to the library (the sticky-poison class);
+    // VERIFIED entries are never touched by a read (Task 238 guard kept).
+    // The account entry's store timestamp is pinned to the row's DURABLE
+    // configVersion — a login must never look fresher than the user's own
+    // verified version writes (whose paired library PUT may have failed).
+    configSync.setConfig(userStore.sidForUuid(userUUID), config, { updatedAt: Number(config?.configVersion) || null });
+    bridgeVersionsIntoStore(config, { keepAllVerified: true, accountWrittenAt: config?.configVersion || 0 });
 
     res.json({
       success: true,
@@ -3849,9 +3897,9 @@ app.put('/api/config/update/:userUUID', async (req, res) => {
     userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
 
     // Task 234: version snapshots embedded in the saved config bridge into
-    // their own store sids (same contract as the library PUT below).
+    // their own store sids as VERIFIED writes (authed route).
     configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
-    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp);
+    bridgeVersionsIntoStore(persistedConfig || configWithTimestamp, { accountWrittenAt: (persistedConfig || configWithTimestamp).configVersion || 0 });
 
     res.json({
       success: true,
@@ -3940,8 +3988,11 @@ app.put('/api/config/library/:userUUID', async (req, res) => {
     // (create / rename / delete / save-this-change / full Save) converges the
     // per-version entries — the gear's auto-activation, the ABSENT-ONLY
     // install seed and the live stream resolution all read the same bytes.
+    // Task 242: VERIFIED writes (authed route) — unverified store copies are
+    // re-aligned here, so a rename/delete/save-this-change also heals any
+    // poison an old client left under the version's sid.
     configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || patched);
-    bridgeVersionsIntoStore(persistedConfig || patched);
+    bridgeVersionsIntoStore(persistedConfig || patched, { accountWrittenAt: (persistedConfig || patched).configVersion || 0 });
 
     res.json({
       success: true,
@@ -4183,15 +4234,58 @@ app.post('/api/user', async (req, res) => {
 function isAccountSegmentSid(sid) {
   return /^u[0-9a-f]{32}$/i.test(String(sid || ''));
 }
-app.post('/api/config/:sid', (req, res) => {
+app.post('/api/config/:sid', async (req, res) => {
   const sid = req.params.sid;
   if (isAccountSegmentSid(configSync.normaliseSid(sid) || sid)) {
     return res.status(403).json({ ok: false, error: 'Account configurations are protected — use /api/config/update/<uuid> with the account password.' });
   }
-  const out = configSync.setConfig(sid, req.body);
+  if (!req.body || typeof req.body !== 'object' || Array.isArray(req.body)) {
+    return res.status(400).json({ ok: false, error: 'config must be a JSON object' });
+  }
+  const body = req.body;
+  // Task 242: OPTIONAL account verification. The dashboard's version saves
+  // (armed follow / Save this change / activation heal) send auth_uuid +
+  // auth_password; when both arrive, the password is PROVED server-side and
+  // the entry lands VERIFIED — a verified version entry is the user's own
+  // durable write and wins over the library embed until the account itself
+  // moves past it. Writes WITHOUT auth (old clients, stale tabs, anonymous
+  // seeding) land unverified and are re-aligned to the durable library embed
+  // by the version-install path on its next hit — an all-on POST on a
+  // 7-source version can no longer stick (the sticky-poison leak class).
+  let verified = false;
+  const authUuid = typeof body.auth_uuid === 'string' ? body.auth_uuid.trim() : '';
+  const authPassword = typeof body.auth_password === 'string' ? body.auth_password : '';
+  if (authUuid || authPassword) {
+    if (!authUuid || !authPassword || !userStore.isUuid(authUuid)) {
+      return res.status(401).json({ ok: false, error: 'Invalid account verification.' });
+    }
+    if (!userStore.enabled()) {
+      // No-DB boot (local dev / tests): there is no account store to verify
+      // against and no accounts to protect — the write lands verified so the
+      // dashboard's version saves behave exactly like production.
+      verified = true;
+    } else {
+      try {
+        const proved = await userStore.verifyUserGetConfigAndHash(authUuid, authPassword);
+        if (!proved) return res.status(401).json({ ok: false, error: 'Invalid account verification.' });
+        verified = true;
+      } catch {
+        return res.status(503).json({ ok: false, error: 'User accounts are unavailable.' });
+      }
+    }
+  }
+  // Task 242: sync_id is FORCED to the sid — the entry must be self-consistent
+  // so the dashboard's WYSIWYG read accepts what the addon actually serves
+  // (a mismatched entry made the dashboard fall back to the library and SHOW
+  // healthy bytes while the addon served the divergent store copy).
+  const payload = { ...body };
+  delete payload.auth_uuid;
+  delete payload.auth_password;
+  payload.sync_id = configSync.normaliseSid(sid) || sid;
+  const out = configSync.setConfig(sid, payload, { verified });
   if (!out.ok) return res.status(400).json(out);
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, sid: out.sid, entries: configSync.stats().entries });
+  res.json({ ok: true, sid: out.sid, verified, entries: configSync.stats().entries });
 });
 
 app.get('/api/config/:sid', (req, res) => {

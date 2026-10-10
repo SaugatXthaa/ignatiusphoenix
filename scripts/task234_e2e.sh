@@ -102,7 +102,7 @@ dbg3=$(curl -s "$BASE/s$V_TEST/debug/stream?type=movie&id=tt1375666" --max-time 
 # 4) FRESHNESS regression (Task 239): a fresher dashboard POST survives a
 #    version-URL hit (the account's older library copy never clobbers it).
 cat > /tmp/task234_fresher.json <<EOF
-{"source_anikage":"on","source_animo":"on","source_hianime":"on","source_movix":"on","source_animekai":"on","source_cinewave":"off","source_hdhub4uv2":"off","source_watchseries":"off","source_vegamovies":"off","source_vidfast":"off","source_movieshuntv2":"off","res_1080":"on","max_timeout":5,"sync_id":"$V_TEST"}
+{"source_anikage":"on","source_animo":"on","source_hianime":"on","source_movix":"on","source_animekai":"on","source_cinewave":"off","source_hdhub4uv2":"off","source_watchseries":"off","source_vegamovies":"off","source_vidfast":"off","source_movieshuntv2":"off","res_1080":"on","max_timeout":5,"sync_id":"$V_TEST","auth_uuid":"$U","auth_password":"pw"}
 EOF
 code=$(curl -s -o /dev/null -w "%{http_code}" -X POST -H 'Content-Type: application/json' --data-binary @/tmp/task234_fresher.json "$BASE/api/config/$V_TEST" --max-time 15)
 [ "$code" = "200" ]; t $? "fresher dashboard POST (5 on) (got $code)"

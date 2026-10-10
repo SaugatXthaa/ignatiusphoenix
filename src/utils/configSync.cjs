@@ -32,9 +32,17 @@ const MAX_CONFIG_BYTES = 64 * 1024;   // a config segment is ~2-8KB
 const PERSIST_PATH = process.env.CONFIG_SYNC_FILE || path.join(require('os').tmpdir(), 'phoenix-config-sync.json');
 const PERSIST_DEBOUNCE_MS = 2000;
 
-const entries = new Map(); // sid -> { config, updatedAt }
+const entries = new Map(); // sid -> { config, updatedAt, verified }
 let persistTimer = null;
 let loaded = false;
+
+// Task 242: entries carry a VERIFIED flag — set only by writes that proved the
+// account password server-side (the dashboard's armed saves / durable library
+// bridges). Everything else (old-client copy gestures, stale-tab publishes,
+// anonymous seeding) lands UNVERIFIED, and the version-install path re-aligns
+// unverified version entries to the account's durable library embed on every
+// hit (the "sticky poison" class: an all-on POST on a 7-source version kept
+// serving all sources because its fresh updatedAt beat the stale-heal).
 
 function normaliseSid(sid) {
   const s = String(sid || '').trim();
@@ -55,7 +63,7 @@ function loadFromDisk() {
       const sid = normaliseSid(row.sid);
       if (!sid || !row.config || typeof row.config !== 'object' || Array.isArray(row.config)) continue;
       if (count >= MAX_ENTRIES) break;
-      entries.set(sid, { config: row.config, updatedAt: Number(row.updatedAt) || Date.now() });
+      entries.set(sid, { config: row.config, updatedAt: Number(row.updatedAt) || Date.now(), verified: row.verified === true });
       count += 1;
     }
   } catch { /* first boot or unreadable file — empty store */ }
@@ -68,7 +76,7 @@ function schedulePersist() {
     try {
       const payload = {
         savedAt: new Date().toISOString(),
-        entries: [...entries.entries()].map(([sid, e]) => ({ sid, config: e.config, updatedAt: e.updatedAt })),
+        entries: [...entries.entries()].map(([sid, e]) => ({ sid, config: e.config, updatedAt: e.updatedAt, verified: e.verified === true })),
       };
       const tmp = `${PERSIST_PATH}.tmp`;
       fs.writeFileSync(tmp, JSON.stringify(payload));
@@ -114,7 +122,7 @@ function migrateFormatterServerTag(config) {
   return config;
 }
 
-function setConfig(sid, config) {
+function setConfig(sid, config, { verified = false, updatedAt = null } = {}) {
   loadFromDisk();
   const id = normaliseSid(sid);
   if (!id) return { ok: false, error: 'invalid sync id (4-48 chars, letters/digits/-/_)' };
@@ -130,7 +138,12 @@ function setConfig(sid, config) {
     entries.delete(oldest);
   }
   entries.delete(id); // re-insert so this sid becomes the newest
-  entries.set(id, { config: migrateFormatterServerTag(config), updatedAt: Date.now() });
+  // Task 242: callers may pin the entry's store timestamp (the account
+  // rehydration pins the row's durable configVersion so a login never looks
+  // fresher than the user's own verified writes). lastWriteAt stays "now" —
+  // it drives the stream route's no-store freshness, not the heal.
+  const writeAt = Number.isFinite(Number(updatedAt)) && Number(updatedAt) > 0 ? Number(updatedAt) : Date.now();
+  entries.set(id, { config: migrateFormatterServerTag(config), updatedAt: writeAt, verified: verified === true });
   lastWriteAt.set(id, Date.now());
   schedulePersist();
   return { ok: true, sid: id };
@@ -153,7 +166,7 @@ function getEntry(sid) {
   const id = normaliseSid(sid);
   if (!id) return null;
   const e = entries.get(id);
-  return e ? { config: e.config, updatedAt: e.updatedAt } : null;
+  return e ? { config: e.config, updatedAt: e.updatedAt, verified: e.verified === true } : null;
 }
 
 // Task 166: how long ago the config for this sid was last WRITTEN (ms), or
@@ -226,7 +239,7 @@ function seedFromBootstrap(sid, rawConfig) {
   // "new since the config was built" and gets injected as 'on'.
   const injected = newSourcesForSnapshot(cfg, 0);
   for (const fid of injected) cfg[`source_${fid}`] = 'on';
-  entries.set(id, { config: cfg, updatedAt: Date.now() });
+  entries.set(id, { config: cfg, updatedAt: Date.now(), verified: false });
   lastWriteAt.set(id, Date.now());
   schedulePersist();
   return { config: cfg, injected };
