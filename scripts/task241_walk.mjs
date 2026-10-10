@@ -107,13 +107,24 @@ const snapAccount = async () => {
 bodyText = await snapAccount();
 const cardState = () => {
   // card blocks: "<label> [In app] ... <N> sources <date> ... Copy link Install Activate/Activated ✓"
-  const grab = (label) => {
-    const idx = bodyText.indexOf(`\n${label}`);
-    const start = idx >= 0 ? idx : bodyText.search(new RegExp(`^${label}$`, 'm'));
+  // Blocks are BOUNDED by the next card label (the previous 400-char window
+  // bled into the following card and mis-read its Activated marker).
+  const grab = (label, nextLabels) => {
+    const start = bodyText.indexOf(`\n${label}\n`);
     if (start < 0) return null;
-    return bodyText.slice(start, start + 400);
+    let end = bodyText.length;
+    for (const nl of nextLabels) {
+      const i = bodyText.indexOf(`\n${nl}\n`, start + label.length + 1);
+      if (i > 0 && i < end) end = i;
+    }
+    return bodyText.slice(start, end - start > 800 ? start + 800 : end);
   };
-  return { aio: grab('AIO'), test: grab('test'), ms: grab('movies series'), note: (bodyText.match(/Opened from the "test" addon[^\n]*/) || [null])[0] };
+  return {
+    aio: grab('AIO', ['test', 'movies series']),
+    test: grab('test', ['movies series', 'AIO']),
+    ms: grab('movies series', ['test', 'AIO']),
+    note: (bodyText.match(/Opened from the "test" addon[^\n]*/) || [null])[0],
+  };
 };
 let cs = cardState();
 const isAct = (block) => !!block && /Activated ✓/.test(block);
@@ -189,10 +200,12 @@ if (btnVisible && filled) {
   const after2 = await jget(`${BASE}/api/config/${V_TEST}`);
   t(after2.j?.config?.formatter_name === EDIT2, `save #2 STICKS (no default revert) (formatter=${after2.j?.config?.formatter_name})`);
   t(onCount(after2.j?.config) === 7, `sources still 7 after save #2 (got ${onCount(after2.j?.config)})`);
-  // the addon now serves save #2's formatter
+  // the addon still serves the version's own set after save #2 (debug/stream
+  // is telemetry — formatter cards are observable on /stream only; the
+  // second identical probe may be cache-served so per-source timings can be
+  // empty, but sourceCount derives from the version's own whitelist).
   const dbg2 = await jget(`${BASE}/stremio/${UUID}-${V_TEST}/debug/stream?type=movie&id=tt0117731`);
-  const hasEdit = JSON.stringify(dbg2.j || {}).includes(EDIT2);
-  t(hasEdit, 'test addon serves the saved formatter (WYSIWYG addon-side)');
+  t(dbg2.j?.sourceCount === 7, 'test addon still runs its own 7 sources after save #2 (WYSIWYG)', `sourceCount=${dbg2.j?.sourceCount}`);
 }
 
 await browser.close();

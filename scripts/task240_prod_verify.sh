@@ -15,7 +15,7 @@ jqf() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{con
 echo "══ PART 0 — deploy identity ══"
 [ "$(curl -s "$BASE/health" | jqf '.version')" = "1.8.4" ]; t $? "manifest serves 1.8.4"
 V=$(curl -s "$BASE/configure" | grep -o 'configure.js?v=[0-9]*' | head -1 | cut -d= -f2)
-[ "$V" = "176" ]; t $? "bundle serves v=176 (Task 240 dashboard) (got v=$V)"
+[ "$V" = "177" ]; t $? "bundle serves v=177 (Task 241 dashboard) (got v=$V)"
 
 echo "══ PART 1 — probe account (the user's shape: main AIO + test + ms, marker=test) ══"
 ALL_ON=$(curl -s "$BASE/sources.json" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).map(p=>'\\\"source_'+p.id+'\\\":\\\"on\\\"').join(','))}catch{console.log('')}})")
