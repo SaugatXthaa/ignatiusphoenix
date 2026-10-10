@@ -684,8 +684,16 @@ async function versionInstallMiddleware(req, res, next) {
     // a deleted version stays honestly dead, and the main addon's config is
     // never impersonated. The manifest keeps the Task 231 alias (install
     // resilience) and configure was already rewritten above.
-    if (resourceRaw.startsWith('stream/') || resourceRaw === 'debug/stream') {
+    if (resourceRaw.startsWith('stream/')) {
       return res.json({ streams: [] });
+    }
+    // Task 246: the debug route is the dashboard's Diagnose — on an
+    // unresolvable version link it must carry the SAME ghost telemetry the
+    // s-form ghost gate serves (sourceCount 0 + ghost), never a shape the
+    // dashboard reads as a healthy "no sources configured" round.
+    if (resourceRaw === 'debug/stream') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ streams: [], debug: { sourceCount: 0, ghost: true }, sourceCount: 0 });
     }
     if (resourceRaw.startsWith('subtitles/')) {
       return res.json({ subtitles: [] });
@@ -695,8 +703,12 @@ async function versionInstallMiddleware(req, res, next) {
   }
   const versionSid = configSync.normaliseSid(version.id);
   if (!versionSid) {
-    if (resourceRaw.startsWith('stream/') || resourceRaw === 'debug/stream') {
+    if (resourceRaw.startsWith('stream/')) {
       return res.json({ streams: [] });
+    }
+    if (resourceRaw === 'debug/stream') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ streams: [], debug: { sourceCount: 0, ghost: true }, sourceCount: 0 });
     }
     if (resourceRaw.startsWith('subtitles/')) {
       return res.json({ subtitles: [] });

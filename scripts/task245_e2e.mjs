@@ -119,8 +119,12 @@ try {
   t('Movies debug sourceCount = 3 (its own set)', dMov.j?.sourceCount === MOVIES.length, `got ${dMov.j?.sourceCount}`);
 
   console.log('══ C. THE LEAK DETECTOR — each debug\'s per-source timings carry ONLY its own config\'s ids ══');
-  const idsOf = (j) => (j?.perSource || j?.timings || []).map((x) => x.id).filter(Boolean);
+  // Task 246 FIX: the payload field is `sources` ({id,...} per source) — the
+  // old `perSource || timings` lookup matched NOTHING and every check below
+  // passed vacuously (empty array). Non-vacuity is asserted first.
+  const idsOf = (j) => (Array.isArray(j?.sources) && j.sources.length ? j.sources : (Array.isArray(j?.timings) ? j.timings : [])).map((x) => x.id).filter(Boolean);
   const foreign = (j, own) => idsOf(j).filter((id) => !own.includes(id));
+  t('leak detector NON-VACUOUS: main debug carried ≥1 source timing row', idsOf(dMain.j).length > 0, `rows=${idsOf(dMain.j).length}`);
   t('main debug timings ⊆ {cinewave}', foreign(dMain.j, ['cinewave']).length === 0, `foreign=${foreign(dMain.j, ['cinewave']).slice(0, 5).join(',')}`);
   t('Test debug timings ⊆ its anime sources (NO main-config ids)', foreign(dTest.j, ANIME).length === 0, `foreign=${foreign(dTest.j, ANIME).slice(0, 5).join(',')}`);
   t('Movies debug timings ⊆ its mainstream sources', foreign(dMov.j, MOVIES).length === 0, `foreign=${foreign(dMov.j, MOVIES).slice(0, 5).join(',')}`);

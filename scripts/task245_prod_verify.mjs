@@ -59,7 +59,10 @@ if (!UUID) { console.log('FATAL no probe', JSON.stringify(saveJ).slice(0, 200));
 console.log(`  uuid=${UUID}`);
 console.log(`  anime=${V_ANIME} (${ANIME.length}) | movies=${V_MOVIES} (${MAINSTREAM.length}) | allon=${V_ALLON} (${IDS.length})`);
 
-const idsOf = (j) => (j?.perSource || j?.timings || []).map((x) => x.id).filter(Boolean);
+// Task 246 FIX: the payload field is `sources` ({id,...} per source) — the
+// old `perSource || timings` lookup matched NOTHING and every foreign-check
+// passed vacuously. Non-vacuity is asserted inside fanOut().
+const idsOf = (j) => (Array.isArray(j?.sources) && j.sources.length ? j.sources : (Array.isArray(j?.timings) ? j.timings : [])).map((x) => x.id).filter(Boolean);
 const foreign = (j, own) => idsOf(j).filter((id) => !own.includes(id));
 const dbgUrl = (base) => `${BASE}/stremio/${base}/debug/stream?type=movie&id=${MOVIE}`;
 const strmUrl = (base) => `${BASE}/stremio/${base}/stream/movie/${MOVIE}.json`;
@@ -77,6 +80,7 @@ async function fanOut(tag) {
   t('Anime debug sourceCount = 7 (own set mid-fan-out)', dAnime.j?.sourceCount === ANIME.length, `got ${dAnime.j?.sourceCount}`);
   t('Movies debug sourceCount = 9 (own set)', dMovies.j?.sourceCount === MAINSTREAM.length, `got ${dMovies.j?.sourceCount}`);
   t('main debug timings ⊆ registry', foreign(dMain.j, IDS).length === 0, `foreign=${foreign(dMain.j, IDS).slice(0, 5).join(',')}`);
+  t('leak detector NON-VACUOUS: anime debug carried ≥1 source timing row', idsOf(dAnime.j).length > 0, `rows=${idsOf(dAnime.j).length}`);
   t('Anime debug timings ⊆ its 7 (NO main-config ids — the dedup leak detector)', foreign(dAnime.j, ANIME).length === 0, `foreign=${foreign(dAnime.j, ANIME).slice(0, 5).join(',')}`);
   t('Movies debug timings ⊆ its 9', foreign(dMovies.j, MAINSTREAM).length === 0, `foreign=${foreign(dMovies.j, MAINSTREAM).slice(0, 5).join(',')}`);
   t('Anime stream blob has NO mainstream card text', !MAIN_MARKERS.some((m) => blobOf(sAnime.j).includes(m)), `cards=${(sAnime.j?.streams || []).length}`);
