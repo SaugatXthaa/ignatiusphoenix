@@ -27,6 +27,36 @@
 
 'use strict';
 
+const crypto = require('crypto');
+const path = require('path');
+const fs = require('fs');
+
+// Task 253 security-audit run-2 (confirmed high: stellar-engine-remote-js-host-eval):
+// engine.js/engine.wasm used to be fetched from stellar.gdn and executed with
+// new Function() in the HOST realm on a 4h auto re-pull — a hostile or
+// compromised upstream got process/require reach with no sandbox and no
+// integrity check (vm-wrapping was evaluated and rejected: wasm-bindgen glue
+// needs TextDecoder/TextEncoder absent from fresh vm contexts, and the .wasm
+// runs native code in-process regardless). The assets are now VENDORED and
+// sha384-pinned; the vendored copy is the ONLY code that executes. The remote
+// fetch stays as a passive UPDATE CHECK: new bytes are verified against the
+// pin, and a mismatch is logged loudly and IGNORED (rotation self-heal becomes
+// a reviewed manual update: replace the vendored files + bump the two hashes).
+const PINNED_ASSETS = {
+  js: { file: path.join(__dirname, '..', 'vendor', 'stellar', 'engine.js'),
+        sha384: 'e93ee3ae8db0893246bfc392ca595a7dd2a5ab74ba64f54278b058efb945bebea53f95a55af557c5a79d8fa4169bcf3f' },
+  wasm: { file: path.join(__dirname, '..', 'vendor', 'stellar', 'engine.wasm'),
+          sha384: '30da5aa97d509c1c7cafa049c1b291790d85c206eff36cf0b3998a9fe1b58b7aca8aba480de0ad47bf0864aa6d7b5ae5' },
+};
+function readPinned(asset, label) {
+  const buf = fs.readFileSync(asset.file);
+  const got = crypto.createHash('sha384').update(buf).digest('hex');
+  if (got !== asset.sha384) {
+    throw new Error(`stellar engine ${label} FAILED integrity pin (sha384 mismatch — update vendor/stellar + PINNED_ASSETS)`);
+  }
+  return buf;
+}
+
 const STELLAR_SITE = 'https://stellar.gdn';
 const STELLAR_API = 'https://api.stellar.gdn';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -74,8 +104,19 @@ async function loadEngine() {
 
   _loading = (async () => {
     try {
-      const glue = (await fetchAsset(STELLAR_SITE + '/engine.js')).toString('utf8');
-      const wasm = await fetchAsset(STELLAR_SITE + '/engine.wasm');
+      // Task 253 run-2: pinned vendored assets are the code that executes.
+      const glue = readPinned(PINNED_ASSETS.js, 'engine.js').toString('utf8');
+      const wasm = readPinned(PINNED_ASSETS.wasm, 'engine.wasm');
+      // Passive update check (best-effort, never feeds the evaluator): if the
+      // upstream rotated, log what changed so a reviewed vendor update can
+      // follow. Mismatched remote bytes are discarded.
+      try {
+        const remoteJs = await fetchAsset(STELLAR_SITE + '/engine.js', 15000);
+        const remoteSha = crypto.createHash('sha384').update(remoteJs).digest('hex');
+        if (remoteSha !== PINNED_ASSETS.js.sha384) {
+          console.log(`[stellar-engine] NOTICE: upstream engine.js rotated (remote sha384 ${remoteSha.slice(0, 16)}… != pin) — vendored pinned copy stays authoritative; update src/vendor/stellar + PINNED_ASSETS to follow the rotation`);
+        }
+      } catch { /* upstream unreachable — vendored copy is authoritative anyway */ }
       // wasm-bindgen glue is an IIFE assigning globalThis.wasm_bindgen.
       // Evaluate in this process — it guards document/currentScript itself.
       // eslint-disable-next-line no-new-func

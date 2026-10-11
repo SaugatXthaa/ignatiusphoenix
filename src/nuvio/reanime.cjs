@@ -102,7 +102,7 @@ function fetchBufCurl(url, { headers = {}, timeout = 30000 } = {}) {
   try {
     const args = ['-sL', '--max-time', String(Math.floor(timeout / 1000))];
     for (const [k, v] of Object.entries(finalHeaders)) args.push('-H', `${k}: ${v}`);
-    args.push('-o', '-', '-w', '\n__HTTP_STATUS__%{http_code}', url);
+    args.push('--', '-o', '-', '-w', '\n__HTTP_STATUS__%{http_code}', url); // Task 253 run-2: end-of-flags before URL
     out = execFileSync('curl', args, { maxBuffer: 50 * 1024 * 1024, timeout: timeout + 5000, encoding: 'buffer' });
   } catch (e) {
     if (e.code === 'ENOENT' || /ENOENT|not found/i.test(e.message || '')) {

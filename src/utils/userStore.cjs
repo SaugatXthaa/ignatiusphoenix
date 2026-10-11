@@ -868,7 +868,12 @@ function getManifestHints(userUUID) {
 const versionSidOwnerMem = new Map();     // sid -> uuid
 const versionSidWriteAt = new Map();      // sid -> last persisted at
 const VERSION_SID_MEM_MAX = 20000;
-function noteVersionSidOwner(sid, userUUID) {
+// Task 253 run-2 (confirmed medium: version-sid-provenance-memory-eviction-restamp):
+// armed only by a SUCCESSFUL boot eager load — when false, a memory miss cannot
+// distinguish "genuinely new sid" from "durable row unreadable", so claims are
+// refused rather than silently accepted (the run-1 fail-open boot window).
+let versionSidsEagerLoaded = false;
+async function noteVersionSidOwner(sid, userUUID) {
   const key = String(sid || '').trim();
   if (!key || !isUuid(userUUID)) return;
   // Task 252 security-audit run-1 (confirmed medium): the owner map used to
@@ -876,11 +881,27 @@ function noteVersionSidOwner(sid, userUUID) {
   // sid re-parented it, and post-restart rehydration then served the
   // attacker's snapshot into the victim's sid. Provenance rule: a sid claimed
   // by another account is NOT re-stampable from a config body; only the
-  // existing owner or a first claim wins. (The boot-time eager load makes the
-  // memory map authoritative for every persisted row.)
-  const existingOwner = versionSidOwnerMem.get(key);
-  if (existingOwner && existingOwner !== userUUID) return;
-  if (versionSidOwnerMem.get(key) === userUUID) return; // no churn on hot paths
+  // existing owner or a first claim wins.
+  const memOwner = versionSidOwnerMem.get(key);
+  if (memOwner && memOwner !== userUUID) return;
+  if (memOwner === userUUID) return; // no churn on hot paths
+  // Task 253 run-2: memory miss → consult the DURABLE row before accepting a
+  // claim. Bounded: the hot fresh-claim path (map armed and below capacity)
+  // skips the query; only eviction-regime misses and un-armed (DB-down boot)
+  // misses pay one SELECT. getVersionSidOwner re-arms the memory map on hit.
+  if (enabled() && (versionSidsEagerLoaded ? versionSidOwnerMem.size >= VERSION_SID_MEM_MAX : true)) {
+    const durable = await getVersionSidOwner(key).catch(() => null);
+    if (durable && durable !== userUUID) return; // foreign re-stamp refused — durably
+    if (!durable && !versionSidsEagerLoaded) {
+      // boot load never armed the map and the row is unreadable: re-arm once,
+      // and if the store is still unreachable the claim is UNKNOWABLE — refuse
+      // (a later embed after recovery becomes the clean first claim instead).
+      const armed = await loadVersionSidOwners().catch(() => 0);
+      if (!armed) return;
+      const retry = versionSidOwnerMem.get(key);
+      if (retry && retry !== userUUID) return;
+    }
+  }
   versionSidOwnerMem.set(key, userUUID);
   if (versionSidOwnerMem.size > VERSION_SID_MEM_MAX) {
     const oldest = versionSidOwnerMem.keys().next().value;
@@ -892,8 +913,13 @@ function noteVersionSidOwner(sid, userUUID) {
   versionSidWriteAt.set(key, now);
   initialize()
     .then((ok) => (ok ? runQuery(
+      // Task 253 run-2: owner-conditional upsert — an owner once recorded is
+      // never replaced. Same-owner writes refresh updated_at; a foreign claim's
+      // conflict arm matches the WHERE and writes nothing (the memory map, now
+      // durable-consult-backed, is the only path that could have accepted it).
       `INSERT INTO version_sids (sid, user_uuid, updated_at) VALUES ($1, $2, $3)
-       ON CONFLICT (sid) DO UPDATE SET user_uuid = EXCLUDED.user_uuid, updated_at = EXCLUDED.updated_at`,
+       ON CONFLICT (sid) DO UPDATE SET updated_at = EXCLUDED.updated_at
+       WHERE version_sids.user_uuid = EXCLUDED.user_uuid`,
       [key.slice(0, 64), userUUID, now]
     ) : null))
     .catch(() => {}); // best-effort by design — memory copy still answers
@@ -923,8 +949,9 @@ async function loadVersionSidOwners() {
         versionSidOwnerMem.set(String(row.sid), String(row.user_uuid));
       }
     }
+    versionSidsEagerLoaded = true; // Task 253 run-2: claims may trust memory misses again
     return versionSidOwnerMem.size;
-  } catch { return 0; }
+  } catch { versionSidsEagerLoaded = false; return 0; }
 }
 
 // ── diagnostics for /debug/userstore ────────────────────────────────────────

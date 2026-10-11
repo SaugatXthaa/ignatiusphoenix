@@ -435,7 +435,7 @@ function curlSniff(url, { insecure = false } = {}) {
     const tmp = fspath.join(os.tmpdir(), `nxsha_sniff_${process.pid}_${Math.random().toString(36).slice(2, 8)}.bin`);
     let child;
     try {
-      child = spawn('curl', ['-sS', '-o', tmp, '-w', '%{http_code}|%{content_type}', '--max-time', '8', '-L', '--compressed', '-r', '0-262143', '-A', SNIFF_UA, '-H', `Referer: ${CARD_REFERER}`, ...(insecure ? ['-k'] : []), url]);
+      child = spawn('curl', ['-sS', '-o', tmp, '-w', '%{http_code}|%{content_type}', '--max-time', '8', '-L', '--compressed', '-r', '0-262143', '-A', SNIFF_UA, '-H', `Referer: ${CARD_REFERER}`, ...(insecure ? ['-k'] : []), '--', url]); // Task 253 run-2: end-of-flags before URL
     } catch { resolve(null); return; }
     let wout = '';
     let iv = null;

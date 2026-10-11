@@ -589,7 +589,13 @@ async function getGofileWtGenerator() {
   // reaches host Function, so a hostile bundle could mint host `process`.
   // Build them INSIDE the context instead (sandbox-realm objects; only
   // realm-neutral strings cross), mirroring the multishows fix.
-  const context = vm.createContext({ __ua: GOFILE_UA });
+  // Task 253 security-audit run-2 (CRITICAL reval: scraper-vm-host-realm-leak):
+  // a plain host-realm sandbox object leaks host Object.prototype.constructor
+  // (host Function) through the contextified global's prototype chain —
+  // `constructor.constructor('return process')()` reached the HOST process even
+  // with the 1.8.7 in-context shims. Null-prototype sandbox cuts the chain
+  // (fix shape validated against the verbatim context + real bundle surface).
+  const context = vm.createContext(Object.assign(Object.create(null), { __ua: GOFILE_UA }));
   try {
     vm.runInContext(
       'this.navigator = { userAgent: String(this.__ua || \'\') };'
@@ -603,10 +609,25 @@ async function getGofileWtGenerator() {
   } catch {
     return null;
   }
-  const generate = typeof context.generateWT === 'function'
-    ? context.generateWT
-    : (context.globalThis && typeof context.globalThis.generateWT === 'function' ? context.globalThis.generateWT : null);
-  if (typeof generate !== 'function') return null;
+  const hasGen = typeof context.generateWT === 'function'
+    || (context.globalThis && typeof context.globalThis.generateWT === 'function');
+  if (!hasGen) return null;
+  // Task 253 run-2 (confirmed low: vm-readback-host-stack-timeout-bypass):
+  // the bundle's own function was previously stored and invoked on the HOST
+  // stack, outside any vm timeout — a hostile generateWT busy-loop froze the
+  // event loop (measured 2000ms drift with the vm run itself instant). The
+  // cached callable now re-enters the context under a vm timeout per call.
+  const generate = async (token) => {
+    context.__wtToken = String(token == null ? '' : token);
+    // Promise.resolve keeps the old await semantics (sync OR promise return),
+    // String(v) coerces INSIDE the context, and the vm timeout kills any
+    // synchronous busy-loop the old host-stack call allowed through.
+    const wt = await vm.runInContext(
+      "Promise.resolve(typeof generateWT === 'function' ? generateWT(__wtToken) : (typeof globalThis.generateWT === 'function' ? globalThis.generateWT(__wtToken) : null)).then((v) => (v == null ? '' : String(v)))",
+      context, { timeout: 3000 }
+    );
+    return wt == null ? '' : String(wt);
+  };
   _gofileWt = { at: Date.now(), generate };
   return generate;
 }

@@ -63,9 +63,15 @@ MAIN_CONFIG.local_versions = [{ id: VID, label: VLABEL, createdAt: new Date().to
 
 const browser = await chromium.launch();
 try {
-  // 7. the served html carries the v=182 buster
+  // 7. the served html carries the SAME buster as public/configure.html
+  //    (Task 253: literal v=182 went stale on every bump — Task 250's
+  //    version-agnostic freshness rule applied here too)
   const html = await (await fetch(`${BASE}/configure`)).text();
-  t('dashboard html serves configure.js?v=182', html.includes('configure.js?v=182'), html.match(/configure\.js\?v=[^"]+/)?.[0] || 'no buster');
+  const htmlBuster = html.match(/configure\.js\?v=[^"]+/)?.[0] || 'no buster';
+  const disk = await import('fs');
+  const srcHtml = disk.readFileSync('./public/configure.html', 'utf8');
+  const diskBuster = srcHtml.match(/configure\.js\?v=[^"]+/)?.[0] || 'no buster';
+  t('dashboard html serves the current configure.js buster', htmlBuster === diskBuster && htmlBuster !== 'no buster', `${htmlBuster} vs disk ${diskBuster}`);
 
   const context = await browser.newContext();
   await context.route(`**/api/config/load/${UUID}`, (route) => route.fulfill({

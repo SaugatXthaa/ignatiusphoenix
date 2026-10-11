@@ -10,13 +10,52 @@ import { Fetcher } from './utils/Fetcher.js';
 // /api/proxy-config handler) — applied to /proxy, /range-proxy,
 // /reanime-proxy and /debug/rawfetch so no relay can reach private,
 // loopback, link-local or file/gopher targets.
-import { isPrivateHost, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl } from './utils/egress-guard.cjs';
+import { isPrivateHost, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl, assertPublicFinalHop } from './utils/egress-guard.cjs';
 import { createSources } from './source/index.js';
 import { createExtractors, ExtractorRegistry } from './extractor/index.js';
 import { StreamResolver } from './utils/StreamResolver.js';
 import { ImdbId, TmdbId } from './utils/id.js';
 import { createRequire } from 'module';
-import { randomBytes, createHash } from 'crypto';
+import { randomBytes, createHash, timingSafeEqual } from 'crypto';
+
+// Task 253 security-audit run-2 (confirmed low: addon-password-non-constant-time-compare):
+// length-safe constant-time compare for the operator secret — both operands are
+// hashed to fixed 32-byte digests before crypto.timingSafeEqual, mirroring the
+// account-password verify in userStore.cjs. All seven ADDON_PASSWORD gates use
+// this helper so no gate can regress to a raw ===/!== compare.
+function addonPasswordMatches(candidate) {
+  const secret = process.env.ADDON_PASSWORD || '';
+  if (!secret) return false;
+  const a = createHash('sha256').update(String(candidate ?? '')).digest();
+  const b = createHash('sha256').update(secret).digest();
+  return timingSafeEqual(a, b);
+}
+
+// Task 253 security-audit run-2 (confirmed medium: proxy-hls-buffering-OOM /
+// subfix-gzip-bomb-unbounded-cache): got's responseType:'buffer' accumulates
+// the whole (auto-decompressed) body INSIDE the library before any route-level
+// cap can run — measured 65KB gzip → 67MB in-memory. Stream through a counting
+// destroyer instead: bytes are counted in decompressed form (got streams
+// inflate too) and the transfer is destroyed past `cap`, so memory is bounded
+// by the cap, not by upstream goodwill. A wall-clock ceiling preserves the old
+// request-timeout semantics of the buffered calls this replaces. Resolves
+// got-response-shaped { statusCode, headers, body, url(final abs) } so call
+// sites keep their existing body/headers handling and gain the final URL for
+// the post-redirect egress check.
+// Task 253 run-2: bounded buffered read lives in ./utils/bounded-read.cjs
+// (shared with the xor-decrypt proxy); PROXY_BUFFER_CAP re-exported below.
+const { boundedGotBuffer, PROXY_BUFFER_CAP } = createRequire(import.meta.url)('./utils/bounded-read.cjs');
+// Post-redirect final-hop egress check for got/fetch responses carrying an
+// absolute final url — NAME check plus a fresh DNS re-check of the final host
+// (a name-only check cannot see private resolutions on redirect hops).
+async function assertEgressFinalHop(responseOrUrl) {
+  const finalHref = typeof responseOrUrl === 'string' ? responseOrUrl : responseOrUrl?.url;
+  if (!finalHref) return;
+  assertPublicResponseUrl({ url: finalHref });
+  try { await assertPublicDns(new URL(finalHref).hostname); } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') throw e; // ENOTFOUND etc. — connection already proved reachability
+  }
+}
 import { AsyncLocalStorage } from 'async_hooks';
 // Task 49: shared subtitle module — used by the /debug/subs diagnostic.
 const { fetchUnifiedSubs } = createRequire(import.meta.url)('./utils/siteSubtitles.cjs');
@@ -85,7 +124,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.8.7';
+const VERSION = '1.8.8';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -786,10 +825,20 @@ app.use(segmentConfigMiddleware);
 // Task 243: eager-load the durable version-sid → owner map at boot so the
 // s-form rehydration works from the FIRST request after a restart (no cold
 // Neon lookup on the hot path).
-userStore.loadVersionSidOwners().then((n) => { if (n) logger.log(`[${ADDON_NAME}] version-sid owners loaded: ${n}`); }).catch(() => {});
+// Task 253 run-2: eager-load failure must be LOUD — a silent empty map was the
+// fail-open boot window in version-sid-provenance-memory-eviction-restamp.
+userStore.loadVersionSidOwners().then((n) => {
+  if (n) logger.log(`[${ADDON_NAME}] version-sid owners loaded: ${n}`);
+  else logger.log(`[${ADDON_NAME}] version-sid eager load EMPTY — provenance guard degraded until the store is reachable`);
+}).catch((e) => logger.log(`[${ADDON_NAME}] version-sid eager load FAILED — provenance guard degraded: ${e?.message || e}`));
+// Task 253 run-2 (confirmed medium: stream-cache-no-retention-neon-growth): the
+// Task 225 stream_cache table had INSERT/SELECT only — expired rows were never
+// deleted. Same boot + 24h retention pattern as uploads (mirrors cleanupOldUploads).
+streamCacheStore.cleanupExpired().then((n) => { if (n) logger.log(`[${ADDON_NAME}] stream-cache retention: purged ${n} expired row(s)`); }).catch(() => {});
 // Task 252: uploads retention cleanup — boot + every 24h (UPLOAD_RETENTION_DAYS, default 14).
 userStore.cleanupOldUploads().then((n) => { if (n) logger.log(`[${ADDON_NAME}] upload retention: purged ${n} old row(s)`); }).catch(() => {});
 setInterval(() => { userStore.cleanupOldUploads().catch(() => {}); }, 24 * 60 * 60 * 1000).unref();
+setInterval(() => { streamCacheStore.cleanupExpired().catch(() => {}); }, 24 * 60 * 60 * 1000).unref();
 
 // ============== TASK 252: EGRESS-ABUSE RATE LIMITS ==============
 // Security-audit run-1 (confirmed high: unauth-stream-sweep-amplification):
@@ -1418,6 +1467,7 @@ app.get('/proxy', async (req, res) => {
             throwHttpErrors: false,
             followRedirect: true,
           });
+          await assertEgressFinalHop(headRes); // Task 253 run-2: post-redirect check
           const ct = (headRes.headers['content-type'] || '').toLowerCase();
           if (ct.includes('video/') || ct.includes('application/octet-stream')) {
             // It's a video file (MP4) — stream directly, skip HLS rewriting
@@ -1437,6 +1487,7 @@ app.get('/proxy', async (req, res) => {
             throwHttpErrors: false,
             followRedirect: true,
           });
+          await assertEgressFinalHop(headRes); // Task 253 run-2: post-redirect check
           const cl = parseInt(headRes.headers['content-length'] || '0');
           // Segments are typically > 500KB — stream directly, skip buffering
           if (cl > 500000) {
@@ -1459,6 +1510,7 @@ app.get('/proxy', async (req, res) => {
             throwHttpErrors: false,
             followRedirect: true,
           });
+          await assertEgressFinalHop(headRes); // Task 253 run-2: post-redirect check
           const ct = (headRes.headers['content-type'] || '').toLowerCase();
           if (ct.includes('video/') || ct.includes('application/octet-stream')) {
             // Video file — stream directly (skip buffering)
@@ -1511,32 +1563,28 @@ app.get('/proxy', async (req, res) => {
         if (!m3u8Res) {
         for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            m3u8Res = await gotScraping.get(targetUrl.href, {
+            // Task 253 run-2: bounded buffered read (counting destroyer, 12MB
+            // cap in DECOMPRESSED bytes) replaces responseType:'buffer' — the
+            // old shape accumulated the full auto-decompressed body inside got
+            // before the route cap could run. Returns the final URL too, so
+            // the post-redirect egress check below can fire.
+            m3u8Res = await boundedGotBuffer(targetUrl.href, {
               headers: proxyHeaders,
               timeout: { request: 30000 },
               throwHttpErrors: false,
               followRedirect: true,
-              // Task 167: buffer mode — URLs that merely LOOK like playlists
-              // (route.transcode.cfd/m3u8-proxy.m3u8?data=… carries masters,
-              // AES-128 keys AND segments; totallyacdn cdn-m3u8/<seg>.jpg the
-              // same) return BINARY here. got's default text mode utf8-decodes
-              // the body and irreversibly replaces invalid bytes with U+FFFD
-              // — mpv then dies with "Error when loading first segment" on a
-              // playlist whose master/child/keys all loaded fine. Buffer mode
-              // keeps bytes intact; text is materialized only for playlists.
-              responseType: 'buffer',
-              // Task 60: got's built-in retry (default 2× on 429/network errors)
-              // stacks 30s timeouts into 45s+ hangs on CF-gated payload workers
-              // (Atlantic peraspera class) — the handler's own fallbacks
-              // (GOAWAY retry below + fingerprint fetch + 5xx retry on streams)
-              // cover transients with bounded latency instead.
+              // Task 167: BINARY bodies preserved — boundedGotBuffer counts raw
+              // bytes and never utf8-decodes (same rule as the old buffer mode;
+              // text is materialized only for playlists further below).
+              // Task 60: got's built-in retry stacks 30s timeouts into 45s+ hangs
+              // on CF-gated payload workers — the handler's own fallbacks cover
+              // transients with bounded latency instead.
               retry: { limit: 0 },
-              // Task 150: cdn.4animo.xyz answers the source-side got-scraping
-              // GET (default HTTP/2) in <1s from prod's own egress at every
-              // validation; the vidlove GOAWAY http2:false workaround is not
-              // needed there — keep the proven shape for this host.
+              // Task 150: cdn.4animo.xyz answers HTTP/2 in <1s — keep the
+              // proven shape for this host.
               ...(isAnimoCdn ? {} : { http2: false }),
             });
+            await assertEgressFinalHop(m3u8Res); // Task 253 run-2: post-redirect check
             break;
           } catch (e) {
             lastErr = e;
@@ -1568,13 +1616,25 @@ app.get('/proxy', async (req, res) => {
               redirect: 'follow',
               signal: AbortSignal.timeout(15000),
             });
-            // Task 252: a public URL must not bounce into private space via a
-            // redirect chain — undici exposes the FINAL url post-redirect.
-            assertPublicResponseUrl(alt);
+            // Task 253 run-2: name check + DNS re-check of the FINAL host —
+            // a name-only check cannot see private redirect-hop resolutions.
+            await assertEgressFinalHop(alt);
             if (alt.ok) {
               // Task 167: arrayBuffer, not .text() — same binary-preservation
               // rule as the primary fetch (key/segment URLs land here too).
-              const ab = await alt.arrayBuffer();
+              // Task 253 run-2: bounded read (12MB counting destroyer) —
+              // alt.arrayBuffer() accumulated without any cap.
+              const reader = alt.body.getReader();
+              const abChunks = []; let abTotal = 0; let abOver = false;
+              for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                abTotal += value.byteLength;
+                if (abTotal > PROXY_BUFFER_CAP) { abOver = true; try { await reader.cancel(); } catch {} break; }
+                abChunks.push(Buffer.from(value));
+              }
+              if (abOver) throw Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' });
+              const ab = Buffer.concat(abChunks);
               m3u8Res = {
                 statusCode: alt.status,
                 headers: { get: (k) => alt.headers.get(k) },
@@ -1753,7 +1813,23 @@ app.get('/proxy', async (req, res) => {
       // Timeout if no response in 15s — cleared on settle so retry rounds
       // don't stack dead 15s timers and a late fire can't hit a reused socket.
       const t = setTimeout(() => { if (!settled) { settled = true; reject(new Error('proxy response timeout')); } }, 15000);
-      s.on('response', (resp) => { if (!settled) { settled = true; clearTimeout(t); resolve(resp); } });
+      s.on('response', (resp) => {
+        if (settled) return;
+        // Task 253 run-2 (confirmed high: proxy-range-proxy-unauth-full-read-ssrf):
+        // the got stream branch followed redirects internally with NO final
+        // check — public->private 302 chains relayed the internal body. Name
+        // check + DNS re-check of the FINAL host; a refusal destroys the
+        // stream before any byte is piped to the player.
+        (async () => {
+          try {
+            await assertEgressFinalHop(resp);
+            if (!settled) { settled = true; clearTimeout(t); resolve(resp); }
+          } catch (e) {
+            try { s.destroy(); } catch {}
+            if (!settled) { settled = true; clearTimeout(t); reject(e); }
+          }
+        })();
+      });
       s.on('error', (err) => { if (!settled) { settled = true; clearTimeout(t); reject(err); } });
     });
 
@@ -1820,14 +1896,15 @@ app.get('/proxy', async (req, res) => {
       // raw beats a 502).
       let subText = null;
       try {
-        const subRes = await gotScraping.get(targetUrl.href, {
+        // Task 253 run-2: bounded buffered read + post-redirect final-hop check
+        const subRes = await boundedGotBuffer(targetUrl.href, {
           headers: proxyHeaders,
           timeout: { request: 20000 },
           throwHttpErrors: false,
           followRedirect: true,
           http2: false,
-          responseType: 'buffer',
         });
+        await assertEgressFinalHop(subRes);
         if (subRes.statusCode < 400) subText = subRes.body.toString('utf8');
       } catch { /* fall through to plain fetch */ }
       if (subText === null) {
@@ -1837,8 +1914,20 @@ app.get('/proxy', async (req, res) => {
             redirect: 'follow',
             signal: AbortSignal.timeout(15000),
           });
-          assertPublicResponseUrl(alt); // Task 252: final-URL post-redirect check
-          if (alt.ok) subText = await alt.text();
+          // Task 253 run-2: final-hop check (name + DNS) + bounded read
+          await assertEgressFinalHop(alt);
+          if (alt.ok) {
+            const r2 = alt.body.getReader(); const c2 = []; let t2 = 0; let over2 = false;
+            for (;;) {
+              const { done, value } = await r2.read();
+              if (done) break;
+              t2 += value.byteLength;
+              if (t2 > PROXY_BUFFER_CAP) { over2 = true; try { await r2.cancel(); } catch {} break; }
+              c2.push(Buffer.from(value));
+            }
+            if (over2) throw Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' });
+            subText = Buffer.concat(c2).toString('utf8');
+          }
         } catch { /* fall through to raw passthrough */ }
       }
       if (subText !== null) {
@@ -1870,7 +1959,10 @@ app.get('/proxy', async (req, res) => {
       });
       try {
         const rawResp = await new Promise((resolve, reject) => {
-          rawStream.on('response', (resp) => resolve(resp));
+          rawStream.on('response', (resp) => {
+            // Task 253 run-2: post-redirect final-hop egress check
+            assertEgressFinalHop(resp).then(() => resolve(resp)).catch((e) => { try { rawStream.destroy(); } catch {} reject(e); });
+          });
           rawStream.on('error', (err) => reject(err));
           setTimeout(() => reject(new Error('subtitle raw passthrough timeout')), 15000);
         });
@@ -1908,14 +2000,15 @@ app.get('/proxy', async (req, res) => {
       // Override Content-Type for .xls segments — don't pipe, send manually
       stream.destroy();
       try {
-        const bufRes = await gotScraping.get(targetUrl.href, {
+        // Task 253 run-2: bounded buffered read + post-redirect final-hop check
+        const bufRes = await boundedGotBuffer(targetUrl.href, {
           headers: proxyHeaders,
           timeout: { request: 30000 },
           throwHttpErrors: false,
           followRedirect: true,
           http2: false,
-          responseType: 'buffer',
         });
+        await assertEgressFinalHop(bufRes);
         if (!res.headersSent) {
           res.status(200);
           res.removeHeader('Content-Type');
@@ -1933,14 +2026,15 @@ app.get('/proxy', async (req, res) => {
     if (preCt.includes('text/html') && (preSegPath.includes('/content/') || preSegPath.endsWith('.html') || preSegPath.includes('page-'))) {
       stream.destroy();
       try {
-        const bufRes = await gotScraping.get(targetUrl.href, {
+        // Task 253 run-2: bounded buffered read + post-redirect final-hop check
+        const bufRes = await boundedGotBuffer(targetUrl.href, {
           headers: proxyHeaders,
           timeout: { request: 30000 },
           throwHttpErrors: false,
           followRedirect: true,
           http2: false,
-          responseType: 'buffer',
         });
+        await assertEgressFinalHop(bufRes);
         if (!res.headersSent) {
           res.status(200);
           res.removeHeader('Content-Type');
@@ -2033,6 +2127,12 @@ app.get('/subfix', async (req, res) => {
   // through /proxy itself — a /subfix?url=<…/subfix…> loop would recurse).
   if (!/^https?:$/.test(targetUrl.protocol)) return res.status(400).send('Unsupported protocol');
   if (/\/subfix(\?|$)/.test(targetUrl.pathname)) return res.status(400).send('Refusing recursive subfix');
+  // Task 253 run-2 (confirmed high: subfix-unauth-ssrf-full-read-no-egress-guard):
+  // /subfix relays the fetched body to the caller, so it enforces the SAME
+  // shared egress policy as /proxy — private/loopback/metadata targets refused
+  // at entry (the transports' final-URL checks live in subSanitize.cjs).
+  if (!isPublicHttpUrl(targetUrl)) return res.status(400).send('Only public http(s) URLs can be proxied');
+  try { await assertPublicDns(targetUrl.hostname); } catch { return res.status(400).send('That host resolves to a private address and cannot be proxied'); }
 
   const { fetchClean } = createRequire(import.meta.url)('./utils/subSanitize.cjs');
   try {
@@ -2182,7 +2282,18 @@ app.get('/range-proxy', async (req, res) => {
     // self-feeding /range-proxy chains; the parameter adds no new trust
     // surface (anyone could already point `url` at anything).
     const fallbackRaw = typeof req.query.fallback === 'string' ? req.query.fallback : '';
-    const fallbackHref = /^https?:\/\//i.test(fallbackRaw) && !/\/range-proxy(\?|$)/.test(fallbackRaw) ? fallbackRaw : null;
+    // Task 253 run-2 (confirmed high: range-proxy-fallback-param-unauth-full-read-ssrf):
+    // the Task 197 fallback parameter rides the SAME shared egress policy as url=;
+    // recursion guard made case-insensitive + slash-tolerant (express normalizes
+    // /RANGE-PROXY and /range-proxy/ onto this handler).
+    let fallbackHref = null;
+    try {
+      const fUrl = fallbackRaw ? new URL(fallbackRaw) : null;
+      if (fUrl && isPublicHttpUrl(fUrl) && !/\/range-proxy\/?(\?|$)/i.test(fallbackRaw)) {
+        await assertPublicDns(fUrl.hostname);
+        fallbackHref = fUrl.href;
+      }
+    } catch { fallbackHref = null; }
 
     async function acquireUpstream(href, allowPdFallback = true) {
       for (let attempt = 1; attempt <= UPSTREAM_ATTEMPTS; attempt++) {
@@ -2199,7 +2310,11 @@ app.get('/range-proxy', async (req, res) => {
         });
         try {
           const resp = await new Promise((resolve, reject) => {
-            stream.on('response', (r) => resolve(r));
+            stream.on('response', (r) => {
+              // Task 253 run-2: post-redirect final-hop egress check — got
+              // followed redirects internally with no destination check.
+              assertEgressFinalHop(r).then(() => resolve(r)).catch((e) => { try { stream.destroy(); } catch {} reject(e); });
+            });
             stream.on('error', (err) => reject(err));
             setTimeout(() => reject(new Error('range-proxy upstream timeout')), 15000);
           });
@@ -2492,7 +2607,10 @@ app.get('/range-proxy', async (req, res) => {
               http2: false,
             });
             const resp = await new Promise((resolve, reject) => {
-              retryStream.on('response', (r) => resolve(r));
+              retryStream.on('response', (r) => {
+                // Task 253 run-2: post-redirect final-hop egress check
+                assertEgressFinalHop(r).then(() => resolve(r)).catch((e2) => { try { retryStream.destroy(); } catch {} reject(e2); });
+              });
               retryStream.on('error', (e2) => reject(e2));
               setTimeout(() => reject(new Error('resume header timeout')), 15000);
             });
@@ -2598,6 +2716,15 @@ app.get('/reanime-proxy/*', async (req, res) => {
       // defense on top of the URL guard above).
       '--proto', '=http,https',
       '--proto-redir', '=http,https',
+      // Task 253 run-2: report the EFFECTIVE final URL after -L redirects —
+      // --proto-redir constrains schemes, not destinations, so a public entry
+      // URL could still 302 into loopback/RFC1918 space; the body is refused
+      // below unless the effective host passes the egress policy. The exact
+      // sentinel keeps the trailer split safe on BINARY bodies (a raw
+      // lastIndexOf(\n) would corrupt them). '--' ends the flag list so a URL
+      // beginning with '-' cannot become an option.
+      '-w', '\n__PHOENIX_EFFECTIVE__%{url_effective}',
+      '--',
       '-H', `User-Agent: ${UA}`,
       '-H', 'Referer: https://flixcloud.cc/',
       '-H', 'Origin: https://flixcloud.cc',
@@ -2610,6 +2737,23 @@ app.get('/reanime-proxy/*', async (req, res) => {
       body = execFileSync('curl', curlArgs, { maxBuffer: 50 * 1024 * 1024, timeout: 20000, encoding: 'buffer' });
     } catch (e) {
       return res.status(502).send(`Upstream fetch failed: ${e.message.slice(0, 80)}`);
+    }
+
+    // Task 253 run-2: split the %{url_effective} trailer from the body via the
+    // exact sentinel and enforce the egress policy on the FINAL destination
+    // before relaying. Sentinel missing (unexpected curl) → old behavior.
+    let effectiveUrl = null;
+    const SENT = Buffer.from('\n__PHOENIX_EFFECTIVE__');
+    const idx = body.lastIndexOf(SENT);
+    if (idx > 0) {
+      const trailer = body.subarray(idx + SENT.length).toString('utf8').trim();
+      body = body.subarray(0, idx);
+      if (/^https?:\/\//i.test(trailer)) effectiveUrl = trailer;
+    }
+    if (effectiveUrl) {
+      try { await assertEgressFinalHop({ url: effectiveUrl }); } catch {
+        return res.status(400).send('EGRESS_PRIVATE');
+      }
     }
 
     if (!body || body.length === 0) {
@@ -3021,6 +3165,11 @@ app.get('/debug/configsync', (req, res) => {
     : null;
   const fullAllowed = (sid) => {
     const s = String(sid);
+    // Task 253 run-2 (confirmed low: debug-configsync-account-segment-unguarded):
+    // account rows never emit sidFull or formatter templates from this route,
+    // regardless of ?sid=/?uuid= possession — mirrors the Task 239 doctrine the
+    // raw store routes enforce (403) for the same entries.
+    if (isAccountSegmentSid(configSync.normaliseSid ? (configSync.normaliseSid(s) || s) : s)) return false;
     return (fullSidFilter && s === fullSidFilter) || (fullUuidFilter && s === fullUuidFilter);
   };
   const rows = list.map(({ sid, updatedAt, config }) => {
@@ -3371,6 +3520,10 @@ app.get('/debug/source/:sourceId', async (req, res) => {
     });
   } catch (e) {
     const dt = Date.now() - t0;
+    // Task 253 run-2 (confirmed low: debug-source-stack-trace-disclosure): no
+    // stack frames to anonymous callers — deployment paths stay server-side
+    // (the console-capture passthrough already logs them). Shape matches the
+    // sanitized sibling /debug catch paths; scripts parse error/logs/count only.
     return res.json({
       source: sourceId,
       type,
@@ -3378,7 +3531,6 @@ app.get('/debug/source/:sourceId', async (req, res) => {
       durationMs: dt,
       logs: capturedLogs,
       error: e?.message || String(e),
-      stack: e?.stack?.split('\n').slice(0, 5),
     });
   }
 });
@@ -3435,6 +3587,10 @@ app.get('/status/data', (req, res) => {
 app.get('/status', (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  // Task 253 run-2: frame-ancestors needs a response HEADER (ignored in meta
+  // policies) — the status page must not be framable; nosniff for good measure.
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+  res.setHeader('X-Content-Type-Options', 'nosniff');
   res.sendFile(join(__dirname, '..', 'public', 'status.html'));
 });
 
@@ -3566,7 +3722,9 @@ app.post('/api/status/refresh', (req, res) => {
   const origin = String(req.headers.origin || '');
   const host = String(req.headers.host || '');
   const originOk = origin && /^https?:\/\//i.test(origin) && new URL(origin).host === host;
-  const tokenOk = process.env.ADDON_PASSWORD && String(req.headers['x-phoenix-token'] || '') === process.env.ADDON_PASSWORD;
+  // Task 253 run-2 (confirmed low: addon-password-non-constant-time-compare):
+  // constant-time operator-secret compare (see addonPasswordMatches below).
+  const tokenOk = process.env.ADDON_PASSWORD && addonPasswordMatches(req.headers['x-phoenix-token']);
   if (!originOk && !tokenOk) {
     return res.status(403).json({ error: 'Refresh requires a same-origin browser request or the operator token.' });
   }
@@ -4093,7 +4251,7 @@ app.post('/api/config/save', async (req, res) => {
     if (!config) return res.status(400).json({ error: 'Configuration data is required' });
     if (!password) return res.status(400).json({ error: 'Password is required' });
     if (ACCOUNT_ADDON_PASSWORD_SET) {
-      if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
+      if (!addonPasswordMatches(addonPassword)) {
         return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
       }
     }
@@ -4168,7 +4326,7 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
       userStore.verifyUserGetConfigAndHash(userUUID, password),
     ]);
     if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
-      if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
+      if (!addonPasswordMatches(addonPassword)) {
         return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
       }
     }
@@ -4176,7 +4334,7 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
     const config = verified.config;
 
     // If not already trusted and correct addon password was provided, trust this UUID
-    if (!isTrusted && addonPassword && addonPassword === process.env.ADDON_PASSWORD) {
+    if (!isTrusted && addonPassword && addonPasswordMatches(addonPassword)) {
       await userStore.trustUUID(userUUID);
     }
 
@@ -4230,7 +4388,7 @@ app.put('/api/config/update/:userUUID', async (req, res) => {
       userStore.isUUIDTrusted(userUUID),
     ]);
     if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
-      if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
+      if (!addonPasswordMatches(addonPassword)) {
         return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
       }
     }
@@ -4303,7 +4461,7 @@ app.put('/api/config/library/:userUUID', async (req, res) => {
       userStore.isUUIDTrusted(userUUID),
     ]);
     if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
-      if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
+      if (!addonPasswordMatches(addonPassword)) {
         return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
       }
     }
@@ -4403,7 +4561,7 @@ app.delete('/api/config/delete-user/:userUUID', async (req, res) => {
     ]);
     if (!verified) return res.status(404).json({ error: 'User not found' });
     if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
-      if (!addonPassword || addonPassword !== process.env.ADDON_PASSWORD) {
+      if (!addonPasswordMatches(addonPassword)) {
         return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
       }
     }
@@ -4446,73 +4604,12 @@ app.get('/api/proxy-config', async (req, res) => {
   if (target.protocol !== 'http:' && target.protocol !== 'https:') {
     return res.status(400).json({ error: 'Only http(s) links are supported' });
   }
-  const PRIVATE_HOST_RE = /^(localhost|.*\.localhost|.*\.local|metadata|router|gateway.*)$/i;
-  // Task 247: expand an IPv6 literal (no brackets/zone) into its 8 hex groups
-  // so embedded-IPv4 forms can be tested on the ACTUAL bytes. Handles the ::
-  // shorthand and the dotted-quad tail; returns null for anything malformed
-  // (the caller refuses malformed literals — fail closed).
-  const expandIPv6 = (raw) => {
-    const h = String(raw || '').trim().toLowerCase();
-    if (!h || !h.includes(':') || !/^[0-9a-f:.]+$/.test(h)) return null;
-    const sides = h.split('::');
-    if (sides.length > 2) return null;
-    const groupsOf = (s) => (s === '' ? [] : s.split(':'));
-    let head = groupsOf(sides[0]);
-    let tail = sides.length === 2 ? groupsOf(sides[1]) : [];
-    if (tail.length && tail[tail.length - 1].includes('.')) {
-      const parts = tail[tail.length - 1].split('.');
-      if (parts.length !== 4 || parts.some((p) => !/^\d{1,3}$/.test(p) || Number(p) > 255)) return null;
-      const [a, b, c, d] = parts.map(Number);
-      const hi = ((a << 8) | b).toString(16).padStart(4, '0');
-      const lo = ((c << 8) | d).toString(16).padStart(4, '0');
-      tail = tail.slice(0, -1).concat([hi, lo]);
-    }
-    const fill = 8 - head.length - tail.length;
-    if (sides.length === 2 ? fill < 1 : fill !== 0) return null;
-    const groups = sides.length === 2 ? head.concat(Array(fill).fill('0'), tail) : head.concat(tail);
-    if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return null;
-    return groups.map((g) => g.padStart(4, '0'));
-  };
-  const isPrivateHost = (host) => {
-    const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
-    if (!h) return true;
-    if (PRIVATE_HOST_RE.test(h)) return true;
-    if (/^127\.|^10\.|^192\.168\.|^169\.254\.|^0\.|^22[4-9]\.|^2[3-5][0-9]\./.test(h)) return true;
-    if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(h)) return true;
-    if (/^::1$|^f[cd][0-9a-f]{2}:|^fe80:/i.test(h)) return true;
-    // Task 247 (bug-hunt finding): URL normalization rewrites IPv4-mapped
-    // literals to HEX form — [::ffff:127.0.0.1] arrives as ::ffff:7f00:1 —
-    // and the old string recursion then compared hex groups against DECIMAL
-    // IPv4 patterns and missed, so every mapped literal (and the same-shaped
-    // NAT64 64:ff9b::/96 and deprecated IPv4-compatible forms) slipped past
-    // the 400-refusal. Expand the address and test the EMBEDDED IPv4 bytes.
-    if (h.includes(':')) {
-      const groups = expandIPv6(h);
-      if (!groups) return true; // malformed literal — refuse
-      const zero = (i) => groups[i] === '0000';
-      if (groups.every((g) => g === '0000')) return true; // :: unspecified
-      const embeddedV4 = () => {
-        const bytes = [];
-        for (const g of groups.slice(6)) bytes.push(parseInt(g.slice(0, 2), 16), parseInt(g.slice(2), 16));
-        return bytes.some((b) => !Number.isFinite(b)) ? null : bytes.join('.');
-      };
-      if (zero(0) && zero(1) && zero(2) && zero(3) && zero(4) && groups[5] === 'ffff') { // IPv4-mapped
-        const v4 = embeddedV4();
-        return v4 ? isPrivateHost(v4) : true;
-      }
-      if (groups[0] === '0064' && groups[1] === 'ff9b' && zero(2) && zero(3) && zero(4) && zero(5)) { // NAT64
-        const v4 = embeddedV4();
-        return v4 ? isPrivateHost(v4) : true;
-      }
-      if (zero(0) && zero(1) && zero(2) && zero(3) && zero(4) && zero(5)) { // IPv4-compatible (incl. ::1 spelled long)
-        const v4 = embeddedV4();
-        return v4 ? isPrivateHost(v4) : true;
-      }
-      if (/^f[cd]/.test(groups[0]) || groups[0] === 'fe80') return true; // ULA / link-local, expanded spellings
-      return false;
-    }
-    return false;
-  };
+  // Task 253 run-2 (egress-guard-name-canonicalization-gap remediation): the
+  // inline PRIVATE_HOST_RE/expandIPv6/isPrivateHost duplicate is GONE — the
+  // shared ./utils/egress-guard.cjs import (top of file) is the single
+  // definition now, ending the drift risk between the two copies (the dup
+  // lacked the trailing-dot canonicalization + widened reserved-name/range
+  // lists the shared module received in this commit).
   if (isPrivateHost(target.hostname)) {
     return res.status(400).json({ error: 'That link points at a private address and cannot be fetched' });
   }
@@ -4547,8 +4644,19 @@ app.get('/api/proxy-config', async (req, res) => {
       }
     }
     if (!response.ok) return res.status(response.status === 404 ? 404 : 502).json({ error: `The link returned ${response.status}` });
-    const text = await response.text();
-    if (Buffer.byteLength(text) > 2 * 1024 * 1024) return res.status(413).json({ error: 'That link holds more than 2MB — not a configuration file' });
+    // Task 253 run-2: bounded read — response.text() accumulated the whole
+    // (auto-decompressed) body BEFORE the post-hoc 2MB check could run.
+    const cfgReader = response.body.getReader();
+    const cfgChunks = []; let cfgTotal = 0; let cfgOver = false;
+    for (;;) {
+      const { done, value } = await cfgReader.read();
+      if (done) break;
+      cfgTotal += value.byteLength;
+      if (cfgTotal > 2 * 1024 * 1024) { cfgOver = true; try { await cfgReader.cancel(); } catch {} break; }
+      cfgChunks.push(Buffer.from(value));
+    }
+    if (cfgOver) return res.status(413).json({ error: 'That link holds more than 2MB — not a configuration file' });
+    const text = Buffer.concat(cfgChunks).toString('utf8');
     // JSON-in/text-out: the client applies the same parse+shape validation
     // as a direct fetch, so no content-type sniffing is needed here.
     res.set('Cache-Control', 'no-store');
@@ -4941,7 +5049,11 @@ app.get('/debug/rawfetch', async (req, res) => {
   const ct = req.query.ct;
   const rangeHeader = req.query.range && /^bytes=\d+-\d*$/i.test(String(req.query.range)) ? String(req.query.range) : null;
   // Task 252: cap is now default-ON at 64KiB; maxbytes can lower it further.
-  const maxBytes = Math.min(parseInt(req.query.maxbytes, 10) || 65536, 65536);
+  // Task 253 run-2 (confirmed medium: debug-rawfetch-unauth-ssrf-oracle-unbounded-buffer):
+  // clamp BOTH ends — 'maxbytes=-1' previously skipped the capped reader and
+  // fell through to unbounded r.text() (the exact defect run-1 removed).
+  const parsedMaxBytes = parseInt(req.query.maxbytes, 10);
+  const maxBytes = Math.min(Number.isFinite(parsedMaxBytes) && parsedMaxBytes > 0 ? parsedMaxBytes : 65536, 65536);
   const extraHeaders = {};
   if (ct) extraHeaders['Content-Type'] = ct;
   if (req.query.origin) extraHeaders['Origin'] = req.query.origin;

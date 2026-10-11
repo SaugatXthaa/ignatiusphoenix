@@ -26,10 +26,18 @@
 'use strict';
 
 const zlib = require('zlib');
+const { boundedGotBuffer } = require('./bounded-read.cjs');
+const { isPublicHttpUrl, assertPublicDns, isPrivateHost } = require('./egress-guard.cjs');
 
 const SUBS_FETCH_TIMEOUT_MS = 8000;
 const CLEAN_CACHE_TTL = 6 * 60 * 60 * 1000;   // subtitle sets are stable
-const CLEAN_CACHE_MAX = 500;                  // hard cap (512MB Render tier)
+const CLEAN_CACHE_MAX = 500;                  // secondary count cap
+// Task 253 run-2 (confirmed low: subfix-cache-aggregate-bound-exceeds-instance-memory):
+// 500 entries x 2MB admission = ~1GB retained strings vs the 512MB tier — the
+// product of the two caps was never reconciled with deployment memory. The
+// cache now carries an aggregate BYTE budget with oldest-first eviction.
+const CLEAN_CACHE_BYTES = 128 * 1024 * 1024;
+let cleanCacheBytes = 0;
 const cleanCache = new Map();                 // url → { ts, ct, body }
 const cleanInflight = new Map();              // url → Promise
 
@@ -194,17 +202,23 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
     // window — so that transport belongs in this ladder.
     if (bodyBuf == null) {
       try {
-        const { gotScraping } = await import('got-scraping');
-        const resp = await gotScraping.get(url, {
+        // Task 253 run-2: bounded buffered read (counting destroyer) — the old
+        // responseType:'buffer' let transport auto-decompress inflate a gzip
+        // bomb to full size BEFORE the 8MB gunzipSync cap below could run
+        // (measured 65KB compressed → 64MB in-memory). got.stream counts the
+        // DECOMPRESSED bytes and destroys past the cap, so the guarded
+        // gunzipSync below only ever sees bodies within bounds.
+        const resp = await boundedGotBuffer(url, {
           headers,
           timeout: { request: SUBS_FETCH_TIMEOUT_MS },
           throwHttpErrors: false,
-          // Task 201: got-scraping defaults to responseType 'text' — a gzipped
-          // subtitle file arrives as an utf8-mangled string and the magic
-          // bytes are unrecoverable. Buffer mode keeps the bytes intact so
-          // the gunzip below can actually run.
-          responseType: 'buffer',
-        });
+        }, 8 * 1024 * 1024);
+        // Task 253 run-2 (confirmed high: subfix-unauth-ssrf): post-redirect
+        // final-URL check — the transports followed redirects into private
+        // space with no destination check.
+        if (resp.url && isPrivateHost(new URL(resp.url).hostname)) {
+          return { status: 400, ct, body: 'EGRESS_PRIVATE' };
+        }
         if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.body) {
           bodyBuf = Buffer.from(resp.body);
           upstreamEnc = String(resp.headers?.['content-encoding'] || '');
@@ -214,8 +228,23 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
     if (bodyBuf == null) {
       try {
         const res = await fetch(url, { headers, signal: AbortSignal.timeout(SUBS_FETCH_TIMEOUT_MS) });
+        if (res.url && isPrivateHost(new URL(res.url).hostname)) {
+          try { res.body?.cancel().catch(() => {}); } catch {}
+          return { status: 400, ct, body: 'EGRESS_PRIVATE' }; // Task 253 run-2: final-hop check
+        }
         if (res.ok) {
-          bodyBuf = Buffer.from(await res.arrayBuffer()); // bytes — text() would mangle gzip
+          // Task 253 run-2: bounded read — res.arrayBuffer() accumulated the
+          // whole (auto-decompressed) body with no cap.
+          const reader = res.body.getReader(); const bChunks = []; let bTotal = 0; let bOver = false;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            bTotal += value.byteLength;
+            if (bTotal > 8 * 1024 * 1024) { bOver = true; try { await reader.cancel(); } catch {} break; }
+            bChunks.push(Buffer.from(value));
+          }
+          if (bOver) return { status: 413, ct, body: 'Upstream subtitle exceeds the 8MB decompressed limit' };
+          bodyBuf = Buffer.concat(bChunks); // bytes — text() would mangle gzip
           upstreamEnc = String(res.headers.get('content-encoding') || '');
         } else { try { res.body?.cancel().catch(() => {}); } catch {} } // Task 189: release the socket
       } catch { /* all transports failed */ }
@@ -249,11 +278,16 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
       return { status: 200, ct, body: clean };
     }
     const entry = { ts: Date.now(), ct, body: clean };
-    cleanCache.set(url, entry);
-    if (cleanCache.size > CLEAN_CACHE_MAX) {
-      const entries = [...cleanCache.entries()].sort((a, b) => a[1].ts - b[1].ts);
-      for (let i = 0; i < 100; i++) cleanCache.delete(entries[i][0]);
+    // Task 253 run-2: aggregate byte budget — evict oldest until the new entry
+    // fits (the old count-only eviction admitted ~1GB before it ever fired).
+    const entryBytes = Buffer.byteLength(clean);
+    while ((cleanCacheBytes + entryBytes > CLEAN_CACHE_BYTES || cleanCache.size >= CLEAN_CACHE_MAX) && cleanCache.size) {
+      const oldestKey = [...cleanCache.entries()].sort((a, b) => a[1].ts - b[1].ts)[0][0];
+      cleanCacheBytes -= Buffer.byteLength(cleanCache.get(oldestKey).body);
+      cleanCache.delete(oldestKey);
     }
+    cleanCache.set(url, entry);
+    cleanCacheBytes += entryBytes;
     return { status: 200, ct: entry.ct, body: entry.body };
   })().finally(() => cleanInflight.delete(url));
 

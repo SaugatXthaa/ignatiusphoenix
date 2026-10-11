@@ -259,4 +259,19 @@ function warm() {
   return initialize();
 }
 
-module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, reviveCards, warm };
+// Task 253 run-2 (confirmed medium: stream-cache-no-retention-neon-growth):
+// the table previously had INSERT/SELECT only — expired rows (ts + ttl_ms in
+// the past) stayed forever and unauthenticated /stream traffic grew operator
+// storage without bound. Mirrors userStore.cleanupOldUploads: called at boot
+// and on a 24h interval from src/index.js. Best-effort: failures are swallowed
+// (the read path already filters expired rows, so a skipped purge is harmless).
+async function cleanupExpired() {
+  if (!enabled()) return 0;
+  if (!(await initialize().catch(() => false))) return 0;
+  try {
+    const r = await state.pool.query('DELETE FROM stream_cache WHERE ts + ttl_ms < $1', [Date.now()]);
+    return r.rowCount || 0;
+  } catch { return 0; }
+}
+
+module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, reviveCards, warm, cleanupExpired };

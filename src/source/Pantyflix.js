@@ -17,7 +17,7 @@
 // gets 404 on fastdlserver URLs — curl has a different TLS fingerprint that
 // bypasses the block.
 
-import { execSync, execFileSync } from 'child_process';
+import { execFileSync } from 'child_process'; // Task 253 run-2: dead execSync import removed (regression trap — every curl call is array-form execFileSync)
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
@@ -141,7 +141,7 @@ function resolveFastDlServer(url) {
     // upstream-derived URLs → /bin/sh command substitution ($( ) runs INSIDE
     // double quotes). execFileSync array form = no shell, URL is one argv.
     const html = execFileSync('curl',
-      ['-sS', '-L', '--max-time', '7', '-A', UA, '-H', `Referer: ${BASE}/`, url],
+      ['-sS', '-L', '--max-time', '7', '-A', UA, '-H', `Referer: ${BASE}/`, '--', url], // Task 253 run-2: end-of-flags
       { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 9000 }
     );
 
@@ -153,7 +153,7 @@ function resolveFastDlServer(url) {
       try {
         // No -L: the 302 Location header CARRIES the real URL as ?url=...
         const out = execFileSync('curl',
-          ['-sS', '-o', '/dev/null', '-w', '%{redirect_url}', '--max-time', '7', '-A', UA, busyDirect[0]],
+          ['-sS', '-o', '/dev/null', '-w', '%{redirect_url}', '--max-time', '7', '-A', UA, '--', busyDirect[0]],
           { encoding: 'utf-8', timeout: 9000 }
         ).trim();
         if (/^https:\/\//i.test(out)) {
@@ -175,7 +175,7 @@ function resolveFastDlServer(url) {
 
       const cflareUrl = `https://${gdflixHost}${cflareMatch[1]}`;
       const html2 = execFileSync('curl',
-        ['-sS', '-L', '--max-time', '7', '-A', UA, '-H', `Referer: https://${gdflixHost}/`, cflareUrl],
+        ['-sS', '-L', '--max-time', '7', '-A', UA, '-H', `Referer: https://${gdflixHost}/`, '--', cflareUrl],
         { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 9000 }
       );
 

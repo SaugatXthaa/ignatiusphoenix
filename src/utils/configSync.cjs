@@ -228,6 +228,15 @@ function seedFromBootstrap(sid, rawConfig) {
   loadFromDisk();
   const id = normaliseSid(sid);
   if (!id || !rawConfig || typeof rawConfig !== 'object' || Array.isArray(rawConfig)) return null;
+  // Task 253 security-audit run-2 (confirmed medium: account-sid-bootstrap-seed-store-poison):
+  // the account sid ('u' + 32-hex uuid, the deterministic sidForUuid form) is
+  // password-protected doctrine (index.js isAccountSegmentSid / Task 239) — it
+  // must NEVER be writable through this unauthenticated seed path. Without this
+  // guard an embedded segment carrying sync_id=u<victim-uuid-no-dashes> seeded
+  // attacker-chosen config under the victim's account sid, and the account read
+  // path trusted the store hit. Device/version sids (s/h/v-forms) still seed
+  // exactly as before — the Task 168 self-heal is untouched for them.
+  if (/^u[0-9a-f]{32}$/i.test(id)) return null;
   if (!Object.keys(rawConfig).length) return null; // unconfigured install — nothing to seed
   if (entries.has(id)) return null; // a real snapshot exists — never clobber
   const { newSourcesForSnapshot } = require('./sourceRegistry.cjs');

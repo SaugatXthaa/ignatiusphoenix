@@ -12,7 +12,7 @@
 // animekai.at uses CF JS Detection — requires system curl for search/info fetch.
 // zokoanime.video is accessible via got-scraping.
 
-import { execSync, execFileSync } from 'child_process';
+import { execFileSync } from 'child_process'; // Task 253 run-2: dead execSync import removed (regression trap — every curl call is array-form execFileSync)
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
@@ -134,7 +134,7 @@ function curlGet(url, referer) {
   try {
     const args = ['-sS', '-L', '--max-time', '10', '-A', UA];
     if (referer) args.push('-H', `Referer: ${referer}`);
-    args.push(url);
+    args.push('--', url); // Task 253 run-2: URL can never parse as a curl flag
     return execFileSync('curl', args,
       { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 12000 }
     );

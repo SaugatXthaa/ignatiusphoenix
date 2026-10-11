@@ -12,7 +12,26 @@
 // /range-proxy, /debug/rawfetch, /extract additions, m3u8 child re-fetches.
 'use strict';
 
-const PRIVATE_HOST_RE = /^(localhost|.*\.localhost|.*\.local|metadata|router|gateway.*)$/i;
+// Task 253 security-audit (run-2, egress-guard-name-canonicalization-gap):
+// the classifier must canonicalize BEFORE matching — WHATWG URL preserves the
+// FQDN root dot ('localhost.' stays 'localhost.' in u.hostname) and the old
+// $-anchored regexes admitted it; the reserved-name list also missed
+// localhost.localdomain / local / localdomain / broadcasthost / ip6-* /
+// metadata.google.internal / *.internal, and the IPv4 list missed the
+// CGNAT/benchmark/TEST-NET reservations.
+function canonicalizeHost(raw) {
+  let h = String(raw || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  h = h.replace(/\.+$/, ''); // strip ALL FQDN root dots: 'localhost.' -> 'localhost'
+  if (!h) return h;
+  // name-shaped hosts: pass through the WHATWG URL parser so integer/hex/octal
+  // IPv4 and IDNA collapse to wire form (2130706433 -> 127.0.0.1)
+  if (!h.includes(':') && /^[0-9a-z._-]+$/.test(h)) {
+    try { h = new URL(`http://${h}`).hostname.replace(/\.+$/, ''); } catch { /* keep raw */ }
+  }
+  return h;
+}
+
+const PRIVATE_HOST_RE = /^(localhost|localhost\.localdomain|local|localdomain|broadcasthost|ip6-localhost|ip6-loopback|metadata|metadata\..*|router|gateway|.*\.localhost|.*\.local|.*\.localdomain|.*\.internal)$/i;
 
 // Task 247: expand an IPv6 literal (no brackets/zone) into its 8 hex groups
 // so embedded-IPv4 forms can be tested on the ACTUAL bytes. Handles the ::
@@ -42,11 +61,17 @@ function expandIPv6(raw) {
 }
 
 function isPrivateHost(host) {
-  const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  // Task 253 (run-2): canonicalize (trailing dots, URL wire form) before every test
+  const h = canonicalizeHost(host);
   if (!h) return true;
   if (PRIVATE_HOST_RE.test(h)) return true;
   if (/^127\.|^10\.|^192\.168\.|^169\.254\.|^0\.|^22[4-9]\.|^2[3-5][0-9]\./.test(h)) return true;
   if (/^172\.(1[6-9]|2[0-9]|3[01])\./.test(h)) return true;
+  // Task 253 (run-2): special-purpose reservations the old list missed —
+  // CGNAT 100.64/10, benchmarking 198.18/15, 192.0.0/24, TEST-NET x3
+  if (/^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./.test(h)) return true;
+  if (/^198\.1[89]\./.test(h)) return true;
+  if (/^192\.0\.0\.|^192\.0\.2\.|^198\.51\.100\.|^203\.0\.113\./.test(h)) return true;
   if (/^::1$|^f[cd][0-9a-f]{2}:|^fe80:/i.test(h)) return true;
   // Task 247 (bug-hunt finding): URL normalization rewrites IPv4-mapped
   // literals to HEX form — [::ffff:127.0.0.1] arrives as ::ffff:7f00:1 —
@@ -115,4 +140,19 @@ function assertPublicResponseUrl(response) {
   }
 }
 
-module.exports = { isPrivateHost, expandIPv6, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl };
+// Task 253 (run-2): a NAME-ONLY final check can never see private RESOLUTIONS
+// on redirect hops (DNS ran only at entry) — combine the name check with a
+// fresh DNS re-check of the final host. DNS failure is not a block here
+// (same semantics as assertPublicDns; the fetch already succeeded).
+async function assertPublicFinalHop(response) {
+  assertPublicResponseUrl(response);
+  try {
+    const finalUrl = response && response.url ? new URL(response.url) : null;
+    if (finalUrl && finalUrl.hostname) await assertPublicDns(finalUrl.hostname);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') throw e;
+    /* ENOTFOUND etc. — the connection already proved reachability */
+  }
+}
+
+module.exports = { isPrivateHost, canonicalizeHost, expandIPv6, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl, assertPublicFinalHop };

@@ -27,9 +27,14 @@ console.log('[1] deploy freshness');
 {
   const m = await getJson(`${BASE}/manifest.json`);
   const ver = m.json?.version || '?';
-  t(`manifest version 1.8.5 (got ${ver})`, ver === '1.8.5');
+  // Task 253: version-agnostic freshness (rule 72) — read the EXPECTED values
+  // from the working tree instead of pinning literals that go stale each bump.
+  const fsMod = await import('fs');
+  const diskVer = (fsMod.readFileSync('./src/index.js', 'utf8').match(/const VERSION = '([^']+)'/) || [])[1] || '?';
+  const diskBuster = (fsMod.readFileSync('./public/configure.html', 'utf8').match(/configure\.js\?v=([0-9]+)/) || [])[1];
+  t(`manifest version matches tree (${ver} vs ${diskVer})`, ver === diskVer);
   const html = await getJson(`${BASE}/configure`, 60000).catch(() => ({ text: '' }));
-  t('configure buster v=183 served', /v=183/.test(html.text || ''), '');
+  t(`configure buster v=${diskBuster} served`, new RegExp(`v=${diskBuster}`).test(html.text || ''), '');
 }
 
 // [2] registration

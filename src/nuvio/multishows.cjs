@@ -225,7 +225,16 @@ function buildChallengeQuery(challengeHtml) {
   const script = scripts.find((s) => s.includes('wsidchk') && s.length > 800);
   if (!script) throw new Error('challenge script not found');
 
-  const sandbox = { __ua: UA, __site: SITE };
+  // Task 253 security-audit run-2 (CRITICAL reval: scraper-vm-host-realm-leak):
+  // vm.createContext(sandbox) contextifies through a global-proxy interceptor
+  // whose property lookup walks the sandbox object's FULL prototype chain — a
+  // plain host-realm object therefore leaks host Object.prototype.constructor
+  // (host Function) into unqualified global resolution inside the context, so
+  // `constructor.constructor('return process')()` reached the HOST process even
+  // with the 1.8.7 in-context shims (they only covered the shim-object paths).
+  // A null-prototype sandbox cuts that chain; both fix shapes were validated
+  // against the real bootstrap (escape blocked, shims functionally unchanged).
+  const sandbox = Object.assign(Object.create(null), { __ua: UA, __site: SITE });
   const ctx = vm.createContext(sandbox);
   vm.runInContext(SANDBOX_BOOTSTRAP, ctx, { timeout: 1000 });
   vm.runInContext(script, ctx, { timeout: 5000 });
@@ -234,7 +243,17 @@ function buildChallengeQuery(challengeHtml) {
   const form = created.find((e) => e._tag === 'form' && e.submitted);
   if (!form) throw new Error('no submitted form captured');
   const fields = {};
-  for (const c of form._children) if (c.name) fields[c.name] = String(c.value);
+  // Task 253 run-2 (confirmed low: vm-readback-host-stack-timeout-bypass):
+  // String() on a sandbox-realm value invokes its toString/valueOf on the HOST
+  // stack, outside any vm timeout — a hostile challenge page can block the
+  // event loop from a planted field value. Accept primitives only; anything
+  // else is dropped (real WAF forms use string field values).
+  for (const c of form._children) {
+    if (!c.name) continue;
+    const v = c.value;
+    if (typeof v === 'string') fields[c.name] = v;
+    else if (typeof v === 'number' || typeof v === 'boolean') fields[c.name] = String(v);
+  }
   return { action: new URL(form.action, SITE).toString(), fields, method: String(form.method || 'GET').toUpperCase() };
 }
 

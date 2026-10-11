@@ -6,6 +6,7 @@ import { URL } from 'url';
 import { Mutex, Semaphore, withTimeout } from 'async-mutex';
 import { CookieJar } from 'tough-cookie';
 import { BlockedError, HttpError, NotFoundError, TimeoutError, TooManyRequestsError, TooManyTimeoutsError } from '../error/index.js';
+import { isPrivateHost } from './egress-guard.cjs';
 import { BlockedReason } from '../types.js';
 
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -172,8 +173,27 @@ export class Fetcher {
         // Follow redirects
         if ([301, 302, 307, 308].includes(res.statusCode) && res.headers.location && options.maxRedirects !== 0) {
           const redirectUrl = new URL(res.headers.location, url.href);
+          // Task 253 run-2 (confirmed high: proxy-range-proxy-unauth-full-read-ssrf):
+          // the redirect recursion previously followed ANY destination with no
+          // hop counter — a public entry URL could 302 into loopback/RFC1918
+          // space and this transport would read it. Re-run the private-host
+          // policy per hop and bound the chain at 10 hops (mirrors got's
+          // maxRedirects default).
+          if (isPrivateHost(redirectUrl.hostname)) {
+            res.destroy();
+            const err = new Error(`EGRESS_PRIVATE: redirect to private host ${redirectUrl.hostname}`);
+            err.code = 'EGRESS_PRIVATE';
+            reject(err);
+            return;
+          }
+          const hops = (options.__redirectHops || 0) + 1;
+          if (hops > 10) {
+            res.destroy();
+            reject(new Error('Too many redirects'));
+            return;
+          }
           res.destroy();
-          this.fetchWithTimeout(ctx, redirectUrl, options).then(resolve).catch(reject);
+          this.fetchWithTimeout(ctx, redirectUrl, { ...options, __redirectHops: hops }).then(resolve).catch(reject);
           return;
         }
 

@@ -40,7 +40,7 @@ function fetchText(url, { headers = {}, timeout = 15000, method = 'GET', body = 
   const args = ['-sL', '--max-time', String(Math.floor(timeout / 1000)), '--request', method];
   for (const [k, v] of Object.entries(finalHeaders)) args.push('-H', `${k}: ${v}`);
   if (body) args.push('--data', body);
-  args.push(url);
+  args.push('--', url); // Task 253 run-2: end-of-flags before URL
   try {
     return execFileSync('curl', args, { maxBuffer: 50 * 1024 * 1024, timeout: timeout + 2000, encoding: 'utf8' });
   } catch (e) { throw new Error(`curl failed: ${e.message.slice(0, 80)}`); }

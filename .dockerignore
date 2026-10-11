@@ -8,3 +8,17 @@ npm-debug.log
 tests
 test-*.js
 .DS_Store
+# Task 253 run-2 hardening: COPY . . shipped operator/internal material into
+# the image — memory.md carries the prod egress IP + ops notes, security-audit/
+# and scripts/ are dev/audit tooling, bun.lock + neon.ts are dev-only.
+memory.md
+skills.md
+rules.md
+README.md
+security-audit/
+scripts/
+bun.lock
+neon.ts
+agent-ctx/
+docs/
+download/
