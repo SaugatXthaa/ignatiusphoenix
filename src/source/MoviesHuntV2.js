@@ -53,7 +53,8 @@ export class MoviesHuntV2 extends Source {
     this.label = 'MoviesHunt';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://movieshunt.casa';
+    // 2026-10-12 Task 254: .casa/.beer 301-chain → .icu (verified live)
+    this.baseUrl = 'https://movieshunt.icu';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000;
   }

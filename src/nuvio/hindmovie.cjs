@@ -27,7 +27,9 @@ const { HINDMOVIE_TOKEN, TMDB_SECONDARY } = require('../utils/site-secrets.cjs')
 
 const PROVIDER_NAME = 'HindMovie';
 const TMDB_API_KEY = TMDB_SECONDARY;
-const SITE_BASE = 'https://hindmovie.fit';
+// 2026-10-12 Task 254: hindmovie.fit 301s → hindmovie.dev (verified live:
+// root 200 "HindMovie - Download Dual Audio Movies" + /?s= search works).
+const SITE_BASE = 'https://hindmovie.dev';
 const IQSMART_API = 'https://streams.iqsmartgames.com';
 const IQSMART_PLAYER = 'https://pro.iqsmartgames.com';
 const IQSMART_KEY = HINDMOVIE_TOKEN; // central registry — env HINDMOVIE_TOKEN overrides (site-secrets.cjs)

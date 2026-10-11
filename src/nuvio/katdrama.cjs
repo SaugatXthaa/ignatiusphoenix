@@ -970,6 +970,11 @@ async function getStreams(tmdbId, mediaType, season, episode) {
 
 module.exports = {
   getStreams,
+  // Task 254: shared with other scrapers (rogmovies/moviesmod) — the gofile
+  // guest flow (mint/wt-sign/contents + Task 216 resilience + finals cache)
+  // lives here; duplicating it would double the rate-limit pressure on
+  // gofile's shared egress budget.
+  resolveGofile,
   // test/probe hooks
   parseQuality,
   tokenizeTitle,

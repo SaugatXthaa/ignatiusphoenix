@@ -227,7 +227,9 @@ export class CineHDPlus extends Source {
     const { VerHdLink } = await import('./VerHdLink.js');
     if (VerHdLink._downUntil && Date.now() < VerHdLink._downUntil) return [];
 
-    const pageUrl = new URL(`/serial/${imdbId}`, 'https://verhdlink.cam');
+    // 2026-10-12 Task 254: verhdlink.cam → playlatinsrc.co (same API
+    // product moved; /serial/{imdb} verified 200 on the new host)
+    const pageUrl = new URL(`/serial/${imdbId}`, 'https://playlatinsrc.co');
     let html;
     try {
       html = await this.fetcher.text(ctx, pageUrl);

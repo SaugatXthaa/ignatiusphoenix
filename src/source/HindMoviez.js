@@ -30,7 +30,10 @@ export class HindMoviez extends Source {
     this.label = 'HindMoviez';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://hindmoviez.ink';
+    // 2026-10-12 Task 254: hindmoviez.ink is DNS-DEAD (sweep). The live
+    // flow runs through mvlink.blog → hshare.lol (the scraper rewrites
+    // .ink→.lol internally); baseUrl now points at the live mvlink.blog
+    this.baseUrl = 'https://mvlink.blog';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000; // 10min
   }

@@ -1,5 +1,5 @@
 // src/source/BollyFlix.js
-// bollyflix.free — movies & TV with multi-quality download links (up to 4K)
+// bollyflix.photo — movies & TV with multi-quality download links (up to 4K)
 //
 // Uses the BollyFlix scraper (src/nuvio/bollyflix.cjs) which:
 //   1. Resolves the current BollyFlix domain from domains.json
@@ -79,7 +79,9 @@ export class BollyFlix extends Source {
     this.label = 'BollyFlix';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://bollyflix.free';
+    // 2026-10-12 (Task 254): bollyflix.free 301s to a .bi shell; the real
+    // site moved to bollyflix.photo (search + posts verified live there).
+    this.baseUrl = 'https://bollyflix.photo';
     this.fetcher = fetcher;
     this.ttl = 30 * 60 * 1000; // 30min
   }

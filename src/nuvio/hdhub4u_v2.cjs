@@ -47,7 +47,11 @@ const PROVIDER_NAME = 'HDHub4u';
 // below follows ONE same-family redirect hop and caches 30min; the <loc>
 // regex accepts ANY newN.hdhub4u.* host so future rotations can never zero
 // the matcher again.
-const ORIGIN = 'https://new1.hdhub4u.free';
+// Task 254 (2026-10-12): FOURTH rotation — new1.hdhub4u.free DNS is now
+// EMPTY (dead host) and new5.hdhub4u.cl 301s → new3.hdhub4u.free (verified
+// live: root 200 "HDHub4u Official"). Seed refreshed to new3; the ladder
+// keeps absorbing future hops.
+const ORIGIN = 'https://new3.hdhub4u.free';
 const ORIGIN_FAMILY_RE = /^https:\/\/new\d*\.hdhub4u\.[a-z]{2,}$/;
 // <loc> host pattern — any family member (migration-proof, Task 207)
 const ORIGIN_URL_RE_SOURCE = '(https:\\/\\/(?:new\\d*\\.)?hdhub4u\\.[a-z.]+\\/([a-z0-9-]+)\\/?)';

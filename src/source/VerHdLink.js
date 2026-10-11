@@ -36,7 +36,10 @@ export class VerHdLink extends Source {
     this.label = 'VerHdLink';
     this.contentTypes = ['movie'];
     this.countryCodes = [CountryCode.es, CountryCode.mx];
-    this.baseUrl = 'https://verhdlink.cam';
+    // 2026-10-12 Task 254: verhdlink.cam 301s → playlatinsrc.co (same
+    // product — "PlayLatinSRC — API de streaming en español", verified:
+    // root 200 + /serial/{imdb} 200 + API JSON 404s)
+    this.baseUrl = 'https://playlatinsrc.co';
     this.fetcher = fetcher;
   }
 

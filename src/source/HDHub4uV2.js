@@ -55,7 +55,10 @@ export class HDHub4uV2 extends Source {
     this.label = 'HDHub4u';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://new5.hdhub4u.cl';
+    // 2026-10-12 Task 254: new5.hdhub4u.cl 301s → new3.hdhub4u.free (4th
+    // rotation; new3 verified live). The scraper's resolveOrigin() ladder
+    // absorbs same-family hops automatically.
+    this.baseUrl = 'https://new3.hdhub4u.free';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000;
   }

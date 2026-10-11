@@ -98,7 +98,11 @@ export class StreamXTV extends Source {
     this.label = 'StreamXTV';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.ja];
-    this.baseUrl = 'https://streamxtv.tech';
+    // 2026-10-12 Task 254: streamxtv.tech 301s → streamxtv.pro (SITE move,
+    // verified: root + /search 200 "StreamXTV"). The API stays on
+    // api.framextv.tech — the framextv domain-split guard (Task 251) applies:
+    // api.framextv.xyz does NOT resolve; never "migrate" the API host.
+    this.baseUrl = 'https://streamxtv.pro';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000; // 10min — direct stream URLs are tokened/short-lived
   }
@@ -240,7 +244,7 @@ export class StreamXTV extends Source {
 
     for (const query of queries) {
       const url = `${API_BASE}/anime/search?q=${encodeURIComponent(query)}`;
-      const data = await fetchJson(url, 'https://streamxtv.tech/');
+      const data = await fetchJson(url, 'https://streamxtv.pro/');
       if (!data?.results?.length) continue;
 
       // Find best match by normalized title comparison

@@ -94,8 +94,16 @@ import { AnimeKai } from './AnimeKai.js';
 import { AniChan } from './AniChan.js';
 import { AnimeSuge } from './AnimeSuge.js';
 import { AniMoTVSlash } from './AniMoTVSlash.js';
-// BollyFlix — movies/TV download links via bollyflix.free (up to 4K)
+// BollyFlix — movies/TV download links via bollyflix.photo (up to 4K)
 import { BollyFlix } from './BollyFlix.js';
+// Task 254 — RogMovies (rogmovies.one): ts-search Typesense API → nexdrive
+//   mirrors → VegaDrive/gofile → DIRECT video URLs (up to 4K HEVC; Hindi
+//   dual-audio; h5 movie + h3 series header shapes both handled)
+import { RogMovies } from './RogMovies.js';
+// Task 254 — MoviesMod (moviesmod.ai.in): domain from the shared domains.json
+//   tracker → h4 quality rows → modrefer/modpro lockers → driveseed direct or
+//   urlflix→gofile direct (up to 4K HEVC; Hindi-English dual audio)
+import { MoviesMod } from './MoviesMod.js';
 // 4KHDHub — movies/TV via 4khdhub.one (Task 186: label renamed from '4KHDHub.one'
 // after Task 185 removed the duplicate '4khdhub' registration — same scraper/site)
 import { FourKHDHubOne } from './FourKHDHubOne.js';
@@ -336,8 +344,15 @@ export const createSources = (fetcher) => {
     // animesuge.at — anime sub+dub HLS via megaplay.buzz (1080p)
     new AnimeSuge(fetcher),
     new AniMoTVSlash(fetcher),
-    // bollyflix.free — movies/TV download links (up to 4K, Hindi-English)
+    // bollyflix.photo — movies/TV download links (up to 4K, Hindi-English)
+    // (2026-10-12 Task 254: domain moved bollyflix.free → bollyflix.photo)
     new BollyFlix(fetcher),
+    // rogmovies.one — movies/TV direct links via nexdrive/gofile (up to 4K,
+    // Hindi dual-audio; Task 254 port of the user-uploaded draft)
+    new RogMovies(fetcher),
+    // moviesmod.ai.in — movies/TV direct links via driveseed/gofile lockers
+    // (up to 4K HEVC, Hindi-English dual audio; Task 254)
+    new MoviesMod(fetcher),
     // 4khdhub (id fourkhdhubone) — movies/TV via HubCloud/HubDrive up to 4K
     // (Task 186: label '4KHDHub.one'→'4KHDHub'; sole registration of the site)
     new FourKHDHubOne(fetcher),

@@ -21,7 +21,12 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 
-const BASE_URL = 'https://anibd.app';
+// 2026-10-12 Task 254: anibd.app 302s → mmani.com (same Anime BD site,
+// verified: root 200 "Anime BD - Uncensored"). NOTE the animeapps.top API
+// cluster (eng/epeng) is still alive, but the playeng.animeapps.top CDN
+// now redirects to google.com — final resolves honest-zero until the
+// upstream revives or a fresh RE cycle maps the new player host.
+const BASE_URL = 'https://mmani.com';
 const SEARCH_API = 'https://eng.animeapps.top/api/search3.php';
 const EPISODES_API = 'https://epeng.animeapps.top/api2.php';
 const APILINK_API = 'https://epeng.animeapps.top/apilink.php';

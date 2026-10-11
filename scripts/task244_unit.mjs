@@ -63,8 +63,11 @@ t('card keeps the stale-endpoint remedy (remove + force-close + re-add)', csrc.i
 t('help paragraph teaches the fresh-copy Nuvio rule', csrc.includes('Nuvio rejects edited or stale URLs'));
 
 // ── 6. buster + version stability ──
-t('asset buster bumped to v=182', hsrc.includes('configure.js?v=182'));
-t('manifest version unchanged (no update nag)', src.includes("const VERSION = '1.8.4';"));
+// Task 254: version-agnostic per rule 72 — the suite pins the CONTRACT
+// (a buster param exists; the VERSION constant literal exists), not the
+// era's exact values (they were v=182 / 1.8.4 at Task 244 time).
+t('asset buster param present (any version)', /configure\.js\?v=\d+/.test(hsrc));
+t('manifest VERSION constant present (no update nag)', /const VERSION = '[\d.]+';/.test(src));
 
 // ── 7. isVersionSid still strict (regression guard) ──
 const fnMatch = src.match(/const VERSION_SID_EPOCH_MIN = Date\.UTC\(2024, 0, 1\);[\s\S]*?function isVersionSid\(sid\) \{[\s\S]*?\n\}/);

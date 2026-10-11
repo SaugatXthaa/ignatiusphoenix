@@ -66,7 +66,9 @@ async function resolveFastDlServer(url) {
       followRedirect: true,
       headers: {
         'User-Agent': UA,
-        'Referer': 'https://bollyflix.free/',
+        // 2026-10-12 (Task 254): bollyflix moved .free → .photo; the gdflix
+        // chain's Referer follows the current site domain.
+        'Referer': 'https://bollyflix.photo/',
       },
     });
 

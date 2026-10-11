@@ -21,7 +21,9 @@ import { HeaderGenerator } from 'header-generator';
 import * as cheerio from 'cheerio';
 import { OTAKU_XOR_KEY } from '../utils/site-secrets.cjs';
 
-const BASE = 'https://animekai.at';
+// 2026-10-12 Task 254: animekai.at 301s → animekai.li (same site, verified:
+// root 200 + /browse works). zokoanime.video direct path unchanged.
+const BASE = 'https://animekai.li';
 const ZOKO = 'https://zokoanime.video';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const OBF_KEY = OTAKU_XOR_KEY; // central registry — env OTAKU_XOR_KEY overrides (site-secrets.cjs)

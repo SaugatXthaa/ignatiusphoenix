@@ -1,5 +1,5 @@
 // BollyFlix Scraper for Nuvio Local Scrapers
-// Rewritten 2026-08-16 to target the current live domain (bollyflix.free)
+// Rewritten 2026-08-16 to target the then-live domain (bollyflix.free)
 // and the new post structure (<h5> + <a class="dl">).
 //
 // The original provider pointed at bollyflix.at, which is dead. The site
@@ -12,7 +12,14 @@
 var cheerio = require("cheerio");
 
 var PROVIDER_NAME = "BollyFlix";
-var FALLBACK_BASE_URL = "https://bollyflix.free";
+// 2026-10-12 (Task 254): bollyflix.free now 301s to bollyflix.bi (a shell
+// page with 0 latestPost articles); the REAL site moved to bollyflix.photo —
+// "BollyFlix | Official Site" title, 24 latestPost articles on /,
+// /search/<q> 200 with results (measured). Upstream domains.json also maps
+// bollyflix → https://bollyflix.photo. Fallback updated to match.
+// NOTE: unlike framextv, this site has NO separate API host — everything
+// (search, posts, links) lives on the one WordPress domain.
+var FALLBACK_BASE_URL = "https://bollyflix.photo";
 var TMDB_API_KEY = "1c29a5198ee1854bd5eb45dbe8d17d92";
 var DOMAINS_URL =
   "https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json";

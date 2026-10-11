@@ -124,7 +124,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.8.8';
+const VERSION = '1.8.9';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -5000,6 +5000,32 @@ app.get('/configure', (req, res) => {
 // sources (kmmovies / acermovies) + egress-IP rotation log. Read-only.
 app.get('/debug/egresswatch', (req, res) => {
   res.json(getEgressWatchInfo());
+});
+
+// Task 254: XFF edge-fact instrument for the run-2 needs_validation item
+// stream-limiter-xff-leftmost-append-bypass. The owner-observed plan
+// (security-audit-runs/.../run-2/NEEDS-VALIDATION.md) requires ONE request
+// that reveals what the APP actually observes in X-Forwarded-For behind the
+// Render edge — overwrite (control holds) vs append (leftmost is
+// attacker-chosen). Same-origin/token gate mirrors /api/status/refresh so
+// this never becomes an anonymous header-echo oracle. TEMPORARY: removed in
+// the follow-up docs commit once the measurement is recorded.
+app.get('/debug/xffowner', (req, res) => {
+  const origin = String(req.headers.origin || '');
+  const host = String(req.headers.host || '');
+  const originOk = origin && /^https?:\/\//i.test(origin) && new URL(origin).host === host;
+  const tokenOk = process.env.ADDON_PASSWORD && addonPasswordMatches(req.headers['x-phoenix-token']);
+  if (!originOk && !tokenOk) {
+    return res.status(403).json({ error: 'Owner instrument — requires a same-origin request or the operator token.' });
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    x_forwarded_for: req.headers['x-forwarded-for'] ?? null,
+    x_real_ip: req.headers['x-real-ip'] ?? null,
+    req_ip: req.ip,
+    trust_proxy: app.get('trust proxy'),
+    observed_at: new Date().toISOString(),
+  });
 });
 
 // Task 96: seekGate verdict state — which google-family targets probed

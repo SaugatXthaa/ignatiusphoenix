@@ -92,7 +92,10 @@ export class MoviesDriveV2 extends Source {
     this.label = 'MoviesDrive';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://new3.moviesdrive.christmas';
+    // 2026-10-12 Task 254: .christmas family 301/302s → new1.moviesdrive.beer
+    // (same rotation moviesdrive_v2.cjs Task 208b already followed; new1
+    // verified live: root 200 "MoviesDrive – Download Movies & Webseries in 4k")
+    this.baseUrl = 'https://new1.moviesdrive.beer';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000;
   }

@@ -1,0 +1,91 @@
+// src/source/RogMovies.js
+// rogmovies.one — movies & TV with multi-quality direct links (up to 4K)
+//
+// Uses the RogMovies scraper (src/nuvio/rogmovies.cjs, Task 254 port of the
+// user-uploaded draft) which:
+//   1. Searches via the site's Typesense API (ts-search.php?q=)
+//   2. Parses quality headers (h5 movie / h3 series) + nexdrive buttons
+//   3. Resolves nexdrive mirrors: legacy megaup/fastdl when present, and the
+//      2026 VegaDrive bridge → gofile → DIRECT video URL via the shared
+//      katdrama gofile guest flow
+//
+// Enriched metadata (buildStreamResults):
+//   - height: 480/720/1080/2160 (from the quality header)
+//   - bytes: from [12.7GB]-style size tags
+//   - countryCodes: [multi, hi, en] (Hindi-English dual audio content)
+//   - audioTracks: [Hindi, English] on dual-audio rows (sub+dub in-file)
+// Subtitles: MKV-embedded + the addon's OpenSubtitles fallback by IMDb id.
+
+import { createRequire } from 'module';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { CountryCode } from '../types.js';
+import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
+import { Source } from './Source.js';
+import { buildStreamResults, withRetryOnEmpty } from './nuvioHelpers.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require_ = createRequire(import.meta.url);
+const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'rogmovies.cjs');
+
+let _scraperMod = null;
+function getScraperModule() {
+  if (_scraperMod) return _scraperMod;
+  try {
+    _scraperMod = require_(PROVIDER_PATH);
+  } catch (e) {
+    console.error(`[rogmovies] failed to load scraper: ${e?.message || e}`);
+    return null;
+  }
+  return _scraperMod;
+}
+
+export class RogMovies extends Source {
+  constructor(fetcher) {
+    super();
+    this.id = 'rogmovies';
+    this.label = 'RogMovies';
+    this.contentTypes = ['movie', 'series'];
+    this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
+    this.baseUrl = 'https://rogmovies.one';
+    this.fetcher = fetcher;
+    this.ttl = 10 * 60 * 1000; // 10min
+  }
+
+  async handleInternal(ctx, _type, id) {
+    const tmdbId = await getTmdbId(this.fetcher, ctx, id);
+    const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
+    const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
+
+    const mod = getScraperModule();
+    if (!mod || typeof mod.getStreams !== 'function') return [];
+
+    const mediaType = tmdbId.season ? 'tv' : 'movie';
+    let streams;
+    try {
+      // gofile guest flow can take ~10-20s cold (mint + wt + contents);
+      // 34s budget mirrors the bollyflix-class wrappers (35s source cap)
+      streams = await Promise.race([
+        withRetryOnEmpty(
+          () => mod.getStreams(tmdbId.id, mediaType, tmdbId.season, tmdbId.episode),
+          { maxTotalMs: 34000, tag: 'rogmovies' },
+        ),
+        new Promise(r => setTimeout(() => r(null), 34500)),
+      ]);
+    } catch (e) {
+      console.error(`[rogmovies] getStreams error: ${e?.message || e}`);
+      return [];
+    }
+
+    if (!Array.isArray(streams) || streams.length === 0) return [];
+
+    return buildStreamResults({
+      streams,
+      title,
+      sourceId: this.id,
+      sourceLabel: this.label,
+      countryCodes: [CountryCode.multi, CountryCode.hi, CountryCode.en],
+      ctx,
+    });
+  }
+}

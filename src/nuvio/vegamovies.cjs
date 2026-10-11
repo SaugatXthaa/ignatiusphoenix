@@ -1,6 +1,8 @@
 /**
  * VegaMovies Provider for Nuvio Plugins (Task 24)
- * Scrapes new2.vegamovies.futbol — movies / TV / anime with DIRECT
+ * Scrapes vegamovies.gallery — movies / TV / anime with DIRECT
+ * (2026-10-12 Task 254: new2.vegamovies.futbol 301s → vegamovies.gallery;
+ *  ts-search.php + nexdrive chain verified on the new host)
  * googleusercontent downloads (up to 4K) via the nexdrive → fastdl chain.
  *
  * CHAIN (live-verified 2026-09-14):
@@ -27,7 +29,7 @@
 'use strict';
 
 const PROVIDER_NAME = 'VegaMovies';
-const MAIN_URL = 'https://new2.vegamovies.futbol';
+const MAIN_URL = 'https://vegamovies.gallery';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
            '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
