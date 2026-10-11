@@ -2,7 +2,7 @@
 // Megaplay + VidTube embed pages — anime HLS via the getSourcesNew API.
 //
 // Used by:
-//   - Anikoto source (anikoto.cz) — megaplay.buzz/stream/s-5/{id}/{sub|dub}
+//   - Anikoto source (anikototv.com) — megaplay.buzz/stream/s-2/{id}/{sub|dub}
 //   - StreamXTV source (streamxtv.tech) — megaplay.buzz/stream/ani/{alId}/{ep}/{sub|dub}
 //   - 2Dhive source (2dhive.com) — megaplay.buzz/stream/mal/{malId}/{ep}/{sub|dub}
 //   - AllWish source (all-wish.me) — megaplay.buzz/stream/s-1/{token}
@@ -74,8 +74,10 @@ function inferUpstreamReferer(url) {
   if (url.pathname.includes('/stream/mal/')) return 'https://2dhive.com/';
   // megaplay.buzz/stream/s-1/{token} → all-wish.me
   if (url.pathname.includes('/stream/s-1/')) return 'https://all-wish.me/';
-  // megaplay.buzz/stream/s-2/... or s-5/... → anikoto.cz (default)
-  return 'https://anikoto.cz/';
+  // megaplay.buzz/stream/s-2/... or s-5/... → an!koto (default). Task 250:
+  // the platform's current domain is anikototv.com (anikoto.cz CF-challenges
+  // server fetches) — measured: the embed page + getSourcesNew accept it.
+  return 'https://anikototv.com/';
 }
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
