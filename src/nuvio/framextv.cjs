@@ -45,8 +45,15 @@
 
 'use strict';
 
+// Task 251 DOMAIN SPLIT (verified 2026-10): the SITE moved framextv.tech →
+// framextv.xyz (old domain 301-redirects there), but the API host is STILL
+// api.framextv.tech — api.framextv.xyz does not resolve in DNS and the new
+// .xyz site's own JS bundle calls https://api.framextv.tech. Do NOT change
+// API_BASE to .xyz unless the API host itself moves (probe DNS first).
 const API_BASE = 'https://api.framextv.tech';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+// Task 251: site Referer updated to the new domain (matches what the .xyz
+// site's own frontend now sends; API verified answering to both).
 
 // All 20 providers — ordered by typical quality (4K-capable first)
 const ALL_PROVIDERS = [
@@ -113,8 +120,8 @@ async function fetchJson(url, timeout = REQUEST_TIMEOUT_MS, retries = REQUEST_RE
     'Accept': 'application/json',
     // Task 84: mirror streamxtv's header set — streamxtv sends a same-site
     // Referer and gets through; header-order/Referer may factor into the
-    // API's per-IP throttling decisions.
-    'Referer': 'https://framextv.tech/',
+    // API's per-IP throttling decisions. Task 251: site domain .tech → .xyz.
+    'Referer': 'https://framextv.xyz/',
   };
   let lastErr;
   // Primary: got-scraping (browser TLS fingerprint) — proven from Render egress

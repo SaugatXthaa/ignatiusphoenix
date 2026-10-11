@@ -39,6 +39,10 @@
 
 'use strict';
 
+// Task 251 DOMAIN SPLIT (verified 2026-10): the framextv SITE moved
+// framextv.tech → framextv.xyz, but this API host is STILL api.framextv.tech
+// (api.framextv.xyz does not resolve; the new .xyz site's own bundle calls
+// api.framextv.tech). Do NOT move API_BASE unless DNS proves the API moved.
 const API_BASE = 'https://api.framextv.tech';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const EMBED_REFERER = 'https://embed.streamxtv.tech/';

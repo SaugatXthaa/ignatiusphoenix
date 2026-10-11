@@ -1,7 +1,9 @@
 // src/source/FrameX.js
-// framextv.tech — movies, TV series, anime (sub+dub) with HLS streams up to 4K
+// framextv.xyz — movies, TV series, anime (sub+dub) with HLS streams up to 4K
 //
-// Uses the FrameX API at https://api.framextv.tech/api/stream
+// Uses the FrameX API at https://api.framextv.tech/api/stream (Task 251: the
+// SITE is now framextv.xyz — old .tech 301s there — but the API host is
+// unchanged, verified 2026-10)
 // Returns HLS m3u8 URLs with Referer headers (for moon.peakstorm.top CDN).
 //
 // Supports:
@@ -48,7 +50,7 @@ export class FrameX extends Source {
     // content's real audio (see enrichment below); this default only backs
     // streams that somehow bypass enrichment.
     this.countryCodes = [CountryCode.multi, CountryCode.en];
-    this.baseUrl = 'https://framextv.tech';
+    this.baseUrl = 'https://framextv.xyz';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000; // 10min
   }

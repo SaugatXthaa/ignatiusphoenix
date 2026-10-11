@@ -341,7 +341,7 @@ export const createSources = (fetcher) => {
     // 4khdhub (id fourkhdhubone) — movies/TV via HubCloud/HubDrive up to 4K
     // (Task 186: label '4KHDHub.one'→'4KHDHub'; sole registration of the site)
     new FourKHDHubOne(fetcher),
-    // framextv.tech — movies/TV/anime (sub+dub) via FrameX API (up to 4K HLS)
+    // framextv.xyz — movies/TV/anime (sub+dub) via FrameX API (up to 4K HLS)
     new FrameX(fetcher),
     // cinejoy.pk (was cinejoy.to) — movies/TV/anime via Noise protocol, up to 4K
     new CineJoyAllInOne(fetcher),
