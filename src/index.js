@@ -10,7 +10,7 @@ import { Fetcher } from './utils/Fetcher.js';
 // /api/proxy-config handler) — applied to /proxy, /range-proxy,
 // /reanime-proxy and /debug/rawfetch so no relay can reach private,
 // loopback, link-local or file/gopher targets.
-import { isPrivateHost, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl, assertPublicFinalHop } from './utils/egress-guard.cjs';
+import { isPrivateHost, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl, assertPublicFinalHop, canonicalizeHost } from './utils/egress-guard.cjs';
 import { createSources } from './source/index.js';
 import { createExtractors, ExtractorRegistry } from './extractor/index.js';
 import { StreamResolver } from './utils/StreamResolver.js';
@@ -854,7 +854,41 @@ setInterval(() => { streamCacheStore.cleanupExpired().catch(() => {}); }, 24 * 6
 // normal use is unaffected while sustained abuse loops get 429'd.
 import rateLimit from 'express-rate-limit';
 const envNum = (v, d) => { const n = parseInt(v, 10); return Number.isFinite(n) && n >= 0 ? n : d; };
-const xffClientKey = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'unknown';
+// Task 254 — security-audit run-2 needs_validation item
+// stream-limiter-xff-leftmost-append-bypass RESOLVED BY OWNER MEASUREMENT
+// (2026-10-12, /debug/xffowner one-request check):
+//   x_forwarded_for: '6.6.6.6,47.57.242.119, 172.68.175.47, 10.24.242.28'
+//   (client-supplied spoof survives at the LEFTMOST position — the edge
+//   APPENDS: real client, then the Cloudflare edge node, then the internal
+//   hop). The old leftmost key was therefore attacker-chosen and the
+//   240/min per-client tier was rotation-bypassable → CONFIRMED MEDIUM.
+// New key: walk the chain from the RIGHT and take the first entry that is
+//   (a) IP-shaped (dotted-quad or IPv6-ish — never a spoofable name) and
+//   (b) not a private/reserved/loopback address (shared egress-guard
+//   policy). On the measured shape this lands on the CF edge node
+//   (infrastructure — not attacker input; header rotation cannot move it),
+//   or on the real client IP when no CF hop is present. All-private or
+//   garbage chains fall back to the socket peer (req.ip). The global
+//   1200/min tier is unchanged. Slight collateral: clients sharing one CF
+//   edge node share the per-client bucket — stricter, never weaker.
+const xffClientKey = (req) => {
+  const raw = String(req.headers['x-forwarded-for'] || '');
+  if (raw) {
+    const entries = raw.split(',').map(s => s.trim()).filter(Boolean);
+    for (let i = entries.length - 1; i >= 0; i--) {
+      let e = entries[i];
+      if (/^\[.*\]:\d+$/.test(e)) e = e.slice(1, e.indexOf(']'));       // [v6]:port
+      else if (/^\[.*\]$/.test(e)) e = e.slice(1, -1);                   // [v6]
+      else if (/^\d{1,3}(?:\.\d{1,3}){3}:\d+$/.test(e)) e = e.split(':')[0]; // v4:port
+      if (!e) continue;
+      const ipShaped = /^\d{1,3}(?:\.\d{1,3}){3}$/.test(e) || e.includes(':');
+      if (!ipShaped) continue;                                            // names are attacker input — skip
+      if (isPrivateHost(e)) continue;                                     // infra/internal — skip
+      return canonicalizeHost(e);
+    }
+  }
+  return req.ip || 'unknown';
+};
 const mkTier = (limit, keyGen, name) => (limit > 0 ? rateLimit({
   windowMs: 60_000, limit, standardHeaders: 'draft-7', legacyHeaders: false,
   keyGenerator: keyGen,
@@ -5002,31 +5036,11 @@ app.get('/debug/egresswatch', (req, res) => {
   res.json(getEgressWatchInfo());
 });
 
-// Task 254: XFF edge-fact instrument for the run-2 needs_validation item
-// stream-limiter-xff-leftmost-append-bypass. The owner-observed plan
-// (security-audit-runs/.../run-2/NEEDS-VALIDATION.md) requires ONE request
-// that reveals what the APP actually observes in X-Forwarded-For behind the
-// Render edge — overwrite (control holds) vs append (leftmost is
-// attacker-chosen). Same-origin/token gate mirrors /api/status/refresh so
-// this never becomes an anonymous header-echo oracle. TEMPORARY: removed in
-// the follow-up docs commit once the measurement is recorded.
-app.get('/debug/xffowner', (req, res) => {
-  const origin = String(req.headers.origin || '');
-  const host = String(req.headers.host || '');
-  const originOk = origin && /^https?:\/\//i.test(origin) && new URL(origin).host === host;
-  const tokenOk = process.env.ADDON_PASSWORD && addonPasswordMatches(req.headers['x-phoenix-token']);
-  if (!originOk && !tokenOk) {
-    return res.status(403).json({ error: 'Owner instrument — requires a same-origin request or the operator token.' });
-  }
-  res.setHeader('Cache-Control', 'no-store');
-  res.json({
-    x_forwarded_for: req.headers['x-forwarded-for'] ?? null,
-    x_real_ip: req.headers['x-real-ip'] ?? null,
-    req_ip: req.ip,
-    trust_proxy: app.get('trust proxy'),
-    observed_at: new Date().toISOString(),
-  });
-});
+// Task 254: the /debug/xffowner instrument lived here for ONE deploy cycle
+// (7e27fba) to settle the run-2 needs_validation edge fact — measured APPEND
+// (spoof survives leftmost: '6.6.6.6,47.57.242.119, 172.68.175.47,
+// 10.24.242.28'), confirmed medium, xffClientKey re-keyed rightmost-non-infra
+// (same commit). Instrument REMOVED — no header-echo surface on the addon.
 
 // Task 96: seekGate verdict state — which google-family targets probed
 // 'seekable' (206, cards upgraded to direct) vs 'linear' (200, cards stay
