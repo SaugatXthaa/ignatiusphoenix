@@ -1,8 +1,11 @@
 #!/usr/bin/env node
 // Task 247 — PROD verify (https://ignatiusphoenix.onrender.com, DB-backed):
 //   A. probe account: main(cinewave-only) + 2 versions with DISTINCT sets
-//   B. prod assets: manifest 1.8.4, configure.html v=182, the served BUNDLE
-//      carries the new "How config versions work" expander, registry hygiene
+//   B. prod assets: manifest (repo VERSION), configure.html's CURRENT buster,
+import fs from 'node:fs';
+
+const REPO_VERSION = (() => { try { const src = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8'); return (src.match(/const VERSION = '([^']+)'/) || [])[1]; } catch { return null; } })();
+//      the served BUNDLE
 //   C. THE FIXED SSRF GUARD live — all 16 private-shape refusals return 400
 //      (the Task 247 hex-normalized IPv6 fix on the real deployment)
 //   D. formatter fail-open live (empty/custom/broken/oversized templates)
@@ -61,10 +64,15 @@ console.log(`  uuid=${UUID}`);
 try {
   console.log('══ B. prod assets + bundle markers ══');
   const man = await jget(`${BASE}/manifest.json`);
-  t('prod manifest = 1.8.4 (no update nag)', man.j?.version === '1.8.4', man.j?.version);
+  // Task 250: version-agnostic per the Task 136 doctrine — assert the served
+  // manifest equals the REPO's VERSION constant (a stale deploy or an
+  // un-rebased pin both fail; a legitimate bump never breaks the suite).
+  t(`prod manifest = repo VERSION (${REPO_VERSION})`, man.j?.version === REPO_VERSION, man.j?.version);
   const html = await (await fetch(`${BASE}/configure`)).text();
-  t('configure.html serves configure.js?v=182', html.includes('configure.js?v=182'), html.match(/configure\.js\?v=[^"]+/)?.[0] || 'none');
-  const bundle = await (await fetch(`${BASE}/public/configure.js?v=182`)).text();
+  const buster = (html.match(/configure\.js\?v=(\d+)/) || [])[1];
+  t(`configure.html serves a buster (v=${buster})`, !!buster, 'none');
+  const bundle = await (await fetch(`${BASE}/public/configure.js?v=${buster}`)).text();
+  t('the referenced bundle actually serves (200 + non-empty)', bundle.length > 10000, `${bundle.length}B`);
   t('the served BUNDLE carries the "How config versions work" expander', bundle.includes('How config versions work'));
   t('the served BUNDLE keeps all three verbatim paragraph leads', bundle.includes('Each version is a full named snapshot') && bundle.includes('Important when reinstalling') && bundle.includes('Addon installed earlier and its gear lands'));
   t('the served BUNDLE keeps the formatter\'s Task 230 expander', bundle.includes('Template syntax help'));

@@ -21,8 +21,12 @@
 // Task 177 fix: argv[2] = target (local|prod), argv[3] = concurrency — the
 // old code read argv[3] for BOTH, so `node task143_source_audit.mjs prod`
 // could never actually select prod.
-const BASE = process.argv[2] === 'prod'
-  ? 'https://ignatiusphoenix-5zrn.onrender.com'
+// Task 250: PROD_BASE env override (the hardcoded -5zrn service name went
+// stale after the Render service rename) + a bare-URL argv is honored too.
+const argvTarget = process.argv[2] || '';
+const BASE = /^https?:\/\//.test(argvTarget) ? argvTarget.replace(/\/$/, '')
+  : process.env.PROD_BASE && argvTarget === 'prod' ? process.env.PROD_BASE.replace(/\/$/, '')
+  : argvTarget === 'prod' ? 'https://ignatiusphoenix.onrender.com'
   : 'http://127.0.0.1:7161';
 const CONC = Math.max(1, parseInt(process.argv[3], 10) || (BASE.includes('onrender') ? 3 : 5));
 

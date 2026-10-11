@@ -1,0 +1,810 @@
+{
+ "cinefreak::movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 1168,
+  "first": "https://video-downloads.googleusercontent.com/ADGPM2kpM1_AhFEfD_rgHxapIdZdC6m7p5ZZTXjWk3N9"
+ },
+ "moviebox::movie": {
+  "verdict": "DELIVERING",
+  "count": 1,
+  "ms": 2685,
+  "first": "https://bcdnxw.hakunaymatata.com/tran-audio/20250609/1342d59d48fb22675d2b3dd4ed2ce8a5.mp4?"
+ },
+ "moviebox::series": {
+  "verdict": "DELIVERING",
+  "count": 4,
+  "ms": 713,
+  "first": "https://bcdnxw.hakunaymatata.com/bt/ad047603b18afe1d194d5b9adb0c21a7.mp4?sign=4e50696732fc"
+ },
+ "cinewave::movie": {
+  "verdict": "DELIVERING",
+  "count": 42,
+  "ms": 166,
+  "first": "https://hubdrive.pics/file/47594547667"
+ },
+ "cinewave::series": {
+  "verdict": "DELIVERING",
+  "count": 22,
+  "ms": 90,
+  "first": "https://vidsrc-embed.ru/embed/tv/1396/1/1"
+ },
+ "cinefreak::series": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 4441,
+  "first": "https://video-downloads.googleusercontent.com/ADGPM2mWf_u_LgatWtSycCTWEOUeO8LQyYd2tn0NjnBJ"
+ },
+ "watchseries::movie": {
+  "verdict": "DELIVERING",
+  "count": 11,
+  "ms": 193,
+  "first": "https://vidsrc.mov/embed/movie/27205"
+ },
+ "watchseries::series": {
+  "verdict": "DELIVERING",
+  "count": 11,
+  "ms": 163,
+  "first": "https://vidsrc.mov/embed/tv/1396/1/1"
+ },
+ "necro::series": {
+  "verdict": "DELIVERING",
+  "count": 5,
+  "ms": 183,
+  "first": "https://vidsrc.me/embed/tv?tmdb=1396&season=1&episode=1"
+ },
+ "necro::movie": {
+  "verdict": "DELIVERING",
+  "count": 5,
+  "ms": 245,
+  "first": "https://vidsrc.me/embed/movie?tmdb=27205"
+ },
+ "vidsrcsbs::movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 1,
+  "first": "https://web.nxsha.app/embed/movie/27205"
+ },
+ "vidsrcsbs::series": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 198,
+  "first": "https://web.nxsha.app/embed/tv/1396/1/1?server=AwsPly-[Multi-Lang]"
+ },
+ "vidlink2::series": {
+  "verdict": "DELIVERING",
+  "count": 4,
+  "ms": 788,
+  "first": "https://bcdn.hakunaymatata.com/resource/h265/821136a95a22298e0cba9b3fad4a453e.mp4?sign=d9d"
+ },
+ "vidfast::movie": {
+  "verdict": "DELIVERING",
+  "count": 1,
+  "ms": 184,
+  "first": "https://vidfast.vc/movie/27205"
+ },
+ "vidlink2::movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 1052,
+  "first": "https://bcdn.hakunaymatata.com/tran-audio/20250609/1342d59d48fb22675d2b3dd4ed2ce8a5.mp4?si"
+ },
+ "vidfast::series": {
+  "verdict": "DELIVERING",
+  "count": 1,
+  "ms": 183,
+  "first": "https://vidfast.vc/tv/1396/1/1"
+ },
+ "vegamovies::movie": {
+  "verdict": "DELIVERING",
+  "count": 1,
+  "ms": 184,
+  "first": "https://vegamovies.enterprises/movie/27205"
+ },
+ "vegamovies::series": {
+  "verdict": "DELIVERING",
+  "count": 1,
+  "ms": 173,
+  "first": "https://vegamovies.enterprises/tv/1396/1/1"
+ },
+ "primeshows::series": {
+  "verdict": "DELIVERING",
+  "count": 52,
+  "ms": 968,
+  "first": "https://vidsrc.mov/embed/tv/1396/0/1"
+ },
+ "primeshows::movie": {
+  "verdict": "DELIVERING",
+  "count": 52,
+  "ms": 1564,
+  "first": "https://vidsrc.mov/embed/movie/27205"
+ },
+ "animeflix::anime-movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 4201
+ },
+ "animeflix::anime": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 5856,
+  "first": "https://megaplay.buzz/stream/s-2/163517/sub"
+ },
+ "verhdlink::movie": {
+  "verdict": "DELIVERING",
+  "count": 6,
+  "ms": 1029,
+  "first": "https://dood.to/e/qj6g4d1dlivj"
+ },
+ "acermovies::movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 507
+ },
+ "multishows::movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 32002
+ },
+ "multishows::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 32000
+ },
+ "anikoto::anime-movie": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 2868,
+  "first": "https://megaplay.buzz/stream/s-2/67753/sub"
+ },
+ "anikoto::anime": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 2938,
+  "first": "https://megaplay.buzz/stream/s-2/107257/sub"
+ },
+ "streamxtv::movie": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 22122,
+  "first": "https://lit.cheaptruckrepairs.cc/playlist/PXDm-yFnQdxWAmmXj6JIew.m3u8"
+ },
+ "anikage::anime-movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 5432,
+  "first": "https://og.bakayaro.live/m3u8/DB5BNEcPGmMcCUYvI2Q2IAwnFQ5aCBQcGyg2fDg-By8uXw82Z18nZFUDcw1U"
+ },
+ "streamxtv::series": {
+  "verdict": "DELIVERING",
+  "count": 4,
+  "ms": 25001,
+  "first": "https://vidsrc-embed.ru/embed/tv/1396-1-1?autoplay=0&autonext=0"
+ },
+ "anipm::anime": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 1259,
+  "first": "https://media.settlar.io/v1/object/v2.U4dpu1lnP2bAQavC.j07ELu2yUwxRYTQyha83D9_XQXs1y8ceJy9"
+ },
+ "anipm::anime-movie": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 1287,
+  "first": "https://media.settlar.io/v1/object/v2.qkFLst0xEkSdvSN8.bYl6VIbskN-LGzWeiE19lJhXc1xRvydYVUX"
+ },
+ "anibd::anime": {
+  "verdict": "DELIVERING",
+  "count": 1,
+  "ms": 902,
+  "first": "https://playeng.animeapps.top/r2/cachehd/20261010094557720p92867688232917936/index.m3u8"
+ },
+ "anikage::anime": {
+  "verdict": "DELIVERING",
+  "count": 4,
+  "ms": 10417,
+  "first": "https://og.bakayaro.live/m3u8/DB5BNEcPGmMcCUYvI2Q2IAwnFQ5aCBQcGyg2fDg-By8uX1UyYgN0MgxUI1kF"
+ },
+ "2dhive::anime": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 881
+ },
+ "anibd::anime-movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 1912
+ },
+ "2dhive::anime-movie": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 150,
+  "first": "https://megaplay.buzz/stream/mal/40456/1/sub"
+ },
+ "anidoor::anime": {
+  "verdict": "DELIVERING",
+  "count": 4,
+  "ms": 141,
+  "first": "https://megaplay.buzz/stream/ani/154587/1/sub"
+ },
+ "anidoor::anime-movie": {
+  "verdict": "DELIVERING",
+  "count": 4,
+  "ms": 147,
+  "first": "https://megaplay.buzz/stream/ani/112151/1/sub"
+ },
+ "animo::anime": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 27789
+ },
+ "animo::anime-movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 29984
+ },
+ "pantyflix::series": {
+  "verdict": "DELIVERING",
+  "count": 5,
+  "ms": 26867,
+  "first": "https://web.wootly.ch/source?id=8b2f95acba5d2620b904555a84a73724d7172eee&sig=_9VccZQlYMZXP"
+ },
+ "pantyflix::movie": {
+  "verdict": "DELIVERING",
+  "count": 7,
+  "ms": 27742,
+  "first": "https://video-downloads.googleusercontent.com/ADGPM2lj1Kay_9ilHv3mzI6XW7rC8GYImq4h5PN8hI-c"
+ },
+ "peckle::movie": {
+  "verdict": "DELIVERING",
+  "count": 9,
+  "ms": 2503,
+  "first": "https://usa7-as11.shegu.net/vip/p1/org_movie/4/4/9/4059/movie.4059.2010.original.555244.20"
+ },
+ "animegg::anime-movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 4203
+ },
+ "hianime::anime-movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 4093
+ },
+ "animegg::anime": {
+  "verdict": "DELIVERING",
+  "count": 8,
+  "ms": 9203,
+  "first": "https://www.animegg.org/play/447569/video.mp4?for=101791740909258"
+ },
+ "peckle::series": {
+  "verdict": "DELIVERING",
+  "count": 9,
+  "ms": 8199,
+  "first": "https://usa7-as13.shegu.net/vip/p4/2025/1/12/2/6782b335224a39.02275898.mkv?KEY1=iodSWuag_K"
+ },
+ "cineby::movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 203
+ },
+ "cineby::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 1
+ },
+ "animekai::anime-movie": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 804,
+  "first": "https://hls.dramahot.top/p/scxqicy/n557jjpkjy/jk9wozov2l/ns2p9gew8a5uu8/master.m3u8"
+ },
+ "hianime::anime": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 6815,
+  "first": "https://hls.dramahot.top/p/scxqicy/55ejtphmn9/e38a115ezb/dnfinmtr3wdbax/master.m3u8"
+ },
+ "animekai::anime": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 1302,
+  "first": "https://hls.dramahot.top/p/scxqicy/55ejtphmn9/e38a115ezb/dnfinmtr3wdbax/master.m3u8"
+ },
+ "playimdb::series": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 903,
+  "first": "https://quietmidnightgardeningideas.site/J5aAmhrzk/pl/H4sIAAAAAAAAAxXPy3aDIBRA0V8CFRs6ixGa"
+ },
+ "playimdb::movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 695,
+  "first": "https://onlinevisibilitysystem.site/qHjc679HE/pl/H4sIAAAAAAAAAw3N3VKEIBgA0FcC1G3trkbZVoOC4"
+ },
+ "movieblast::movie": {
+  "verdict": "DELIVERING",
+  "count": 4,
+  "ms": 403,
+  "first": "https://move26.mbaccess.site/Inception%20%282010%29-Multi-1080P?verify=1791740917-xe2u9vGz"
+ },
+ "uhdmovies::movie": {
+  "verdict": "DELIVERING",
+  "count": 4,
+  "ms": 1,
+  "first": "https://video-downloads.googleusercontent.com/ADGPM2mrRc70NIf-v97utCVmzqwv-o2YDN7XPGP0nje3"
+ },
+ "videasy::movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 164
+ },
+ "movieblast::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 742
+ },
+ "videasy::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 56
+ },
+ "anikototv::anime": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 2600,
+  "first": "https://megaplay.buzz/stream/s-2/107257/sub"
+ },
+ "itachi::anime": {
+  "verdict": "DELIVERING",
+  "count": 14,
+  "ms": 802,
+  "first": "https://proxy.vidhawk.buzz/hls.m3u8?t=wwF2MnbU-rl_-mj6Hwp-iDLMM0xTt_B8Dbnn1Xwk9dflOsizuGEA"
+ },
+ "animesdigital::anime": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 5840,
+  "first": "https://cdn-sv01.maximaimg.online/stream/s/sousou-no-frieren-dublado/01.mp4/index.m3u8"
+ },
+ "hindmoviez::movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 9213,
+  "first": "https://shareme.brituyeirefroi-2166.workers.dev/?file=MTwGNyAoOCAxPDMjATkDRjMzJVgKIgE3FCEz"
+ },
+ "imdbplay::movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 3184,
+  "first": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fperegrinepalaver.space%2Fpl%2"
+ },
+ "imdbplay::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 2630,
+  "err": "RequestError"
+ },
+ "hindmovie::movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 6368,
+  "first": "https://gdshine.bollygpone10joshmoviescom.workers.dev/d/MNt8zmEeQWwyFq82Uvg00ysYH9gX3s5m6b"
+ },
+ "itachi::anime-movie": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 12722,
+  "first": "https://megaplay.buzz/stream/ani/112151/1/sub"
+ },
+ "hindmovie::series": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 7378,
+  "first": "https://gdshine.gpfifteen342joshmoviescom.workers.dev/d/Di3DyFoeP5utNj1qXZ1c-qHUKzsJTbreFT"
+ },
+ "hindmoviez::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 30003
+ },
+ "reanime::anime": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 7707,
+  "first": "https://ignatiusphoenix.onrender.com/reanime-proxy/playlist.m3u8?url=https%3A%2F%2Ffetch8."
+ },
+ "desiflix::movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 479,
+  "first": "https://fyvio104-a332a3536326.herokuapp.com/dl/lLuGQMdHL8b8VtlqoRigPmr5wDpUzMWujvLodahv82n"
+ },
+ "desiflix::series": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 308,
+  "first": "https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5vaz9FYmsgxb"
+ },
+ "reanime::anime-movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 5432,
+  "first": "https://ignatiusphoenix.onrender.com/reanime-proxy/playlist.m3u8?url=https%3A%2F%2Ffetch8."
+ },
+ "dexter::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 1238
+ },
+ "movix::movie": {
+  "verdict": "DELIVERING",
+  "count": 7,
+  "ms": 203,
+  "first": "https://emmmmbed.com/embed/CKcaH9As?t=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjAsInZ"
+ },
+ "rivestream::movie": {
+  "verdict": "DELIVERING",
+  "count": 10,
+  "ms": 18463,
+  "first": "https://img1.hlnom.com/hls_mps/210544560/720/index_363.m3u8?auth_key=QCXslJpJxDpSIaD9tgX6x"
+ },
+ "movix::series": {
+  "verdict": "DELIVERING",
+  "count": 9,
+  "ms": 180,
+  "first": "https://emmmmbed.com/embed/1okKdDFC?t=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjAsInZ"
+ },
+ "dexter::movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 10961,
+  "first": "https://carwashonline.site/v/fd351a7d0234d84fcd0e832d/3840x2160/index.m3u8"
+ },
+ "persianstremio::movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 8759
+ },
+ "persianstremio::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 8767
+ },
+ "rivestream::series": {
+  "verdict": "DELIVERING",
+  "count": 5,
+  "ms": 28277,
+  "first": "https://img1.klcoxn.com/hls_mps/57ba6bd962339881cd96be7ca2b42efec15f8b8e/720/index_399.m3u"
+ },
+ "animesuge::anime-movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 1010
+ },
+ "animesuge::anime": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 2037,
+  "first": "https://fetch.nexabloom.top/anime/bb6d2babd7797d94d8f4a8600bc9b44e/b7d51fb7e838ee9b60dcdb3"
+ },
+ "anichan::anime": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 3510
+ },
+ "animotvslash::anime": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 4741,
+  "first": "https://fetch.nexabloom.top/anime/bb6d2babd7797d94d8f4a8600bc9b44e/b7d51fb7e838ee9b60dcdb3"
+ },
+ "anichan::anime-movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 8130
+ },
+ "fourkhdhubone::movie": {
+  "verdict": "DELIVERING",
+  "count": 6,
+  "ms": 1100,
+  "first": "https://hubcloud.ist/drive/cdce53ddaelbqjj"
+ },
+ "animotvslash::anime-movie": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 7403,
+  "first": "https://fetch.nexabloom.top/anime/8f38a4854cf927ba934f60512d83b95f/bf9fffa87b3594c8776ce84"
+ },
+ "fourkhdhubone::series": {
+  "verdict": "DELIVERING",
+  "count": 4,
+  "ms": 4002,
+  "first": "https://hubcloud.ist/drive/am1gx5mtaimddj1"
+ },
+ "bollyflix::movie": {
+  "verdict": "DELIVERING",
+  "count": 5,
+  "ms": 10608,
+  "first": "https://video-downloads.googleusercontent.com/ADGPM2mkumQeaSv2mbeqp6GgQw0bbBLuX0LTBbvVbcCv"
+ },
+ "cinejoyaio::movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 1469,
+  "first": "https://nebula.bright67.online/hls/1daa855b-5c23-436b-92a3-d9d273dd13d6/master.m3u8"
+ },
+ "bollyflix::series": {
+  "verdict": "DELIVERING",
+  "count": 5,
+  "ms": 9468,
+  "first": "https://video-downloads.googleusercontent.com/ADGPM2k3wwsdORYZXSvPUoe15rDZ7ovlQ4HhQ6ZAOjKl"
+ },
+ "cinejoyaio::series": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 540,
+  "first": "https://nebula.bright67.online/hls/f0ed3994-cba6-4d56-872f-bb968d1ef78f/master.m3u8"
+ },
+ "nikastream::anime": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 1173,
+  "first": "https://megaplay.buzz/stream/s-2/107257/sub"
+ },
+ "cinebyrocks::movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 915
+ },
+ "nikastream::anime-movie": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 2147,
+  "first": "https://megaplay.buzz/stream/s-2/67753/sub"
+ },
+ "framextv::movie": {
+  "verdict": "DELIVERING",
+  "count": 10,
+  "ms": 9233,
+  "first": "https://lit.cheaptruckrepairs.cc/playlist/PXDm-yFnQdxWAmmXj6JIew.m3u8"
+ },
+ "cinebyrocks::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 1218
+ },
+ "vidy::movie": {
+  "verdict": "DELIVERING",
+  "count": 8,
+  "ms": 4200,
+  "first": "https://moon.zenoak.top/vd/czN4MEdZVFNJbldWTmlURTVPcmZmZzpRY0Q3OHVOMWl4NlBTVnc4bDFuWEhB/in"
+ },
+ "vidy::series": {
+  "verdict": "DELIVERING",
+  "count": 9,
+  "ms": 4112,
+  "first": "https://moon.zenoak.top/vd/ZVQwNjVpX1NpaU03c19ZRmdlenN0dzpDYmRtcXVwemhTRklWZGNtS1ZuVDhCb2F"
+ },
+ "hdhub4uv2::movie": {
+  "verdict": "DELIVERING",
+  "count": 6,
+  "ms": 2494,
+  "first": "https://pfabiwmfmeza.dramiyos-cdn.com/hls2/01/03193/q01l0qwza8gd_,l,n,.urlset/master.m3u8?"
+ },
+ "stellar::movie": {
+  "verdict": "DELIVERING",
+  "count": 19,
+  "ms": 6604,
+  "first": "https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExKJy1bIxdBMz0kOXQ3LB9mO1d1FQMPCyUSBi4jC"
+ },
+ "stellar::series": {
+  "verdict": "DELIVERING",
+  "count": 14,
+  "ms": 6318,
+  "first": "https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExUPSwbfQxIOD0kOXQ3LB9mPwV1IjRnBSILBRY3X"
+ },
+ "framextv::series": {
+  "verdict": "DELIVERING",
+  "count": 7,
+  "ms": 18012,
+  "first": "https://lit.cheaptruckrepairs.cc/playlist/hL-_c7szdSawZaF-y5RYhA.m3u8"
+ },
+ "moviesdrivev2::movie": {
+  "verdict": "DELIVERING",
+  "count": 8,
+  "ms": 10,
+  "first": "https://pixeldrain.dev/api/file/9XEEpY9K"
+ },
+ "hdhub4uv2::series": {
+  "verdict": "DELIVERING",
+  "count": 21,
+  "ms": 6746,
+  "first": "https://hblinks.lol/archives/65721"
+ },
+ "movieshuntv2::movie": {
+  "verdict": "DELIVERING",
+  "count": 5,
+  "ms": 6011,
+  "first": "https://pixeldrain.com/api/file/AfTp464t"
+ },
+ "katdrama::movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 795
+ },
+ "animecube::anime": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 3098
+ },
+ "animecube::anime-movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 298
+ },
+ "katdrama::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 5301
+ },
+ "movieshuntv2::series": {
+  "verdict": "DELIVERING",
+  "count": 1,
+  "ms": 8903,
+  "first": "https://lh3.googleusercontent.com/pw/AP1GczPvuSJv__IfKHEWza111gQ8cf-7_HNU3Mi1oSxHgtoUmS3z2"
+ },
+ "moviesdrivev2::series": {
+  "verdict": "DELIVERING",
+  "count": 6,
+  "ms": 9052,
+  "first": "https://pixeldrain.dev/api/file/AmDX1BCs"
+ },
+ "animelover::anime": {
+  "verdict": "DELIVERING",
+  "count": 5,
+  "ms": 3927,
+  "first": "https://beta.zanora.xyz/m3u8-proxy?url=AcXAXDYPP8DUQEl0n6AjYkRV94p17sMpCQtWvFgsTLRUdx1pqoC"
+ },
+ "cinelite::anime": {
+  "verdict": "DELIVERING",
+  "count": 4,
+  "ms": 3998,
+  "first": "https://megap.shiora.top/bb6d2babd7797d94d8f4a8600bc9b44e/b7d51fb7e838ee9b60dcdb34b953bc07"
+ },
+ "vegamovies2::movie": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 2633,
+  "first": "https://video-downloads.googleusercontent.com/ADGPM2mEdhhmTKbB9KvctgTajpwS3Dz5Hj2jYVnK0IEf"
+ },
+ "vidzee::movie": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 177,
+  "first": "https://player.vidzee.wtf/v2/embed/movie/27205?sr=3"
+ },
+ "vidzee::series": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 212,
+  "first": "https://player.vidzee.wtf/v2/embed/tv/1396/1/1?sr=3"
+ },
+ "vixsrc::movie": {
+  "verdict": "DELIVERING",
+  "count": 1,
+  "ms": 160,
+  "first": "https://vixsrc.to/api/playlist/27205?token="
+ },
+ "vixsrc::series": {
+  "verdict": "DELIVERING",
+  "count": 1,
+  "ms": 172,
+  "first": "https://vixsrc.to/api/playlist/1396/1/1?token="
+ },
+ "vegamovies2::series": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 4897,
+  "first": "https://video-downloads.googleusercontent.com/ADGPM2kbcCnWiHt68dmix1fQ7ns8EFAfdxtAXD061LUc"
+ },
+ "allwish::anime": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 4811,
+  "first": "https://megaplay.buzz/stream/s-1/SUIzaHFJcDJZMWlqaVgxdnRKeFJuQT09?skI=false&autoPlay=false"
+ },
+ "gogoanime::anime": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 10464
+ },
+ "videasyto::movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 178
+ },
+ "videasyto::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 168
+ },
+ "allwish::anime-movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 2302
+ },
+ "movielinkbd::movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 1194
+ },
+ "atlantic::series": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 1998,
+  "first": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fiad-01.transcode.cfd%2Fm3u8-p"
+ },
+ "atlantic::movie": {
+  "verdict": "DELIVERING",
+  "count": 2,
+  "ms": 2601,
+  "first": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fiad-01.transcode.cfd%2Fm3u8-p"
+ },
+ "movielinkbd::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 2025
+ },
+ "castle::series": {
+  "verdict": "DELIVERING",
+  "count": 1,
+  "ms": 1354,
+  "first": "https://img1.hsxcon.com/hls_mps/57ba6bd962339881cd96be7ca2b42efec15f8b8e/720/index_392.m3u"
+ },
+ "castle::movie": {
+  "verdict": "DELIVERING",
+  "count": 3,
+  "ms": 2343,
+  "first": "https://img1.kwsvon.com/hls_mps/210544560/720/index_383.m3u8?auth_key=uMyVMXZdxp2pG9d9NMB3"
+ },
+ "anisnatch::movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 679
+ },
+ "anisnatch::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 974
+ },
+ "devideosrc::movie": {
+  "verdict": "DELIVERING",
+  "count": 4,
+  "ms": 740,
+  "first": "https://doodstream.com/e/cq78dfufb1bq"
+ },
+ "devideosrc::series": {
+  "verdict": "DELIVERING",
+  "count": 1,
+  "ms": 417,
+  "first": "https://dr0pstream.com/e/y8xshz47y2mg"
+ },
+ "cinehdplus::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 26398,
+  "err": "Error"
+ },
+ "nxsha::movie": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 31004
+ },
+ "nxsha::series": {
+  "verdict": "ZERO",
+  "count": 0,
+  "ms": 31002
+ }
+}
