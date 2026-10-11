@@ -31,6 +31,7 @@ two zero-dependency validators (`validate-findings.cjs`,
 | Run | Date | Source ref | Profile | Result |
 |---|---|---|---|---|
 | run-1 | 2026-10-12 | 46258c0 (1.8.6) | quick | 3 critical / 3 high / 8 medium confirmed, 4 needs_validation → ALL fixed in the 1.8.7 commit; artifacts at `security-audit-runs/phoenix-analysis/run-1/` |
+| run-2 | 2026-10-12 | 24b8c13 (1.8.7) | quick | 19 confirmed (1 critical / 4 high / 7 medium / 7 low) + 1 needs_validation; ALL 4 run-1 needs_validation items re-derived by fresh verifiers and CONFIRMED (all low, one location-corrected); 5 fix-revalidation FAILURES found; ALL 19 fixed in the 1.8.8 commit; artifacts at `security-audit-runs/phoenix-analysis/run-2/` |
 
 ## Run-1 confirmed findings (all fixed in this commit)
 
@@ -42,8 +43,18 @@ two zero-dependency validators (`validate-findings.cjs`,
 - HIGH unauth sweep amplification → dual-tier express-rate-limit (env-tunable) + refresh Origin/token gate
 - MEDIUM /proxy+/range-proxy SSRF, rawfetch oracle, m3u8 steering, proxy buffering OOM, subfix gzip bomb, upload retention, version_sids provenance → all patched (see the 1.8.7 commit message for the full map)
 
+## Run-2 confirmed findings (all fixed in the 1.8.8 commit, 336bfb6)
+
+- CRITICAL reval `scraper-vm-host-realm-leak`: 1.8.7 shims missed the SANDBOX OBJECT's host-realm prototype chain → null-prototype sandboxes (multishows+katdrama), primitive-only readback, generateWT re-entered via runInContext timeout
+- HIGH `/subfix` had no egress guard; HIGH `/range-proxy &fallback=` unguarded; HIGH reval post-redirect checks missing on got/Fetcher/xor/curl branches → shared assertEgressFinalHop (name+DNS) everywhere, Fetcher hop counter, curl %{url_effective} sentinel
+- HIGH stellar engine remote-JS host eval → vendored engine.js/.wasm with sha384 pins (fail-closed); remote fetch = passive update-check only
+- MEDIUM revals: proxy buffering (bounded-read.cjs counting destroyer), rawfetch maxbytes=-1 clamp, subfix transport decompress + 128MB cache byte budget, version_sids durable provenance (durable consult + owner-conditional upsert); MEDIUM new: account-sid seed poison (seedFromBootstrap refuses u<32hex>), stream_cache retention (boot+24h), egress-guard name canonicalization (canonicalizeHost + widened names/ranges, shared by /api/proxy-config)
+- LOW: ADDON_PASSWORD timingSafeEqual helper (7 gates), /debug/source stack field dropped, configsync account-segment exemption, status.html CSP meta + /status frame-ancestors header, lockfile backfilled 237/237 resolved+integrity (zero version drift)
+
 ## Known residuals (tracked, deliberate)
 
-- Same-fetch redirect re-guard: entry + final-URL checks cover the starts and ends of redirect chains; per-hop re-guard exists only on /api/proxy-config (manual redirect loop). The undici-followed middle hops are a documented residual (needs_validation class).
-- The multishows challenge shim now runs sandbox-realm, but the vm module itself is not a security boundary by Node's own docs — treat upstream bundles as semi-trusted input regardless.
-- XFF spoofability and Render edge rate caps are deployment facts (needs_validation); the global limiter tier exists precisely because the per-client tier's key can be spoofed.
+- XFF spoofability and Render edge rate caps are deployment facts (run-2 needs_validation `stream-limiter-xff-leftmost-append-bypass` carries the exact owner-observed plan: one XFF-forged request vs the server-logged header decides append-vs-overwrite); the global limiter tier exists precisely because the per-client tier's key can be spoofed.
+- The vm module itself is not a security boundary by Node's own docs — the null-prototype sandboxes close every REACHABLE escape found so far (global constructor chain + shim objects), but treat upstream bundles as semi-trusted input regardless; the vm-readback finding is fixed by timeout-bounded re-entry, and worker-thread isolation remains the deeper hardening option (deferred).
+- Stellar rotation self-heal is now MANUAL by design: upstream engine rotations trigger a loud "[stellar-engine] NOTICE" log; update src/vendor/stellar + the two PINNED_ASSETS sha384 values in a reviewed commit.
+- boundedGotBuffer bounds DECOMPRESSED bytes at 8-12MB but a plain (non-compressed) oversized body can still transiently allocate within the 30s request window before the cap destroys the transfer — the demonstrated bomb class (Content-Encoding: gzip) is closed; a counting-stream for the raw phase is the deeper option (deferred).
+- /proxy, /range-proxy, /subfix, /reanime-proxy, /extract remain rate-limit-free by run-1 design (egress-guarded); extending a tier there is an owner decision.
