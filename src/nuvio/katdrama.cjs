@@ -584,10 +584,20 @@ async function getGofileWtGenerator() {
   }, 12).catch(() => null);
   if (!bundle) return null;
   const vm = require('vm');
-  const context = vm.createContext({
-    navigator: { userAgent: GOFILE_UA },
-    location: { href: 'https://gofile.io/' },
-  });
+  // Task 252 security-audit (CONFIRMED CRITICAL): the context used to carry
+  // HOST-realm navigator/location object literals — their .constructor.chain
+  // reaches host Function, so a hostile bundle could mint host `process`.
+  // Build them INSIDE the context instead (sandbox-realm objects; only
+  // realm-neutral strings cross), mirroring the multishows fix.
+  const context = vm.createContext({ __ua: GOFILE_UA });
+  try {
+    vm.runInContext(
+      'this.navigator = { userAgent: String(this.__ua || \'\') };'
+      + 'this.location = { href: \'https://gofile.io/\' };'
+      + 'this.window = this; this.globalThis = this;',
+      context, { timeout: 500 }
+    );
+  } catch { /* bootstrap failure = no bundle run, same as before */ }
   try {
     vm.runInContext(bundle, context, { timeout: 3000 });
   } catch {

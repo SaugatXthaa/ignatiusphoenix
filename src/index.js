@@ -6,6 +6,11 @@ import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
 import { Fetcher } from './utils/Fetcher.js';
+// Task 252 security-audit run-1: shared egress guard (extracted from the
+// /api/proxy-config handler) — applied to /proxy, /range-proxy,
+// /reanime-proxy and /debug/rawfetch so no relay can reach private,
+// loopback, link-local or file/gopher targets.
+import { isPrivateHost, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl } from './utils/egress-guard.cjs';
 import { createSources } from './source/index.js';
 import { createExtractors, ExtractorRegistry } from './extractor/index.js';
 import { StreamResolver } from './utils/StreamResolver.js';
@@ -80,7 +85,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.8.6';
+const VERSION = '1.8.7';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -782,6 +787,49 @@ app.use(segmentConfigMiddleware);
 // s-form rehydration works from the FIRST request after a restart (no cold
 // Neon lookup on the hot path).
 userStore.loadVersionSidOwners().then((n) => { if (n) logger.log(`[${ADDON_NAME}] version-sid owners loaded: ${n}`); }).catch(() => {});
+// Task 252: uploads retention cleanup — boot + every 24h (UPLOAD_RETENTION_DAYS, default 14).
+userStore.cleanupOldUploads().then((n) => { if (n) logger.log(`[${ADDON_NAME}] upload retention: purged ${n} old row(s)`); }).catch(() => {});
+setInterval(() => { userStore.cleanupOldUploads().catch(() => {}); }, 24 * 60 * 60 * 1000).unref();
+
+// ============== TASK 252: EGRESS-ABUSE RATE LIMITS ==============
+// Security-audit run-1 (confirmed high: unauth-stream-sweep-amplification):
+// one anonymous /stream request = a ~72-source, ~40s scrape sweep with an
+// un-cancelled tail; express-rate-limit was declared but never imported.
+// Two tiers, both ENV-tunable (0 disables a tier — documented escape hatch):
+//   • per-client bucket keyed on the leftmost X-Forwarded-For entry (the
+//     Render edge is expected to set the real client there; trust proxy is
+//     intentionally off — see the Task 41 note in rewriteM3u8Urls)
+//   • a GLOBAL ceiling that a header-rotation attack cannot bypass
+// Limits are set far ABOVE legitimate player behavior (a player issues one
+// /stream per title switch; even aggressive browsing stays <10/min) so
+// normal use is unaffected while sustained abuse loops get 429'd.
+import rateLimit from 'express-rate-limit';
+const envNum = (v, d) => { const n = parseInt(v, 10); return Number.isFinite(n) && n >= 0 ? n : d; };
+const xffClientKey = (req) => String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.ip || 'unknown';
+const mkTier = (limit, keyGen, name) => (limit > 0 ? rateLimit({
+  windowMs: 60_000, limit, standardHeaders: 'draft-7', legacyHeaders: false,
+  keyGenerator: keyGen,
+  handler: (req, res) => {
+    logger.log(`[${ADDON_NAME}] ${name} rate limit hit for ${keyGen(req)}`);
+    res.status(429).json({ error: `Too many requests — slow down (${name} limit ${limit}/min).` });
+  },
+}) : (_req, _res, next) => next());
+const STREAM_LIMIT_PER_CLIENT = envNum(process.env.STREAM_RATE_LIMIT_PER_CLIENT, 240);
+const STREAM_LIMIT_GLOBAL = envNum(process.env.STREAM_RATE_LIMIT_GLOBAL, 1200);
+const DEBUG_LIMIT_PER_CLIENT = envNum(process.env.DEBUG_RATE_LIMIT_PER_CLIENT, 90);
+const DEBUG_LIMIT_GLOBAL = envNum(process.env.DEBUG_RATE_LIMIT_GLOBAL, 600);
+if (STREAM_LIMIT_PER_CLIENT > 0 || STREAM_LIMIT_GLOBAL > 0) {
+  app.use('/stream',
+    mkTier(STREAM_LIMIT_GLOBAL, () => 'global', 'stream-global'),
+    mkTier(STREAM_LIMIT_PER_CLIENT, xffClientKey, 'stream-per-client'));
+  console.log(`[PhoeniX] task252 rate limits: /stream ${STREAM_LIMIT_PER_CLIENT}/min per client, ${STREAM_LIMIT_GLOBAL}/min global`);
+}
+if (DEBUG_LIMIT_PER_CLIENT > 0 || DEBUG_LIMIT_GLOBAL > 0) {
+  app.use('/debug',
+    mkTier(DEBUG_LIMIT_GLOBAL, () => 'global', 'debug-global'),
+    mkTier(DEBUG_LIMIT_PER_CLIENT, xffClientKey, 'debug-per-client'));
+  console.log(`[PhoeniX] task252 rate limits: /debug ${DEBUG_LIMIT_PER_CLIENT}/min per client, ${DEBUG_LIMIT_GLOBAL}/min global`);
+}
 
 // ============== MANIFEST ==============
 app.get('/manifest.json', (req, res) => {
@@ -1222,6 +1270,16 @@ app.get('/proxy', async (req, res) => {
     return res.status(400).send('Invalid url parameter');
   }
 
+  // Task 252 security-audit run-1 (confirmed medium finding): the relay is an
+  // open video proxy BY DESIGN, but internal/loopback/link-local/file targets
+  // are NOT part of that design. Same policy as /api/proxy-config.
+  if (!isPublicHttpUrl(targetUrl)) {
+    return res.status(400).send('Only public http(s) URLs can be proxied');
+  }
+  try {
+    await assertPublicDns(targetUrl.hostname);
+  } catch { return res.status(400).send('That host resolves to a private address and cannot be proxied'); }
+
   logger.log(`[${ADDON_NAME}] proxy ${targetUrl.hostname}${targetUrl.pathname.slice(0, 50)}`);
 
   try {
@@ -1510,6 +1568,9 @@ app.get('/proxy', async (req, res) => {
               redirect: 'follow',
               signal: AbortSignal.timeout(15000),
             });
+            // Task 252: a public URL must not bounce into private space via a
+            // redirect chain — undici exposes the FINAL url post-redirect.
+            assertPublicResponseUrl(alt);
             if (alt.ok) {
               // Task 167: arrayBuffer, not .text() — same binary-preservation
               // rule as the primary fetch (key/segment URLs land here too).
@@ -1543,6 +1604,17 @@ app.get('/proxy', async (req, res) => {
         // URLs happen to match the m3u8/stream patterns. Text-decoding the
         // binary class corrupted it (U+FFFD replacement); keep the bytes and
         // materialize a string ONLY for playlist sniffing/rewriting.
+        // Task 252 security-audit run-1 (confirmed medium): this branch used
+        // to buffer upstream bodies with NO cap and then hold 3-4 copies
+        // (rawBody + sniff + rewritten string) — one large-body request could
+        // OOM the 512MB instance. Playlists and keys are KB-MB; 12MB is far
+        // above any real payload in this branch and refuses the rest with an
+        // honest 502 (the non-buffered streaming paths below remain for
+        // large media).
+        if (Buffer.isBuffer(m3u8Res.body) && m3u8Res.body.length > 12 * 1024 * 1024) {
+          logger.log(`[${ADDON_NAME}] proxy buffered body too large (${(m3u8Res.body.length / 1048576).toFixed(1)}MB) — refusing ${targetUrl.hostname}`);
+          return res.status(502).send('Upstream payload too large for the buffered proxy path');
+        }
         const rawBody = Buffer.isBuffer(m3u8Res.body) ? m3u8Res.body : Buffer.from(String(m3u8Res.body ?? ''), 'utf8');
         const sniffHead = rawBody.subarray(0, 256).toString('latin1');
         const isHls = /^\uFEFF?\s*#EXTM3U/.test(sniffHead);
@@ -1765,6 +1837,7 @@ app.get('/proxy', async (req, res) => {
             redirect: 'follow',
             signal: AbortSignal.timeout(15000),
           });
+          assertPublicResponseUrl(alt); // Task 252: final-URL post-redirect check
           if (alt.ok) subText = await alt.text();
         } catch { /* fall through to raw passthrough */ }
       }
@@ -2003,6 +2076,15 @@ app.get('/range-proxy', async (req, res) => {
   } catch {
     return res.status(400).send('Invalid url parameter');
   }
+
+  // Task 252 security-audit run-1: same egress policy as /proxy — the Range
+  // relay must not reach private/loopback/link-local targets.
+  if (!isPublicHttpUrl(targetUrl)) {
+    return res.status(400).send('Only public http(s) URLs can be proxied');
+  }
+  try {
+    await assertPublicDns(targetUrl.hostname);
+  } catch { return res.status(400).send('That host resolves to a private address and cannot be proxied'); }
 
   logger.log(`[${ADDON_NAME}] range-proxy ${targetUrl.hostname}${targetUrl.pathname.slice(0, 50)}`);
 
@@ -2481,6 +2563,18 @@ app.get('/reanime-proxy/*', async (req, res) => {
   try { targetUrl = new URL(rawUrl); }
   catch { return res.status(400).send('Invalid url parameter'); }
 
+  // Task 252 security-audit run-1 (CONFIRMED CRITICAL): this handler execs
+  // curl with rawUrl as an argument — stock curl accepts file:// (arbitrary
+  // local file read returned to the caller) and gopher:// (raw internal TCP).
+  // Enforce the same egress policy as /api/proxy-config AND constrain curl's
+  // own protocol set so a redirect chain cannot leave http(s) either.
+  if (!isPublicHttpUrl(targetUrl)) {
+    return res.status(400).send('Only public http(s) URLs can be proxied');
+  }
+  try {
+    await assertPublicDns(targetUrl.hostname);
+  } catch { return res.status(400).send('That host resolves to a private address and cannot be proxied'); }
+
   // CORS headers
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
@@ -2499,6 +2593,11 @@ app.get('/reanime-proxy/*', async (req, res) => {
     const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
     const curlArgs = [
       '-sL', '--max-time', '15',
+      // Task 252: constrain curl to http/https for BOTH the initial fetch and
+      // every -L redirect hop (file:/gopher:/scp: etc. become refused-by-curl,
+      // defense on top of the URL guard above).
+      '--proto', '=http,https',
+      '--proto-redir', '=http,https',
       '-H', `User-Agent: ${UA}`,
       '-H', 'Referer: https://flixcloud.cc/',
       '-H', 'Origin: https://flixcloud.cc',
@@ -2702,6 +2801,7 @@ function getAtlanticCjs() {
 async function proxyPlainFetchPipe(res, targetUrl, headers, tag) {
   try {
     const alt = await fetch(targetUrl.href, { headers, redirect: 'follow', signal: AbortSignal.timeout(20000) });
+    assertPublicResponseUrl(alt); // Task 252: final-URL post-redirect check
     if (alt.ok && alt.body) {
       const { Readable } = await import('stream');
       res.status(alt.status);
@@ -2905,6 +3005,24 @@ app.get('/debug/configsync', (req, res) => {
   // Task 176: full=1 → include the saved formatter templates verbatim so a
   // broken save can be replayed through the engine locally (diagnostic only).
   const wantFull = req.query.full === '1';
+  // Task 252 security-audit run-1 (confirmed high): full=1 used to emit the
+  // FULL capability sid for EVERY entry of the global store to anonymous
+  // callers — the repo's own doctrine treats sids as secrets (Task 239).
+  // full=1 now requires the caller to ALREADY know the sid they want: either
+  // ?sid=<exact sid> or ?uuid=<account uuid> (its derived u<32hex> sid).
+  // Everyone else gets the truncated form only.
+  const fullSidFilter = wantFull
+    ? (req.query.sid ? String(req.query.sid) : null)
+    : null;
+  const fullUuidFilter = wantFull
+    ? (req.query.uuid && userStore.isUuid(String(req.query.uuid))
+        ? userStore.sidForUuid(String(req.query.uuid))
+        : null)
+    : null;
+  const fullAllowed = (sid) => {
+    const s = String(sid);
+    return (fullSidFilter && s === fullSidFilter) || (fullUuidFilter && s === fullUuidFilter);
+  };
   const rows = list.map(({ sid, updatedAt, config }) => {
     const sourceOn = Object.entries(config)
       .filter(([k, v]) => k.startsWith('source_') && (v === 'on' || v === '1' || v === true))
@@ -2921,9 +3039,9 @@ app.get('/debug/configsync', (req, res) => {
       sid: `${String(sid).slice(0, 6)}…`,
       // Task 225: full=1 also needs the FULL sid — the store-amendment path
       // (GET /api/config/:sid → amend formatter → POST back) requires the
-      // exact key and the truncated form is useless for it. Diagnostic-only
-      // escape (same class as the Task 176 full=1 templates).
-      ...(wantFull && { sidFull: String(sid) }),
+      // exact key and the truncated form is useless for it. Task 252: only
+      // for a sid the caller can already prove (exact ?sid= or ?uuid= match).
+      ...(wantFull && fullAllowed(sid) && { sidFull: String(sid) }),
       updatedAt: new Date(updatedAt).toISOString(),
       ageMin: Math.round((Date.now() - updatedAt) / 60000),
       sourceOnCount: sourceOn.length,
@@ -2934,7 +3052,7 @@ app.get('/debug/configsync', (req, res) => {
       subtitlesDisabled: config.subtitles_disabled ?? '(unset)',
       disableDirect: config.disable_direct ?? '(unset)',
       formatter: config.formatter_name ? 'yes' : 'no',
-      ...(wantFull && {
+      ...(wantFull && fullAllowed(sid) && {
         formatterName: config.formatter_name ? String(config.formatter_name).slice(0, 4000) : null,
         formatterDescription: config.formatter_description ? String(config.formatter_description).slice(0, 12000) : null,
       }),
@@ -3440,6 +3558,18 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
 // yielding); statuses update per-source as probes land — the UI keeps
 // polling /api/status while `sweeping` is true.
 app.post('/api/status/refresh', (req, res) => {
+  // Task 252 security-audit run-1 (confirmed medium): the global same-origin
+  // guard passes Origin-less POSTs that merely set application/json, letting
+  // any scripted client force a ~72-source sequential probe sweep. Require a
+  // browser same-origin Origin, or the operator token (ADDON_PASSWORD) for
+  // headless/operator scripts.
+  const origin = String(req.headers.origin || '');
+  const host = String(req.headers.host || '');
+  const originOk = origin && /^https?:\/\//i.test(origin) && new URL(origin).host === host;
+  const tokenOk = process.env.ADDON_PASSWORD && String(req.headers['x-phoenix-token'] || '') === process.env.ADDON_PASSWORD;
+  if (!originOk && !tokenOk) {
+    return res.status(403).json({ error: 'Refresh requires a same-origin browser request or the operator token.' });
+  }
   const out = requestForcedSweep(sources, ANIME_ONLY_SOURCE_IDS);
   res.setHeader('Cache-Control', 'no-store');
   res.json(out);
@@ -3978,6 +4108,16 @@ app.post('/api/config/save', async (req, res) => {
       return res.status(400).json({ error: 'Invalid UUID format' });
     }
     const userUUID = existingUUID || userStore.generateUserUUID();
+    // Task 252 security-audit run-1 (confirmed high): a body-supplied UUID
+    // that ALREADY belongs to an account must not be overwritable/resettable
+    // without the current password — otherwise anyone holding a victim UUID
+    // (public in install URLs) permanently takes the account over. The
+    // dashboard's own flows are unaffected: createConfiguration only POSTs
+    // /save for NEW UUIDs; existing accounts go through /api/config/update
+    // (the verified path), and re-saves via /save send the account password.
+    if (existingUUID && !(await userStore.verifyPassword(userUUID, password))) {
+      return res.status(403).json({ error: 'This UUID already belongs to an account. Provide the CURRENT account password to save over it.' });
+    }
     // Task 200: hash and the stale-read are independent — run concurrently
     // (the cost-10 hash is the single biggest chunk of this route's latency).
     const [passwordHash, oldConfig] = await Promise.all([
@@ -4781,11 +4921,27 @@ app.get('/debug/rawfetch', async (req, res) => {
   if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
     return res.status(400).json({ error: 'query param url required (http/https)' });
   }
+  // Task 252 security-audit run-1 (confirmed medium): this diagnostic is an
+  // unauthenticated fetch oracle — constrain it to the shared egress policy,
+  // GET/HEAD only, and make the body cap DEFAULT-ON (the opt-in cap let the
+  // default r.text() buffer unbounded upstream bodies).
+  let targetUrl;
+  try { targetUrl = new URL(rawUrl); } catch { return res.status(400).json({ error: 'Invalid URL' }); }
+  if (!isPublicHttpUrl(targetUrl)) {
+    return res.status(400).json({ error: 'Only public http(s) URLs can be fetched' });
+  }
+  try {
+    await assertPublicDns(targetUrl.hostname);
+  } catch { return res.status(400).json({ error: 'That host resolves to a private address and cannot be fetched' }); }
   const method = String(req.query.method || 'GET').toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD') {
+    return res.status(400).json({ error: 'Only GET/HEAD methods are allowed' });
+  }
   const body = req.query.body;
   const ct = req.query.ct;
   const rangeHeader = req.query.range && /^bytes=\d+-\d*$/i.test(String(req.query.range)) ? String(req.query.range) : null;
-  const maxBytes = Math.min(parseInt(req.query.maxbytes, 10) || 0, 65536);
+  // Task 252: cap is now default-ON at 64KiB; maxbytes can lower it further.
+  const maxBytes = Math.min(parseInt(req.query.maxbytes, 10) || 65536, 65536);
   const extraHeaders = {};
   if (ct) extraHeaders['Content-Type'] = ct;
   if (req.query.origin) extraHeaders['Origin'] = req.query.origin;
@@ -4800,6 +4956,7 @@ app.get('/debug/rawfetch', async (req, res) => {
       signal: AbortSignal.timeout(12000),
       redirect: req.query.noredirect ? 'manual' : 'follow',
     });
+    assertPublicResponseUrl(r); // Task 252: final-URL post-redirect check
     // Task 96: capped read — stream at most maxBytes, then cancel the body so
     // an 18GB upstream can never be buffered.
     let text = '';

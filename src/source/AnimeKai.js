@@ -12,7 +12,7 @@
 // animekai.at uses CF JS Detection — requires system curl for search/info fetch.
 // zokoanime.video is accessible via got-scraping.
 
-import { execSync } from 'child_process';
+import { execSync, execFileSync } from 'child_process';
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
@@ -126,11 +126,16 @@ async function zokoStream(malId, episode, category) {
 const hg = new HeaderGenerator({ browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'], locales: ['en-US', 'en'] });
 
 // Use system curl for CF-protected pages (animekai.at has CF JS Detection)
+// Task 252 security-audit (CONFIRMED CRITICAL): the old shell-string form
+// `curl ... "${url}"` let upstream-derived URLs execute shell $( ) / break
+// out with " — /bin/sh runs INSIDE double quotes command substitution. The
+// execFileSync array form passes the URL as ONE argument, no shell involved.
 function curlGet(url, referer) {
   try {
-    const refHeader = referer ? ` -H "Referer: ${referer}"` : '';
-    return execSync(
-      `curl -sS -L --max-time 10 -A "${UA}"${refHeader} "${url}"`,
+    const args = ['-sS', '-L', '--max-time', '10', '-A', UA];
+    if (referer) args.push('-H', `Referer: ${referer}`);
+    args.push(url);
+    return execFileSync('curl', args,
       { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 12000 }
     );
   } catch { return null; }

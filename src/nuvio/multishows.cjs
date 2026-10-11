@@ -137,52 +137,100 @@ function isChallengePage(body) {
 
 // Run the challenge page's obfuscated script in a sandbox with DOM stubs and
 // capture the form it submits (rotation-proof — never parse the obfuscation).
+// Task 252 security-audit (CONFIRMED CRITICAL): the challenge script used to
+// run against HOST-realm shims (document recorder, setTimeout, XMLHttpRequest,
+// navigator, location, URLSearchParams) — any function/object from the host
+// realm exposes .constructor.constructor == host Function, so a hostile
+// bundle reached host `process`/`require` (fixture-proven). The shim is now
+// built INSIDE the context by a bootstrap, so every constructor the bundle
+// can reach belongs to the sandbox realm. Only realm-neutral strings
+// (__ua/__site) cross the boundary, and the host reads results back through
+// the contextified global after the run.
+const SANDBOX_BOOTSTRAP = [
+  "'use strict';",
+  "var created = [];",
+  "var byId = Object.create(null);",
+  "var recorder = function (tag) {",
+  "  var el = { _tag: tag, _children: [], style: {}, id: '', name: '', value: '', type: '', action: '', method: '', submitted: false };",
+  "  el.appendChild = function (c) { el._children.push(c); return c; };",
+  "  el.setAttribute = function (k, v) { el[k] = v; };",
+  "  el.submit = function () { el.submitted = true; };",
+  "  return el;",
+  "};",
+  "this.document = {",
+  "  documentElement: recorder('html'),",
+  "  body: recorder('body'),",
+  "  getElementById: function (id) { if (!byId[id]) byId[id] = recorder('div#' + id); return byId[id]; },",
+  "  createElement: function (tag) { var el = recorder(tag); created.push(el); return el; },",
+  "  addEventListener: function (_e, fn) { try { if (fn) fn(); } catch (e) { /* self-defense noise */ } },",
+  "  attachEvent: function (_e, fn) { try { if (fn) fn(); } catch (e) { /* noop */ } },",
+  "  readyState: 'complete',",
+  "  cookie: '',",
+  "};",
+  "this.window = this;",
+  "this.globalThis = this;",
+  "this.setTimeout = function (fn) { try { fn(); } catch (e) { /* noop */ } return 0; };",
+  "this.clearTimeout = function () {};",
+  "this.XMLHttpRequest = function XMLHttpRequest() {};",
+  "this.XMLHttpRequest.prototype.open = function () {};",
+  "this.XMLHttpRequest.prototype.send = function () {};",
+  "this.XMLHttpRequest.prototype.setRequestHeader = function () {};",
+  "this.navigator = {",
+  "  userAgent: String(this.__ua || ''),",
+  "  appVersion: '5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',",
+  "  languages: ['en-US', 'en'],",
+  "  language: 'en-US',",
+  "  plugins: { length: 0 },",
+  "  mimeTypes: { length: 0 },",
+  "  webdriver: false,",
+  "};",
+  "this.location = { href: String(this.__site || ''), reload: function () {} };",
+  "this.URLSearchParams = function URLSearchParams(init) { this._m = new Map();",
+  "  if (typeof init === 'string') {",
+  "    var parts = init.replace(/^\\?/, '').split('&');",
+  "    for (var i = 0; i < parts.length; i++) {",
+  "      if (!parts[i]) continue;",
+  "      var eq = parts[i].indexOf('=');",
+  "      var k = eq < 0 ? parts[i] : parts[i].slice(0, eq);",
+  "      var v = eq < 0 ? '' : parts[i].slice(eq + 1);",
+  "      try { k = decodeURIComponent(k); } catch (e) {}",
+  "      try { v = decodeURIComponent(v); } catch (e) {}",
+  "      this.append(k, v);",
+  "    }",
+  "  } else if (init && typeof init === 'object') {",
+  "    var it = init[Symbol.iterator];",
+  "    if (typeof it === 'function') { for (var kv of init) this.append(kv[0], kv[1]); }",
+  "    else { for (var p in init) if (Object.prototype.hasOwnProperty.call(init, p)) this.append(p, init[p]); }",
+  "  }",
+  "};",
+  "this.URLSearchParams.prototype.append = function (k, v) { var a = this._m.get(k) || []; a.push(String(v)); this._m.set(k, a); };",
+  "this.URLSearchParams.prototype.set = function (k, v) { this._m.set(k, [String(v)]); };",
+  "this.URLSearchParams.prototype.get = function (k) { var a = this._m.get(k); return a ? a[0] : null; };",
+  "this.URLSearchParams.prototype.getAll = function (k) { return (this._m.get(k) || []).slice(); };",
+  "this.URLSearchParams.prototype.has = function (k) { return this._m.has(k); };",
+  "this.URLSearchParams.prototype.delete = function (k) { this._m.delete(k); };",
+  "this.URLSearchParams.prototype.forEach = function (fn, self) { for (var e of this._m) for (var v of e[1]) fn.call(self, v, e[0], this); };",
+  "this.URLSearchParams.prototype.entries = function* () { for (var e of this._m) for (var v of e[1]) yield [e[0], v]; };",
+  "this.URLSearchParams.prototype.keys = function* () { for (var e of this._m) yield e[0]; };",
+  "this.URLSearchParams.prototype.values = function* () { for (var e of this._m) for (var v of e[1]) yield v; };",
+  "this.URLSearchParams.prototype.toString = function () {",
+  "  var out = [];",
+  "  for (var e of this._m) for (var v of e[1]) out.push(encodeURIComponent(e[0]) + '=' + encodeURIComponent(v));",
+  "  return out.join('&');",
+  "};",
+].join('\n');
+
 function buildChallengeQuery(challengeHtml) {
   const scripts = [...challengeHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
   const script = scripts.find((s) => s.includes('wsidchk') && s.length > 800);
   if (!script) throw new Error('challenge script not found');
 
-  const created = [];
-  const byId = Object.create(null);
-  const recorder = (tag) => {
-    const el = { _tag: tag, _children: [], style: {}, id: '', name: '', value: '', type: '', action: '', method: '', submitted: false };
-    el.appendChild = (c) => { el._children.push(c); return c; };
-    el.setAttribute = (k, v) => { el[k] = v; };
-    el.submit = () => { el.submitted = true; };
-    return el;
-  };
-  const sandbox = {};
-  sandbox.document = {
-    documentElement: recorder('html'),
-    body: recorder('body'),
-    getElementById: (id) => (byId[id] ||= recorder('div#' + id)),
-    createElement: (tag) => { const el = recorder(tag); created.push(el); return el; },
-    addEventListener: (_e, fn) => { try { fn && fn(); } catch { /* self-defense noise */ } },
-    attachEvent: (_e, fn) => { try { fn && fn(); } catch { /* noop */ } },
-    readyState: 'complete',
-    cookie: '',
-  };
-  sandbox.window = sandbox;
-  sandbox.globalThis = sandbox;
-  sandbox.setTimeout = (fn) => { try { fn(); } catch { /* noop */ } return 0; };
-  sandbox.clearTimeout = () => {};
-  sandbox.XMLHttpRequest = class { open() {} send() {} setRequestHeader() {} };
-  // Present a CLEAN browser — any failed bot-check switches the script to the
-  // XHR path, whose payload is NOT the form the WAF expects from real users.
-  sandbox.navigator = {
-    userAgent: UA,
-    appVersion: '5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36',
-    languages: ['en-US', 'en'],
-    language: 'en-US',
-    plugins: { length: 0 },
-    mimeTypes: { length: 0 },
-    webdriver: false,
-  };
-  sandbox.location = { href: SITE, reload() {} };
-  sandbox.URLSearchParams = URLSearchParams;
+  const sandbox = { __ua: UA, __site: SITE };
   const ctx = vm.createContext(sandbox);
+  vm.runInContext(SANDBOX_BOOTSTRAP, ctx, { timeout: 1000 });
   vm.runInContext(script, ctx, { timeout: 5000 });
 
+  const created = vm.runInContext('created', ctx, { timeout: 1000 });
   const form = created.find((e) => e._tag === 'form' && e.submitted);
   if (!form) throw new Error('no submitted form captured');
   const fields = {};

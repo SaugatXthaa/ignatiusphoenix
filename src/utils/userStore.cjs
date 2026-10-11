@@ -623,6 +623,24 @@ async function getUpload(name) {
   return { name, mime: row.mime, bytes: row.bytes, data: row.data };
 }
 
+// Task 252 security-audit run-1 (confirmed medium): uploads used to persist
+// forever — no quota, no retention, durable across redeploys — so repeated
+// uploads (limiter keyed on a spoofable XFF) accumulated 20MB BYTEA rows in
+// the operator's Neon database without bound. Retention cleanup, env-tunable
+// (UPLOAD_RETENTION_DAYS, default 14; 0 disables).
+async function cleanupOldUploads(days) {
+  const d = parseInt(days ?? process.env.UPLOAD_RETENTION_DAYS ?? 14, 10);
+  if (!Number.isFinite(d) || d <= 0) return 0;
+  if (!(await initialize())) return 0;
+  try {
+    const result = await runQuery(
+      'DELETE FROM uploads WHERE created_at < NOW() - ($1 || \' days\')::interval',
+      [String(d)]
+    );
+    return result?.rowCount || 0;
+  } catch { return 0; }
+}
+
 // ── Task 211: COMPACT USER ACCOUNTS (user-ordered spec) ────────────────────
 // A second, minimal account system alongside user_configs (legacy layer stays
 // untouched): single `users` table, bcrypt(10) password hashes, config stored
@@ -853,6 +871,15 @@ const VERSION_SID_MEM_MAX = 20000;
 function noteVersionSidOwner(sid, userUUID) {
   const key = String(sid || '').trim();
   if (!key || !isUuid(userUUID)) return;
+  // Task 252 security-audit run-1 (confirmed medium): the owner map used to
+  // be last-writer-wins — any account write embedding someone else's version
+  // sid re-parented it, and post-restart rehydration then served the
+  // attacker's snapshot into the victim's sid. Provenance rule: a sid claimed
+  // by another account is NOT re-stampable from a config body; only the
+  // existing owner or a first claim wins. (The boot-time eager load makes the
+  // memory map authoritative for every persisted row.)
+  const existingOwner = versionSidOwnerMem.get(key);
+  if (existingOwner && existingOwner !== userUUID) return;
   if (versionSidOwnerMem.get(key) === userUUID) return; // no churn on hot paths
   versionSidOwnerMem.set(key, userUUID);
   if (versionSidOwnerMem.size > VERSION_SID_MEM_MAX) {
@@ -953,7 +980,7 @@ module.exports = {
   saveUserConfig, getUserConfig, getUser, verifyPassword,
   trustUUID, isUUIDTrusted, untrustUUID, deleteUserByUuid,
   sidForUuid, isUuid, rehydrateIntoSyncStore,
-  saveUpload, getUpload,
+  saveUpload, getUpload, cleanupOldUploads,
   // Task 232: install hints
   noteInstallHit, getInstallHints, HINT_MAIN,
   // Task 241: manifest-gesture hints (the ADD/re-install signal)

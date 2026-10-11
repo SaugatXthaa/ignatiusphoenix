@@ -17,7 +17,7 @@
 // gets 404 on fastdlserver URLs — curl has a different TLS fingerprint that
 // bypasses the block.
 
-import { execSync } from 'child_process';
+import { execSync, execFileSync } from 'child_process';
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
@@ -137,8 +137,11 @@ function inferCountryCodes(name) {
 // serve them (host now derived from the landing page — new3/new4/new5 rotate).
 function resolveFastDlServer(url) {
   try {
-    const html = execSync(
-      `curl -sS -L --max-time 7 -A "${UA}" -H "Referer: ${BASE}/" "${url}"`,
+    // Task 252 security-audit (CONFIRMED CRITICAL): shell-string execSync with
+    // upstream-derived URLs → /bin/sh command substitution ($( ) runs INSIDE
+    // double quotes). execFileSync array form = no shell, URL is one argv.
+    const html = execFileSync('curl',
+      ['-sS', '-L', '--max-time', '7', '-A', UA, '-H', `Referer: ${BASE}/`, url],
       { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 9000 }
     );
 
@@ -149,8 +152,8 @@ function resolveFastDlServer(url) {
     if (busyDirect) {
       try {
         // No -L: the 302 Location header CARRIES the real URL as ?url=...
-        const out = execSync(
-          `curl -sS -o /dev/null -w '%{redirect_url}' --max-time 7 -A "${UA}" "${busyDirect[0]}"`,
+        const out = execFileSync('curl',
+          ['-sS', '-o', '/dev/null', '-w', '%{redirect_url}', '--max-time', '7', '-A', UA, busyDirect[0]],
           { encoding: 'utf-8', timeout: 9000 }
         ).trim();
         if (/^https:\/\//i.test(out)) {
@@ -171,8 +174,8 @@ function resolveFastDlServer(url) {
       const gdflixHost = hostMatch ? hostMatch[1] : 'new3.gdflix.io';
 
       const cflareUrl = `https://${gdflixHost}${cflareMatch[1]}`;
-      const html2 = execSync(
-        `curl -sS -L --max-time 7 -A "${UA}" -H "Referer: https://${gdflixHost}/" "${cflareUrl}"`,
+      const html2 = execFileSync('curl',
+        ['-sS', '-L', '--max-time', '7', '-A', UA, '-H', `Referer: https://${gdflixHost}/`, cflareUrl],
         { encoding: 'utf-8', maxBuffer: 10 * 1024 * 1024, timeout: 9000 }
       );
 

@@ -225,10 +225,15 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
     // Task 201: decompress gzip — either by the declared content-encoding or
     // by magic bytes (1f 8b: OpenSubtitles serves a .gz FILE without a
     // content-encoding header).
-    let body;
+    // Task 252 security-audit run-1 (confirmed medium): gunzipSync with no
+    // maxOutputLength on attacker-influenced bytes = single-request gzip-bomb
+    // OOM on the 512MB tier. Subtitle files are KB-MB — an 8MB decompressed
+    // cap refuses bombs with a 413 while real subtitles pass unchanged.
     if (/gzip/i.test(upstreamEnc) || (bodyBuf.length > 2 && bodyBuf[0] === 0x1f && bodyBuf[1] === 0x8b)) {
-      try { bodyBuf = zlib.gunzipSync(bodyBuf); } catch { /* not gzip after all */ }
+      try { bodyBuf = zlib.gunzipSync(bodyBuf, { maxOutputLength: 8 * 1024 * 1024 }); }
+      catch { return { status: 413, ct, body: 'Upstream subtitle exceeds the 8MB decompressed limit' }; }
     }
+    let body;
     body = bodyBuf.toString('utf8');
 
     // content-type is URL-derived for every transport (srt vs vtt); a
@@ -238,6 +243,11 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
     else if (/^\s*\d+\s*\r?\n\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->/.test(body)) ct = 'application/x-subrip; charset=utf-8';
 
     const { body: clean } = sanitizeSubtitle(body, url);
+    // Task 252: cache admission is size-bounded too — the 6h-TTL count-capped
+    // map used to admit unbounded entries (storage bloat by distinct URLs).
+    if (Buffer.byteLength(clean) > 2 * 1024 * 1024) {
+      return { status: 200, ct, body: clean };
+    }
     const entry = { ts: Date.now(), ct, body: clean };
     cleanCache.set(url, entry);
     if (cleanCache.size > CLEAN_CACHE_MAX) {
