@@ -29,15 +29,31 @@
 //     - austin (qixno442run.com) returns 302 + URL embeds the requester IP —
 //       playable because /proxy fetches from the SAME egress that signed.
 //
-// ANIME (the "anikoto" leg — sub + dub):
-//   GET https://anime.vidy.st/api/search?keyword=<title>&page=1
-//     → { results: { data: [{ slug: "<id>/ep-1", title, sub, dub, ... }] } }
-//   GET https://api.wecollege.net/anikoto/sources-id?providerId=<id>&episodeId=<n>&dub=<bool>
-//     → PLAIN JSON { mediaSources: { sources, subtitles }, details: { episodes } }
-//   Measured 2026-10-11: the anikoto upstream returns EMPTY for every title
-//   (real browser capture agrees — scripts/task248e). The leg stays wired so
-//   it self-heals the moment upstream fills; anime ALSO delivers through the
-//   city servers via TMDB-TV ids (Jujutsu Kaisen S1E1 2160p verified live).
+// ANIME (doc-accurate — vidy.st routes doc, Task 249 rework):
+//   The site's routes are /movie/{tmdbId}, /tv/{tmdbId}/{s}/{e} and
+//   /anime/{anilistId}/{episode} — "Movies use a TMDB id. Series add season
+//   and episode. Anime uses an AniList id plus episode. Missing season or
+//   episode values default to 1." The anime player (bundle page chunk
+//   8760) then resolves the chain INTERNALLY:
+//     1. AniList GraphQL (graphql.anilist.co) → English title + episodes
+//     2. GET https://anime.vidy.st/api/search?keyword=<AniList title>&page=1
+//        → { results: { data: [{ slug: "<id>/ep-1", title, sub, dub, type }] } }
+//        (exact title match preferred, else first row — site's own logic)
+//     3. GET https://api.wecollege.net/anikoto/sources-id
+//        ?providerId=<slug-id>&episodeId=<n>&dub=<bool>
+//        → PLAIN JSON { mediaSources: { sources, subtitles }, details: { episodes } }
+//        dub comes from the page's ?dub= flag → SUB and DUB are separate calls.
+//   The addon mirrors that chain: the Stremio IMDb id is resolved to the
+//   AniList entry (GraphQL search, AniDoor's format-filtered title scoring;
+//   season-aware for TMDB S≥2), and the SEARCH uses the AniList English
+//   title — the TMDB name alone can mismatch anikoto's catalog.
+//   Measured 2026-10-11: anikoto/sources-id returns 200 with EMPTY sources
+//   for every title (real browser capture agrees — scripts/task248e,
+//   re-measured Task 249 scripts/task249_doc_chain_probe.mjs) while the
+//   search endpoint is healthy and reports sub/dub episode counts. The leg
+//   is doc-accurate and self-heals; while it answers empty, anime falls
+//   back to the city servers via TMDB-TV ids (Jujutsu Kaisen S1E1 2160p
+//   verified live) so anime cards keep flowing.
 //
 // Rate limiting: api.wecollege.net 429s aggressively under bursts (measured
 // after ~12 rapid calls). Cities are queried in batches of 4 with 600ms gaps,
@@ -57,6 +73,11 @@
 
 const API_BASE = 'https://api.wecollege.net';
 const ANIME_SEARCH_BASE = 'https://anime.vidy.st/api';
+const ANILIST_GQL = 'https://graphql.anilist.co';
+// AniList formats that count as real anime — NOT music videos (AniDoor's
+// measured filter; MUSIC entries are 3-min promo clips that would ghost).
+const ANIME_SERIES_FORMATS = new Set(['TV', 'TV_SHORT', 'OVA', 'ONA', 'SPECIAL']);
+const ANIME_MOVIE_FORMATS = new Set(['MOVIE']);
 const REFERER = 'https://vidy.st/';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -92,6 +113,22 @@ const CITY_AUDIO = {
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Shared normalizer for title matching (search pick + AniList scoring).
+function normalizeTitle(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+// Season markers inside titles — anikoto splits seasons into SEPARATE rows
+// ("Frieren: Beyond Journey's End Season 2" is its own row), and AniList
+// names sequels "... 2nd Season" / "... II" / "... Part 2".
+function seasonMarkRe(n) {
+  const num = Number(n);
+  if (!num || num < 1) return null;
+  return new RegExp(
+    `(?:season|part)\\s*0*${num}(?:\\D|$)|(?:\\b0*${num}(?:st|nd|rd|th)\\b)|(?:\\b${'i'.repeat(num)}\\b)`
+  );
+}
 
 // got-scraping loader (Chrome TLS fingerprint — repo convention)
 let _gs = null;
@@ -329,31 +366,178 @@ async function probeCity(city, p, mediaId, deadline, seedOverride, retries = CIT
   return [];
 }
 
-// ── Anime leg (anikoto) — plain JSON, sub + dub flags ───────────────────────
-const animeSearchCache = new Map();
+// ── Anime leg (doc-accurate) — AniList id + episode, sub + dub ───────────────
 
-async function findAnimeProviderId(title) {
-  const key = String(title || '').toLowerCase().trim();
-  if (!key) return null;
+// POST JSON helper (AniList GraphQL; got-scraping like the rest of the file).
+async function postJson(url, body, timeout = 10000) {
+  const gs = await getGs();
+  const headers = { 'User-Agent': UA, 'Content-Type': 'application/json', 'Accept': 'application/json' };
+  if (gs) {
+    const res = await gs.post(url, {
+      headers, body: JSON.stringify(body),
+      timeout: { request: timeout }, throwHttpErrors: false, http2: false,
+    });
+    return { status: res.statusCode, body: res.body };
+  }
+  const r = await fetch(url, {
+    method: 'POST', headers, body: JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
+  });
+  return { status: r.status, body: await r.text() };
+}
+
+const anilistCache = new Map(); // key → { media, ts }
+const animeSearchCache = new Map(); // normalized key title → { rows, ts }
+
+async function anilistSearch(query) {
+  const gql = `query($search: String){ Page(page:1, perPage:10){ media(type: ANIME, search:$search, sort:[SEARCH_MATCH, POPULARITY_DESC]){ id title{english romaji userPreferred} format episodes startDate{year} } } }`;
+  const { status, body } = await postJson(ANILIST_GQL, { query: gql, variables: { search: query } });
+  if (status !== 200) throw new Error(`anilist HTTP ${status}`);
+  const json = JSON.parse(body);
+  return json?.data?.Page?.media || [];
+}
+
+function scoreAniListAgainst(nameNorm, m) {
+  let best = 0;
+  for (const t of [m.title?.english, m.title?.romaji, m.title?.userPreferred]) {
+    const tn = normalizeTitle(t);
+    if (!tn) continue;
+    if (tn === nameNorm) best = Math.max(best, 100);
+    else if (tn.includes(nameNorm) || nameNorm.includes(tn)) {
+      best = Math.max(best, Math.min(tn.length, nameNorm.length) / Math.max(tn.length, nameNorm.length) * 90);
+    }
+  }
+  return best;
+}
+
+// Resolve the AniList media entry for a TMDB title (AniDoor's measured
+// pattern: format-filtered title scoring, threshold 75). Season-aware: for
+// TMDB S≥2 a "<name> season n" search runs first and entries carrying a
+// matching season marker get a scoring bonus, because AniList models anime
+// seasons as separate entries (TMDB S2E5 must map to the SEQUEL entry, not
+// S1E5 of the original).
+async function resolveAniListMedia(name, wantMovie, season) {
+  const key = `${normalizeTitle(name)}|${wantMovie ? 'm' : 's'}|${Number(season) || 1}`;
+  const hit = anilistCache.get(key);
+  if (hit && Date.now() - hit.ts < 30 * 60 * 1000) return hit.media;
+  const allowed = wantMovie ? ANIME_MOVIE_FORMATS : ANIME_SERIES_FORMATS;
+  const nameNorm = normalizeTitle(name);
+  const mark = seasonMarkRe(Number(season));
+  let media = null;
+  try {
+    const attempts = (Number(season) > 1) ? [`${name} season ${Number(season)}`, name] : [name];
+    for (const q of attempts) {
+      const rows = await anilistSearch(q);
+      let bestScore = 0;
+      for (const m of rows) {
+        if (!allowed.has(String(m.format || ''))) continue;
+        let s = scoreAniListAgainst(nameNorm, m);
+        if (mark) {
+          const tn = normalizeTitle([m.title?.english, m.title?.romaji, m.title?.userPreferred].filter(Boolean).join(' '));
+          if (mark.test(tn)) s = Math.max(s, 96);
+        }
+        if (s > bestScore) { bestScore = s; media = m; }
+      }
+      if (media && bestScore >= 75) break;
+      media = null; // fall through to the base-name attempt
+    }
+  } catch (e) {
+    console.log(`[vidy] anilist resolve failed: ${String(e.message || e).slice(0, 80)}`);
+  }
+  anilistCache.set(key, { media, ts: Date.now() });
+  if (anilistCache.size > 300) anilistCache.clear();
+  return media;
+}
+
+// anime.vidy.st search — raw rows, cached per normalized key title (30 min).
+// Healthy and fast; the sub/dub episode counts ride on each row.
+async function searchAnimeRows(keyTitle) {
+  const key = normalizeTitle(keyTitle);
+  if (!key) return [];
   const hit = animeSearchCache.get(key);
-  if (hit && Date.now() - hit.ts < 30 * 60 * 1000) return hit.id;
+  if (hit && Date.now() - hit.ts < 30 * 60 * 1000) return hit.rows;
   try {
     const { status, body } = await fetchText(`${ANIME_SEARCH_BASE}/search`, {
-      query: { keyword: title, page: 1 }, timeout: 8000,
+      query: { keyword: keyTitle, page: 1 }, timeout: 8000,
     });
     if (status !== 200) throw new Error(`HTTP ${status}`);
     const json = JSON.parse(body);
     const rows = json?.results?.data || [];
-    if (!rows.length) { animeSearchCache.set(key, { id: null, ts: Date.now() }); return null; }
-    const exact = rows.find((r) => String(r.title || '').toLowerCase() === key) || rows[0];
-    const id = String(exact.slug || '').split('/')[0] || null;
-    animeSearchCache.set(key, { id, ts: Date.now() });
+    animeSearchCache.set(key, { rows, ts: Date.now() });
     if (animeSearchCache.size > 200) animeSearchCache.clear();
-    return id;
+    return rows;
   } catch (e) {
     console.log(`[vidy] anime search failed: ${String(e.message || e).slice(0, 80)}`);
-    return null;
+    return [];
   }
+}
+
+// Row picker — site-faithful (exact normalized title, else first row) with
+// two guards: the requested type is preferred on prefix matches, and the
+// literal first-row fallback only fires when the first normalized word is
+// shared (a wrong-show card is worse than an honest zero).
+function pickAnimeRow(rows, keyTitle, wantMovie, season) {
+  if (!Array.isArray(rows) || rows.length === 0) return null;
+  const key = normalizeTitle(keyTitle);
+  if (!key) return null;
+  const norm = (r) => normalizeTitle(r.title);
+  const wantType = wantMovie ? 'movie' : 'tv';
+  let pick = null;
+  // 1) for TMDB S≥2 prefer rows that carry the season marker on a matching
+  //    base — MUST run before the exact-title step, because the base row
+  //    exactly equals the AniList key title and would otherwise win (the
+  //    measured Frieren case: base row 28 eps + separate "… Season 2" row).
+  if (Number(season) > 1) {
+    const re = seasonMarkRe(Number(season));
+    if (re) {
+      pick = rows.find((r) => {
+        const t = norm(r);
+        return re.test(t) && (t.startsWith(key) || key.startsWith(t.replace(re, ' ').trim()));
+      });
+    }
+  }
+  // 2) exact normalized title
+  if (!pick) pick = rows.find((r) => norm(r) === key);
+  // 3) prefix/contains match, preferring the requested type
+  if (!pick) {
+    const cand = rows.filter((r) => { const t = norm(r); return t && (t.startsWith(key) || key.startsWith(t)); });
+    pick = cand.find((r) => String(r.type || '').toLowerCase() === wantType) || cand[0];
+  }
+  // 4) site's literal fallback (first row), gated on a shared first word
+  if (!pick) {
+    const fw = key.split(' ')[0];
+    pick = rows.find((r) => norm(r).split(' ')[0] === fw) || null;
+  }
+  return pick || null;
+}
+
+// Tolerant anikoto payload parser (exported for unit tests). Measured shape:
+// { mediaSources: { sources, subtitles }, details: { episodes } } — with
+// alias fields accepted for self-healing (url|file|link, quality|label|…).
+function parseAnikotoPayload(json, dub) {
+  const ms = json?.mediaSources || json?.data?.mediaSources || {};
+  const out = [];
+  for (const s of (ms.sources || [])) {
+    if (!s) continue;
+    const url = s.url || s.file || s.link || s.source;
+    if (typeof url !== 'string' || !url.startsWith('http')) continue;
+    const quality = s.quality || s.label || s.resolution || '';
+    out.push({
+      url,
+      quality: normalizeQuality(quality),
+      name: `Vidy Anime ${dub ? 'DUB' : 'SUB'}`,
+      city: 'anikoto',
+      audioLang: dub ? 'English' : 'Japanese',
+      subtitles: (ms.subtitles || [])
+        .map((t) => t && {
+          url: t.url || t.file || t.link,
+          lang: String(t.lang || t.language || t.label || 'English'),
+        })
+        .filter((t) => t && typeof t.url === 'string' && t.url.startsWith('http'))
+        .map((t) => ({ id: t.lang.slice(0, 8).toLowerCase() || 'en', url: t.url, lang: t.lang })),
+    });
+  }
+  return out;
 }
 
 async function probeAnikoto(providerId, episode, dub, deadline) {
@@ -363,23 +547,7 @@ async function probeAnikoto(providerId, episode, dub, deadline) {
       timeout: REQUEST_TIMEOUT_MS,
     });
     if (status !== 200 || Date.now() > deadline) return [];
-    const json = JSON.parse(body);
-    const ms = json?.mediaSources || {};
-    const out = [];
-    for (const s of (ms.sources || [])) {
-      if (!s || typeof s.url !== 'string' || !s.url.startsWith('http')) continue;
-      out.push({
-        url: s.url,
-        quality: normalizeQuality(s.quality) === 'Auto' ? 'Auto' : normalizeQuality(s.quality),
-        name: `Vidy Anikoto ${dub ? 'DUB' : 'SUB'}`,
-        city: 'anikoto',
-        audioLang: dub ? 'English' : 'Japanese',
-        subtitles: (ms.subtitles || [])
-          .filter((t) => t && typeof t.url === 'string' && t.url.startsWith('http'))
-          .map((t) => ({ id: String(t.lang || t.language || 'en').slice(0, 8) || 'en', url: t.url, lang: String(t.lang || t.language || 'English') })),
-      });
-    }
-    return out;
+    return parseAnikotoPayload(JSON.parse(body), dub);
   } catch (e) {
     console.log(`[vidy] anikoto(${dub ? 'dub' : 'sub'}) failed: ${String(e.message || e).slice(0, 80)}`);
     return [];
@@ -437,6 +605,49 @@ async function getStreams(opts) {
     }
   };
 
+  // Anime PRIMARY — the doc's /anime/{anilistId}/{episode} route, mirrored:
+  // AniList entry (id + English title) → anime.vidy.st search → anikoto
+  // sources-id for SUB (dub=false) and DUB (dub=true) separately. Episode
+  // defaults to 1 per the doc; search rows carry sub/dub episode counts, so
+  // a zero-count side is skipped without burning an anikoto call.
+  if (isAnime && title) {
+    try {
+      const seasonNum = Number(season) || 1;   // doc: missing season defaults to 1
+      const episodeNum = Number(episode) || 1; // doc: missing episode defaults to 1
+      const wantMovie = mediaType !== 'tv';
+      const media = await resolveAniListMedia(title, wantMovie, seasonNum);
+      const keyTitle = media
+        ? (media.title?.english || media.title?.romaji || media.title?.userPreferred || title)
+        : title;
+      const animeRows = await searchAnimeRows(keyTitle);
+      const pick = pickAnimeRow(animeRows, keyTitle, wantMovie, seasonNum);
+      const beforeCount = results.length;
+      if (pick) {
+        const providerId = String(pick.slug || '').split('/')[0];
+        const subCount = Number(pick.sub) || 0;
+        const dubCount = Number(pick.dub) || 0;
+        if (providerId && (subCount > 0 || dubCount > 0)) {
+          const jobs = [];
+          if (subCount > 0) jobs.push(probeAnikoto(providerId, episodeNum, false, deadline));
+          if (dubCount > 0) jobs.push(probeAnikoto(providerId, episodeNum, true, deadline));
+          const anikotoRows = await Promise.all(jobs);
+          pushAll(anikotoRows.flat());
+        }
+        console.log(`[vidy] anikoto leg: provider=${providerId || 'none'} ep=${episodeNum} sub=${Number(pick?.sub) || 0} dub=${Number(pick?.dub) || 0} → ${results.length - beforeCount} row(s)`);
+      }
+    } catch (animeErr) {
+      // The doc-accurate leg must never kill the city fallback — any failure
+      // here (AniList down, search shape change, parser edge) falls through
+      // to the city sweep below (measured-working TMDB-TV route).
+      console.log(`[vidy] anime leg failed (falling back to cities): ${String(animeErr?.message || animeErr).slice(0, 80)}`);
+    }
+  }
+
+  // City sweep — the doc's /movie/{tmdbId} + /tv/{tmdbId}/{s}/{e} routes;
+  // for anime it is the FALLBACK while the anikoto upstream answers empty
+  // (measured: Jujutsu Kaisen S1E1 2160p through TMDB-TV ids), so anime
+  // cards keep flowing and self-heal to the doc-accurate leg upstream.
+
   // Wave 1 — primary cities in batches of 4
   const primaryRows = [];
   for (let i = 0; i < PRIMARY_CITIES.length; i += BATCH_SIZE) {
@@ -468,20 +679,7 @@ async function getStreams(opts) {
 
   if (results.length > 0) noteSweepSuccess();
 
-  // Anime leg — sub + dub (currently honest-zero upstream; self-heals)
-  if (isAnime && title) {
-    const providerId = await findAnimeProviderId(title);
-    if (providerId) {
-      const [subRows, dubRows] = await Promise.all([
-        probeAnikoto(providerId, Number(episode) || 1, false, deadline),
-        probeAnikoto(providerId, Number(episode) || 1, true, deadline),
-      ]);
-      pushAll(subRows);
-      pushAll(dubRows);
-    }
-  }
-
   return results;
 }
 
-module.exports = { getStreams, vidyDecrypt, normalizeQuality };
+module.exports = { getStreams, vidyDecrypt, normalizeQuality, parseAnikotoPayload, pickAnimeRow, seasonMarkRe, resolveAniListMedia };

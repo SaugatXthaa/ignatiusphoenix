@@ -10,10 +10,15 @@
 //   - austin delivers per-language tracks (Hindi/English/Tamil/Telugu)
 //   - munich/berlin/paris/delhi/cancun/madrid deliver dubs (German/French/
 //     Hindi/Spanish)
-//   - anikoto anime leg (SUB + DUB) is wired but its upstream measured EMPTY
-//     on 2026-10-11 (real-browser capture agrees) — honest zero that
-//     self-heals; anime meanwhile plays through the TMDB-TV city route
-//     (Jujutsu Kaisen S1E1 2160p verified live)
+//   - ANIME (Task 249, doc-accurate): vidy.st's routes doc says anime uses
+//     an AniList id plus episode (movies a TMDB id, series TMDB + s + e,
+//     missing s/e default 1). The provider mirrors the site's anime player:
+//     AniList GraphQL resolve (English title) → anime.vidy.st search →
+//     anikoto/sources-id for SUB (dub=false) AND DUB (dub=true). Measured
+//     2026-10-11: anikoto answers 200-with-empty (real-browser capture
+//     agrees) while the search endpoint is healthy — while it stays empty,
+//     anime falls back to the TMDB-TV city route (Jujutsu Kaisen S1E1
+//     2160p verified live) and self-heals to the doc leg when upstream fills.
 //
 // Playback: every playlist host is Referer-gated (403 without
 // `Referer: https://vidy.st/`) → cards ship that Referer and route through
