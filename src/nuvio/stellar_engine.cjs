@@ -173,12 +173,34 @@ async function callEncrypted(engine, route, payload, timeoutMs = 25000) {
       timeout: { request: timeoutMs },
     });
   }
-  if (!res.ok) {
-    let err = '';
-    try { err = (await res.text()).slice(0, 120); } catch { /* ignore */ }
-    throw new Error(`HTTP ${res.status} ${err}`);
+  // Task 256: the got-scraping fallback returns a got Response —
+  // { statusCode, body, rawBody } with NO .ok/.status/.text()/.arrayBuffer().
+  // The old shared post-processing called the fetch-only accessors on it, so
+  // every resolve that landed on the fallback crashed with a TypeError
+  // ("res.arrayBuffer is not a function") instead of returning streams.
+  // Normalize BOTH shapes once, then post-process shape-free.
+  let status;
+  let buf;
+  let errText = '';
+  if (res && typeof res.arrayBuffer === 'function') {
+    status = res.status;
+    if (!res.ok) {
+      try { errText = (await res.text()).slice(0, 120); } catch { /* ignore */ }
+    } else {
+      buf = new Uint8Array(await res.arrayBuffer());
+    }
+  } else {
+    status = res ? res.statusCode : 0;
+    const raw = res ? (Buffer.isBuffer(res.rawBody) ? res.rawBody : res.body) : null;
+    if (!(status >= 200 && status < 300)) {
+      errText = String(raw == null ? '' : Buffer.isBuffer(raw) ? raw.toString('utf8') : raw).slice(0, 120);
+    } else {
+      buf = new Uint8Array(Buffer.isBuffer(raw) ? raw : Buffer.from(String(raw ?? ''), 'utf8'));
+    }
   }
-  const buf = new Uint8Array(await res.arrayBuffer());
+  if (!(status >= 200 && status < 300)) {
+    throw new Error(`HTTP ${status} ${errText}`);
+  }
   const text = engine.decrypt_response_payload_bytes(buf);
   return JSON.parse(text);
 }

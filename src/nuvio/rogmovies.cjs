@@ -257,36 +257,53 @@ function extractNexdriveMirrors(html) {
 // VegaDrive /s/{id} → provider bridges → gofile code (the resolvable server)
 const GOFILE_D_RE = /gofile\.io\/(?:d\/|.*?[?&]c=)([A-Za-z0-9]+)/i;
 
-async function resolveVegadriveGofile(vegaUrl) {
+// Task 256 RE-WALK (measured live, Dhamaal 4 post): vegadrive's provider
+// ladder ROTATED — /d/{id}/gofile is GONE; the /s/{id} page now lists
+// telegram / transferit / pixeldrain / skydrop hops. The pixeldrain hop
+// 302s to a real pixeldrain.com/u/{pid} file (Dhamaal 4: osjR8i5M →
+// availability:"" + 200 video/matroska). Resolve the bridge ONCE and return
+// the winning mirror: pixeldrain ships as the canonical
+// pixeldrain.com/api/file/{id} shape (hub_extractor contract; the
+// streamGate file-level probe owns per-file liveness), a gofile code (if
+// the provider ever returns to the ladder) still flows through the shared
+// resolveGofile store-cookie flow.
+async function resolveVegadriveBridge(vegaUrl) {
   try {
     const pageUrl = vegaUrl.replace('one.vegadrive.app', 'one.vegadrive.me');
     const html = await fetchText(pageUrl, { headers: { referer: 'https://nexdrive.beer/' }, timeoutMs: 20000 });
     if (!html) return null;
     const $ = cheerio.load(html);
-    // /d/{id}/{provider} links in listed order; gofile first (only one with
-    // a server-side direct extractor — the others drop honestly)
     const dLinks = [];
     $('a[href*="/d/"]').each((i, el) => {
       const href = $(el).attr('href') || '';
       if (/__vega_bridge|terms|dmca|contact/.test(href)) return;
       dLinks.push(new URL(href, pageUrl).href);
     });
-    for (const dLink of dLinks.slice(0, 5)) {
-      // follow the 302 chain to the file host (got-scraping auto-follows;
-      // capture the FINAL url which is gofile.io/d/{code})
-      const gs = await getGotScraping();
-      if (!gs) return null;
+    if (!dLinks.length) return null;
+    const gs = await getGotScraping();
+    if (!gs) return null;
+    const follow = async (dLink) => {
       const res = await gs({
         url: dLink,
         headers: { 'user-agent': UA, referer: pageUrl },
-        timeout: { request: 20000 },
+        timeout: { request: 12000 },
         throwHttpErrors: false,
         followRedirect: true,
         headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
       }).catch(() => null);
-      const finalUrl = res && res.url ? res.url : '';
-      const m = finalUrl && finalUrl.match(GOFILE_D_RE);
-      if (m) return m[1];
+      return res && res.url ? res.url : '';
+    };
+    // pixeldrain first — the only provider left with a server-side direct
+    // extractor now that gofile left the ladder
+    const pdLink = dLinks.find((l) => /\/pixeldrain\/?$/i.test(l));
+    if (pdLink) {
+      const m = (await follow(pdLink)).match(/pixeldrain\.com\/u\/([A-Za-z0-9]+)/i);
+      if (m) return { kind: 'pixeldrain', id: m[1] };
+    }
+    // gofile hop — kept for the day the provider returns to the ladder
+    for (const dLink of dLinks.filter((l) => l !== pdLink).slice(0, 4)) {
+      const m = (await follow(dLink)).match(GOFILE_D_RE);
+      if (m) return { kind: 'gofile', code: m[1] };
     }
   } catch (e) { /* honest fall-through */ }
   return null;
@@ -396,10 +413,23 @@ async function getStreams(tmdbId, type, season, episode, preloaded) {
         }
       }
       // 3) gofile legs — page-direct code first (skips the bridge hop), then
-      // the VegaDrive bridge. resolveGofile's caches/stall-memory absorb cost.
+      // the VegaDrive bridge (Task 256: pixeldrain-first — gofile left the
+      // provider ladder; resolveGofile's caches/stall-memory absorb cost).
       let code = mirrors.gofileCode;
+      let pdFinal = null;
       if (!code && mirrors.vegadrive) {
-        code = await withTimeout(resolveVegadriveGofile(mirrors.vegadrive), 7000);
+        const bridge = await withTimeout(resolveVegadriveBridge(mirrors.vegadrive), 8000);
+        if (bridge && bridge.kind === 'gofile') code = bridge.code;
+        else if (bridge && bridge.kind === 'pixeldrain') pdFinal = `https://pixeldrain.com/api/file/${bridge.id}`;
+      }
+      if (pdFinal) {
+        return [{
+          name: serverLabel('PixelDrain'),
+          title: label,
+          url: pdFinal,
+          quality: meta.quality,
+          size: meta.size,
+        }];
       }
       if (code) {
         const direct = await withTimeout(resolveGofile(code, hostUrl), 9000);

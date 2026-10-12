@@ -1990,10 +1990,29 @@ export class StreamResolver {
       // playlists, html-page "streams"). 'unknown' (probe pending/inconclusive)
       // ships as before — never block on probes. Gate on the EFFECTIVE host
       // (inner upstream for /proxy-wrapped cards).
+      // Task 256: the verdict cache is consulted under BOTH the card href and
+      // the INNER upstream href. Live-path kicks fire on the source's RAW
+      // result URLs (pre-extraction — e.g. the acek-cdn master.m3u8 before
+      // NuvioExtractor wraps it into /proxy?url=…), while urlResult here is
+      // the WRAPPED card; the old single-key consult read 'unknown' for every
+      // proxied card no matter what the raw-URL probe had landed, so locked-
+      // token hls2 trees (master 200 + segments 403 — the "stuck loading"
+      // class) could never be dropped. The pre-resolved (cache) path kicks
+      // wrapped hrefs and remains covered by the card-key consult.
       const effGateHost = streamGate.gateHostOf(urlResult.url.href);
-      if (effGateHost && streamGate.isGatedHost(effGateHost) && streamGate.verdict(urlResult.url.href) === 'dead') {
-        this.logger.info(`StreamResolver: dropping gated-dead card ${effGateHost}${urlResult.url.pathname.slice(0, 40)}`);
-        continue;
+      if (effGateHost && streamGate.isGatedHost(effGateHost)) {
+        let probeHref = null;
+        try {
+          const u = urlResult.url;
+          if (u.pathname === '/proxy' || u.pathname === '/range-proxy') {
+            const inner = u.searchParams.get('url');
+            if (inner) probeHref = inner;
+          }
+        } catch { /* keep card-key only */ }
+        if (streamGate.verdict(urlResult.url.href) === 'dead' || (probeHref && streamGate.verdict(probeHref) === 'dead')) {
+          this.logger.info(`StreamResolver: dropping gated-dead card ${effGateHost}${urlResult.url.pathname.slice(0, 40)}`);
+          continue;
+        }
       }
 
       // Dedup by URL + sourceId — allows the same URL from different sources

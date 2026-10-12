@@ -1603,43 +1603,18 @@ function App() {
     const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
     return stableString(live) !== stableString(saved);
   }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
-  // Task 235: edit-and-close publishes. The reported flow — gear on the
-  // Test addon → login → auto-activation → fix the sources → close the page
-  // WITHOUT pressing any save — left the durable library stale and the
-  // version addon kept serving the old all-sources config (the user's
-  // "its showing streams from cinewave" screenshot). On the FIRST hide with
-  // a dirty activated version (tab switch included) the draft is published
-  // into that version — the version's own store entry + the durable
-  // library, both keepalive so they survive the unload. It re-arms when the
-  // page becomes visible again (further edits publish again), it NEVER
-  // touches the MAIN config (that still syncs only on Save — Task 196), and
-  // it never fires while signed out or with no version activated.
-  const versionFollowHideRef = useRef(false);
-  useEffect(() => {
-    // Task 236: the publisher rides the same arm gate as every other follow
-    // path — a login-restored marker with the MAIN draft must never publish
-    // on hide (that was the no-save variant of the clobber).
-    if (!account.authed || !activatedVersionId || !sourcesReady || !versionFollowArmed) return;
-    const publish = () => {
-      if (versionFollowHideRef.current) return;
-      if (!accountRef.current?.uuid || !account.password) return;
-      const follow = draftSnapshotForActivatedVersion();
-      if (!follow) return;
-      versionFollowHideRef.current = true;
-      persistVersions(follow.nextList);
-      publishVersionFollow(follow, { keepalive: true });
-    };
-    const onVisChange = () => {
-      if (document.visibilityState === "hidden") publish();
-      else versionFollowHideRef.current = false;
-    };
-    document.addEventListener("visibilitychange", onVisChange);
-    window.addEventListener("pagehide", publish);
-    return () => {
-      document.removeEventListener("visibilitychange", onVisChange);
-      window.removeEventListener("pagehide", publish);
-    };
-  }, [account.authed, account.password, activatedVersionId, localVersions, sourcesReady, versionFollowArmed, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter]);
+  // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
+  // "reload + re-login must reset to the last-saved settings for the main
+  // overview AND all config versions, with no save prompt for discarded
+  // edits"): the Task 235 edit-and-close PUBLISHER is REMOVED. It silently
+  // published the live draft into the activated version + durable library on
+  // visibilitychange→hidden / pagehide, so a draft the user never saved was
+  // persisted server-side and came back on every later login — permanently
+  // "Unsaved changes" (img_5126/5127/5128). Save semantics are explicit-only
+  // now: a draft lives in this tab's memory until the user presses
+  // Save/Save-into-version; closing or reloading the page discards it and
+  // the next load restores the last-saved bytes (version configs restore
+  // from the durable library; the main config from the account config).
   // Task 196: do the live settings differ from what was last saved/loaded
   // for this session? Drives the Overview Sync card ("Unsaved changes" vs
   // "All changes saved"). Same stable-compare shape as activatedVersionDirty;
@@ -2952,7 +2927,8 @@ function App() {
   //     serves the fixed whitelist on its very next round;
   //   • hiding/closing the page with an edited activated version publishes
   //     the draft into it too (version store POST + durable library PUT,
-  //     keepalive) — edit-and-close heals exactly like edit-and-save;
+  //     keepalive) — REMOVED in Task 256: unsaved edits are session-ephemeral,
+  //     a reload/login restores the last-saved bytes;
   //   • the explicit "Save this change" button keeps working unchanged.
   // With NO version activated nothing auto-publishes: the MAIN config
   // still syncs only on Save (Task 196 contract untouched). The compare is
@@ -2965,8 +2941,8 @@ function App() {
   // (Task 170) — free-typed editor edits were silently dropped by every
   // save gesture, so the user's formatter change vanished (read back as the
   // old/default templates) even though the save reported success. Every
-  // explicit save gesture now commits the live editor pair first; the
-  // hide-follow inherits it too (edit-and-close means "keep what I did").
+  // explicit save gesture now commits the live editor pair first (the
+  // removed hide-follow never ships a draft — Task 256).
   // Non-save builds (install URLs, embeds, precomputes) keep Task 170's
   // committed-pair semantics — a half-typed draft never rides those.
   function applyLiveFormatterPair(config) {

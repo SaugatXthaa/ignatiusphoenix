@@ -86,10 +86,38 @@ const MAX_PD_QUEUE = 64;
 //                       sometimes falls back to a Google Photos THUMBNAIL
 //                       (lh3.../pw/... → 200 image/png) shipped as a "stream";
 //                       probing + the image-body verdict (below) kills the card.
+//   r2.cloudflarestorage.com / r2.dev — Task 256: the hdhub-family backend
+//                       (hdhub.thevolecitor.qzz.io — feeds cinewave, uhdmovies,
+//                       nxsha, movieshunt_v2, moviesdrive_v2 finals) mints FRESH
+//                       presigned GETs whose keys are ALREADY DELETED upstream:
+//                       obsession (tt37287335) measured 3/3 + user screenshots
+//                       (img_5124/img_5125, 2026-10-11 + 10-12) = ffmpeg 404
+//                       NoSuchKey on c6b1e8c9….r2.cloudflarestorage.com/hub/{key}.
+//                       Per-key file-level truth (see FILE_LEVEL_HOST_RE) —
+//                       some keys in a batch stay live, so deaths must never
+//                       host-circuit the shared bucket. 404 → dead (deleted);
+//                       403 → dead (expired/invalid SigV4 — presigns are
+//                       device-agnostic per the user's own 404 screenshots, so
+//                       no residential-IP split exists to protect); probe sends
+//                       an unsigned Range header for a 2KB-cheap liveness read.
+//   acek-cdn.com / dramiyos-cdn.com — Task 256: the hdhub4u "Watch Online"
+//                       (hdstream4u) hls2 family serves PLAYLISTS 200 but 403s
+//                       SEGMENTS from datacenter egresses — the minted tokens
+//                       carry a third-party asn=<n> lock that nginx enforces
+//                       at segment level only (measured on obsession: master
+//                       + variant 200 #EXTM3U, seg-1-v1-a1.ts 403 text/html,
+//                       direct AND through /proxy, 4+ tries, both transports).
+//                       These cards ship /proxy-wrapped (server IS the
+//                       fetcher), so a segment-403 egress can NEVER play them
+//                       — the exact "stuck on loading" symptom. Gating them
+//                       puts the probe's 3-level tree walk on the player's
+//                       exact path (master→variant→segment); the verdict
+//                       reflects the SERVING egress, so if the CDN gate
+//                       lifts (rotation/weather) the cards ship again.
 //   NOTE: video-downloads.googleusercontent.com is deliberately NOT gated —
 //   its signed links are ONE-TIME/short-lived; a probe would consume the token
 //   and break real playback (Task 54: fresh link 200 video/mkv direct).
-const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)animeapps\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)hakunaymatata\.com$|(^|\.)lh3\.googleusercontent\.com$/i;
+const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)animeapps\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)hakunaymatata\.com$|(^|\.)lh3\.googleusercontent\.com$|(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$|(^|\.)acek-cdn\.com$|(^|\.)dramiyos-cdn\.com$/i;
 // Task 110: sources can declare extra gated hosts via `this.gatedHosts`
 // (sourceRegistry) — e.g. dahmermovies4k's a/p.111477.xyz CF-challenge class.
 // Suffix semantics: a source declaring '111477.xyz' gates every subdomain.
@@ -119,6 +147,20 @@ const hostLocks = new Map(); // inner host -> promise chain (serialize probes pe
 // vs the original repo measured it). HLS hosts KEEP the circuit: their
 // deaths ARE host-class (same tree backend flips for every token).
 const FILE_LEVEL_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$/i;
+// Task 256: R2 presigned URLs are FILE-LEVEL too (each key lives/dies
+// independently — the obsession batch had live FSL/pixeldrain siblings next
+// to 404 R2 keys), so per-key 'dead' verdicts must NOT feed the host circuit
+// breaker (the bucket host is shared by the whole hdhub backend across every
+// source+title; host-circuiting it would zero unrelated LIVE keys — the Task
+// 66 regression class). File-level also gives R2 probes the bounded QUEUE
+// instead of insta-'unknown' starvation, and their verdicts stay per-URL.
+const FILE_LEVEL_HOST_RE2 = /(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$/i;
+function isFileLevelHost(hostname) {
+  const h = String(hostname || '').toLowerCase();
+  return FILE_LEVEL_HOST_RE.test(h) || FILE_LEVEL_HOST_RE2.test(h);
+}
+// Task 256: R2 probe helper — cheap ranged liveness GET.
+const R2_HOST_RE = FILE_LEVEL_HOST_RE2;
 const circuits = new Map(); // host -> { deaths, lastAt, openUntil }
 const CIRCUIT_DEATHS = 3;
 const CIRCUIT_WINDOW_MS = 10 * 60 * 1000;
@@ -509,7 +551,7 @@ async function probe(url) {
   // verdict within the resolver's 3s settle window or right after it (the
   // verdict caches for the next request). Expensive HLS chains keep the
   // insta-'unknown' busy path (their latency contract is unchanged).
-  const fileLevel = FILE_LEVEL_HOST_RE.test(host);
+  const fileLevel = isFileLevelHost(host);
   if (activeProbes >= MAX_CONCURRENT) {
     if (!fileLevel || waiters.length >= MAX_PD_QUEUE) return 'unknown';
   }
@@ -519,7 +561,14 @@ async function probe(url) {
     const target = un ? un.url : url;
     const headers = { 'user-agent': UA, ...(un ? un.headers : {}) };
     if (un && un.range) headers.range = 'bytes=0-2047'; // range-proxy cards: ranged GET like the player
+    else if (R2_HOST_RE.test(host)) headers.range = 'bytes=0-2047'; // Task 256: R2 liveness read is 2KB, not 16KB of a 50GB REMUX
     if (/^pixeldrain\.(com|dev)$/i.test(host)) return await record(host, await probePixeldrain(target));
+    // Task 256: R2 keys are INDEPENDENT objects — the per-host serialization
+    // lock stays OFF for R2. A 35-key obsession batch chained behind 4s-timeout
+    // locks lands its verdicts minutes after the request that needed them (the
+    // settle window is ~3s); R2 serves per-key GETs with no burst limiter to
+    // protect at the ≤6-way global concurrency cap.
+    if (R2_HOST_RE.test(host)) return await record(host, await probeHls(target, headers));
     // Serialize per upstream host: concurrent same-host probes can trip
     // upstream rate-limiters (403 bursts) → false dead verdicts. Chained
     // locks keep at most ONE probe chain in flight per gated host.
@@ -549,7 +598,7 @@ async function probe(url) {
 // their dead verdicts are per-URL truths that must not poison the host.
 function record(host, state) {
   if (state === 'unknown') return state;
-  if (FILE_LEVEL_HOST_RE.test(host)) return state;
+  if (isFileLevelHost(host)) return state;
   const now = Date.now();
   const circ = circuits.get(host) || { deaths: 0, lastAt: 0, openUntil: 0 };
   if (state === 'dead') {
