@@ -698,9 +698,13 @@ async function getGofileWtGenerator() {
     (t) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(t)}`,
   ]) {
     try {
-      const bundle = await gofileFetch(build('https://gofile.io/js/wt.obf.js'), {
+      // PLAIN fetch — NOT gofileFetch: the site-front stall just set the hang
+      // memory, and the relays are DIFFERENT hosts that must not inherit it.
+      const r = await fetch(build('https://gofile.io/js/wt.obf.js'), {
         headers: { 'User-Agent': GOFILE_UA },
-      }, 12);
+        signal: AbortSignal.timeout(12000),
+      });
+      const bundle = r.ok ? await r.text() : null;
       const generate = buildGofileWtGenerator(bundle);
       if (generate) {
         const probe = await generate('0'.repeat(32)).catch(() => '');
@@ -778,12 +782,32 @@ function buildGofileWtGenerator(bundle) {
   return generate;
 }
 
-async function resolveGofile(fileId) {
+// Task 255: gofile store hosts (cold4/store-*.gofile.io/download/web/…) gate
+// direct file bytes behind a valid `accountToken` cookie (302 → /d/ page for
+// cookie-less clients — measured: bare curl/got-scraping/fetch all 302; the
+// same request with the browser session's accountToken cookie → 206 file
+// bytes; Authorization: Bearer <token> also accepted server-side). Players
+// cannot send cookies/headers, so resolved finals are wrapped through the
+// addon's own /proxy which attaches the cookie (gofile-gated param). Fail
+// open to the raw link when the origin or token is unknown (pre-255 shape).
+function gofileWrapDirect(link, hostUrl) {
+  if (!link) return null;
+  const token = _gofileToken.token;
+  if (!hostUrl || !token) return link;
+  try {
+    const origin = String(hostUrl).replace(/\/+$/, '');
+    if (!/^https?:\/\//.test(origin)) return link;
+    return `${origin}/proxy?url=${encodeURIComponent(link)}` +
+      `&cookie=${encodeURIComponent(`accountToken=${token}`)}`;
+  } catch { return link; }
+}
+
+async function resolveGofile(fileId, hostUrl) {
   // Task 216: resolved finals cache — a refresh inside the source TTL must
   // never re-walk the mint/sign/contents chain for the same file (the
   // contents endpoint is the step that rate-limits)
   const hit = _gofileFinals.get(fileId);
-  if (hit && Date.now() - hit.at < GOFILE_FINAL_TTL_MS) return hit.link;
+  if (hit && Date.now() - hit.at < GOFILE_FINAL_TTL_MS) return gofileWrapDirect(hit.link, hostUrl);
   try {
     const token = await getGofileGuestToken();
     if (!token) return null;
@@ -854,7 +878,7 @@ async function resolveGofile(fileId) {
         console.error(`[katdrama] gofile contents ${fileId}: no video child (${children.map((c) => `${c.name || '?'}[${c.type || '?'}]`).slice(0, 5).join(', ')})`);
       }
     }
-    return link;
+    return gofileWrapDirect(link, hostUrl);
   } catch (e) {
     console.error(`[katdrama] gofile resolve ${fileId}: ${e?.message || e}`);
     return null;
@@ -1003,8 +1027,8 @@ async function streamsFromMnmcloud(fileId, labelOrQuality) {
   }];
 }
 
-async function streamsFromGofile(fileId, labelOrQuality) {
-  const direct = await resolveGofile(fileId);
+async function streamsFromGofile(fileId, labelOrQuality, hostUrl) {
+  const direct = await resolveGofile(fileId, hostUrl);
   if (!direct) return [];
   return [{
     url: direct,
@@ -1015,7 +1039,11 @@ async function streamsFromGofile(fileId, labelOrQuality) {
   }];
 }
 
-async function getStreams(tmdbId, mediaType, season, episode) {
+async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
+  // Task 255: preloaded.hostUrl = this addon's public origin — gofile store
+  // finals need the /proxy+cookie wrap (players cannot send the accountToken
+  // cookie the new store gate requires).
+  const hostUrl = preloaded?.hostUrl || '';
   const t0 = Date.now();
   resetLog();
   try {
@@ -1110,7 +1138,7 @@ async function getStreams(tmdbId, mediaType, season, episode) {
         // bare ids — accept both shapes
         const id = Array.isArray(go) ? go[0] : go;
         const label = Array.isArray(go) ? (go[1] || '') : '';
-        if (id) jobs.push(streamsFromGofile(id, label));
+        if (id) jobs.push(streamsFromGofile(id, label, hostUrl));
       }
 
       const allStreams = (await Promise.all(jobs)).flat().filter(Boolean);

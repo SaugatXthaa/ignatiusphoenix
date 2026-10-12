@@ -315,7 +315,11 @@ async function resolveFastdl(fastdlUrl, referer) {
 }
 
 // ─── Main: getStreams(tmdbId, type, season, episode) ────────────────────────
-async function getStreams(tmdbId, type, season, episode) {
+async function getStreams(tmdbId, type, season, episode, preloaded) {
+  // Task 255: preloaded.hostUrl = this addon's public origin — gofile store
+  // finals need the /proxy+cookie wrap (players cannot send the accountToken
+  // cookie the new store gate requires).
+  const hostUrl = preloaded?.hostUrl || '';
   try {
     const mediaType = type === 'tv' ? 'tv' : 'movie';
     const tmdb = await getTmdbDetails(tmdbId, mediaType);
@@ -398,7 +402,7 @@ async function getStreams(tmdbId, type, season, episode) {
         code = await withTimeout(resolveVegadriveGofile(mirrors.vegadrive), 7000);
       }
       if (code) {
-        const direct = await withTimeout(resolveGofile(code), 9000);
+        const direct = await withTimeout(resolveGofile(code, hostUrl), 9000);
         if (direct) {
           return [{
             name: serverLabel('GDrive'),

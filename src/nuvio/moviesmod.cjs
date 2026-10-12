@@ -293,7 +293,10 @@ async function resolveDriveseed(driveseedUrl) {
 }
 
 // ─── intermediate lockers → resolvable targets (draft ladder + 2026 legs) ───
-async function resolveLinkToDirect(url, referer) {
+// Task 255: hostUrl = this addon's public origin — gofile store finals are
+// wrapped through /proxy+cookie there (the new store gate needs the
+// accountToken cookie; players cannot send it).
+async function resolveLinkToDirect(url, referer, hostUrl) {
   const out = [];
 
   // modrefer.in: base64 ?url= then recurse
@@ -324,7 +327,7 @@ async function resolveLinkToDirect(url, referer) {
   if (/modpro\.blog/.test(url)) {
     const code = await resolveUrlflixGofile(url, referer);
     if (code) {
-      const direct = await resolveGofile(code);
+      const direct = await resolveGofile(code, hostUrl);
       if (direct) out.push({ server: 'GDrive', url: direct });
     }
     return out;
@@ -341,7 +344,7 @@ async function resolveLinkToDirect(url, referer) {
   if (/urlflix\.xyz/.test(url)) {
     const code = await resolveUrlflixGofile(url, referer);
     if (code) {
-      const direct = await resolveGofile(code);
+      const direct = await resolveGofile(code, hostUrl);
       if (direct) out.push({ server: 'GDrive', url: direct });
     }
     return out;
@@ -352,7 +355,8 @@ async function resolveLinkToDirect(url, referer) {
 }
 
 // ─── Main: getStreams(tmdbId, type, season, episode) ────────────────────────
-async function getStreams(tmdbId, type, season, episode) {
+async function getStreams(tmdbId, type, season, episode, preloaded) {
+  const hostUrl = preloaded?.hostUrl || '';
   try {
     const mediaType = type === 'tv' ? 'tv' : 'movie';
     const baseUrl = await getBaseUrl();
@@ -402,7 +406,7 @@ async function getStreams(tmdbId, type, season, episode) {
     // whole 34s budget before fast rows resolve.
     const PER_ROW_MS = 11000;
     async function resolveRow(link) {
-      const targets = await resolveLinkToDirect(link.url, best.url);
+      const targets = await resolveLinkToDirect(link.url, best.url, hostUrl);
       const rowStreams = [];
       for (const t of targets.slice(0, 2)) { // up to 2 servers per quality row
         const q = link.meta.quality;

@@ -140,7 +140,11 @@ export class KatDrama extends Source {
     let streams;
     try {
       streams = await Promise.race([
-        mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null),
+        mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null, {
+          // Task 255: gofile store finals need this origin for the
+          // /proxy+accountToken-cookie wrap (the new store gate).
+          hostUrl: ctx?.hostUrl ? ctx.hostUrl.href : '',
+        }),
         new Promise((r) => setTimeout(() => r(null), 32000)),
       ]);
     } catch (e) {

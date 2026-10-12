@@ -1396,6 +1396,16 @@ app.get('/proxy', async (req, res) => {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       'Accept': '*/*',
     };
+    // Task 255: gofile store hosts (cold4/store-*.gofile.io/download/web/…)
+    // gate direct file bytes behind a valid `accountToken` cookie (302 → the
+    // /d/ page for cookie-less clients; measured: same request + cookie → 206
+    // file bytes). gofile stream cards ship as /proxy wraps with this param.
+    // GATED to *.gofile.io targets only — the relay must not become a generic
+    // cookie-forwarding oracle for arbitrary hosts (audit posture).
+    const cookieParam = String(req.query.cookie || '');
+    if (cookieParam && /(^|\.)gofile\.io$/i.test(targetUrl.hostname)) {
+      proxyHeaders['Cookie'] = cookieParam;
+    }
     if (rawReferer) proxyHeaders['Referer'] = rawReferer;
     if (rawOrigin) proxyHeaders['Origin'] = rawOrigin;
     // Pass through Range header for seeking. Some CDNs (workers.dev) require

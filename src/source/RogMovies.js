@@ -67,7 +67,11 @@ export class RogMovies extends Source {
       // 34s budget mirrors the bollyflix-class wrappers (35s source cap)
       streams = await Promise.race([
         withRetryOnEmpty(
-          () => mod.getStreams(tmdbId.id, mediaType, tmdbId.season, tmdbId.episode),
+          () => mod.getStreams(tmdbId.id, mediaType, tmdbId.season, tmdbId.episode, {
+            // Task 255: gofile store finals need this origin for the
+            // /proxy+accountToken-cookie wrap (the new store gate).
+            hostUrl: ctx?.hostUrl ? ctx.hostUrl.href : '',
+          }),
           { maxTotalMs: 34000, tag: 'rogmovies' },
         ),
         new Promise(r => setTimeout(() => r(null), 34500)),
