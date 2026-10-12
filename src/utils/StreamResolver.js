@@ -1995,6 +1995,8 @@ export class StreamResolver {
     }
 
     const seen = new Set();
+    // Task 256r2: one guaranteed verdict window per round (see consult below).
+    let gateSyncWaitDone = false;
     for (const urlResult of urlResults) {
       if (urlResult.error) continue;
 
@@ -2065,6 +2067,26 @@ export class StreamResolver {
             if (inner) probeHref = inner;
           }
         } catch { /* keep card-key only */ }
+        // Task 256r2: GUARANTEED same-round verdict window for file-level
+        // cards. The pre-loop ensureVerdicts spends LEFTOVER budget — exactly
+        // zero on slow cold rounds that burn the client budget (measured on
+        // prod 1.9.2: 39.8s round → window <400ms → skipped → 9 dead R2 keys
+        // shipped on round 1). This wait is paid ONCE per round at the first
+        // still-unknown file-level card, bounded 3s, regardless of budget:
+        // shipping a guaranteed-404 card (which the player's client then
+        // caches for hours) is far worse than one +3s on a cold round.
+        const cardLevel = streamGate.isFileLevelHost(effGateHost);
+        const innerLevel = probeHref ? streamGate.isFileLevelHost(streamGate.gateHostOf(probeHref) || '') : false;
+        if (!gateSyncWaitDone && (cardLevel || innerLevel) &&
+            streamGate.verdict(urlResult.url.href) === 'unknown' &&
+            (!probeHref || streamGate.verdict(probeHref) === 'unknown')) {
+          gateSyncWaitDone = true;
+          const syncT0 = Date.now();
+          try {
+            await streamGate.ensureVerdicts([urlResult.url.href, probeHref].filter(Boolean), 3000);
+          } catch { /* strictly additive — never block the response */ }
+          this.logger.info(`StreamResolver: gate sync wait ${Date.now() - syncT0}ms (${effGateHost})`);
+        }
         if (streamGate.verdict(urlResult.url.href) === 'dead' || (probeHref && streamGate.verdict(probeHref) === 'dead')) {
           this.logger.info(`StreamResolver: dropping gated-dead card ${effGateHost}${urlResult.url.pathname.slice(0, 40)}`);
           continue;

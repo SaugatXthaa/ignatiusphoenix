@@ -733,12 +733,9 @@ async function ensureVerdicts(urls, maxWaitMs) {
 // Fire-and-forget probe. Safe to call repeatedly: fresh verdicts short-
 // circuit, concurrent probes for the same URL coalesce.
 function kick(url) {
-  const hit = verdicts.get(url);
-  if (hit) {
-    const ttl = hit.state === 'alive' ? VERDICT_TTL_ALIVE_MS : VERDICT_TTL_DEAD_MS;
-    if (Date.now() - hit.at < ttl) return;
-    verdicts.delete(url);
-  }
+  // Task 256r2: alias-aware fresh-verdict short-circuit (covers re-minted
+  // file-level URLs whose object alias already carries a fresh verdict).
+  if (verdict(url) !== 'unknown') return;
   // Circuit open → synchronous dead verdict, no probe at all (late-resolving
   // sources get dropped in the SAME request that opens the circuit).
   const circ = circuits.get(gateHostOf(url));
@@ -754,14 +751,40 @@ function kick(url) {
       if (state === 'unknown') return; // no verdict — leave uncached, retry next kick
       if (verdicts.size > 2048) verdicts.clear();
       verdicts.set(url, { state, at: Date.now() });
+      // Task 256r2: file-level verdicts also cache under the object alias
+      // (origin + pathname) so re-minted URLs of the same object — the
+      // hdhub backend rotates SigV4 params per API call — consult instantly.
+      const fHost = gateHostOf(url);
+      if (fHost && isFileLevelHost(fHost)) {
+        const alias = fileAliasKey(url);
+        if (alias) verdicts.set(alias, { state, at: Date.now() });
+      }
     })
     .catch(() => { inFlight.delete(url); });
   inFlight.set(url, p);
 }
 
 // Sync consult for the card-build loop: 'alive' | 'dead' | 'unknown'
+// Task 256r2: FILE-LEVEL hosts consult through an ALIAS key (origin +
+// pathname — the object's identity). The hdhub backend re-mints its R2
+// presigns (X-Amz-Date/Signature rotate per API call) for the SAME object
+// key — a verdict cached under mint A's full href never matched mint B,
+// so re-minted dead keys re-probed (or worse, shipped 'unknown' during the
+// re-probe) on every fresh mint. Alias hits make any re-mint of a probed
+// key an instant verdict. Live objects re-check on the alias TTL like
+// before (5min dead / 10min alive).
+function fileAliasKey(href) {
+  try { const u = new URL(href); return u.origin + u.pathname; } catch { return null; }
+}
 function verdict(url) {
-  const v = verdicts.get(url);
+  let v = verdicts.get(url);
+  if (!v) {
+    const host = gateHostOf(url);
+    if (host && isFileLevelHost(host)) {
+      const alias = fileAliasKey(url);
+      if (alias) v = verdicts.get(alias);
+    }
+  }
   if (!v) return 'unknown';
   const ttl = v.state === 'alive' ? VERDICT_TTL_ALIVE_MS : VERDICT_TTL_DEAD_MS;
   if (Date.now() - v.at >= ttl) return 'unknown';
@@ -774,4 +797,4 @@ function pdVideoOk(pixeldrainUrl) {
   return probe(pixeldrainUrl).then(s => s === 'alive');
 }
 
-module.exports = { isGatedHost, isSourceGatedHost, gateHostOf, kick, verdict, probe, probeVeevCdn, pdVideoOk, pendingCount, pendingSettled, ensureVerdicts };
+module.exports = { isGatedHost, isSourceGatedHost, gateHostOf, isFileLevelHost, kick, verdict, probe, probeVeevCdn, pdVideoOk, pendingCount, pendingSettled, ensureVerdicts };
