@@ -456,27 +456,50 @@ async function resolveMnmcloud(fileId) {
   }
 }
 
-// gofile guest flow — Task 212 re-measure. gofile is REACHABLE again from
-// both egresses (Task 209 measured exit-28/000; the 2026-10 re-probe answers
-// in <1s) and the API contract moved twice since onboarding:
-//   1. GET /accounts is gone (404 error-notFound) — guest tokens now come
-//      from POST /accounts with an empty JSON body (measured status:ok).
-//   2. /contents/<id> answers error-notPremium to a bare guest token. The
-//      signed website token (wt) is REQUIRED: the frontend loads
-//      /js/wt.obf.js — an obfuscated signer exposing globalThis.generateWT
-//      (accountToken) → wt, secret rotated server-side (retired secrets are
-//      rejected; stale IPs get banned) — and sends it per
-//      js/services/contents.js getFolder() as the X-Website-Token HEADER
-//      (+ X-BL language header), never as a query param.
+// gofile guest flow — Task 212 re-measure; Task 255 re-RE (2026-10-12). gofile
+// rebuilt its frontend AND moved off Cloudflare to a self-hosted GSL-HK front
+// (site+main API both 202.165.70.13; gofile's own /debug page documents the
+// whole contract — gofile.io/js/pages/{api,debug}.js):
+//   1. Guest tokens still come from POST /accounts (empty body; GET 404s).
+//   2. GET /contents/<id> is PREMIUM-GATED for unsigned/non-site clients
+//      (docs verbatim: "Direct API access to listings is Premium-only: other
+//      tiers receive error-notPremium"). The site exemption is the signed
+//      website token: /js/wt.obf.js exposes globalThis.generateWT(accountToken)
+//      → sent per js/services/contents.js getFolder() as the X-Website-Token
+//      HEADER (+ X-BL language header), never as a query param.
+//   3. THE SIGNATURE BINDS THE REQUEST CONTEXT (measured 2026-10-12: signing
+//      the same token with vs without navigator.language yields DIFFERENT
+//      hashes; gofile's debug page warns UA-spoofing extensions break it):
+//      the server recomputes it from the account token, a 4-HOUR time window
+//      (current+previous accepted), the User-Agent header and the X-BL header
+//      (navigator.language). So the signing vm must carry navigator.language
+//      === the X-BL value sent, and the UA must match GOFILE_UA everywhere.
+//      A mismatched signature answers error-notPremium (the Task 254 "break")
+//      and REPEATS earn a 1-hour TCP ban (debug page: "an invalid request
+//      signature triggers an automatic one-hour ban").
+//   4. Host ladder: the main api.gofile.io front BLACKHOLES some datacenter
+//      egresses at TCP level (measured 2026-10-12 from Render + dev), while
+//      gofile's own regional API hosts (DIRECT_API_HOSTS in their debug page)
+//      answer. Ladder: sticky host + rotate on connect-timeout class only.
 // So: mint ONE guest per process (45-min TTL, single-flight — minting per
-// request trips error-rateLimit) → fetch wt.obf.js fresh (10-min TTL, never
-// long-cache a rotatable secret) → run it in a bare vm sandbox (gofile's own
-// origin-served signer; no process/require/network inside) → sign →
-// contents with the header set → biggest video child → direct link. Every
-// step timeout-bounded, fails honest.
+// request trips error-rateLimit) → fetch wt.obf.js fresh (10-min TTL; on
+// refresh failure reuse the previous generator up to 12h — the server keeps
+// retired wt secrets ≥24h, while an UNSIGNED request is a guaranteed
+// error-notPremium) → run it in a bare null-proto vm sandbox (gofile's own
+// origin-served signer; no process/require/network inside) → sign with the
+// language-bound context → contents via the regional-host ladder → biggest
+// video child → direct link. Every step timeout-bounded, fails honest.
 const GOFILE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
+// Task 255: the wt signature binds navigator.language === X-BL. This value
+// must stay in sync with the X-BL header in CONTENTS_HEADERS below.
+const GOFILE_LANG = 'en-US';
 const GOFILE_TOKEN_TTL_MS = 45 * 60 * 1000;
 const GOFILE_WT_TTL_MS = 10 * 60 * 1000;
+// Task 255: stale wt-generator fallback — the server keeps retired wt secrets
+// for ≥24h after rotation (their contract: cleanup grace > client app age),
+// while an UNSIGNED contents request is a guaranteed error-notPremium.
+// 12h is well inside the grace window on both sides.
+const GOFILE_WT_STALE_MS = 12 * 60 * 60 * 1000;
 // Task 216: resilience for Render's SHARED egress IPs — gofile error-rateLimits
 // the IP for long stretches (measured live: POST /accounts → error-rateLimit
 // 77ms), and the old code then failed EVERY resolution silently. Three fixes:
@@ -502,6 +525,77 @@ const _gofileFinals = new Map();
 // answers — they never set the hang memory (the mint backoff handles those).
 const GOFILE_HANG_MEMORY_MS = 10 * 60 * 1000;
 let _gofileHangUntil = 0;
+
+// Task 255: gofile API host ladder. Main front (api.gofile.io, 202.165.70.13
+// shared with the site) blackholes some datacenter egresses at TCP level while
+// the regional hosts answer — gofile ships this exact list in its own /debug
+// page (DIRECT_API_HOSTS). Sticky host (30-min success TTL); rotate ONLY on
+// connect-timeout class failures (a real HTTP answer like error-rateLimit is
+// a reachable host — rotating it would be wrong); the rotation cursor
+// persists across calls so a dead main host is only paid once per process.
+const GOFILE_API_MAIN = 'https://api.gofile.io';
+const GOFILE_API_HOSTS = [
+  GOFILE_API_MAIN,
+  'https://api-eu-par-1.gofile.io',
+  'https://api-eu-gra-1.gofile.io',
+  'https://api-eu-rbx-1.gofile.io',
+  'https://api-na-phx-1.gofile.io',
+  'https://api-na-nyc-1.gofile.io',
+  'https://api-ap-sgp-1.gofile.io',
+  'https://api-ap-sgp-2.gofile.io',
+  'https://api-ap-hkg-1.gofile.io',
+  'https://api-ap-tyo-1.gofile.io',
+  'https://api-ap-tyo-2.gofile.io',
+  'https://api-ap-tyo-3.gofile.io',
+  'https://api-ap-syd-1.gofile.io',
+  'https://api-sa-sao-1.gofile.io',
+];
+const GOFILE_HOST_TTL_MS = 30 * 60 * 1000;
+let _gofileHostIdx = 0;
+let _gofileHost = { host: GOFILE_API_HOSTS[0], at: 0 };
+// Task 255: per-host blackhole memory — a host that connect-timed-out is
+// skipped on later picks for 30 min instead of paying the full undici+curl
+// stall (up to 16s) again per call. All-forgotten → main front anyway.
+const GOFILE_HOST_FAIL_MS = 30 * 60 * 1000;
+const _gofileHostFails = new Map();
+function gofileApiHost() {
+  if (_gofileHost.host && Date.now() - _gofileHost.at < GOFILE_HOST_TTL_MS && !_gofileHostFails.has(_gofileHost.host)) return _gofileHost.host;
+  const now = Date.now();
+  for (let k = 0; k < GOFILE_API_HOSTS.length; k++) {
+    const candidate = GOFILE_API_HOSTS[(_gofileHostIdx + k) % GOFILE_API_HOSTS.length];
+    const failedUntil = _gofileHostFails.get(candidate) || 0;
+    if (now >= failedUntil) {
+      _gofileHostIdx = (_gofileHostIdx + k) % GOFILE_API_HOSTS.length;
+      _gofileHost = { host: candidate, at: now };
+      return candidate;
+    }
+  }
+  _gofileHost = { host: GOFILE_API_HOSTS[0], at: now };
+  return _gofileHost.host;
+}
+// Timeout-class only — the blackhole signature. Fast HTTP-level failures
+// (error-rateLimit etc.) are real answers and never rotate the host.
+const GOFILE_TIMEOUT_CLASS_RE = /max-time|timeout|abort|Command failed|fetch failed/i;
+async function gofileApiFetch(path, opts = {}, maxTimeSec = 8) {
+  let host = gofileApiHost();
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const text = await gofileFetch(host + path, opts, maxTimeSec);
+      _gofileHost = { host, at: Date.now() }; // sticky success
+      return text;
+    } catch (e) {
+      if (!GOFILE_TIMEOUT_CLASS_RE.test(String(e?.message || e)) || attempt === 1) throw e;
+      _gofileHostFails.set(host, Date.now() + GOFILE_HOST_FAIL_MS);
+      _gofileHostIdx = (GOFILE_API_HOSTS.indexOf(host) + 1) % GOFILE_API_HOSTS.length;
+      _gofileHost = { host: null, at: 0 };
+      _gofileHangUntil = 0; // the ladder overrides one blackhole stall memory
+      const next = gofileApiHost();
+      console.error(`[katdrama] gofile api host ${host === GOFILE_API_MAIN ? 'main front' : host} unreachable — rotating to ${next}`);
+      host = next;
+    }
+  }
+  throw new Error('gofile api host ladder exhausted');
+}
 async function gofileFetch(url, opts = {}, maxTimeSec = 8) {
   if (Date.now() < _gofileHangUntil) throw new Error('gofile stalled (transport hang memory)');
   const undiciHeaders = opts.headers || {};
@@ -544,12 +638,15 @@ async function getGofileGuestToken() {
     return _gofileToken.token; // stale-but-valid beats none (up to STALE below)
   }
   _gofileToken.inflight = (async () => {
-    const accText = await gofileFetch('https://api.gofile.io/accounts', {
-      // guest account mint (GET /accounts 404s on the current API) — undici
-      // first, curl-impersonate fallback (Task 216 ladder)
+    const accText = await gofileApiFetch('/accounts', {
+      // Task 255: mint EXACTLY like gofile's own frontend (js/services/api.js
+      // createGuestAccount) — POST with NO body and NO Content-Type. The old
+      // '{}' + application/json shape started answering error-notFound
+      // (measured 2026-10-12); the empty-body shape is what their site sends.
+      // GET /accounts still 404s; transport ladder = undici → curl (Task 216)
+      // + regional host ladder (Task 255).
       method: 'POST',
-      body: '{}',
-      headers: { 'User-Agent': GOFILE_UA, 'Content-Type': 'application/json' },
+      headers: { 'User-Agent': GOFILE_UA },
     }, 8).catch(() => null);
     let token = null;
     try { token = accText ? (JSON.parse(accText)?.data?.token || null) : null; } catch { }
@@ -579,9 +676,53 @@ async function getGofileGuestToken() {
 
 async function getGofileWtGenerator() {
   if (_gofileWt.generate && Date.now() - _gofileWt.at < GOFILE_WT_TTL_MS) return _gofileWt.generate;
-  const bundle = await gofileFetch('https://gofile.io/js/wt.obf.js', {
-    headers: { 'User-Agent': GOFILE_UA, Referer: 'https://gofile.io/' },
-  }, 12).catch(() => null);
+  try {
+    const bundle = await gofileFetch('https://gofile.io/js/wt.obf.js', {
+      headers: { 'User-Agent': GOFILE_UA, Referer: 'https://gofile.io/' },
+    }, 12);
+    const generate = buildGofileWtGenerator(bundle);
+    if (generate) {
+      _gofileWt = { at: Date.now(), generate };
+      return generate;
+    }
+  } catch { /* transport or vm failure → relay fallback below */ }
+  // Task 255: the wt bundle lives on the SITE front (gofile.io) — the same
+  // 202.165.70.13 edge as the main API, which some egresses have blackholed
+  // while the REGIONAL API hosts (different IPs) answer. A static-file relay
+  // fetch bridges exactly that split: the bundle is static JS, so relay
+  // header/UA substitution is irrelevant, and the null-proto vm sandbox is
+  // the containment boundary regardless of provenance. Sanity-gated: the
+  // bundle must yield a working generator and a 64-hex wt or it is refused.
+  for (const build of [
+    (t) => `https://api.allorigins.win/raw?url=${encodeURIComponent(t)}`,
+    (t) => `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(t)}`,
+  ]) {
+    try {
+      const bundle = await gofileFetch(build('https://gofile.io/js/wt.obf.js'), {
+        headers: { 'User-Agent': GOFILE_UA },
+      }, 12);
+      const generate = buildGofileWtGenerator(bundle);
+      if (generate) {
+        const probe = await generate('0'.repeat(32)).catch(() => '');
+        if (/^[0-9a-f]{64}$/i.test(String(probe))) {
+          console.error('[katdrama] gofile wt bundle fetched via relay (site front unreachable for this egress)');
+          _gofileWt = { at: Date.now(), generate };
+          return generate;
+        }
+      }
+    } catch { /* next relay */ }
+  }
+  // Task 255: refresh failed everywhere — reuse the previous generator within
+  // the server's wt-secret rotation grace rather than sending UNSIGNED
+  // requests (guaranteed error-notPremium + ban risk).
+  if (_gofileWt.generate && Date.now() - _gofileWt.at < GOFILE_WT_STALE_MS) {
+    console.error('[katdrama] gofile wt refresh failed — using stale generator (rotation grace)');
+    return _gofileWt.generate;
+  }
+  return null;
+}
+
+function buildGofileWtGenerator(bundle) {
   if (!bundle) return null;
   const vm = require('vm');
   // Task 252 security-audit (CONFIRMED CRITICAL): the context used to carry
@@ -595,10 +736,15 @@ async function getGofileWtGenerator() {
   // `constructor.constructor('return process')()` reached the HOST process even
   // with the 1.8.7 in-context shims. Null-prototype sandbox cuts the chain
   // (fix shape validated against the verbatim context + real bundle surface).
-  const context = vm.createContext(Object.assign(Object.create(null), { __ua: GOFILE_UA }));
+  const context = vm.createContext(Object.assign(Object.create(null), { __ua: GOFILE_UA, __lang: GOFILE_LANG }));
   try {
     vm.runInContext(
-      'this.navigator = { userAgent: String(this.__ua || \'\') };'
+      // Task 255: the wt signature binds navigator.language — the server
+      // recomputes it from the User-Agent + X-BL headers, so the language
+      // shimmed here MUST equal GOFILE_LANG and the X-BL header MUST be
+      // GOFILE_LANG (measured: same token, different navigator.language →
+      // different signature → error-notPremium).
+      'this.navigator = { userAgent: String(this.__ua || \'\'), language: String(this.__lang || \'en-US\'), languages: [String(this.__lang || \'en-US\'), \'en\'] };'
       + 'this.location = { href: \'https://gofile.io/\' };'
       + 'this.window = this; this.globalThis = this;',
       context, { timeout: 500 }
@@ -650,9 +796,11 @@ async function resolveGofile(fileId) {
       'User-Agent': GOFILE_UA,
       Authorization: `Bearer ${token}`,
       ...(wt ? { 'X-Website-Token': String(wt) } : {}),
-      'X-BL': 'en-US',
+      // Task 255: X-BL MUST equal the navigator.language shimmed into the
+      // signing context (GOFILE_LANG) — the wt signature binds it.
+      'X-BL': GOFILE_LANG,
     });
-    const fetchContents = async (id) => gofileFetch(`https://api.gofile.io/contents/${encodeURIComponent(id)}?page=1&pageSize=100&sortField=name&sortDirection=1`, { headers: CONTENTS_HEADERS() }, 10).catch(() => null);
+    const fetchContents = async (id) => gofileApiFetch(`/contents/${encodeURIComponent(id)}?page=1&pageSize=100&sortField=name&sortDirection=1`, { headers: CONTENTS_HEADERS() }, 10).catch(() => null);
     // Task 216: video pick hardened — prod measured "no video child" on a
     // real EP folder: the picker only matched top-level .mkv/.mp4/.avi names.
     // Now: type==='file' wins with a video extension, else ONE folder level
@@ -665,8 +813,16 @@ async function resolveGofile(fileId) {
     const contText = await fetchContents(fileId);
     if (!contText) { console.error(`[katdrama] gofile contents ${fileId}: transport failed`); return null; }
     let data = null;
-    try { data = JSON.parse(contText)?.data || null; } catch { }
+    let apiStatus = null;
+    try { const parsed = JSON.parse(contText); data = parsed?.data || null; apiStatus = parsed?.status || null; } catch { }
     if (!data) { console.error(`[katdrama] gofile contents ${fileId}: ${String(contText).slice(0, 90)}`); return null; }
+    // Task 255: error-notFound rides an HTTP 200 with an empty data — the
+    // harvested/download codes are ephemeral upstream; say so instead of the
+    // opaque "no video child (?[?])".
+    if (apiStatus === 'error-notFound' || (!data.children && !data.name && data.canAccess === undefined)) {
+      console.error(`[katdrama] gofile contents ${fileId}: ${apiStatus || 'empty data'} — code expired/deleted upstream`);
+      return null;
+    }
     let children = data.children ? Object.values(data.children) : [data];
     let video = pickVideo(children);
     if (!video) {
@@ -688,7 +844,16 @@ async function resolveGofile(fileId) {
     }
     const link = video && video.link ? video.link : null;
     if (link) _gofileFinals.set(fileId, { at: Date.now(), link });
-    else console.error(`[katdrama] gofile contents ${fileId}: no video child (${children.map((c) => `${c.name || '?'}[${c.type || '?'}]`).slice(0, 5).join(', ')})`);
+    else {
+      // Task 255: gate-aware zero — gofile answers 200+canAccess:false for
+      // password/non-public/expired content (their manager treats it as a
+      // gate, not an error). Log the flavor so a zero explains itself.
+      if (data && data.canAccess === false) {
+        console.error(`[katdrama] gofile contents ${fileId}: access gate (password=${data.password === true ? 'yes' : 'no'}, public=${data.public}, expire=${data.expire || 'none'}) — not fetchable as guest`);
+      } else {
+        console.error(`[katdrama] gofile contents ${fileId}: no video child (${children.map((c) => `${c.name || '?'}[${c.type || '?'}]`).slice(0, 5).join(', ')})`);
+      }
+    }
     return link;
   } catch (e) {
     console.error(`[katdrama] gofile resolve ${fileId}: ${e?.message || e}`);
