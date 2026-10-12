@@ -1962,6 +1962,38 @@ export class StreamResolver {
     }
     const universalSubs = subsState.value;
 
+    // Task 256r2: bound-wait for FILE-LEVEL probe verdicts (R2 presigned
+    // keys, pixeldrain files) before the ship loop consults them. The old
+    // settle window ran only on allSettled rounds and the hdhub-family
+    // sources settle LATE — their R2 probes kicked seconds before the ship,
+    // the consult read 'unknown' → fail-open, and the FIRST (minting) round
+    // — the one Stremio caches for hours — shipped known-dead 404 keys
+    // (user img_5130/5131 on prod 1.9.1). File-level probes are cheap single
+    // ranged GETs, so awaiting them here is ~free and closes the hole on
+    // every round. Bounded hard (≤3.5s, never into the ship reserve);
+    // HLS tree gates keep their existing settle semantics — their multi-level
+    // chains are too slow to await inside the budget.
+    {
+      const gateRemaining = CLIENT_BUDGET_MS - (Date.now() - resolveT0);
+      const gateWaitMs = Math.max(0, Math.min(3500, gateRemaining - 1500));
+      if (gateWaitMs >= 400) {
+        const gateHrefs = [];
+        for (const r of urlResults) {
+          if (r?.error || !r?.url) continue;
+          gateHrefs.push(r.url.href);
+          try {
+            if (r.url.pathname === '/proxy' || r.url.pathname === '/range-proxy') {
+              const inner = r.url.searchParams.get('url');
+              if (inner) gateHrefs.push(inner);
+            }
+          } catch { /* card key only */ }
+        }
+        try {
+          await streamGate.ensureVerdicts(gateHrefs, gateWaitMs);
+        } catch { /* strictly additive — never block the response */ }
+      }
+    }
+
     const seen = new Set();
     for (const urlResult of urlResults) {
       if (urlResult.error) continue;
@@ -1972,6 +2004,30 @@ export class StreamResolver {
       // Only direct *.workers.dev, *.r2.dev, r2.cloudflarestorage.com, and
       // pixeldrain.dev URLs (which return actual video content) are kept.
       const filterHost = urlResult.url.hostname || '';
+      // Task 256r2: R2 SigV4 presigned URLs past their X-Amz-Expires window
+      // are unplayable by definition (R2 answers 403 to expired signatures).
+      // The hdhub-family backend caches presigns ACROSS API calls and serves
+      // them STALE — measured 2026-10-13: X-Amz-Date=20261012T140620Z +
+      // X-Amz-Expires=28800 (dead 7h earlier) shipped on a cold round and
+      // 404/403'd the player. Deterministic date math — no probe needed.
+      // Mirrors the per-source skip CineWave.js already had; the nuvio-family
+      // sources lack it. Only SigV4-shaped URLs are touched (pub-*.r2.dev
+      // ?token= links carry no X-Amz-Date and are unaffected).
+      if (/(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$/i.test(filterHost)) {
+        try {
+          const amzDate = urlResult.url.searchParams.get('X-Amz-Date');
+          const amzExpires = parseInt(urlResult.url.searchParams.get('X-Amz-Expires') || '0', 10);
+          if (amzDate && amzExpires > 0 && /^\d{8}T\d{6}Z$/.test(amzDate)) {
+            const signedMs = Date.parse(
+              `${amzDate.slice(0, 4)}-${amzDate.slice(4, 6)}-${amzDate.slice(6, 8)}` +
+              `T${amzDate.slice(9, 11)}:${amzDate.slice(11, 13)}:${amzDate.slice(13, 15)}Z`);
+            if (Number.isFinite(signedMs) && Date.now() > signedMs + amzExpires * 1000) {
+              this.logger.info(`StreamResolver: dropping expired-signature R2 card (X-Amz-Date=${amzDate} +${amzExpires}s)`);
+              continue;
+            }
+          }
+        } catch { /* unparseable — let the probe decide */ }
+      }
       if (/^(pixel|gpdl|gpdl2)\.hubcloud\.(cx|ist|net)$/.test(filterHost)) {
         continue;
       }

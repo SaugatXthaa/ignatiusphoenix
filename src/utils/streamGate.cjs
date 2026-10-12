@@ -114,10 +114,26 @@ const MAX_PD_QUEUE = 64;
 //                       exact path (master→variant→segment); the verdict
 //                       reflects the SERVING egress, so if the CDN gate
 //                       lifts (rotation/weather) the cards ship again.
+//   *.veevcdn.co — Task 256r2 (movix veev server, user img_5132): the veev
+//                       extractor ships its finals /proxy-wrapped ONLY
+//                       (Task 181 measured the veevcdn edge as TLS-class
+//                       sensitive: got-scraping chrome → 206, plain
+//                       fetch/ffmpeg → 403 — a DIRECT card can never play,
+//                       so our egress IS the serving egress). Measured
+//                       2026-10-13: pod s-gb-102760 TCP-blackholes BOTH the
+//                       sandbox and Render egresses (connect timeout, not
+//                       token death) → every click = our /proxy's 502
+//                       "Proxy error" page. Per-URL token truth (file-level:
+//                       independent objects, no host circuit), probe with
+//                       the proxy's OWN transport (got-scraping) + the
+//                       wrapped card's referer; connect-class failures and
+//                       pod 5xx verdict DEAD because they relay to the
+//                       player verbatim through the serving path. Cards
+//                       self-heal when the pod answers again.
 //   NOTE: video-downloads.googleusercontent.com is deliberately NOT gated —
 //   its signed links are ONE-TIME/short-lived; a probe would consume the token
 //   and break real playback (Task 54: fresh link 200 video/mkv direct).
-const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)animeapps\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)hakunaymatata\.com$|(^|\.)lh3\.googleusercontent\.com$|(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$|(^|\.)acek-cdn\.com$|(^|\.)dramiyos-cdn\.com$/i;
+const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)animeapps\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)hakunaymatata\.com$|(^|\.)lh3\.googleusercontent\.com$|(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$|(^|\.)acek-cdn\.com$|(^|\.)dramiyos-cdn\.com$|(^|\.)veevcdn\.co$/i;
 // Task 110: sources can declare extra gated hosts via `this.gatedHosts`
 // (sourceRegistry) — e.g. dahmermovies4k's a/p.111477.xyz CF-challenge class.
 // Suffix semantics: a source declaring '111477.xyz' gates every subdomain.
@@ -155,12 +171,71 @@ const FILE_LEVEL_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$/i;
 // 66 regression class). File-level also gives R2 probes the bounded QUEUE
 // instead of insta-'unknown' starvation, and their verdicts stay per-URL.
 const FILE_LEVEL_HOST_RE2 = /(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$/i;
+// Task 256r2: veevcdn pods — per-URL token truth (independent objects; the
+// blackholed s-gb-102760 pod must not circuit other pods). Same contract as
+// R2/pixeldrain: file-level queue, per-URL verdicts, ensureVerdicts coverage.
+const FILE_LEVEL_HOST_RE3 = /(^|\.)veevcdn\.co$/i;
 function isFileLevelHost(hostname) {
   const h = String(hostname || '').toLowerCase();
-  return FILE_LEVEL_HOST_RE.test(h) || FILE_LEVEL_HOST_RE2.test(h);
+  return FILE_LEVEL_HOST_RE.test(h) || FILE_LEVEL_HOST_RE2.test(h) || FILE_LEVEL_HOST_RE3.test(h);
+}
+const VEEVCDN_HOST_RE = FILE_LEVEL_HOST_RE3;
+// Connect-class network errors = the TCP/TLS edge never answered. Only
+// consumed by the proxied-serving host rule (probeVeevCdn) — for DIRECT-card
+// hosts a datacenter connect failure says nothing about the player's
+// residential IP (Task 65/67 precedent), so this stays scoped.
+function isConnectClassErr(e) {
+  const codes = new Set(['ETIMEDOUT', 'ECONNREFUSED', 'ECONNRESET', 'EHOSTUNREACH', 'ENETUNREACH', 'EPIPE', 'EPROTO', 'ENOTFOUND', 'EAI_AGAIN']);
+  let cur = e;
+  for (let i = 0; i < 3 && cur; i++) {
+    if (cur && cur.code && codes.has(cur.code)) return true;
+    if (cur && (cur.name === 'AbortError' || cur.name === 'TimeoutError')) return true;
+    cur = (cur && (cur.cause || cur.error)) || null;
+  }
+  return false;
 }
 // Task 256: R2 probe helper — cheap ranged liveness GET.
 const R2_HOST_RE = FILE_LEVEL_HOST_RE2;
+
+// Task 256r2: veevcdn pod verdict — probe with the SERVING transport.
+// veev cards ship /proxy-wrapped only, and the /proxy handler fetches its
+// upstreams with got-scraping (plain fetch() 403s the veevcdn edge even on
+// live tokens — Task 181), so this probe uses the same class + the wrapped
+// card's referer and classifies against the serving path's truth:
+//   200/206 non-HTML    → alive
+//   403/404/410         → dead (token dead / file gone)
+//   5xx                 → dead (the pod's answer relays to the player
+//                         verbatim through /proxy — a guaranteed-broken card)
+//   connect-class error → dead (our egress IS the player's path; measured
+//                         2026-10-13: s-gb-102760 pod blackholes both egresses
+//                         → the user's img_5132 502-on-click)
+//   anything else       → unknown (fail-open)
+async function probeVeevCdn(target, headers = {}) {
+  let got;
+  try { got = (await import('got-scraping')).gotScraping; } catch { return 'unknown'; }
+  try {
+    const resp = await got.get(target, {
+      headers: { Range: 'bytes=0-2047', ...headers },
+      followRedirect: true,
+      timeout: { request: PROBE_TIMEOUT_MS },
+      throwHttpErrors: false,
+      http2: false,
+      retry: { limit: 0 },
+    });
+    const status = resp.statusCode;
+    if (status === 200 || status === 206) {
+      const head = (resp.rawBody ? resp.rawBody.subarray(0, 64) : Buffer.alloc(0)).toString('latin1').trimStart().slice(0, 32).toLowerCase();
+      if (head.startsWith('<!doctype') || head.startsWith('<html')) return 'dead'; // html page, not media
+      return 'alive';
+    }
+    if (status === 403 || status === 404 || status === 410) return 'dead';
+    if (status >= 500) return 'dead'; // serving-path honesty — the player gets this exact status
+    return 'unknown';
+  } catch (e) {
+    if (isConnectClassErr(e)) return 'dead';
+    return 'unknown';
+  }
+}
 const circuits = new Map(); // host -> { deaths, lastAt, openUntil }
 const CIRCUIT_DEATHS = 3;
 const CIRCUIT_WINDOW_MS = 10 * 60 * 1000;
@@ -569,6 +644,9 @@ async function probe(url) {
     // settle window is ~3s); R2 serves per-key GETs with no burst limiter to
     // protect at the ≤6-way global concurrency cap.
     if (R2_HOST_RE.test(host)) return await record(host, await probeHls(target, headers));
+    // Task 256r2: veevcdn pods — serving-transport verdict (got-scraping),
+    // connect-class/5xx → dead. See probeVeevCdn doc block above.
+    if (VEEVCDN_HOST_RE.test(host)) return await record(host, await probeVeevCdn(target, headers));
     // Serialize per upstream host: concurrent same-host probes can trip
     // upstream rate-limiters (403 bursts) → false dead verdicts. Chained
     // locks keep at most ONE probe chain in flight per gated host.
@@ -619,6 +697,39 @@ function record(host, state) {
 function pendingCount() { return inFlight.size; }
 function pendingSettled() { return Promise.allSettled([...inFlight.values()]); }
 
+// Task 256r2: bounded wait for FILE-LEVEL probe verdicts (R2 presigned keys,
+// pixeldrain files) on the exact URLs the ship loop is about to consult.
+// WHY: the existing settle window only runs on allSettled rounds and the
+// hdhub-family sources settle LATE (~28-31s of a ~30-33s round) — their R2
+// probes kicked seconds before the ship, the consult read 'unknown' and the
+// dead keys shipped on the FIRST (minting) round — the round Stremio caches
+// for hours (user img_5130/5131: 404 NoSuchKey cards on prod 1.9.1). These
+// probes are cheap single ranged GETs (≤4s timeout, usually <1s for an R2
+// 404 XML), so waiting for them inside the request converts the fail-open
+// into a real verdict at ~zero latency cost. Kicks here are no-ops for
+// URLs already cached/in-flight, so warm rounds pay nothing.
+async function ensureVerdicts(urls, maxWaitMs) {
+  const cap = Math.max(0, Math.min(Number(maxWaitMs) || 0, 4000));
+  const targets = [];
+  for (const u of (urls || [])) {
+    const href = String(u || '');
+    if (!href) continue;
+    const host = gateHostOf(href);
+    if (!host || !isFileLevelHost(host)) continue;
+    if (verdict(href) !== 'unknown') continue; // fresh cached verdict — nothing to await
+    kick(href); // no-op when already in flight / cached
+    targets.push(href);
+  }
+  if (!targets.length || cap < 200) return;
+  const t0 = Date.now();
+  while (Date.now() - t0 < cap) {
+    let pending = 0;
+    for (const u of targets) if (inFlight.has(u)) pending++;
+    if (pending === 0) break;
+    await new Promise(r => setTimeout(r, 120));
+  }
+}
+
 // Fire-and-forget probe. Safe to call repeatedly: fresh verdicts short-
 // circuit, concurrent probes for the same URL coalesce.
 function kick(url) {
@@ -663,4 +774,4 @@ function pdVideoOk(pixeldrainUrl) {
   return probe(pixeldrainUrl).then(s => s === 'alive');
 }
 
-module.exports = { isGatedHost, isSourceGatedHost, gateHostOf, kick, verdict, probe, pdVideoOk, pendingCount, pendingSettled };
+module.exports = { isGatedHost, isSourceGatedHost, gateHostOf, kick, verdict, probe, probeVeevCdn, pdVideoOk, pendingCount, pendingSettled, ensureVerdicts };
