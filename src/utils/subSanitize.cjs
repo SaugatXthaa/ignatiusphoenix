@@ -216,8 +216,17 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
         // Task 253 run-2 (confirmed high: subfix-unauth-ssrf): post-redirect
         // final-URL check — the transports followed redirects into private
         // space with no destination check.
-        if (resp.url && isPrivateHost(new URL(resp.url).hostname)) {
-          return { status: 400, ct, body: 'EGRESS_PRIVATE' };
+        // Task 265 (CF/security audit): a NAME-ONLY check cannot see private
+        // RESOLUTIONS on redirect hops (measured live: public-name→loopback
+        // 302 relayed the internal body) — add the DNS re-check of the final
+        // host, same primitive as assertEgressFinalHop. DNS lookup FAILURE is
+        // not a block (the connection already proved reachability).
+        if (resp.url) {
+          const finalHost = new URL(resp.url).hostname;
+          if (isPrivateHost(finalHost)) return { status: 400, ct, body: 'EGRESS_PRIVATE' };
+          try { await assertPublicDns(finalHost); } catch (e) {
+            if (e?.code === 'EGRESS_PRIVATE') return { status: 400, ct, body: 'EGRESS_PRIVATE' };
+          }
         }
         if (resp.statusCode >= 200 && resp.statusCode < 300 && resp.body) {
           bodyBuf = Buffer.from(resp.body);
@@ -228,9 +237,20 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
     if (bodyBuf == null) {
       try {
         const res = await fetch(url, { headers, signal: AbortSignal.timeout(SUBS_FETCH_TIMEOUT_MS) });
-        if (res.url && isPrivateHost(new URL(res.url).hostname)) {
-          try { res.body?.cancel().catch(() => {}); } catch {}
-          return { status: 400, ct, body: 'EGRESS_PRIVATE' }; // Task 253 run-2: final-hop check
+        // Task 265: name + DNS final-hop re-check (public-name→private-IP
+        // redirect rebinding class, measured on loopback).
+        if (res.url) {
+          const finalHost2 = new URL(res.url).hostname;
+          if (isPrivateHost(finalHost2)) {
+            try { res.body?.cancel().catch(() => {}); } catch {}
+            return { status: 400, ct, body: 'EGRESS_PRIVATE' };
+          }
+          try { await assertPublicDns(finalHost2); } catch (e) {
+            if (e?.code === 'EGRESS_PRIVATE') {
+              try { res.body?.cancel().catch(() => {}); } catch {}
+              return { status: 400, ct, body: 'EGRESS_PRIVATE' };
+            }
+          }
         }
         if (res.ok) {
           // Task 253 run-2: bounded read — res.arrayBuffer() accumulated the

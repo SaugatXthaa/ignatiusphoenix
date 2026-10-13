@@ -6,7 +6,7 @@ import { URL } from 'url';
 import { Mutex, Semaphore, withTimeout } from 'async-mutex';
 import { CookieJar } from 'tough-cookie';
 import { BlockedError, HttpError, NotFoundError, TimeoutError, TooManyRequestsError, TooManyTimeoutsError } from '../error/index.js';
-import { isPrivateHost } from './egress-guard.cjs';
+import { isPrivateHost, assertPublicDns } from './egress-guard.cjs';
 import { BlockedReason } from '../types.js';
 
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -186,14 +186,30 @@ export class Fetcher {
             reject(err);
             return;
           }
-          const hops = (options.__redirectHops || 0) + 1;
-          if (hops > 10) {
+          // Task 265 (CF/security audit): a NAME-only hop check cannot see
+          // public names that RESOLVE into private space (measured live:
+          // a public-shaped nip.io name → loopback relayed internal bytes
+          // through /subfix's Fetcher rung — the exact Task 253 run-2 class).
+          // Re-run the shared DNS re-check per hop; other DNS failures are
+          // NOT a block — the next hop's own connection fails honestly
+          // (shared egress-guard semantics).
+          const recurse = () => {
+            const hops = (options.__redirectHops || 0) + 1;
+            if (hops > 10) {
+              res.destroy();
+              reject(new Error('Too many redirects'));
+              return;
+            }
             res.destroy();
-            reject(new Error('Too many redirects'));
-            return;
-          }
-          res.destroy();
-          this.fetchWithTimeout(ctx, redirectUrl, { ...options, __redirectHops: hops }).then(resolve).catch(reject);
+            this.fetchWithTimeout(ctx, redirectUrl, { ...options, __redirectHops: hops }).then(resolve).catch(reject);
+          };
+          assertPublicDns(redirectUrl.hostname).then(recurse, (dnsErr) => {
+            if (dnsErr?.code !== 'EGRESS_PRIVATE') return recurse();
+            res.destroy();
+            const err = new Error(`EGRESS_PRIVATE: redirect host ${redirectUrl.hostname} resolves to private space`);
+            err.code = 'EGRESS_PRIVATE';
+            reject(err);
+          });
           return;
         }
 
@@ -247,6 +263,22 @@ export class Fetcher {
                     timeout: { request: options.timeout ?? this.DEFAULT_TIMEOUT },
                     throwHttpErrors: false,
                   });
+                  // Task 265 (CF/security audit): got follows redirects
+                  // internally — check the FINAL url (name + DNS) before
+                  // resolving anything it fetched.
+                  if (resp.url) {
+                    const finalHost = new URL(resp.url).hostname;
+                    let privateFinal = isPrivateHost(finalHost);
+                    if (!privateFinal) {
+                      try { await assertPublicDns(finalHost); } catch (dnsErr) {
+                        if (dnsErr?.code === 'EGRESS_PRIVATE') privateFinal = true;
+                      }
+                    }
+                    if (privateFinal) {
+                      reject(Object.assign(new Error('EGRESS_PRIVATE: redirect landed on private host'), { code: 'EGRESS_PRIVATE' }));
+                      return;
+                    }
+                  }
 
                   if (resp.statusCode >= 200 && resp.statusCode <= 399) {
                     const setCookies = resp.headers['set-cookie'];

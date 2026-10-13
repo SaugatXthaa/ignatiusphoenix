@@ -53,7 +53,13 @@ const SHORT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
  */
 function curlArgsFor(url, opts = {}) {
   const { headers = {}, maxTimeSec = 30, head = false, userAgent = SHORT_UA, outFile, extraArgs = [] } = opts;
-  const args = ['-sL', '--max-time', String(maxTimeSec), '--compressed', '-H', `User-Agent: ${userAgent}`];
+  // Task 265 (CF/security audit): pin protocols to http(s) — curl 8.14.1
+  // MEASURED fetching file:// directly by default (and following redirects
+  // to non-http schemes), so a semi-trusted upstream URL (scraper-derived)
+  // could read local files or hit gopher SSRF through this helper. The `--`
+  // end-of-options terminator stops a URL beginning with `-` from being
+  // parsed as curl flags (it is always the LAST argv element).
+  const args = ['-sL', '--max-time', String(maxTimeSec), '--compressed', '--proto', '=http,https', '--proto-redir', '=http,https', '-H', `User-Agent: ${userAgent}`];
   for (const [k, v] of Object.entries(headers)) {
     if (String(k).toLowerCase() === 'user-agent') continue;
     args.push('-H', `${k}: ${v}`);
@@ -61,6 +67,7 @@ function curlArgsFor(url, opts = {}) {
   if (head) args.push('-I');
   if (outFile) args.push('-o', outFile);
   args.push(...extraArgs);
+  args.push('--'); // Task 265: everything after `--` is a URL, never a flag
   args.push(url);
   return args;
 }

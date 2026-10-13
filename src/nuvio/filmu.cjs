@@ -56,7 +56,10 @@ async function fetchJson(url, { headers = {}, timeoutMs = REQUEST_TIMEOUT_MS } =
       timeout: { request: timeoutMs },
       throwHttpErrors: false,
       followRedirect: true,
-      https: { rejectUnauthorized: false },
+      // Task 265 (CF/security audit): rejectUnauthorized:false REMOVED —
+      // openssl s_client MEASURED filmu.in serving a valid Let's Encrypt
+      // chain (Verify return code: 0). Disabling cert validation made the
+      // API responses MITM-able for zero benefit.
     });
     if (r.statusCode >= 200 && r.statusCode < 300 && r.body) {
       return JSON.parse(typeof r.body === 'string' ? r.body : r.body.toString('utf8'));

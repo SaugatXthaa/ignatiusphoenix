@@ -142,7 +142,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.11';
+const VERSION = '1.9.12';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -2741,7 +2741,17 @@ function getAtlanticCjs() {
 async function proxyPlainFetchPipe(res, targetUrl, headers, tag) {
   try {
     const alt = await fetch(targetUrl.href, { headers, redirect: 'follow', signal: AbortSignal.timeout(20000) });
-    assertPublicResponseUrl(alt); // Task 252: final-URL post-redirect check
+    // Task 265 (CF/security audit): name+DNS final-hop re-check. The old
+    // name-only check passed public-NAME→private-IP redirect hops (measured
+    // live on loopback: a public-shaped name resolving to 127.0.0.1 relayed
+    // the internal body) — the exact Task 253 run-2 class this pipe's
+    // siblings were already fixed for. On refusal, cancel the body so no
+    // internal byte reaches the player; the outer catch keeps the caller's
+    // standard error path.
+    try { await assertEgressFinalHop(alt); } catch (e) {
+      try { await alt.body?.cancel(); } catch {}
+      throw e;
+    }
     if (alt.ok && alt.body) {
       const { Readable } = await import('stream');
       res.status(alt.status);
@@ -4860,7 +4870,12 @@ app.get('/debug/rawfetch', async (req, res) => {
       signal: AbortSignal.timeout(12000),
       redirect: req.query.noredirect ? 'manual' : 'follow',
     });
-    assertPublicResponseUrl(r); // Task 252: final-URL post-redirect check
+    // Task 265 (CF/security audit): name+DNS final-hop re-check — the
+    // name-only check was MEASURED passing a public-name→loopback redirect
+    // and relaying the internal body (bounded local proof, 7576 bytes of
+    // internal manifest returned through httpbin/redirect-to). Same primitive
+    // as every other relay branch (Task 253 run-2 class).
+    await assertEgressFinalHop(r);
     // Task 96: capped read — stream at most maxBytes, then cancel the body so
     // an 18GB upstream can never be buffered.
     let text = '';
