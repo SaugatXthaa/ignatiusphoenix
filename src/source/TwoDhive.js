@@ -87,11 +87,22 @@ export class TwoDhive extends Source {
 
   // Search 2dhive by name and return the MAL ID of the best match
   async findMalId(name) {
+    // Task 257: the search API now rejects long queries — measured 2026-10-13:
+    // q="Frieren: Beyond Journey's End" (any punctuation variant) →
+    // {"results":[]}, while q="Frieren" returns the right entry. The old
+    // ladder was 3 full-name variants only → every long-titled anime
+    // silently zeroed. Shortened fallbacks are safe here because every
+    // candidate is still scored against the FULL name with the ≥60 gate, so
+    // a short query can only add candidates, never a wrong pick.
+    const words = name.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim().split(' ');
     const queries = [
       name,
       name.normalize('NFD').replace(/[\u0300-\u036f]/g, ''),
       name.replace(/[^a-zA-Z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim(),
-    ].filter((q, i, arr) => q && arr.indexOf(q) === i);
+      words.slice(0, 3).join(' '),
+      words.slice(0, 2).join(' '),
+      words[0],
+    ].filter((q, i, arr) => q && q.length >= 3 && arr.indexOf(q) === i);
 
     const nameNorm = normalize(name);
 

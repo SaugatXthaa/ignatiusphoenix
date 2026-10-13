@@ -112,19 +112,117 @@ async function getTmdbDetails(tmdbId, type) {
 // ─── Search moviesmod ───────────────────────────────────────────────────────
 async function search(baseUrl, query) {
   const html = await fetchText(`${baseUrl}/search/${encodeURIComponent(query)}`, { timeoutMs: 25000 });
-  if (!html) return [];
-  const results = [];
-  const articleRe = /<article[^>]*class="[^"]*latestPost[^"]*"[^>]*>([\s\S]*?)<\/article>/g;
-  let m;
-  while ((m = articleRe.exec(html)) !== null) {
-    const block = m[1];
-    const href = (block.match(/href="([^"]+)"/) || [])[1];
-    const title = (block.match(/title="([^"]+)"/) || [])[1] ||
-                  (block.match(/<h[23][^>]*>([^<]+)<\/h[23]>/) || [])[1] ||
-                  (block.match(/alt="([^"]+)"/) || [])[1] || '';
-    if (href && title) results.push({ url: href, title: title.trim() });
+  let results = [];
+  if (html) {
+    const articleRe = /<article[^>]*class="[^"]*latestPost[^"]*"[^>]*>([\s\S]*?)<\/article>/g;
+    let m;
+    while ((m = articleRe.exec(html)) !== null) {
+      const block = m[1];
+      const href = (block.match(/href="([^"]+)"/) || [])[1];
+      const title = (block.match(/title="([^"]+)"/) || [])[1] ||
+                    (block.match(/<h[23][^>]*>([^<]+)<\/h[23]>/) || [])[1] ||
+                    (block.match(/alt="([^"]+)"/) || [])[1] || '';
+      if (href && title) results.push({ url: href, title: title.trim() });
+    }
+  }
+  // Task 257: the site's search is dead site-wide (measured 2026-10-13:
+  // /search/{q} AND /?s={q} answer the "nothing found" template for EVERY
+  // query; /wp-json is 401 login-gated). The catalog itself is alive
+  // (21.6k posts readable via post-sitemap*.xml, post pages intact with
+  // h4 rows + modpro lockers). Fallback: score the sitemap catalog.
+  if (!results.length) {
+    results = await sitemapSearch(baseUrl, query);
   }
   return results;
+}
+
+// ─── Task 257: sitemap-catalog search fallback ───────────────────────────────
+const SM_TTL_MS = 30 * 60 * 1000;
+const SM_INLINE_CAP_MS = 10000; // first-round inline budget; later rounds are cache-hits
+const _smCache = { at: 0, posts: [] }; // [{ url, slug, title }] — title is a de-slugged guess
+let _smWarm = null;
+let _smFailAt = 0; // 5-min backoff after a failed warm — a dead sitemap.xml must not re-fetch per request
+
+function slugToTitle(slug) {
+  return slug
+    .replace(/^https?:\/\/[^/]+\//, '')
+    .replace(/\/$/, '')
+    .replace(/^download-/, '')
+    .replace(/-?(480p|720p|1080p|2160p|4k|web-?dl|web-?rip|hdrip|hdrip|hdcam|bluray|hevc|x264|x265|10bit|aac|avc|multi-?audio|dual-?audio|hindi|english|tamil|telugu|malayalam|kannada|bengali|espanol|spenish|spanish|mandarin|japanese|esub|hdts|pre-?dvd|k-?drama|season-\d+|\d{3,4}mb|\d+(\.\d+)?gb|-\d+gb)/gi, ' ')
+    .replace(/[-_.]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function fetchSitemapPosts(baseUrl) {
+  const idxHtml = await fetchText(`${baseUrl}/sitemap.xml`, { timeoutMs: 15000 });
+  if (!idxHtml) return [];
+  const shards = [...idxHtml.matchAll(/<loc>([^<]*post-sitemap\d*\.xml)<\/loc>/g)].map(m => m[1]);
+  if (!shards.length) return [];
+  const shardPosts = await Promise.all(shards.map(async (s) => {
+    try {
+      const xml = await fetchText(s, { timeoutMs: 20000 });
+      if (!xml) return [];
+      return [...xml.matchAll(/<loc>([^<]+\/download-[^<]+)<\/loc>/g)].map(m => m[1]);
+    } catch { return []; }
+  }));
+  const seen = new Set();
+  const posts = [];
+  for (const list of shardPosts) {
+    for (const url of list) {
+      if (seen.has(url)) continue;
+      seen.add(url);
+      posts.push({ url, slug: url, title: slugToTitle(url) });
+    }
+  }
+  return posts;
+}
+
+async function sitemapPosts(baseUrl) {
+  if (_smCache.posts.length && Date.now() - _smCache.at < SM_TTL_MS) return _smCache.posts;
+  if (Date.now() < _smFailAt) return [];
+  if (!_smWarm) {
+    _smWarm = fetchSitemapPosts(baseUrl)
+      .then((posts) => {
+        if (posts.length) { _smCache.posts = posts; _smCache.at = Date.now(); }
+        else { _smFailAt = Date.now() + 5 * 60 * 1000; }
+        return posts;
+      })
+      .catch(() => { _smFailAt = Date.now() + 5 * 60 * 1000; return []; })
+      .finally(() => { _smWarm = null; });
+  }
+  // First round pays a bounded inline wait; if the full catalog is not yet
+  // in, return [] (honest zero) — the retry wrapper's attempt 2 and every
+  // later round hit the 30-min cache.
+  const raced = await Promise.race([
+    _smWarm,
+    new Promise((r) => setTimeout(() => r(null), SM_INLINE_CAP_MS)),
+  ]);
+  return raced || [];
+}
+
+function sitemapSearch(baseUrl, query) {
+  const qNorm = String(query || '').toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!qNorm) return Promise.resolve([]);
+  return sitemapPosts(baseUrl).then((posts) => {
+    if (!posts.length) return [];
+    const qTokens = qNorm.split(' ');
+    const scored = [];
+    for (const p of posts) {
+      const tNorm = p.title.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ');
+      if (!tNorm) continue;
+      const tTokens = new Set(tNorm.split(' '));
+      let hits = 0;
+      for (const t of qTokens) if (tTokens.has(t)) hits++;
+      // require the majority of query tokens (title+year) inside the slug —
+      // precision first; the getStreams similarity stage re-scores survivors.
+      if (hits >= Math.max(2, Math.ceil(qTokens.length * 0.67))) {
+        scored.push({ score: hits / qTokens.length, p });
+      }
+    }
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, 8).map(x => ({ url: x.p.url, title: x.p.title }));
+  });
 }
 
 function similarity(a, b) {

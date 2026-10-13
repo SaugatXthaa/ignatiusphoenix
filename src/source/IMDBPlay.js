@@ -265,11 +265,27 @@ export class IMDBPlay extends Source {
           const playerHtml = typeof playerRes.body === 'string' ? playerRes.body : '';
           const apiMatch = playerHtml.match(/"api":"([^"]+)"/);
           const tokMatch = playerHtml.match(/"apiToken":"([^"]+)"/);
-          if (apiMatch) {
-            const liveApi = apiMatch[1].replace(/\\u0026/g, '&');
+          // Task 257: the player page's window.CONFIG no longer carries an
+          // "api" field — the live API is now CONFIG.metaApi / CONFIG.streamBase
+          // (both data.vidsrc.sh; measured 2026-10-13) and the flow is still
+          // `metaApi + api_token=<single-use IP-bound JWT>` (player.js
+          // withApiToken + vsFetchJSON measured; parity-flip contract below
+          // unchanged — token.ip must equal the API call's egress IP, 200
+          // verified when they match).
+          let cfg2 = null;
+          if (!apiMatch) {
+            const cfg2Match = playerHtml.match(/window\.CONFIG\s*=\s*(\{[\s\S]*?\});/);
+            try { cfg2 = cfg2Match ? JSON.parse(cfg2Match[1].replace(/\\u0026/g, '&')) : null; } catch { }
+          }
+          const liveApiDerived = apiMatch
+            ? apiMatch[1].replace(/\\u0026/g, '&')
+            : cfg2?.metaApi || (cfg2?.streamBase
+                ? cfg2.streamBase + (mediaType === 'tv' && season && episode ? `&season=${season}&episode=${episode}` : '')
+                : null);
+          if (liveApiDerived) {
             // ensure season/episode params on tv (the site's own CONFIG carries
             // them; belt-and-braces if a future upstream drops them)
-            let liveApiUrl = liveApi;
+            let liveApiUrl = liveApiDerived;
             if (mediaType === 'tv' && season && episode && !/season=/.test(liveApiUrl)) {
               liveApiUrl += `&season=${season}&episode=${episode}`;
             }
