@@ -9,6 +9,15 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Task 260/261: movielinkbd CF-solver decision loop (non-secret flags;
+      # also shipped as repo defaults in .env.defaults — these keys keep the
+      # Blueprint view authoritative. See src/utils/MlbSolverWatch.js).
+      - key: MLB_SOLVER_WATCH
+        value: "1"
+      - key: MLB_SOLVER
+        value: "1"
+      - key: MLB_CLEARANCE_FILE
+        value: /tmp/mlb_clearance.json
       - key: TMDB_API_KEY
         sync: false
       - key: FLARESOLVERR_ENDPOINT

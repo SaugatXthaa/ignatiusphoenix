@@ -106,6 +106,23 @@ const userStore = createRequire(import.meta.url)('./utils/userStore.cjs');
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+// Task 261: repo-level env DEFAULTS — .env.defaults is COMMITTED and holds
+// non-secret feature flags only (e.g. the Task 260 MLB solver watch). Loaded
+// set-only-if-undefined so real Render-injected env and .env.local always
+// win; secrets never live here (.env.example rule: .env / .env.local are
+// gitignored and hold credentials).
+try {
+  for (const rawLine of readFileSync(join(__dirname, '..', '.env.defaults'), 'utf8').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith('#')) continue;
+    const mEnv = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/.exec(line);
+    if (!mEnv) continue;
+    let val = mEnv[2].trim();
+    if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
+    if (val && process.env[mEnv[1]] === undefined) process.env[mEnv[1]] = val;
+  }
+} catch { /* no .env.defaults — fine */ }
+
 // Task 192: local-dev convenience — load .env.local (gitignored; produced by
 // `neon link --env-pull`) when present, OVERRIDING inherited values: the file
 // is machine-local to this checkout, and some platforms pre-inject placeholder
@@ -127,7 +144,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.7';
+const VERSION = '1.9.8';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt

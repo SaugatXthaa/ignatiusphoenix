@@ -39,11 +39,17 @@
 
 import { writeFileSync, statSync } from 'fs';
 
-const PROBE_MS = Math.max(60_000, parseInt(process.env.MLB_SOLVER_WATCH_MS, 10) || 30 * 60_000);
-const FIRST_DELAY_MS = Math.max(10_000, parseInt(process.env.MLB_SOLVER_FIRST_MS, 10) || 60_000);
-const ENABLED = process.env.MLB_SOLVER_WATCH === '1';
-const SOLVE_ENABLED = process.env.MLB_SOLVER === '1';
-const BUNDLE_PATH = process.env.MLB_CLEARANCE_FILE || '/tmp/mlb_clearance.json';
+// Task 261: env is read LAZILY (function calls at start/get time), NOT at
+// module load — ESM static imports evaluate before index.js's body, so the
+// .env.defaults loader (src/index.js) runs AFTER this module's top-level
+// code. Constants captured at load time would freeze pre-loader values and
+// the committed repo defaults would never apply.
+const flagOn = (k) => process.env[k] === '1';
+const probeMs = () => Math.max(60_000, parseInt(process.env.MLB_SOLVER_WATCH_MS, 10) || 30 * 60_000);
+const firstDelayMs = () => Math.max(10_000, parseInt(process.env.MLB_SOLVER_FIRST_MS, 10) || 60_000);
+const isEnabled = () => flagOn('MLB_SOLVER_WATCH');
+const solveEnabled = () => flagOn('MLB_SOLVER');
+const bundlePath = () => process.env.MLB_CLEARANCE_FILE || '/tmp/mlb_clearance.json';
 const MEMORY_CEILING_MB = 440; // cacheKeeper parity
 const MAX_TICKS_KEPT = 20;
 
@@ -56,7 +62,6 @@ const CANDIDATES = [
 const SHORT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
 
 const state = {
-  enabled: ENABLED,
   started: false,
   startedAt: 0,
   running: false,
@@ -194,7 +199,7 @@ async function tick() {
     const memMb = process.memoryUsage().rss / 1024 / 1024;
 
     if (probe1.verdict === 'CHALLENGE' && probe1.kind === 'managed-auto') {
-      if (!SOLVE_ENABLED) {
+      if (!solveEnabled()) {
         entry.decision = 'watch-only (set MLB_SOLVER=1 to allow on-dyno solve attempts)';
       } else if (memMb > MEMORY_CEILING_MB) {
         entry.decision = `solver skipped — rss ${Math.round(memMb)}MB over ${MEMORY_CEILING_MB}MB ceiling`;
@@ -209,11 +214,12 @@ async function tick() {
           if (ver.ok) {
             const ip = await egressIp();
             try {
-              writeFileSync(BUNDLE_PATH, JSON.stringify({
+              const outPath = bundlePath();
+              writeFileSync(outPath, JSON.stringify({
                 base: probe1.base, cookie: sol.cookie, ua: sol.ua, egressIp: ip, solvedAt: entry.at, ttlMin: 45,
               }, null, 2));
               state.stats.bundleWrites++;
-              entry.decision = `CLEARED — bundle written to ${BUNDLE_PATH}`;
+              entry.decision = `CLEARED — bundle written to ${outPath}`;
             } catch (e) {
               entry.decision = `solve ok but bundle write failed: ${String(e.message || e).slice(0, 60)}`;
             }
@@ -244,26 +250,27 @@ async function tick() {
 }
 
 export function startMlbSolverWatch() {
-  if (!ENABLED || state.started) return;
+  if (!isEnabled() || state.started) return;
   state.started = true;
   state.startedAt = Date.now();
-  log(`started — probe every ${PROBE_MS / 1000}s${SOLVE_ENABLED ? ', SOLVE ENABLED (on-dyno chromium attempts allowed)' : ', watch-only (MLB_SOLVER unset)'}; bundle → ${BUNDLE_PATH}; first tick in ${FIRST_DELAY_MS / 1000}s`);
+  log(`started — probe every ${probeMs() / 1000}s${solveEnabled() ? ', SOLVE ENABLED (on-dyno chromium attempts allowed)' : ', watch-only (MLB_SOLVER unset)'}; bundle → ${bundlePath()}; first tick in ${firstDelayMs() / 1000}s`);
   state.timer = setTimeout(() => {
     tick();
-    state.timer = setInterval(tick, PROBE_MS);
+    state.timer = setInterval(tick, probeMs());
     if (state.timer.unref) state.timer.unref();
-  }, FIRST_DELAY_MS);
+  }, firstDelayMs());
   if (state.timer.unref) state.timer.unref();
 }
 
 export function getMlbSolverWatchInfo() {
-  if (!ENABLED) return { enabled: false };
+  if (!isEnabled()) return { enabled: false };
+  const bp = bundlePath();
   return {
     enabled: true,
-    solveEnabled: SOLVE_ENABLED,
+    solveEnabled: solveEnabled(),
     startedAt: state.startedAt ? new Date(state.startedAt).toISOString() : null,
-    bundlePath: BUNDLE_PATH,
-    bundlePresent: (() => { try { return !!statSync(BUNDLE_PATH); } catch { return false; } })(),
+    bundlePath: bp,
+    bundlePresent: (() => { try { return !!statSync(bp); } catch { return false; } })(),
     stats: { ...state.stats },
     ticks: state.ticks,
   };

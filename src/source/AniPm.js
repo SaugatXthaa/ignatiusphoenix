@@ -70,7 +70,16 @@ const EMBED_BASE = 'https://embed.settlar.io';
 // Full Chrome UA — the ONLY header class media.settlar.io accepts (measured).
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
-const CHANNELS = ['sub', 'dub']; // sub = Japanese audio + subs, dub = English
+// Delivery channels: sub = Japanese audio + SOFT subs (VTT tracks),
+// dub = English audio, subhard = Japanese audio with HARD subs burned in
+// (measured 2026-10: settlar session channel=subhard mints a valid embed
+// whose master carries ZERO VTT tracks — burned-in subs — while the same
+// selection on channel=sub carries the full VTT set).
+// The BOOTSTRAP only accepts lang=sub|dub (it selects AUDIO); the delivery
+// channel is chosen at the settlar/session hop. subhard therefore bootstraps
+// as sub (Japanese audio) and switches channel at session time.
+const CHANNELS = ['sub', 'dub', 'subhard'];
+const BOOTSTRAP_LANG = { sub: 'sub', dub: 'dub', subhard: 'sub' };
 
 // Search result cache (10min) — the catalog is stable; a resolve does 1-2
 // searches, S1E1 and S1E2 hit the same query within a binge session.
@@ -135,6 +144,60 @@ function normalizeTitle(value) {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
+}
+
+// Long-running flat entries (One Piece: ONE ani.pm entry, anilist 21, 1180
+// episodes with sub=1180/dub=1152, seasons folded in) use ABSOLUTE episode
+// numbering, while TMDB splits the same show into 20+ saga seasons. Map
+// TMDB S{s}E{e} → absolute = sum(ep_counts of TMDB seasons 1..s-1) + e —
+// the same proven mapping Anikoto ships (measured live: One Piece
+// TMDB S21E1 → abs 892 and S23E25 → abs 1180 both mint sessions; S23E25 is
+// the airing-latest episode, which the per-season episode number missed).
+// Season 0 (specials) is excluded, matching AniList absolute numbering.
+async function absoluteEpisode(fetcher, ctx, tmdbId) {
+  const seasonNum = Number(tmdbId?.season) || 1;
+  const episodeNum = Number(tmdbId?.episode) || 1;
+  if (!tmdbId?.id || seasonNum <= 1) return episodeNum;
+  try {
+    const details = await fetcher.json(ctx, new URL(
+      `https://api.themoviedb.org/3/tv/${tmdbId.id}?api_key=${TMDB_PRIMARY}`
+    ));
+    let abs = 0;
+    for (const s of (details?.seasons || [])) {
+      const sn = Number(s.season_number);
+      if (!Number.isFinite(sn) || sn <= 0 || sn >= seasonNum) continue;
+      abs += Number(s.episode_count) || 0;
+    }
+    return abs > 0 ? abs + episodeNum : episodeNum;
+  } catch {
+    return episodeNum;
+  }
+}
+
+// Flat-entry fallback — when season-aware matching finds nothing for S2+,
+// accept the exact-title TV entry that COVERS the requested absolute
+// episode (title carries no season marker; entry episodeCount ≥ absolute
+// ep). The coverage guard keeps this away from per-season catalogs: a
+// wrong flat match on a show whose base entry only holds S1 fails the
+// guard and stays an honest zero instead of shipping wrong episodes.
+async function findFlatEntry(metadata, seasonNumber, absoluteEp) {
+  if (!(seasonNumber > 1) || !absoluteEp) return null;
+  const queries = [metadata.title, metadata.originalTitle].filter(Boolean);
+  if (queries.length === 0) return null;
+  const resultSets = await Promise.all(queries.map(searchCatalog));
+  const baseTitles = [metadata.title, metadata.originalTitle].filter(Boolean).map(normalizeTitle);
+  let best = null;
+  for (const candidate of resultSets.flat()) {
+    if (!candidate || candidate.id == null) continue;
+    if (String(candidate.type || '').toUpperCase() !== 'TV') continue;
+    const titles = [candidate.title, candidate.native].filter(Boolean).map(normalizeTitle);
+    if (!titles.some((t) => baseTitles.includes(t))) continue;
+    const eps = Number(candidate.episodeCount) || 0;
+    if (eps < absoluteEp) continue;
+    if (best && (Number(best.episodeCount) || 0) >= eps) continue;
+    best = candidate;
+  }
+  return best;
 }
 
 function buildSearchQueries(metadata, mediaType, seasonNumber) {
@@ -257,18 +320,27 @@ async function findBestMatch(metadata, mediaType, seasonNumber, seasonYear) {
 // Returns a card-ready object or null. Every hop measured; any non-200 or
 // missing token fails the chain honestly (never ships a dead card).
 async function resolveChain(channel, bootstrapSource, siteId, episodeNumber) {
+  const bootLang = BOOTSTRAP_LANG[channel] || channel;
   const boot = await fetchJson(
     `${SITE_URL}/api/anime/playback-bootstrap/${bootstrapSource}/${encodeURIComponent(siteId)}` +
-    `?ep=${encodeURIComponent(episodeNumber)}&lang=${channel}`
+    `?ep=${encodeURIComponent(episodeNumber)}&lang=${bootLang}`
   );
   if (!boot || typeof boot.settlarSelection !== 'string' || !boot.settlarSelection) return null;
-  // The bootstrap answers with the channel it actually served — a dub
+  // The bootstrap answers with the audio language it actually served — a dub
   // request on a sub-only episode falls back to sub here; the card must
-  // never mislabel that. availability flag must back the requested channel.
+  // never mislabel that. availability flag must back the requested AUDIO.
   const avail = boot.availability || {};
-  if (channel === 'dub' && avail.dub === false) return null;
-  if (channel === 'sub' && avail.sub === false) return null;
-  if (boot.effectiveLanguage && boot.effectiveLanguage !== channel) return null;
+  if (bootLang === 'dub' && avail.dub === false) return null;
+  if (bootLang === 'sub' && avail.sub === false) return null;
+  if (boot.effectiveLanguage && boot.effectiveLanguage !== bootLang) return null;
+  // Hard-sub availability lives in the bootstrap's per-episode package map
+  // ({"1":{sub,dub,subhard}}) — respect it when present (fail-honest: the
+  // session hop would 400 on an unavail­able channel anyway).
+  if (channel === 'subhard') {
+    const pkgEp = boot.anipmPackages && boot.anipmPackages.episodes
+      ? boot.anipmPackages.episodes[String(episodeNumber)] : null;
+    if (pkgEp && pkgEp.subhard === false) return null;
+  }
 
   const params = new URLSearchParams({
     selection: boot.settlarSelection,
@@ -337,18 +409,45 @@ export class AniPm extends Source {
     const metadata = { title: name, originalTitle: originalName, year };
 
     const seasonYear = await fetchSeasonYear(this.fetcher, ctx, tmdbId, tmdbId.season);
-    const anime = await findBestMatch(metadata, mediaType, tmdbId.season, seasonYear);
-    if (!anime) return [];
+    let anime = await findBestMatch(metadata, mediaType, tmdbId.season, seasonYear);
+
+    // Episode number — season-aware matching picks per-season AniList
+    // entries (episode = the per-season number), but long-running flat
+    // entries (One Piece) carry ABSOLUTE numbering: when the matched
+    // entry's title has no season marker while TMDB splits S2+, map to
+    // the TMDB season-sum absolute episode. If the matched entry doesn't
+    // cover that absolute episode, try the flat-entry fallback before
+    // failing honest.
+    const seasonNum = Number(tmdbId.season) || 1;
+    let episodeNumber = mediaType === 'movie' ? 1 : Number(tmdbId.episode) || 1;
+    if (mediaType === 'tv' && seasonNum > 1) {
+      const marked = anime && buildSeasonPattern(seasonNum).test(normalizeTitle(anime.title || ''));
+      if (anime && !marked) {
+        episodeNumber = await absoluteEpisode(this.fetcher, ctx, tmdbId);
+        const eps = Number(anime.episodeCount) || 0;
+        if (episodeNumber > eps) {
+          const flat = await findFlatEntry(metadata, seasonNum, episodeNumber);
+          if (!flat) return [];
+          anime = flat;
+        }
+      } else if (!anime) {
+        episodeNumber = await absoluteEpisode(this.fetcher, ctx, tmdbId);
+        anime = await findFlatEntry(metadata, seasonNum, episodeNumber);
+        if (!anime) return [];
+      }
+    }
 
     // anilistId path is primary (measured ✓); the site-id path is the
     // fallback for entries where ani.pm has no anilist mapping yet.
     const bootstrapSource = anime.anilistId != null ? 'anilist' : 'settlar';
     const siteId = bootstrapSource === 'anilist' ? anime.anilistId : anime.id;
-    const episodeNumber = mediaType === 'movie' ? 1 : Number(tmdbId.episode) || 1;
 
-    // Resolve sub + dub chains in parallel — each chain is 4 hops (~1.2s
-    // measured end-to-end) and the master validation inside resolveChain
-    // drops dead sessions before they can become cards.
+    // Resolve sub + dub + hardsub chains in parallel — each chain is 4
+    // hops (~1.2s measured end-to-end) and the master validation inside
+    // resolveChain drops dead sessions before they can become cards.
+    // subhard reuses the sub bootstrap (Japanese audio) and flips the
+    // channel at the settlar/session hop; its master carries burned-in
+    // subs and no VTT tracks — both variants ship as separate cards.
     const chains = await Promise.all(
       CHANNELS.map((channel) =>
         resolveChain(channel, bootstrapSource, siteId, episodeNumber).catch(() => null)
@@ -376,7 +475,9 @@ export class AniPm extends Source {
     try { parsed = new URL(masterUrl); } catch { return null; }
 
     const isDub = channel === 'dub';
-    const audioLabel = isDub ? 'English (DUB)' : 'Japanese (SUB)';
+    const isHard = channel === 'subhard';
+    const channelLabel = isDub ? 'DUB' : isHard ? 'HARD' : 'SUB';
+    const audioLabel = isDub ? 'English (DUB)' : isHard ? 'Japanese (HARD SUB)' : 'Japanese (SUB)';
 
     // Subtitle tracks ship in-source-proxied (/proxy sends the passing
     // Chrome UA + got-scraping; Stremio cannot send UA on subtitle fetches).
@@ -403,10 +504,10 @@ export class AniPm extends Source {
         countryCodes: isDub
           ? [CountryCode.multi, CountryCode.en]
           : [CountryCode.multi, CountryCode.ja],
-        title: `${title} — [AniPm ${isDub ? 'DUB' : 'SUB'}] ${height ? `${height}p ` : ''}${audioLabel}`,
+        title: `${title} — [AniPm ${channelLabel}] ${height ? `${height}p ` : ''}${audioLabel}`,
         sourceId: this.id,
         sourceLabel: this.label,
-        serverName: `AniPm ${isDub ? 'DUB' : 'SUB'}`,
+        serverName: `AniPm ${channelLabel}`,
         audioLabel: isDub ? 'English' : 'Japanese',
         ...(height && { height }),
         ...(subTracks.length > 0 && { subtitles: subTracks }),
