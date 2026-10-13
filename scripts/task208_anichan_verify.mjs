@@ -6,10 +6,10 @@ import { webcrypto } from 'node:crypto';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const BASE = 'https://anichan.to';
-const XWK_NEW = '98f5a548';
-const XWK_OLD = '6be19f72';
-const P = Buffer.from('Jo7PsjJEpYPCHFD6nEPJF5zy9kirCL2IviwQSp/o0fQ=', 'base64'); // bundle var I
-const I = Buffer.from('C6Jyk1Kty4SIxjlRCDBJlZvy0369VjInPclg85sc5lA=', 'base64'); // bundle var O
+const XWK_NEW = 'e0f57fa5';
+const XWK_OLD = '98f5a548';
+const P = Buffer.from('+T+vxHNovMhrFRUhfSCkfkl6ddSxETpTTON7ThqbLos=', 'base64'); // bundle var I (Task 259 rotation)
+const I = Buffer.from('HbG/7KBQPwGap3ObWFNnH6O0EceBnoKZknNl4OZcCzU=', 'base64'); // bundle var b (Task 259 rotation)
 const XOR = Buffer.alloc(P.length);
 for (let i = 0; i < P.length; i++) XOR[i] = P[i] ^ I[i];
 

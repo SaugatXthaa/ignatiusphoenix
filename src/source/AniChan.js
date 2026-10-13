@@ -1,6 +1,17 @@
 // src/source/AniChan.js
 // anichan.net — anime with sub/dub HLS streams (up to 1080p)
 //
+// ══ 2026-10-13 RE (Task 259) — THIRD constant rotation, bundle-measured ══
+// CF wall on the prod egress LIFTED (session mints 200 again — the Task 257
+// "allanime IP-block" verdict was weather, katdrama precedent). But the
+// servers route answers the Task 208 soft-gate signature (200 {"servers":[]}
+// on all 4 combos): chunk 7621-0af6096d6d01f758.js now carries X-Wk
+// k="e0f57fa5" (was 98f5a548) and the P⊕I pair rotated with it
+// (I="+T+vxHNovMhrFRUhfSCkfkl6ddSxETpTTON7ThqbLos=",
+// b="HbG/7KBQPwGap3ObWFNnH6O0EceBnoKZknNl4OZcCzU="). R(t) derivation measured
+// UNCHANGED: AES key = HMAC-SHA256(b64(I)⊕b64(b), n), plaintext = AES-GCM(iv
+// =d.i, ct=d.d) — only the literals moved.
+//
 // ══ 2026-10-07 RE (Task 208) — SECOND constant rotation, A/B-proven live ══
 // Prod /debug/source showed the Task 162 signature again: search/session/
 // episodes all fine, servers endpoint answers PLAINTEXT {"servers":[]} on a
@@ -56,10 +67,10 @@ import { webcrypto } from 'node:crypto';
 const BASE = 'https://anichan.to';
 const ANILIST_GQL = 'https://graphql.anilist.co';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const XWK = '98f5a548';
-// Site-bundle crypto constants (chunk 7621, Task 208 rotation): AES key = HMAC-SHA256(P⊕I, n)
-const AC_P = Buffer.from('Jo7PsjJEpYPCHFD6nEPJF5zy9kirCL2IviwQSp/o0fQ=', 'base64');
-const AC_I = Buffer.from('C6Jyk1Kty4SIxjlRCDBJlZvy0369VjInPclg85sc5lA=', 'base64');
+const XWK = 'e0f57fa5';
+// Site-bundle crypto constants (chunk 7621, Task 259 rotation): AES key = HMAC-SHA256(P⊕I, n)
+const AC_P = Buffer.from('+T+vxHNovMhrFRUhfSCkfkl6ddSxETpTTON7ThqbLos=', 'base64');
+const AC_I = Buffer.from('HbG/7KBQPwGap3ObWFNnH6O0EceBnoKZknNl4OZcCzU=', 'base64');
 const AC_XOR = Buffer.alloc(AC_P.length);
 for (let i = 0; i < AC_P.length; i++) AC_XOR[i] = AC_P[i] ^ AC_I[i];
 
