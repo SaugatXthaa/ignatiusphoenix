@@ -437,6 +437,14 @@ export class AniPm extends Source {
       }
     }
 
+    // Honest-zero guard — findBestMatch returns null when the title has no
+    // ani.pm entry (every non-anime movie, and unmatched TV). Dereferencing
+    // anime below without this check threw "Cannot read properties of null
+    // (reading 'anilistId')" on movie ids (Task 262 audit caught it live on
+    // Inception); the TV path above returns early but this movie path
+    // reached here unguarded.
+    if (!anime) return [];
+
     // anilistId path is primary (measured ✓); the site-id path is the
     // fallback for entries where ani.pm has no anilist mapping yet.
     const bootstrapSource = anime.anilistId != null ? 'anilist' : 'settlar';
