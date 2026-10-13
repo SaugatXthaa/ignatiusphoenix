@@ -241,14 +241,18 @@ function similarity(a, b) {
   return 1 - matrix[b.length][a.length] / Math.max(a.length, b.length);
 }
 
-// ─── Post page: h4 quality headers + locker links ───────────────────────────
+// ─── Post page: quality headers + locker links ─────────────────────────────
+// Task 259: MOVIE posts use <h4> quality headers, SERIES posts use <h3>
+// ("Season 1 English 720p 10bit Msubs [300MB]" + maxbutton anchor, measured
+// on download-slow-horses-season-1-6) — match both; non-row h3s (Related
+// Posts / Comments) carry no modpro/modrefer anchors and drop out naturally.
 function extractDownloadLinks(html) {
   const links = [];
-  const h4Re = /<h4[^>]*>([\s\S]*?)<\/h4>[\s\S]*?(?=<h[234]|$)/g;
+  const rowRe = /<h([34])[^>]*>([\s\S]*?)<\/h\1>[\s\S]*?(?=<h[1-6]|$)/g;
   let m;
-  while ((m = h4Re.exec(html)) !== null) {
-    const headerText = m[1].replace(/<[^>]+>/g, '').trim();
-    const blockContent = m[0].substring(m[0].indexOf('</h4>') + 5);
+  while ((m = rowRe.exec(html)) !== null) {
+    const headerText = m[2].replace(/<[^>]+>/g, '').trim();
+    const blockContent = m[0].substring(m[0].indexOf(`</h${m[1]}>`) + m[1].length + 5);
     // modrefer / modpro lockers (the 2026 families measured on live posts)
     const linkMatch = blockContent.match(/href="(https?:\/\/(?:modrefer\.in|links\.modpro\.blog|posts\.modpro\.blog|episodes\.modpro\.blog)[^"]+)"/);
     if (linkMatch) {
@@ -275,7 +279,155 @@ function extractMeta(headerText) {
   return { quality: extractQuality(text), tech, size: sizeMatch ? sizeMatch[1] : '', dualAudio };
 }
 
-// ─── urlflix locker → gofile code ───────────────────────────────────────────
+// ─── Task 259: modpro → naukriadda ladder → driveseed instant direct ────────
+// MEASURED 2026-10-13 chain (scripts/task259_e2e_chain.mjs, 17.5s E2E, EBML
+// magic 200): links.modpro.blog/archives/N now carries en.thenaukriadda.in/
+// ?sid={b64} links (the urlflix.xyz hop is GONE). The linkpilot_decryptor
+// ladder: sid page → POST _lp_http (no wait needed) → hop page shows a 10s
+// countdown (lp-timer-s1) + hidden _lp_http2/_lp_token/_lp_chain/_lp_hop_index
+// form → wait ≥10s → POST → stage2 page ("Generate link" 6s client timer) that
+// embeds cookie sc("lp-{tok}","{zlib}",60) + ?lp_go=lp-{tok} → GET with that
+// cookie → "Please wait" JS-replace → driveseed.org/r?key&id → /file/{id}.
+// POST driveseed /mfile/{id} action=instant (Success, url null) → refetch
+// /file/{id} → cdn.video-gen.xyz anchor → 302 → video-seed.dev/?url={google
+//usercontent DIRECT} — EBML/mkv playable. The zfile "Resume Cloud" workers.dev
+// link is a ZIP container (PK magic) — unplayable, skipped.
+const LADDER_TTL_MS = 8 * 60 * 1000;
+const _ladderCache = new Map(); // archiveUrl → { direct, at }
+const _ladderWarm = new Map();  // archiveUrl → in-flight Promise<{ direct }>
+
+function sleepMs(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+async function gotGrab(gs, url, opts) {
+  const res = await gs({
+    url,
+    method: opts.method || 'GET',
+    form: opts.form,
+    headers: Object.assign({
+      'user-agent': UA,
+      accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
+      'accept-language': 'en-US,en;q=0.9',
+    }, opts.headers || {}),
+    timeout: { request: opts.timeoutMs || 20000 },
+    throwHttpErrors: false,
+    followRedirect: opts.followRedirect !== false,
+    headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
+  });
+  return { status: res.statusCode, body: String(res.body || ''), url: res.url || url };
+}
+
+// One ladder session per archive page. Returns the driveseed.org /r?key&id URL
+// or null. In-flight deduped so the retry wrapper's attempt 2 and concurrent
+// quality rows share one walk.
+function resolveNaukriLadder(archiveUrl) {
+  const cached = _ladderCache.get(archiveUrl);
+  if (cached && (Date.now() - cached.at) < LADDER_TTL_MS) return Promise.resolve(cached.direct);
+  const warm = _ladderWarm.get(archiveUrl);
+  if (warm) return warm;
+  const p = (async () => {
+    try {
+      const gs = await getGotScraping();
+      if (!gs) return null;
+      const archiveHtml = await fetchText(archiveUrl, { headers: { referer: 'https://moviesmod.ai.in/' }, timeoutMs: 20000 });
+      if (!archiveHtml) return null;
+      const sids = [...new Set([...archiveHtml.matchAll(/href="(https?:\/\/en\.thenaukriadda\.in\/\?sid=[^"]+)"/g)].map(m => m[1]))];
+      if (!sids.length) return null;
+      // both sid variants (instant + resume mints) walk in PARALLEL — a slow
+      // first sid must not push the second past the row race (measured 30s
+      // sequential on slow-weather archives)
+      const attempts = await Promise.all(sids.slice(0, 2).map(async (sidUrl) => {
+        const dsUrl = await walkOneSid(gs, sidUrl);
+        if (!dsUrl) return null;
+        // /r?key&id → JS window.location.replace('/file/{id}')
+        const rHtml = await fetchText(dsUrl, { headers: { referer: 'https://en.thenaukriadda.in/' }, timeoutMs: 20000 });
+        if (!rHtml) return null;
+        const fLoc = rHtml.match(/window\.location\.replace\(["']([^"']+)["']\)/);
+        const fileAbs = fLoc ? new URL(fLoc[1], dsUrl).href : dsUrl;
+        const fileId = (fileAbs.match(/driveseed\.org\/file\/([A-Za-z0-9]+)/) || [])[1];
+        if (!fileId) return null;
+        return resolveDriveseedInstant(fileId);
+      }));
+      const direct = attempts.find(Boolean) || null;
+      if (direct) _ladderCache.set(archiveUrl, { direct, at: Date.now() });
+      return direct;
+    } catch { return null; }
+    finally { _ladderWarm.delete(archiveUrl); }
+  })();
+  _ladderWarm.set(archiveUrl, p);
+  return p;
+}
+
+async function walkOneSid(gs, sidUrl) {
+  try {
+    let url = sidUrl, form = null, referer = 'https://links.modpro.blog/';
+    for (let hop = 0; hop < 5; hop++) {
+      const r = await gotGrab(gs, url, form
+        ? { method: 'POST', form, headers: { referer, 'content-type': 'application/x-www-form-urlencoded' }, timeoutMs: 20000 }
+        : { headers: { referer }, timeoutMs: 20000 });
+      const body = r.body;
+      const curUrl = r.url;
+      // stage2 contract: sc("lp-{tok}","{zlib}",60) + lp_go href
+      const ckM = body.match(/sc\("([^"]+)"\s*,\s*"([^"]+)"\s*,\s*\d+\)/);
+      const hrefM = body.match(/setAttribute\('href'\s*,\s*"((?:[^"\\]|\\.)*)"/);
+      const goFallback = !hrefM ? body.match(/lp_go=lp-[a-z0-9]+/i) : null;
+      if (ckM && (hrefM || goFallback)) {
+        const ckVal = ckM[2].replace(/\\\//g, '/');
+        const goUrl = hrefM ? hrefM[1].replace(/\\\//g, '/') : '/?' + goFallback[0];
+        const go = await gotGrab(gs, new URL(goUrl, curUrl).href, {
+          headers: { referer: curUrl, cookie: `${ckM[1]}=${ckVal}` }, timeoutMs: 20000,
+        }).catch(() => null);
+        const locM = go ? go.body.match(/window\.location\.replace\("([^"]+)"\)/) : null;
+        return locM ? locM[1].replace(/\\\//g, '/') : null;
+      }
+      // ladder form (_lp_*)
+      const forms = [...body.matchAll(/<form[^>]*>([\s\S]*?)<\/form>/gi)];
+      let next = null;
+      for (const f of forms) {
+        const fm = f[0].match(/<form[^>]*>/i)[0];
+        const act = (fm.match(/action=["']?([^"'>\s]*)["']?/i) || [])[1];
+        const inputs = [...f[1].matchAll(/<input[^>]*name=["']([^"']+)["'][^>]*value=["']([^"']*)["']/gi)].map(m => [m[1], m[2]]);
+        if (inputs.some(([n]) => /^_lp_/.test(n))) { next = { action: act, inputs }; break; }
+      }
+      if (!next) return null;
+      // the server enforces the shown countdown (lp-timer-s1 = 10) before the
+      // next POST; the sid→hop1 POST needs no wait (measured)
+      const timerM = body.match(/id="lp-timer-(?:s\d+)"[^>]*>(\d+)</);
+      if (timerM) await sleepMs((Number(timerM[1]) + 1) * 1000);
+      url = new URL(next.action || curUrl, curUrl).href;
+      referer = curUrl;
+      form = Object.fromEntries(next.inputs);
+    }
+  } catch { /* honest fall-through */ }
+  return null;
+}
+
+// driveseed instant leg: POST /mfile/{id} (async mint) → refetch /file/{id}
+// → cdn.video-gen.xyz anchor → ?url= googleusercontent direct
+async function resolveDriveseedInstant(fileId) {
+  try {
+    const gs = await getGotScraping();
+    if (!gs) return null;
+    await gs({
+      url: `https://driveseed.org/mfile/${fileId}`, method: 'POST',
+      form: { action: 'instant', key: fileId, action_token: '' },
+      headers: { 'user-agent': UA, 'x-token': 'driveseed.org', referer: `https://driveseed.org/file/${fileId}`, 'x-requested-with': 'XMLHttpRequest' },
+      timeout: { request: 15000 }, throwHttpErrors: false,
+    }).catch(() => null);
+    const page = await fetchText(`https://driveseed.org/file/${fileId}`, { headers: { referer: 'https://driveseed.org/' }, timeoutMs: 20000 });
+    if (!page) return null;
+    const cdn = page.match(/href="(https?:\/\/cdn\.video-gen\.xyz\/[^"]+)"/i);
+    if (!cdn) return null;
+    const gen = await gotGrab(gs, cdn[1], { headers: { referer: `https://driveseed.org/file/${fileId}` }, timeoutMs: 20000 });
+    if (!gen.url) return null;
+    let direct = null;
+    try { direct = new URL(gen.url).searchParams.get('url'); } catch { return null; }
+    if (direct && /^https?:\/\//.test(direct)) return direct;
+    return null;
+  } catch { return null; }
+}
+
+// ─── modpro family: urlflix → gofile (2026-10 pre-rotation path, kept as
+//     fallback for archives that still use it) ─────────────────────────────────
 const GOFILE_RE = /gofile\.io\/(?:d\/|.*?[?&]c=)([A-Za-z0-9]+)/i;
 const URLFLIX_GETS_RE = /https?:\/\/urlflix\.xyz\/gets\/[A-Za-z0-9]+/i;
 
@@ -320,16 +472,20 @@ async function resolveDriveseed(driveseedUrl) {
   const nameMatch = finalHtml.match(/Name\s*:\s*([^\n<]+)/i);
   if (nameMatch) fileName = nameMatch[1].trim().slice(0, 120);
 
-  // Resume Cloud → workers.dev direct
+  // Resume Cloud → workers.dev direct — SKIP .zip-wrapped links: the 2026-10
+  // rotation serves ZIP containers (PK magic, application/x-zip) that no
+  // player can stream (measured 206 + PK\x03\x04 on the fresh link).
   const resumeCloudMatch = finalHtml.match(/href="([^"]*)"[^>]*>\s*(?:Resume Cloud|Cloud Resume Download)/i);
   if (resumeCloudMatch) {
     let rcUrl = resumeCloudMatch[1];
     if (rcUrl.startsWith('/')) rcUrl = new URL(rcUrl, finalUrl).href;
-    const rcHtml = await fetchText(rcUrl, { headers: { referer: finalUrl }, timeoutMs: 15000 });
-    if (rcHtml) {
-      const workerLink = rcHtml.match(/class="btn-success"[^>]*href="([^"]+)"/) ||
-                         rcHtml.match(/href="(https?:\/\/[a-z0-9-]+\.workers\.dev[^"]+)"/i);
-      if (workerLink) return { url: workerLink[1].replace(/ /g, '%20'), size, fileName, method: 'ResumeCloud' };
+    if (!/\.zip($|[?#])/i.test(rcUrl)) {
+      const rcHtml = await fetchText(rcUrl, { headers: { referer: finalUrl }, timeoutMs: 15000 });
+      if (rcHtml) {
+        const workerLink = rcHtml.match(/class="btn-success"[^>]*href="([^"]+)"/) ||
+                           rcHtml.match(/href="(https?:\/\/([a-z0-9.-]+)\.workers\.dev[^"]+)"/i);
+        if (workerLink && !/\.zip($|[?#])/i.test(workerLink[1])) return { url: workerLink[1].replace(/ /g, '%20'), size, fileName, method: 'ResumeCloud' };
+      }
     }
   }
 
@@ -397,14 +553,15 @@ async function resolveDriveseed(driveseedUrl) {
 async function resolveLinkToDirect(url, referer, hostUrl) {
   const out = [];
 
-  // modrefer.in: base64 ?url= then recurse
+  // modrefer.in: base64 ?url= then recurse (Task 259: hostUrl threaded — the
+  // inner gofile finals need the /proxy+cookie wrap origin too)
   if (url.includes('modrefer.in')) {
     try {
       const urlParam = new URL(url).searchParams.get('url');
       if (urlParam) {
         const decoded = Buffer.from(urlParam, 'base64').toString('utf8');
         if (/^https?:\/\//.test(decoded)) {
-          const inner = await resolveLinkToDirect(decoded, url);
+          const inner = await resolveLinkToDirect(decoded, url, hostUrl);
           out.push(...inner);
         }
       }
@@ -414,19 +571,27 @@ async function resolveLinkToDirect(url, referer, hostUrl) {
       const re = /class="timed-content-client_show_0_5_0[^"]*"[^>]*>[\s\S]*?href="([^"]+)"/g;
       let m;
       while ((m = re.exec(html)) !== null) {
-        const inner = await resolveLinkToDirect(m[1], url);
+        const inner = await resolveLinkToDirect(m[1], url, hostUrl);
         out.push(...inner);
       }
     }
     return out;
   }
 
-  // modpro family: urlflix → gofile (VERIFIED 2026 path)
+  // modpro family (Task 259): the urlflix→gofile hop is GONE — archives now
+  // carry en.thenaukriadda.in/?sid= ladders. Ladder first (17s, cached 8min,
+  // in-flight deduped), the urlflix path stays as fallback for archives that
+  // still use it.
   if (/modpro\.blog/.test(url)) {
+    const direct = await resolveNaukriLadder(url);
+    if (direct) {
+      out.push({ server: 'GDrive', url: direct });
+      return out;
+    }
     const code = await resolveUrlflixGofile(url, referer);
     if (code) {
-      const direct = await resolveGofile(code, hostUrl);
-      if (direct) out.push({ server: 'GDrive', url: direct });
+      const goDirect = await resolveGofile(code, hostUrl);
+      if (goDirect) out.push({ server: 'GDrive', url: goDirect });
     }
     return out;
   }
@@ -502,7 +667,13 @@ async function getStreams(tmdbId, type, season, episode, preloaded) {
     // Task 254: rows resolve in PARALLEL (concurrency 3, per-row 11s race) —
     // same shape as rogmovies.cjs; one stalled locker leg must not eat the
     // whole 34s budget before fast rows resolve.
+    // Task 259: modpro-family rows run the naukriadda ladder (~17s measured
+    // incl. the server's 10s countdown) — they get a 24s race and run ALL in
+    // parallel (independent sessions; in-flight deduped per archive), while
+    // other locker families keep the 3-wide × 11s shape.
     const PER_ROW_MS = 11000;
+    const LADDER_ROW_MS = 28000;
+    const isModproRow = (link) => /modpro\.blog/.test(link.url);
     async function resolveRow(link) {
       const targets = await resolveLinkToDirect(link.url, best.url, hostUrl);
       const rowStreams = [];
@@ -531,11 +702,21 @@ async function getStreams(tmdbId, type, season, episode, preloaded) {
       }));
       return results;
     }
-    const rowResults = await mapLimited(relevant, 3, (link) => Promise.race([
+    const modproIdx = [];
+    const otherIdx = [];
+    relevant.forEach((link, i) => (isModproRow(link) ? modproIdx : otherIdx).push(i));
+    const runRow = (link) => Promise.race([
       resolveRow(link),
-      new Promise(r => setTimeout(() => r([]), PER_ROW_MS)),
-    ]));
-    const streams = rowResults.flat();
+      new Promise(r => setTimeout(() => r([]), isModproRow(link) ? LADDER_ROW_MS : PER_ROW_MS)),
+    ]);
+    const [modproResults, otherResults] = await Promise.all([
+      Promise.all(modproIdx.map((i) => runRow(relevant[i]))),
+      mapLimited(otherIdx.map(i => relevant[i]), 3, runRow),
+    ]);
+    const byRow = new Map();
+    modproIdx.forEach((rowIdx, k) => byRow.set(rowIdx, modproResults[k]));
+    otherIdx.forEach((rowIdx, k) => byRow.set(rowIdx, otherResults[k]));
+    const streams = relevant.map((_, i) => byRow.get(i) || []).flat().filter(Boolean);
 
     console.log(`[MoviesMod] ${tmdb.title}: ${downloadLinks.length} quality rows → ${streams.length} direct stream(s)`);
     return streams;
