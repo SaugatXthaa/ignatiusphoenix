@@ -55,17 +55,20 @@
 //   back to the city servers via TMDB-TV ids (Jujutsu Kaisen S1E1 2160p
 //   verified live) so anime cards keep flowing.
 //
-// Rate limiting: api.wecollege.net 429s aggressively under bursts (measured
-// after ~12 rapid calls). Cities are queried in batches of 4 with 600ms gaps,
-// one retry per city on 429/5xx/timeout, and the whole sweep honors a 24s
-// internal deadline (partial results returned — mirrors streamxtv.cjs).
+// Rate limiting (RE-measured Task 263): api.wecollege.net 429s under BURSTS
+// (~10 rapid calls; refill ≈ 11s — it is a short burst window, not a long
+// budget). Cities are queried in batches of 4 with 600ms gaps on ONE sweep
+// seed, one retry per city on 401/429/5xx/timeout, a 24s internal deadline
+// (partial results returned — mirrors streamxtv.cjs), a 15s→60s cooldown
+// ladder, and a stale-serve cache so a hot window costs the user nothing.
 //
-// CITIES (19 in the site bundle; 13 wired here):
+// CITIES (19 in the site bundle; 12 wired here):
 //   miami/boise   — "Original audio. May have 4K" (measured: 2160p+1080p+720p+480p)
 //   vegas/reno/oakland/seattle/phoenix/atlanta/portland — "Original audio"
 //   austin        — Indian multi-audio (quality field = Hindi/English/Tamil/Telugu)
 //   munich/berlin — German audio (language=german / altTitle params)
-//   paris         — French audio; delhi — Hindi audio; cancun/madrid — Spanish
+//   paris         — French audio; delhi — Hindi audio; cancun — Spanish
+//   madrid — DROPPED (Task 263: /madrid/sources answers 404 Route Not Found)
 //   dallas/tampa/orlando — same "original audio" class as vegas, SKIPPED to
 //   halve the 429 surface (their payload duplicates vegas-class results).
 
@@ -88,6 +91,15 @@ const BATCH_DELAY_MS = 600;        // gap between batches
 const REQUEST_TIMEOUT_MS = 7000;   // per city attempt (healthy answers land in 1-3s)
 const CITY_RETRIES = 1;            // one retry per city (2 attempts total)
 const RETRY_BACKOFF_MS = 1600;     // 429/5xx backoff
+// Cooldown ladder (Task 263 measured: window refills in ~11s; prod showed
+// 300s lockouts while the upstream was healthy again seconds later).
+const COOLDOWN_BASE_MS = 15000;
+const COOLDOWN_MAX_MS = 60000;
+// anikoto empty-marker: the /anikoto/sources-id leg has answered 200-with-EMPTY
+// for every title since Task 249 (platform player-IP gate) while burning 2
+// wecollege window calls per anime request. When a probe parses to zero rows,
+// stop probing for 30min (city fallback keeps delivering); any non-empty
+// answer clears the marker immediately (self-heal stays fast).
 const EXTENDED_ENTRY_MS = 12000;   // extended wave starts only before this mark
 const MAX_SUBTITLES = 20;          // deduped by language (repo convention)
 
@@ -99,7 +111,9 @@ const MAX_SUBTITLES = 20;          // deduped by language (repo convention)
 const PRIMARY_CITIES = ['miami', 'boise', 'seattle', 'phoenix', 'atlanta', 'reno'];
 // Wave 2 — bonus audio servers; only swept while a primary city already
 // delivered (protects the 429 budget when the upstream is throttling us)
-const EXTENDED_CITIES = ['austin', 'munich', 'berlin', 'paris', 'delhi', 'cancun', 'madrid', 'portland', 'vegas'];
+const EXTENDED_CITIES = ['austin', 'munich', 'berlin', 'paris', 'delhi', 'cancun', 'portland', 'vegas'];
+// (madrid dropped — Task 263 measured Route GET:/madrid/sources 404, the
+// endpoint no longer exists upstream)
 
 // City → audioTracks stamping (rule 35: per-source names from parsed data)
 const CITY_AUDIO = {
@@ -215,12 +229,18 @@ function vidyDecrypt(payload, seed, mediaId) {
 }
 
 // ── Seed handling ──
-// MEASURED (Task 248 local E2E rounds): a seed is USE-LIMITED server-side —
-// two parallel cities sharing one seed both pass, the next consumer 401s.
-// So every city probe gets its OWN seed, prefetched sequentially per batch
-// (issuing a new seed does not invalidate an unconsumed one — a shared seed
-// served its first two consumers fine), and a 401 retry force-fetches a
-// fresh one. No cross-city seed cache on purpose.
+// RE-MEASURED (Task 263, scripts/task263_vidy_window2 + _seedstress): the
+// Task-248 one-seed-per-city doctrine is OBSOLETE — a single seed now serves
+// a whole sweep (9/15 cities on one seed in the endurance run; failures were
+// per-city upstream 500/404s, not seed rejections). Seeds still race under
+// PARALLEL first use (one 401 STREAMCRYPTO_SEED_INVALID mid-batch-of-4), so
+// the sweep mints ONE seed up front and probeCity's 401-retry path (fresh
+// per-city seed) absorbs the races. Minting 6-7 seeds per sweep was the main
+// 429 trigger on prod (burst of seed calls inside ~2s).
+//   Burst window measured: ~10 rapid calls → 429, refill ≈ 11s — the old
+// 45s→300s cooldown ladder overshot the refill by up to 27× and starved the
+// source (prod logs: cooldown armed 300s mid-sweep, then every round
+// fast-zeroed for minutes). Ladder is now 15s → 60s cap.
 
 async function fetchText(path, { query, timeout = REQUEST_TIMEOUT_MS } = {}) {
   const gs = await getGs();
@@ -240,23 +260,41 @@ async function fetchText(path, { query, timeout = REQUEST_TIMEOUT_MS } = {}) {
 }
 
 const seedInflight = new Map();
-// A 429 from the seed endpoint means the per-IP window is exhausted —
-// further calls this window only dig deeper. ADAPTIVE cooldown (measured on
-// prod: Render's egress re-exhausts the window faster than a fixed 30s
-// recovers — the cache-keeper's idle ticks re-enter vidy every cycle): the
-// cooldown DOUBLES on every 429 (45s → 300s cap) and resets to base after a
-// clean sweep, so the long-run demand always converges under the window's
-// refill rate. Overlapping requests get an honest fast-zero.
+// A 429 from the seed endpoint means the burst window is hot — Task 263
+// measured the refill at ~11s, so the ladder backs off just past it (15s
+// doubling to a 60s cap) and resets after a clean sweep. Overlapping
+// requests during a cooldown are served from the stale-serve cache when
+// possible (honest fast-zero only when nothing was ever fetched).
 let sweepCooldownUntil = 0;
-let sweepCooldownMs = 45000;
+let sweepCooldownMs = COOLDOWN_BASE_MS;
 
 function noteSeed429() {
-  sweepCooldownMs = Math.min(sweepCooldownMs * 2, 300000);
+  sweepCooldownMs = Math.min(sweepCooldownMs * 2, COOLDOWN_MAX_MS);
   sweepCooldownUntil = Date.now() + sweepCooldownMs;
   console.log(`[vidy] seed 429 — cooldown ${Math.round(sweepCooldownMs / 1000)}s`);
 }
 function noteSweepSuccess() {
-  sweepCooldownMs = 45000;
+  sweepCooldownMs = COOLDOWN_BASE_MS;
+}
+
+// anikoto empty-marker (see constant note above)
+const ANIKOTO_EMPTY_TTL_MS = 30 * 60 * 1000;
+let anikotoEmptyUntil = 0;
+
+// Stale-serve cache: last successful sweep per media key. When the cooldown
+// is armed, a matching entry is served instead of a fast-zero — the user sees
+// the source working (the "other addons" behavior) instead of silent zeros,
+// and staleness is bounded by the 60s cooldown cap (playlists live ≥10min —
+// the wrapper's own this.ttl convention).
+const SWEEP_CACHE_MAX = 64;
+const sweepCache = new Map(); // key → { rows, ts }
+function sweepCacheKey(opts) {
+  return `${opts.tmdbId}|${opts.mediaType === 'movie' ? 'm' : 's'}|${Number(opts.season) || 1}|${Number(opts.episode) || 1}`;
+}
+function sweepCachePut(key, rows) {
+  sweepCache.delete(key); // refresh LRU recency
+  sweepCache.set(key, { rows, ts: Date.now() });
+  if (sweepCache.size > SWEEP_CACHE_MAX) sweepCache.delete(sweepCache.keys().next().value);
 }
 
 async function fetchSeedOnce(mediaId) {
@@ -547,24 +585,15 @@ async function probeAnikoto(providerId, episode, dub, deadline) {
       timeout: REQUEST_TIMEOUT_MS,
     });
     if (status !== 200 || Date.now() > deadline) return [];
-    return parseAnikotoPayload(JSON.parse(body), dub);
+    const rows = parseAnikotoPayload(JSON.parse(body), dub);
+    // Empty-marker bookkeeping (200-with-empty = the measured platform gate).
+    if (rows.length === 0) anikotoEmptyUntil = Date.now() + ANIKOTO_EMPTY_TTL_MS;
+    else anikotoEmptyUntil = 0; // upstream filled — probe freely again
+    return rows;
   } catch (e) {
     console.log(`[vidy] anikoto(${dub ? 'dub' : 'sub'}) failed: ${String(e.message || e).slice(0, 80)}`);
     return [];
   }
-}
-
-// Sequential seed prefetch for one batch — never parallel (issuing seeds
-// concurrently for the same mediaId churns 401s; measured in Task 248).
-// A city whose seed fails to fetch still probes — it fetches its own on the
-// retry path (probeCity attempt>0 always fetches fresh).
-async function prefetchSeeds(cities, mediaId) {
-  const seeds = [];
-  for (const _c of cities) {
-    try { seeds.push(await fetchSeedFresh(mediaId)); }
-    catch { seeds.push(null); } // city falls back to its own inline fetch
-  }
-  return seeds;
 }
 
 function isRateLimited() {
@@ -580,7 +609,19 @@ async function getStreams(opts) {
     title, year, imdbId, altTitle, isAnime = false,
   } = opts || {};
   if (!tmdbId) return [];
-  if (isRateLimited()) return []; // window exhausted — honest fast-zero
+
+  // Cooldown fast-path: serve the last good sweep for this media key instead
+  // of a silent zero (Task 263 — the cooldown cap is 60s, well inside the
+  // playlist-host lifetime; the wrapper re-wraps subs/proxy per request).
+  const cacheKey = sweepCacheKey({ tmdbId, mediaType, season, episode });
+  if (isRateLimited()) {
+    const hit = sweepCache.get(cacheKey);
+    if (hit) {
+      console.log(`[vidy] cooldown — serving ${hit.rows.length} cached row(s) (${Math.round((sweepCooldownUntil - Date.now()) / 1000)}s left)`);
+      return hit.rows;
+    }
+    return []; // honest fast-zero when nothing was ever fetched for this key
+  }
   const deadline = Date.now() + SWEEP_DEADLINE_MS;
 
   const baseParams = {
@@ -610,7 +651,11 @@ async function getStreams(opts) {
   // sources-id for SUB (dub=false) and DUB (dub=true) separately. Episode
   // defaults to 1 per the doc; search rows carry sub/dub episode counts, so
   // a zero-count side is skipped without burning an anikoto call.
-  if (isAnime && title) {
+  // The leg is SKIPPED while the anikoto empty-marker is fresh (its upstream
+  // has answered 200-empty platform-wide since Task 249; each skip saves 2
+  // wecollege window calls — the marker expires every 30min so self-healing
+  // stays fast). City fallback below always runs.
+  if (isAnime && title && Date.now() >= anikotoEmptyUntil) {
     try {
       const seasonNum = Number(season) || 1;   // doc: missing season defaults to 1
       const episodeNum = Number(episode) || 1; // doc: missing episode defaults to 1
@@ -641,6 +686,8 @@ async function getStreams(opts) {
       // to the city sweep below (measured-working TMDB-TV route).
       console.log(`[vidy] anime leg failed (falling back to cities): ${String(animeErr?.message || animeErr).slice(0, 80)}`);
     }
+  } else if (isAnime && title) {
+    console.log(`[vidy] anikoto leg skipped (empty-marker fresh ${Math.round((anikotoEmptyUntil - Date.now()) / 1000)}s) — city fallback`);
   }
 
   // City sweep — the doc's /movie/{tmdbId} + /tv/{tmdbId}/{s}/{e} routes;
@@ -648,14 +695,17 @@ async function getStreams(opts) {
   // (measured: Jujutsu Kaisen S1E1 2160p through TMDB-TV ids), so anime
   // cards keep flowing and self-heal to the doc-accurate leg upstream.
 
-  // Wave 1 — primary cities in batches of 4
+  // Wave 1 — primary cities in batches of 4. ONE seed for the whole sweep
+  // (Task 263: seeds no longer need per-city minting; parallel-race 401s are
+  // absorbed by probeCity's fresh-seed retry). A failed seed mint still lets
+  // every city try its own inline fetch on the retry path.
+  const sweepSeed = await fetchSeedFresh(tmdbId).catch(() => null);
   const primaryRows = [];
   for (let i = 0; i < PRIMARY_CITIES.length; i += BATCH_SIZE) {
     if (i > 0 && Date.now() < deadline) await sleep(BATCH_DELAY_MS);
     if (Date.now() > deadline || isRateLimited()) break;
     const batch = PRIMARY_CITIES.slice(i, i + BATCH_SIZE);
-    const seeds = await prefetchSeeds(batch, tmdbId);
-    const rows = await Promise.all(batch.map((c, ci) => probeCity(c, baseParams, tmdbId, deadline, seeds[ci])));
+    const rows = await Promise.all(batch.map((c) => probeCity(c, baseParams, tmdbId, deadline, sweepSeed)));
     primaryRows.push(...rows.flat());
     if (isRateLimited()) break; // window gone — stop digging
   }
@@ -663,23 +713,26 @@ async function getStreams(opts) {
 
   // Wave 2 — bonus audio servers, only when wave 1 delivered AND the sweep
   // is still early enough (the 429 budget is shared; hammering a throttled
-  // upstream poisons every later request for minutes).
+  // upstream poisons every later request for minutes). The sweep seed rides
+  // along; retries fetch fresh ones when it hits its 30s ttl mid-wave.
   if (primaryRows.length > 0 && Date.now() - (deadline - SWEEP_DEADLINE_MS) < EXTENDED_ENTRY_MS) {
     await sleep(BATCH_DELAY_MS);
     for (let i = 0; i < EXTENDED_CITIES.length; i += BATCH_SIZE) {
       if (Date.now() > deadline || isRateLimited()) break;
       const batch = EXTENDED_CITIES.slice(i, i + BATCH_SIZE);
-      const seeds = await prefetchSeeds(batch, tmdbId);
-      const rows = await Promise.all(batch.map((c, ci) => probeCity(c, baseParams, tmdbId, deadline, seeds[ci], 0)));
+      const rows = await Promise.all(batch.map((c) => probeCity(c, baseParams, tmdbId, deadline, sweepSeed)));
       pushAll(rows.flat());
       if (isRateLimited()) break;
       if (i + BATCH_SIZE < EXTENDED_CITIES.length) await sleep(BATCH_DELAY_MS);
     }
   }
 
-  if (results.length > 0) noteSweepSuccess();
+  if (results.length > 0) {
+    noteSweepSuccess();
+    sweepCachePut(cacheKey, results);
+  }
 
   return results;
 }
 
-module.exports = { getStreams, vidyDecrypt, normalizeQuality, parseAnikotoPayload, pickAnimeRow, seasonMarkRe, resolveAniListMedia };
+module.exports = { getStreams, vidyDecrypt, normalizeQuality, parseAnikotoPayload, pickAnimeRow, seasonMarkRe, resolveAniListMedia, sweepCacheKey, sweepCache };

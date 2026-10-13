@@ -238,7 +238,11 @@ async function getNexdriveLinks(permalink) {
     .replace(/&amp;/g, '&').replace(/&#039;/g, "'").replace(/&quot;/g, '"')
     .replace(/&nbsp;/g, ' ').replace(/&#8211;|&ndash;/g, '–').replace(/&#x26a1;/g, ' ');
   const items = [];
-  const re = /<a[^>]+href="(https:\/\/nexdrive\.fit\/[A-Za-z0-9]+\/?)"[^>]*>/gi;
+  // Task 263 (measured): the post pages now link nexdrive.BEER directly
+  // (Inception post: 3× genxfm links, ZERO nexdrive.fit) — the old
+  // nexdrive.fit-only regex found nothing ("No nexdrive links on post").
+  // Accept any nexdrive TLD so the next rotation (fit→beer→…) self-absorbs.
+  const re = /<a[^>]+href="(https:\/\/nexdrive\.[a-z]+\/[A-Za-z0-9]+\/?)"[^>]*>/gi;
   let m;
   while ((m = re.exec(html)) !== null) {
     const before = html.slice(Math.max(0, m.index - 900), m.index);

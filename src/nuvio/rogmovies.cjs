@@ -254,6 +254,31 @@ function extractNexdriveMirrors(html) {
   return mirrors;
 }
 
+// Task 263 (measured): nexdrive pages still list MegaUp rows whose files are
+// DELETED upstream (fresh Dhamaal 4 480p listing → 404 @1.8s). The row's
+// first-server-wins rule would commit that dead card and never try the
+// row's live fastdl/googleusercontent leg — a wasted quality row on every
+// such post. A cheap Range probe (6s cap) now guards the commit: dead
+// MegaUp → fall through to fastdl exactly as if the button were absent.
+async function megaupAlive(url) {
+  const gs = await getGotScraping();
+  if (!gs) return true; // no transport → cannot disprove; keep legacy behavior
+  try {
+    const res = await gs({
+      url,
+      method: 'GET',
+      headers: { 'user-agent': UA, referer: 'https://megaup.net/', range: 'bytes=0-1' },
+      timeout: { request: 6000 },
+      throwHttpErrors: false,
+      followRedirect: false,
+      headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
+    });
+    return res.statusCode === 200 || res.statusCode === 206 || res.statusCode === 302;
+  } catch (e) {
+    return true; // probe transport error ≠ proof of death; ship-time liveness still guards
+  }
+}
+
 // VegaDrive /s/{id} → provider bridges → gofile code (the resolvable server)
 const GOFILE_D_RE = /gofile\.io\/(?:d\/|.*?[?&]c=)([A-Za-z0-9]+)/i;
 
@@ -388,7 +413,9 @@ async function getStreams(tmdbId, type, season, episode, preloaded) {
       const mirrors = await resolveNexdriveMirrors(p.nexdriveUrl);
 
       // 1) legacy direct .mkv (megaup) — instant card, skip everything else
-      if (mirrors.megaup) {
+      //    (Task 263: only after a Range liveness probe — deleted listings
+      //    fall through to fastdl instead of wasting the row)
+      if (mirrors.megaup && (await withTimeout(megaupAlive(mirrors.megaup), 6000))) {
         return [{
           name: serverLabel('MegaUp'),
           title: label,
