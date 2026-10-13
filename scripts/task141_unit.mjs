@@ -28,7 +28,7 @@ const EXT = { includeExternalUrls: 'on', en: 'on' };  // external-urls config
 const selfProxy = (q = 'url=https%3A%2F%2Fup.stream%2Fmaster.m3u8&hls=1') =>
   new URL(`${HOST}/proxy?${q}`);
 const selfRange = () => new URL(`${HOST}/range-proxy?url=https%3A%2F%2Fdrive.google.com%2Ffile%2Fx`);
-const selfReanime = () => new URL(`${HOST}/reanime-proxy/playlist.m3u8?data=abc`);
+// (selfReanime helper + its tests retired Task 264 — the /reanime-proxy wrapper left with the ReAnime source.)
 const foreign = () => new URL('https://some-unknown-host.example/page/list');
 
 console.log('── rescue: default config (the silent-drop class) ──');
@@ -46,11 +46,7 @@ console.log('── rescue: default config (the silent-drop class) ──');
   const r = await buildRegistry().handle(ctx(DEFAULT), selfRange(), { sourceId: 'futureSrc' }, true);
   ok('/range-proxy rescued (format mp4)', r.length === 1 && r[0].format === Format.mp4 && !r[0].isExternal);
 }
-{
-  const r = await buildRegistry().handle(ctx(DEFAULT), selfReanime(), { sourceId: 'somesrc' }, true);
-  ok('/reanime-proxy rescued (format hls, label ReAnime)',
-    r.length === 1 && r[0].format === Format.hls && r[0].label === 'ReAnime' && !r[0].isExternal);
-}
+// (the /reanime-proxy rescue assert retired Task 264 with the wrapper entry.)
 
 console.log('── rescue: includeExternalUrls config (the isExternal-mislabel class) ──');
 {
@@ -73,10 +69,7 @@ console.log('── byte-identical: dedicated-extractor paths untouched ──')
   ok('imdbplay /proxy still routes via NuvioExtractor', r.length === 1 && r[0]?.meta?.extractorLabel === 'Nuvio');
   ok('…and stays a plain playable url card', !r[0]?.isExternal && r[0]?.url?.href === selfProxy().href);
 }
-{
-  const r = await buildRegistry().handle(ctx(DEFAULT), selfReanime(), { sourceId: 'reanime' }, true);
-  ok('reanime sourceId still routes via ReAnime extractor', r.length === 1 && r[0]?.meta?.extractorLabel === 'ReAnime' && r[0].label === 'ReAnime');
-}
+// (the reanime-extractor routing assert retired Task 264 with the source.)
 
 console.log('── hardening: nuvio extractor disabled → rescue still covers ──');
 {

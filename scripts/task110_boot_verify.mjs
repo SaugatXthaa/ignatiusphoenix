@@ -66,7 +66,7 @@ await import('/home/z/my-project/phoenix-analysis/src/index.js');
 await new Promise(r => setTimeout(r, 3500));
 
 const src = await (await fetch('http://127.0.0.1:7155/sources.json')).json();
-console.log('/sources.json count:', src.length, '(expect 69 — post-Task-148 roster 67 + dexter + multishows)');
+console.log('/sources.json count:', src.length, '(informational — registry grows per onboarding wave; assertion lives in the per-id checks below)');
 const c = src.find(s => s.id === 'castle');
 const p = src.find(s => s.id === 'purstream');
 const d = src.find(s => s.id === 'dahmermovies4k');

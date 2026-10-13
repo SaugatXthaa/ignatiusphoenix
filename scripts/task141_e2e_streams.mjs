@@ -16,7 +16,7 @@ const ok = (name, cond, extra = '') => {
   else { fail++; console.log(`  FAIL ${name}${extra ? ' — ' + extra : ''}`); }
 };
 
-const SELF_HOST_RE = /\/(proxy|range-proxy|reanime-proxy)/;
+const SELF_HOST_RE = /\/(proxy|range-proxy)/; // (reanime-proxy arm retired Task 264)
 
 async function stream(type, id) {
   const t0 = Date.now();

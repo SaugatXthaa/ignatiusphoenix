@@ -26,7 +26,7 @@ import { Format } from '../types.js';
 const SELF_HOST_WRAPPERS = [
   { test: (p) => p === '/proxy', format: Format.hls, label: 'Proxy', ttl: 1800000 },
   { test: (p) => p === '/range-proxy', format: Format.mp4, label: 'Proxy', ttl: 1800000 },
-  { test: (p) => p.startsWith('/reanime-proxy'), format: Format.hls, label: 'ReAnime', ttl: 300000 },
+  // (/reanime-proxy wrapper REMOVED Task 264 with the ReAnime source.)
 ];
 
 function matchSelfHostWrapper(ctx, url) {

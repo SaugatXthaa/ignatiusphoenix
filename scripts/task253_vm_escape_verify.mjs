@@ -4,12 +4,16 @@ import vm from 'vm';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 
-// Byte-extract the REAL SANDBOX_BOOTSTRAP + buildChallengeQuery sandbox shape from multishows.cjs
-const ms = require('fs').readFileSync('./src/nuvio/multishows.cjs', 'utf8');
-const bootMatch = ms.match(/const SANDBOX_BOOTSTRAP = `([\s\S]*?)`;|const SANDBOX_BOOTSTRAP = '([\s\S]*?)';|SANDBOX_BOOTSTRAP = "([\s\S]*?)";/);
+// Byte-extract the REAL SANDBOX_BOOTSTRAP from multishows.cjs when present
+// (Task 264: the multishows source was REMOVED — the file may no longer exist;
+// the escape-class verification below does not depend on it — bootstrap is a
+// bonus sandbox payload, cases 1-2 are self-contained).
+let ms = null;
+try { ms = require('fs').readFileSync('./src/nuvio/multishows.cjs', 'utf8'); } catch { ms = null; }
+const bootMatch = ms && ms.match(/const SANDBOX_BOOTSTRAP = `([\s\S]*?)`;|const SANDBOX_BOOTSTRAP = '([\s\S]*?)';|SANDBOX_BOOTSTRAP = "([\s\S]*?)";/);
 let bootstrap = null;
 if (bootMatch) bootstrap = bootMatch[1] || bootMatch[2] || bootMatch[3];
-else {
+else if (ms) {
   // maybe declared differently
   const m2 = ms.match(/SANDBOX_BOOTSTRAP\s*=\s*([\s\S]{0,4000}?)`;/);
   if (m2) bootstrap = m2[1];

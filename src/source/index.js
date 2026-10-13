@@ -52,7 +52,10 @@ import { Gogo } from './Gogo.js';
 import { Movix } from './Movix.js';
 // ('FourKHDHub' source REMOVED Task 185 — duplicate registration of the SAME
 // shared scraper as FourKHDHubOne; see StreamResolver wave-0 comment.)
-import { CineFreak } from './CineFreak.js';
+// CineFreak REMOVED Task 264 — the cinecloud mint flow now requires a logged-in
+// Google account (OAuth drive-scope, getLoginUrl modal) + Cloudflare Turnstile
+// + a browser nonce (2026-10-12 site change); /w/ and /d/ endpoints 404. The
+// search/detail/extraction legs still work but NO anonymous final URL exists.
 import { MovieBox } from './MovieBox.js';
 import { Necro } from './Necro.js';
 import { PrimeShows } from './PrimeShows.js';
@@ -134,8 +137,11 @@ import { IMDBPlay } from './IMDBPlay.js';
 import { HindMovie } from './HindMovie.js';
 // rivestream.ru — multi-server direct HLS (11 providers, up to 4K)
 import { RiveStream } from './RiveStream.js';
-// reanime.to — anime sub+dub via FlixCloud CDN (XOR-encrypted HLS, /reanime-proxy)
-import { ReAnime } from './ReAnime.js';
+// ReAnime REMOVED Task 264 — upstream API is alive (search + flix verified
+// from residential egress) but Cloudflare challenges EVERY production-egress
+// transport (curl/got-scraping/node-child with full Chrome UA) at BOTH
+// reanime.to and flixcloud.cc hops, and every public relay (allorigins 522/520,
+// codetabs 522, cors.lol rate-limit). Egress-gated, not API-gutted.
 // desiflix — movies/TV/anime via manifest.desitvhub.eu.org Stremio addon
 //   Aggregates multiple upstream providers (flixsix.com MP4, vcdnx.com HLS,
 //   peakstorm.top 4K). Scraper has built-in retry for cold-start 504s.
@@ -151,13 +157,11 @@ import { Dexter } from './Dexter.js';
 // Task 97: RESTORED at user request — the vercel.app CF gate has cleared
 //   (user confirms it works perfectly); zero code drift vs pre-Task-96.
 import { PersianStremio } from './PersianStremio.js';
-// multishows.top — movies/TV/anime via the Laravel+Livewire site (Task 173):
-//   WAF JS challenge solved in-sandbox (wssplashchk clearance), title search,
-//   Livewire watch-component server lists, gdmirrorbot multi-host files
-//   resolved through the UpnShare/StreamP2P AES-128-CBC API (static key RE'd
-//   from the site bundle) → multi-audio HLS masters up to 4K + side-loaded
-//   VTT subtitles. Anime rides the series path (per-episode embeds).
-import { MultiShows } from './MultiShows.js';
+// MultiShows REMOVED Task 264 — dead from BOTH egresses: search returns 0,
+// sitemaps cold-timeout, trending times out, slug-guess misses (16s → 0 cards
+// locally AND on prod); the relay ladder is drowning (allorigins NETERR
+// timeouts, codetabs 429/503/522) and the Livewire POST is unrelayable through
+// GET-only public relays.
 // videasy.to — movies/TV via Playwright headless browser (speedracelight API)
 //   9 providers, direct playable HLS/MP4 up to 4K with subtitles
 //   SEPARATE from 'videasy' (which uses player.videasy.net without Playwright)
@@ -165,10 +169,10 @@ import { VideasyTo } from './VideasyTo.js';
 // kmmovies REMOVED 2026-09 (Task 96) — w3.magiclinks.lol CF-gates Render's
 //   egress at the resolve step (Tasks 86→88, egress IP never rotated);
 //   zero deliveries from prod since Task 86.
-// movielinkbd.net — movies/series/kdrama/animes/cartoons via WP REST API +
-//   KiteCloud host resolved to DIRECT googleusercontent MKV (up to 1080p
-//   upstream, dual/multi embedded audio, Task 58 reverse engineering)
-import { MovieLinkBD } from './MovieLinkBD.js';
+// MovieLinkBD REMOVED Task 264 — CF managed-auto challenges EVERY egress
+// including the sandbox (all 5 family mirrors 403 to got-scraping); the Task
+// 260 solver is SOLVER_UNAVAILABLE on Render (no playwright in the build) and
+// was UNSOLVED when attempted; watcher armed since Task 260 with 0 recovery.
 // antarctica REMOVED 2026-09 (user request) — comet.feels.legal + TorBox
 //   debrid source deleted entirely (see git history, Task 85).
 // ─── Orphan sources (complete but never registered — batch add) ───
@@ -218,12 +222,8 @@ export const createSources = (fetcher) => {
 
   const sources = [
     // multi
-    // multishows.top — movies/TV/anime, multi-audio HLS up to 4K + VTT subs
-    //   (Task 173: WAF sandbox solver + gdmirrorbot UpnShare/StreamP2P chain)
-    new MultiShows(fetcher),
-    // cinefreak.net — movies/series with direct googleusercontent MKV
-    // (revived Task 38: search-api.php JSON + cinecloud /w/ direct URL)
-    new CineFreak(fetcher),
+    // (MultiShows + CineFreak REMOVED Task 264 — see removal notes at the
+    // import block above for the measured per-source verdicts.)
     new MovieBox(fetcher),
     new CineWave(fetcher),
     new WatchSeries(fetcher),
@@ -326,8 +326,7 @@ export const createSources = (fetcher) => {
     new HindMovie(fetcher),
     // rivestream.ru — multi-server direct HLS (11 providers, up to 4K)
     new RiveStream(fetcher),
-    // reanime.to — anime sub+dub via FlixCloud CDN (XOR-encrypted HLS, /reanime-proxy)
-    new ReAnime(fetcher),
+    // (ReAnime REMOVED Task 264 — CF egress gate at both upstream hops.)
     // desiflix — movies/TV/anime via manifest.desitvhub.eu.org (multi-provider aggregation)
     new DesiFlix(fetcher),
     // dexter.pw — movies 4K direct CDN tiers + anime SUB/DUB proxied masters
@@ -416,10 +415,8 @@ export const createSources = (fetcher) => {
     // (Orbit 4K multi-audio / Nova muxed), granite+natsuki subtitles, all
     // cards live-validated before shipping (Task 48)
     new Atlantic(fetcher),
-    // movielinkbd.net — movies/series/kdrama/animes/cartoons, direct
-    // googleusercontent MKV via KiteCloud (dual/multi embedded audio,
-    // embedded ESub, up to 1080p upstream — Task 58)
-    new MovieLinkBD(fetcher),
+    // (MovieLinkBD REMOVED Task 264 — CF managed-auto on every egress; the
+    // Task 260 solver watch retired with the source. Task 58 chain is history.)
     // ─── Task 110: Nuvio-repo providers (user-requested sources) ───
     // castle — multi-language audio + multi-language subtitle FILES,
     //   direct HLS; anime rides the TV path (TMDB)

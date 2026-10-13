@@ -30,8 +30,7 @@ import { AnimeDirect } from './AnimeDirect.js';
 import { Megaplay } from './Megaplay.js';
 // VidHawk — vidhawk.buzz embed pages (Itachi source) — REST API → HLS + subs
 import { VidHawk } from './VidHawk.js';
-// ReAnime — passthrough for /reanime-proxy URLs (already direct playable HLS)
-import { ReAnime as ReAnimeExtractor } from './ReAnime.js';
+// (ReAnime extractor REMOVED Task 264 with the source — /reanime-proxy URLs no longer exist.)
 // Pantyflix — passthrough for direct MP4/MKV URLs
 import { Pantyflix as PantyflixExtractor } from './Pantyflix.js';
 // AnimeGG — routes animegg.org MP4 through /proxy with Referer
@@ -107,8 +106,7 @@ export const createExtractors = (fetcher, logger) => {
     new Megaplay(fetcher, logger),
     // VidHawk — vidhawk.buzz embed pages (Itachi source) — REST API → HLS + subs
     new VidHawk(fetcher, logger),
-    // ReAnime — passthrough for /reanime-proxy URLs (already direct playable HLS)
-    new ReAnimeExtractor(fetcher, logger),
+    // (ReAnime extractor REMOVED Task 264 with the source.)
     // HubCloud extractors (must come first — handles hubcloud/hubdrive/hubcdn)
     hubExtractor,
     new HBLinks(fetcher, logger, hubExtractor),

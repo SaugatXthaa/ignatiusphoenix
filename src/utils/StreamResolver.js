@@ -687,11 +687,7 @@ const WAVE1_SOURCE_ORDER = [
   'hdhub4uv2',     // 6 @4.1s production isolated (user-reported source)
   'acermovies',    // 3 @2.1s local fresh
   'hindmovie',     // 1 @4.4s
-  // Task 46: 4K-capable cold landers (both ship 2160p; movies + series)
-  // get wave-0 start priority per user requirement "prioritize up-to-4K
-  // sources" — cinefreak measured fresh 6 @3.3-4.6s (2160p after the
-  // 4K-first resolve fix); bollyflix MOVED UP to index 7 (Task 59).
-  'cinefreak',     // 6 @3.3-4.6s cold incl 2160p
+  // (cinefreak wave-0 entry REMOVED Task 264 — source removed: OAuth+Turnstile mint gate.)
   // Task 47: cinejoyaio FIXED (api.shegu.st→api.wing.st + rotated-wasm
   // refresh + payload contract) — now ~2s cold with Lisbon 2160p (4K) on
   // movies AND series ( Breaking Bad S1E1 verified), 3/3 cards probe
@@ -737,12 +733,7 @@ const WAVE1_SOURCE_ORDER = [
   // more cold): wave-0 slot required for in-budget landing; wave-1 start
   // measured zero in every merged round on prod (debug/source isolated 19
   // cards @2s vs merged 0 — pure scheduling starvation).
-  // Task 150: multishows — wsidchk challenge + Livewire search + item page +
-  // embed-helper chains measure 10-17s isolated; wave-2 merged run never
-  // landed it inside the 40s budget (identical starvation signature to
-  // anisnatch above). Same evidence standard: /debug/source delivered a
-  // validated 1080p multi-audio card @10s isolated vs merged 0.
-  'multishows',
+  // (multishows wave-2 entry REMOVED Task 264 — source removed: Livewire/relay collapse.)
 ];
 const WAVE2_SOURCE_IDS = new Set([
   // measured 8-16s solo — partial cold landing, rest cached in background

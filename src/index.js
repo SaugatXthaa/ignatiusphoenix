@@ -59,7 +59,7 @@ async function assertEgressFinalHop(responseOrUrl) {
 import { AsyncLocalStorage } from 'async_hooks';
 // Task 49: shared subtitle module — used by the /debug/subs diagnostic.
 const { fetchUnifiedSubs } = createRequire(import.meta.url)('./utils/siteSubtitles.cjs');
-import { reanimeSegmentKey } from './utils/site-secrets.cjs';
+// (reanimeSegmentKey import REMOVED Task 264 with the /reanime-proxy route.)
 // Task 54: playback-priority gate — /proxy + /range-proxy raise it while
 // serving so the resolver's post-budget background work can yield to playback.
 import playbackGate from './utils/playbackGate.cjs';
@@ -74,9 +74,7 @@ import { startCacheKeeper, recordUserRequest, getCacheKeeperInfo } from './utils
 // sources (kmmovies CF gate, acer backend cache-fill) + Render egress-IP
 // rotation tracking. Pure telemetry: see utils/EgressWatch.js safety rules.
 import { startEgressWatch, getEgressWatchSummary, getEgressWatchInfo } from './utils/EgressWatch.js';
-// Task 260: movielinkbd CF-solver decision loop — OFF by default (MLB_SOLVER_WATCH=1),
-// never touches user paths; see utils/MlbSolverWatch.js safety rules.
-import { startMlbSolverWatch, getMlbSolverWatchInfo } from './utils/MlbSolverWatch.js';
+// (Task 260 MlbSolverWatch import REMOVED Task 264 — retired with the movielinkbd source.)
 // Task 90: /status live page — passive per-source outcome telemetry
 // (recorded inside StreamResolver) merged with the egress watch probes.
 import { getSourceStatus, watchVerdictFor } from './utils/SourceStatus.js';
@@ -144,7 +142,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.10';
+const VERSION = '1.9.11';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -2714,274 +2712,8 @@ app.get('/range-proxy', async (req, res) => {
   }
 });
 
-// ============================================================================
-// /reanime-proxy — XOR-decryption proxy for ReAnime/FlixCloud streams
-// ============================================================================
-// ReAnime (reanime.to) returns HLS streams from FlixCloud CDN that are
-// XOR-encrypted:
-//   - m3u8 playlists: base64-encoded + XOR with 32-byte key
-//   - Segments: WebP/PNG fake headers + XOR with 16-byte key
-//
-// This proxy:
-//   1. Fetches the m3u8 from flixcloud.cc (via curl for CF bypass)
-//   2. Decrypts XOR-encrypted m3u8 content
-//   3. Rewrites segment URLs to route through this proxy
-//   4. Decrypts segment payloads (strips fake headers + XOR)
-//
-// URL formats:
-//   /reanime-proxy/playlist.m3u8?url=<encoded>&key=<base64-32-byte-key>
-//   /reanime-proxy/seg.ts?url=<encoded>
-//   /reanime-proxy/raw?url=<encoded>&key=<base64>
-// ============================================================================
-app.get('/reanime-proxy/*', async (req, res) => {
-  const rawUrl = req.query.url;
-  const keyB64 = req.query.key;
-
-  if (!rawUrl) {
-    return res.status(400).send('Missing url parameter');
-  }
-
-  let targetUrl;
-  try { targetUrl = new URL(rawUrl); }
-  catch { return res.status(400).send('Invalid url parameter'); }
-
-  // Task 252 security-audit run-1 (CONFIRMED CRITICAL): this handler execs
-  // curl with rawUrl as an argument — stock curl accepts file:// (arbitrary
-  // local file read returned to the caller) and gopher:// (raw internal TCP).
-  // Enforce the same egress policy as /api/proxy-config AND constrain curl's
-  // own protocol set so a redirect chain cannot leave http(s) either.
-  if (!isPublicHttpUrl(targetUrl)) {
-    return res.status(400).send('Only public http(s) URLs can be proxied');
-  }
-  try {
-    await assertPublicDns(targetUrl.hostname);
-  } catch { return res.status(400).send('That host resolves to a private address and cannot be proxied'); }
-
-  // CORS headers
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', '*');
-
-  if (req.method === 'OPTIONS') {
-    return res.status(204).end();
-  }
-
-  const isHead = req.method === 'HEAD';
-  logger.log(`[${ADDON_NAME}] reanime-proxy ${targetUrl.hostname}${targetUrl.pathname.slice(0, 50)}`);
-
-  try {
-    // Fetch upstream via curl (CF bypass for flixcloud.cc)
-    const { execFileSync } = await import('child_process');
-    const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
-    const curlArgs = [
-      '-sL', '--max-time', '15',
-      // Task 252: constrain curl to http/https for BOTH the initial fetch and
-      // every -L redirect hop (file:/gopher:/scp: etc. become refused-by-curl,
-      // defense on top of the URL guard above).
-      '--proto', '=http,https',
-      '--proto-redir', '=http,https',
-      // Task 253 run-2: report the EFFECTIVE final URL after -L redirects —
-      // --proto-redir constrains schemes, not destinations, so a public entry
-      // URL could still 302 into loopback/RFC1918 space; the body is refused
-      // below unless the effective host passes the egress policy. The exact
-      // sentinel keeps the trailer split safe on BINARY bodies (a raw
-      // lastIndexOf(\n) would corrupt them). '--' ends the flag list so a URL
-      // beginning with '-' cannot become an option.
-      '-w', '\n__PHOENIX_EFFECTIVE__%{url_effective}',
-      '--',
-      '-H', `User-Agent: ${UA}`,
-      '-H', 'Referer: https://flixcloud.cc/',
-      '-H', 'Origin: https://flixcloud.cc',
-      '-H', 'Accept: */*',
-      rawUrl,
-    ];
-
-    let body;
-    try {
-      body = execFileSync('curl', curlArgs, { maxBuffer: 50 * 1024 * 1024, timeout: 20000, encoding: 'buffer' });
-    } catch (e) {
-      return res.status(502).send(`Upstream fetch failed: ${e.message.slice(0, 80)}`);
-    }
-
-    // Task 253 run-2: split the %{url_effective} trailer from the body via the
-    // exact sentinel and enforce the egress policy on the FINAL destination
-    // before relaying. Sentinel missing (unexpected curl) → old behavior.
-    let effectiveUrl = null;
-    const SENT = Buffer.from('\n__PHOENIX_EFFECTIVE__');
-    const idx = body.lastIndexOf(SENT);
-    if (idx > 0) {
-      const trailer = body.subarray(idx + SENT.length).toString('utf8').trim();
-      body = body.subarray(0, idx);
-      if (/^https?:\/\//i.test(trailer)) effectiveUrl = trailer;
-    }
-    if (effectiveUrl) {
-      try { await assertEgressFinalHop({ url: effectiveUrl }); } catch {
-        return res.status(400).send('EGRESS_PRIVATE');
-      }
-    }
-
-    if (!body || body.length === 0) {
-      return res.status(502).send('Empty upstream response');
-    }
-
-    // 16-byte XOR key for segment decryption — central registry (shared with
-    // nuvio/reanime.cjs; previously byte-identical duplicates in both files).
-    const SEGMENT_XOR_KEY = reanimeSegmentKey();
-
-    // 32-byte XOR key for m3u8 playlist decryption
-    let xorKey = null;
-    if (keyB64) {
-      try {
-        xorKey = Buffer.from(keyB64, 'base64');
-        if (xorKey.length !== 32) xorKey = null;
-      } catch { xorKey = null; }
-    }
-
-    const bodyStr = body.toString('utf8');
-    let plaintext;
-    let contentType;
-    let isSegment = false;
-    let isM3u8 = false;
-
-    // Detect content type by inspecting body bytes
-    if (body.length >= 12 && body[0] === 0x52 && body[1] === 0x49 && body[2] === 0x46 && body[3] === 0x46
-        && body[8] === 0x57 && body[9] === 0x45 && body[10] === 0x42 && body[11] === 0x50) {
-      // WebP disguised segment — strip 12-byte header, XOR with 16-byte key
-      const payload = body.slice(12);
-      plaintext = Buffer.alloc(payload.length);
-      for (let i = 0; i < payload.length; i++) plaintext[i] = payload[i] ^ SEGMENT_XOR_KEY[i % 16];
-      isSegment = true;
-      contentType = 'video/mp2t';
-    } else if (body.length >= 8 && body[0] === 0x89 && body[1] === 0x50 && body[2] === 0x4E && body[3] === 0x47
-               && body[4] === 0x0D && body[5] === 0x0A && body[6] === 0x1A && body[7] === 0x0A) {
-      // PNG disguised segment — strip 8-byte header, XOR with 16-byte key
-      const payload = body.slice(8);
-      plaintext = Buffer.alloc(payload.length);
-      for (let i = 0; i < payload.length; i++) plaintext[i] = payload[i] ^ SEGMENT_XOR_KEY[i % 16];
-      isSegment = true;
-      contentType = 'video/mp2t';
-    } else if (bodyStr.startsWith('#EXTM3U')) {
-      // Plain m3u8 (already decoded)
-      plaintext = body;
-      isM3u8 = true;
-      contentType = 'application/vnd.apple.mpegurl';
-    } else if (xorKey) {
-      // Encrypted m3u8 playlist (base64 + XOR with 32-byte key)
-      try {
-        const decoded = Buffer.from(bodyStr, 'base64');
-        plaintext = Buffer.alloc(decoded.length);
-        for (let i = 0; i < decoded.length; i++) plaintext[i] = decoded[i] ^ xorKey[i % xorKey.length];
-        if (plaintext.toString('utf8').startsWith('#EXTM3U')) {
-          isM3u8 = true;
-          contentType = 'application/vnd.apple.mpegurl';
-        } else {
-          plaintext = body;
-          contentType = 'application/octet-stream';
-        }
-      } catch {
-        plaintext = body;
-        contentType = 'application/octet-stream';
-      }
-    } else {
-      plaintext = body;
-      contentType = 'application/octet-stream';
-    }
-
-    // HEAD request — return headers only
-    if (isHead) {
-      res.status(200);
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Content-Length', plaintext.length);
-      res.setHeader('Cache-Control', isSegment ? 'public, max-age=86400' : 'no-store');
-      return res.end();
-    }
-
-    // Segments — stream decrypted MPEG-TS directly
-    if (isSegment) {
-      res.status(200);
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Content-Length', plaintext.length);
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.setHeader('Accept-Ranges', 'bytes');
-      return res.end(plaintext);
-    }
-
-    // m3u8 playlists — rewrite URLs to route through this proxy
-    let rewritten = plaintext.toString('utf8');
-    if (isM3u8) {
-      const baseUrl = targetUrl;
-      const basePath = baseUrl.pathname.replace(/\/[^/]*$/, '/');
-      const baseOrigin = `${baseUrl.protocol}//${baseUrl.host}`;
-      // Task 41: req.protocol is 'http' on Render (TLS terminates at the edge
-      // proxy and app.set('trust proxy') is intentionally not enabled), which
-      // produced http:// children that Render 301-redirects to https — an
-      // extra round trip per segment and a cross-protocol redirect hop that
-      // some HLS readers fail to follow ("stuck on loading"). Honor
-      // X-Forwarded-Proto when present; falls back to req.protocol locally.
-      const reanimeProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || req.protocol;
-      const proxyBase = `${reanimeProto}://${req.get('host')}/reanime-proxy`;
-
-      const toAbsolute = (line) => {
-        if (line.startsWith('http://') || line.startsWith('https://')) return line;
-        if (line.startsWith('//')) return baseUrl.protocol + line;
-        if (line.startsWith('/')) return baseOrigin + line;
-        if (line.startsWith('../')) {
-          let p = basePath;
-          let rest = line;
-          while (rest.startsWith('../')) { p = p.replace(/[^/]*\/$/, ''); rest = rest.substring(3); }
-          return baseOrigin + p + rest;
-        }
-        return baseOrigin + basePath + line;
-      };
-
-      const toProxy = (absUrl) => {
-        // Task 146: the video variant's SEGMENTS no longer live on flixcloud —
-        // measured live (Demon Slayer S1E1): variant playlist on fetch8.flixcloud.cc
-        // (rewritten ✓) but every segment on lock97.stronghole.site/…/seg-N-f1-v1-a0.png
-        // → the old host-list returned them RAW → the device fetched
-        // stronghole directly → 403 Cloudflare HTML → "Empty segment" playback
-        // errors on every ReAnime card (with-referer measured 200 PNG segment;
-        // via our own /reanime-proxy/seg.ts measured 200 decrypted MPEG-TS).
-        // Match the rotation family + ANY media-extension URL so future CDN
-        // rotations can't un-rewrite the tree.
-        const mediaExt = /\.(m3u8|ts|png|webp|mp4|aac|jpg|jpeg)(\?|#|$)/i.test(absUrl);
-        if (absUrl.includes('flixcloud.cc') || absUrl.includes('atomic4cdn.top') || absUrl.includes('stronghole.site') || mediaExt) {
-          if (absUrl.endsWith('.webp') || absUrl.endsWith('.png')) {
-            return `${proxyBase}/seg.ts?url=${encodeURIComponent(absUrl)}&e=.ts`;
-          }
-          if (absUrl.endsWith('.m3u8')) {
-            return `${proxyBase}/playlist.m3u8?url=${encodeURIComponent(absUrl)}&key=${encodeURIComponent(keyB64 || '')}`;
-          }
-          return `${proxyBase}/raw?url=${encodeURIComponent(absUrl)}&key=${encodeURIComponent(keyB64 || '')}`;
-        }
-        return absUrl;
-      };
-
-      // Rewrite URI="..." attributes
-      rewritten = rewritten.replace(/(URI=")([^"]+)(")/g, (m, prefix, url, suffix) =>
-        prefix + toProxy(toAbsolute(url)) + suffix);
-
-      // Rewrite standalone URL lines
-      rewritten = rewritten.replace(/(^[^#\n].*$)/gm, (line) => {
-        if (!line.trim() || line.startsWith('#')) return line;
-        return toProxy(toAbsolute(line.trim()));
-      });
-
-      // Remove AES-128 KEY directives (segments are XOR-encrypted, not AES)
-      rewritten = rewritten.replace(/^#EXT-X-KEY:METHOD=AES-128.*$/gm, '');
-    }
-
-    res.status(200);
-    res.setHeader('Content-Type', contentType);
-    res.setHeader('Cache-Control', 'no-store');
-    res.setHeader('Accept-Ranges', 'bytes');
-    res.end(rewritten);
-  } catch (err) {
-    logger.error(`[${ADDON_NAME}] reanime-proxy error: ${err.message}`);
-    if (!res.headersSent) res.status(502).send('ReAnime proxy error');
-    else try { res.end(); } catch {}
-  }
-});
+// (The /reanime-proxy XOR-decryption route REMOVED Task 264 with the ReAnime source;
+// the XOR key registry entry in site-secrets.cjs was removed with it.)
 
 // Rewrite relative URLs in an m3u8 playlist to absolute /proxy URLs.
 // This ensures the player fetches variant playlists and segments through
@@ -3178,19 +2910,7 @@ app.get('/debug/userstore', async (req, res) => {
 // sources are enabled, the quality whitelist, per-source quality caps, and the
 // timeout. Read-only; sid is truncated (diagnostic correlation only); config
 // values are never dumped raw (formatter templates can be large).
-// Task 175: multishows transport trace — the provider's relay/direct ladder
-// events (page fetches, relay statuses, cooldowns) land here so prod behavior
-// is observable without Render log access. Read-only, last 60 events. The
-// provider is a require() singleton (callNuvioProvider uses the same resolved
-// path), so this reads the SAME module state the source pass wrote.
-app.get('/debug/multishows-trace', (req, res) => {
-  try {
-    const provider = createRequire(import.meta.url)('./nuvio/multishows.cjs');
-    res.json({ trace: provider._trace || [] });
-  } catch (e) {
-    res.json({ trace: [], error: e?.message || String(e) });
-  }
-});
+// (The /debug/multishows-trace route REMOVED Task 264 with the MultiShows source.)
 // Task 197: LONG-WINDOW FLUCTUATION HISTORY — the archiving hook for the
 // Task 197 monitor ring. Full per-source probe history (bounded to ~9-10
 // days at the background cadence) + stability summaries (uptime%, flips).
@@ -5066,10 +4786,7 @@ app.get('/debug/egresswatch', (req, res) => {
   res.json(getEgressWatchInfo());
 });
 
-// Task 260: read-only state of the movielinkbd solver decision loop.
-app.get('/debug/mlbwatch', (req, res) => {
-  res.json(getMlbSolverWatchInfo());
-});
+// (The /debug/mlbwatch route REMOVED Task 264 with the movielinkbd source.)
 
 // Task 254: the /debug/xffowner instrument lived here for ONE deploy cycle
 // (7e27fba) to settle the run-2 needs_validation edge fact — measured APPEND
@@ -5248,9 +4965,7 @@ app.listen(PORT, HOST, () => {
     logger,
   });
 
-  // Task 260: the movielinkbd headless-CF-solver decision cycle. Inert unless
-  // MLB_SOLVER_WATCH=1; probe-only unless MLB_SOLVER=1. See module head.
-  startMlbSolverWatch();
+  // (Task 260 startMlbSolverWatch() REMOVED Task 264 — retired with the source.)
 
   // Task 98: real-time source status monitor — sequential background prober
   // (one source every ~25s, playback-yielding) feeding /api/status and the

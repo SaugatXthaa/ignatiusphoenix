@@ -279,7 +279,7 @@ console.log('\n── Task 137 tag updates → preset membership ──');
   ok('peckle (2Peckle) joined 4K Cinema', ids4k.includes('peckle'), ids4k.join(','));
   ok('4K preset grew to ' + ids4k.length, ids4k.length >= 31, `count=${ids4k.length}`);
   // raflix removed Task 148 (Vercel 402)
-  const mustAnime = ['nxsha', 'castle', 'rivestream', 'stellar', 'imdbplay', 'cinejoyaio', 'cinewave', 'vegamovies2', 'moviesdrivev2', 'acermovies', 'vidlink2', 'necro', 'hindmovie', 'movielinkbd'];
+  const mustAnime = ['nxsha', 'castle', 'rivestream', 'stellar', 'imdbplay', 'cinejoyaio', 'cinewave', 'vegamovies2', 'moviesdrivev2', 'acermovies', 'vidlink2', 'necro', 'hindmovie']; // (movielinkbd dropped Task 264)
   const missing = mustAnime.filter((id) => !idsAnime.includes(id));
   ok('ALL audited anime-supporting sources in Anime preset', missing.length === 0, `missing: ${missing.join(',')}`);
   ok('Anime preset grew to ' + idsAnime.length, idsAnime.length >= 42, `count=${idsAnime.length}`);

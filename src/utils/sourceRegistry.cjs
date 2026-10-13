@@ -67,7 +67,7 @@ const ANIME_ONLY_SOURCE_IDS = new Set([
   'animeflix', 'anikoto', 'anikage', 'anibd', '2dhive',
   'anidoor', 'animegg', 'hianime', 'animekai', 'animesdigital',
   'itachi', 'anikototv', 'animotvslash',
-  'allwish', 'animesuge', 'reanime', 'nikastream', 'anichan',
+  'allwish', 'animesuge', 'nikastream', 'anichan', // (reanime REMOVED Task 264)
   'animo', // Task 140 — 4animo.xyz (anime movies+series only, kryzox API)
   'anipm', // Task 150 — ani.pm (anime movies+series only, settlar embed → media.settlar.io HLS)
   'animecube', // Task 209 — animecube.live (donghua/anime via Dailymotion+Rumble, 4K+subs)
@@ -158,9 +158,7 @@ function deriveTagsFor(source, { animeOnly } = {}) {
 const SOURCE_ADDED_AT = {
   // Task 166 (commit 966b2bc, deployed 2026-10-03): dexter.pw integration.
   dexter: '2026-10-03T08:32:13Z',
-  // Task 173 (2026-10-04): multishows.top integration — multi-audio HLS
-  // (UpnShare/StreamP2P gdmirrorbot chain), up to 4K, VTT subtitles.
-  multishows: '2026-10-04T00:20:00Z',
+  // (multishows seed REMOVED Task 264 — source removed.)
   // Task 178 (2026-10-05): movix.cash onboarding wave 1 — uqload extractors
   // live; remaining embed hosts drop honestly until their extractors land.
   movix: '2026-10-04T22:00:00Z',

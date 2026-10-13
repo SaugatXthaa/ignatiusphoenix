@@ -57,14 +57,8 @@ const HINDMOVIE_TOKEN = env('HINDMOVIE_TOKEN', 'e11a7debaaa4f5d25b671706ffe4d2ac
 // (consumers: src/source/AnimeKai.js, src/source/HiAnime.js)
 const OTAKU_XOR_KEY = env('OTAKU_XOR_KEY', 'otaku-embed-v1');
 
-// FlixCloud (reamime.to) — 16-byte XOR key decrypting HLS segment payloads
-// (extracted from FlixCloud's hls.js fork; consumers: src/index.js
-// /reanime-proxy route + src/nuvio/reanime.cjs — previously byte-identical
-// duplicates in both files, now one constant)
-const REANIME_SEG_KEY_BYTES = [157, 42, 241, 71, 179, 142, 92, 112, 166, 25, 228, 59, 216, 98, 15, 197];
-function reanimeSegmentKey() {
-  return Buffer.from(REANIME_SEG_KEY_BYTES);
-}
+// (REANIME_SEG_KEY_BYTES / reanimeSegmentKey REMOVED Task 264 with the
+// /reanime-proxy route and the ReAnime source.)
 
 // ── Class B — registered only (consumers are OBFUSCATED modules) ────────────
 // Consumed inside javascript-obfuscator-packed src/nuvio/*.cjs modules —
@@ -92,7 +86,7 @@ module.exports = {
   TMDB_PRIMARY, TMDB_SECONDARY, TMDB_TERTIARY,
   // Class B (wired)
   VIDZEE_AES_SEED, STELLAR_GDN_KEY, NOWHDTIME_API_KEY,
-  HINDMOVIE_TOKEN, OTAKU_XOR_KEY, reanimeSegmentKey,
+  HINDMOVIE_TOKEN, OTAKU_XOR_KEY,
   // Task 110 (Nuvio-repo providers, readable ports)
   CASTLE_APK_SIGN_KEY,
   // Class B (registered — consumers obfuscated)

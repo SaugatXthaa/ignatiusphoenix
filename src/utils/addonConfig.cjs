@@ -39,7 +39,7 @@ const SOURCE_TAGS = {
   'katdrama':       ['4K', '1080p', 'Hindi', 'Dual Audio', 'Series', 'Direct'],
   'animecube':      ['Anime', '4K', 'HLS', 'Subtitles', 'Dub', 'Fast'],
   'movieshuntv2':   ['4K', '1080p', 'Regional', 'Series'],
-  'cinefreak':      ['4K', '1080p', 'Regional', 'Classics', 'Indie'],
+  // (cinefreak tags REMOVED Task 264 — source removed: OAuth+Turnstile mint gate.)
   'bollyflix':      ['4K', '1080p', 'Hindi', 'Dual Audio', 'Regional'],
   'vegamovies2':    ['4K', '1080p', 'Regional', 'Direct', 'Dual Audio', 'Anime'],
   'vegamovies':     ['1080p', 'Regional', 'Hindi', 'Series'],
@@ -87,7 +87,7 @@ const SOURCE_TAGS = {
   // upstream crypto break (Task 62); triple-dead upstream.
   'animesdigital':  ['Anime', 'Series Only', 'Dub'],
   'itachi':         ['Anime', 'HLS', 'Dub'],
-  'reanime':        ['Anime', 'HLS', 'Dub', 'Subtitles'],
+  // (reanime tags REMOVED Task 264 — source removed: CF egress gate.)
   'allwish':        ['Anime', 'HLS', 'Subtitles'],
   'nikastream':     ['Anime', '4K', 'HLS', 'Subtitles', 'Dub'],
   // Task 222 — cinelite.wtf embed chain (vidnest direct HLS + megaplay)
@@ -103,7 +103,7 @@ const SOURCE_TAGS = {
   'persianstremio': ['Regional', 'Persian', 'Dual Audio', '4K'],
   'cinehdplus':     ['Regional', 'Series Only', 'HLS'],
   'verhdlink':      ['1080p', 'Direct', 'Movies Only'],
-  'movielinkbd':    ['4K', '1080p', 'Regional', 'Dual Audio', 'Direct', 'Anime'],
+  // (movielinkbd tags REMOVED Task 264 — source removed: CF managed-auto gate.)
   'playimdb':       ['HLS', '1080p', 'Mainstream'],
   'imdbplay':       ['4K', 'HLS', '1080p', 'Mainstream', 'Anime'],
   // raflix REMOVED Task 148 — raflixx.vercel.app HTTP 402 (Vercel
@@ -111,9 +111,7 @@ const SOURCE_TAGS = {
   'rivestream':     ['4K', 'HLS', '1080p', 'Multi-Server', 'Anime'],
   'movieblast':     ['HLS', '1080p', 'Mainstream'],
   'uhdmovies':      ['4K', '1080p', 'Direct', 'Movies Only', 'Dual Audio'],
-  // Task 173 — multishows.top: multi-audio HLS masters (hi+en in-band), VTT
-  // subs, 4K ceiling on fresh uploads; anime via series path (dub servers).
-  'multishows':     ['HLS', '4K', '1080p', 'Multi-Audio', 'Dual Audio', 'Anime', 'Subtitles'],
+  // (multishows tags REMOVED Task 264 — source removed: Livewire/relay collapse.)
 };
 
 // ── Config decode ────────────────────────────────────────────────────────
