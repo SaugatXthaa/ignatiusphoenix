@@ -172,7 +172,14 @@ export class CinebyRocks extends Source {
     // enrichMeta parses: quality (1080p), sourceType (WebDL), codec (HEVC/x264),
     // audio language (Hindi/Tamil/Telugu/Japanese/English).
     const enrichedStreams = directStreams.map(s => {
-      const serverName = (s.name || '').replace(/^Cineby\s*-\s*/, '').trim();
+      // Task 258: the filmu backend sets name=brand ("CinebyRocks") and
+      // title "{quality} · {provider}" — derive the server label from the
+      // provider suffix so the enriched title doesn't read the brand twice
+      // ("[CinebyRocks CinebyRocks]"); the old VidRock shape
+      // ("Cineby - {server}") stays supported for rollback safety.
+      const serverName = (s.title || '').includes('·')
+        ? String(s.title).split('·').pop().trim()
+        : (s.name || '').replace(/^Cineby\s*-\s*/, '').trim();
       const audioLang = detectAudioLang(s.name + ' ' + (s.title || ''));
 
       // Add language-specific country code if we detected one
