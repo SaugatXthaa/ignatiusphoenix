@@ -65,6 +65,8 @@
 
 'use strict';
 
+const { getMlbClearance } = require('./mlbClearance.cjs');
+
 const TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
 const BASE_CANDIDATES = [
   'https://w23gdv.movielinkbd.pw',   // rotating redirector — 302s the root to the
@@ -130,11 +132,17 @@ async function fetchText(url, options = {}) {
   // for the whole rotation window (measured live, Task 58 v2). The addon
   // Fetcher stays the CF-fallback for hosts that need its cookie jar.
   const isSite = /movielinkbd\.(pw|one|li)/.test(String(url));
+  // Task 260: when the solver cycle has minted a verified cf_clearance ON
+  // THIS EGRESS, attach it + the EXACT UA that earned it (cf_clearance is
+  // UA+IP bound — the truncated site UA with a browser clearance 403s).
+  // Absent bundle → byte-identical behavior to pre-Task-260.
+  const clearance = isSite ? getMlbClearance(url) : null;
+  const siteUa = (clearance && clearance.ua) || UA;
   if (isSite) {
     try {
       const { gotScraping } = await import('got-scraping');
       const resp = await gotScraping.get(url, {
-        headers: { 'User-Agent': UA, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', ...headers },
+        headers: { 'User-Agent': siteUa, Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8', ...(clearance && { Cookie: clearance.cookie }), ...headers },
         timeout: { request: timeout },
         signal: AbortSignal.timeout(timeout + 3000), // Task 182 hard wall
         throwHttpErrors: false,
@@ -161,7 +169,7 @@ async function fetchText(url, options = {}) {
       hardWall.catch(() => {});
       const raced = await Promise.race([
         fetcher.text(ctx, new URL(url), {
-          headers: { 'User-Agent': UA, 'Accept': 'text/html,application/json,*/*', ...headers },
+          headers: { 'User-Agent': siteUa, 'Accept': 'text/html,application/json,*/*', ...(clearance && { Cookie: clearance.cookie }), ...headers },
           timeout,
         }),
         hardWall,

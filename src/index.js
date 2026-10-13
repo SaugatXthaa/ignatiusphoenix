@@ -74,6 +74,9 @@ import { startCacheKeeper, recordUserRequest, getCacheKeeperInfo } from './utils
 // sources (kmmovies CF gate, acer backend cache-fill) + Render egress-IP
 // rotation tracking. Pure telemetry: see utils/EgressWatch.js safety rules.
 import { startEgressWatch, getEgressWatchSummary, getEgressWatchInfo } from './utils/EgressWatch.js';
+// Task 260: movielinkbd CF-solver decision loop — OFF by default (MLB_SOLVER_WATCH=1),
+// never touches user paths; see utils/MlbSolverWatch.js safety rules.
+import { startMlbSolverWatch, getMlbSolverWatchInfo } from './utils/MlbSolverWatch.js';
 // Task 90: /status live page — passive per-source outcome telemetry
 // (recorded inside StreamResolver) merged with the egress watch probes.
 import { getSourceStatus, watchVerdictFor } from './utils/SourceStatus.js';
@@ -124,7 +127,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.6';
+const VERSION = '1.9.7';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -5046,6 +5049,11 @@ app.get('/debug/egresswatch', (req, res) => {
   res.json(getEgressWatchInfo());
 });
 
+// Task 260: read-only state of the movielinkbd solver decision loop.
+app.get('/debug/mlbwatch', (req, res) => {
+  res.json(getMlbSolverWatchInfo());
+});
+
 // Task 254: the /debug/xffowner instrument lived here for ONE deploy cycle
 // (7e27fba) to settle the run-2 needs_validation edge fact — measured APPEND
 // (spoof survives leftmost: '6.6.6.6,47.57.242.119, 172.68.175.47,
@@ -5222,6 +5230,10 @@ app.listen(PORT, HOST, () => {
       : ImdbId.fromString(rawId),
     logger,
   });
+
+  // Task 260: the movielinkbd headless-CF-solver decision cycle. Inert unless
+  // MLB_SOLVER_WATCH=1; probe-only unless MLB_SOLVER=1. See module head.
+  startMlbSolverWatch();
 
   // Task 98: real-time source status monitor — sequential background prober
   // (one source every ~25s, playback-yielding) feeding /api/status and the
