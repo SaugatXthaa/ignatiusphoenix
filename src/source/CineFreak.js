@@ -272,7 +272,7 @@ export class CineFreak extends Source {
       // Legacy path (Task 38): base64 decode → cinecloud.site/f/{fileid}
       let decoded = '';
       try { decoded = Buffer.from(m[1], 'base64').toString('utf8'); } catch { /* v2 token — not base64 */ }
-      const idMatch = decoded.match(/cinecloud\.site\/f\/([a-z0-9]+)/i);
+      const idMatch = decoded.match(/cinecloud\.site\/f\/([A-Za-z0-9_-]+)/i);
       if (idMatch) {
         // Strip the "newgo32" tracking suffix baked into the path
         const cinecloudId = idMatch[1].replace(/newgo32$/i, '');
@@ -297,7 +297,7 @@ export class CineFreak extends Source {
     // safety (the site has flipped layouts before — Task 38/91).
     $('a[href*="cinecloud.site/f/"]').each((_, el) => {
       const href = $(el).attr('href') || '';
-      const m = href.match(/cinecloud\.site\/f\/([a-z0-9]+)/i);
+      const m = href.match(/cinecloud\.site\/f\/([A-Za-z0-9_-]+)/i);
       if (!m) return;
       const cinecloudId = m[1].replace(/newgo32$/i, '');
       if (!cinecloudId || seenIds.has(cinecloudId)) return;
@@ -393,7 +393,7 @@ export class CineFreak extends Source {
         location = String(res.headers.location || '');
       } catch { /* fall through */ }
     }
-    const m = location && location.match(/cinecloud\.site\/f\/([a-z0-9]+)/i);
+    const m = location && location.match(/cinecloud\.site\/f\/([A-Za-z0-9_-]+)/i);
     if (!m) {
       console.log('[cinefreak] generate v2: no cinecloud fileid in redirect');
       return null;

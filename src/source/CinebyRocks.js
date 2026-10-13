@@ -31,7 +31,10 @@ import { buildStreamResults } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'cineby_rocks.cjs');
+// Task 258: vidbolt's VidRock API is dead (its embed now iframes filmu.in —
+// same family revival as cineby). Backend swapped to the filmu singularity
+// chain; brand override keeps the CinebyRocks card identity.
+const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'filmu.cjs');
 const require_ = createRequire(import.meta.url);
 
 // Cache the scraper module — cineby_rocks.cjs has no initialization side
@@ -128,10 +131,11 @@ export class CinebyRocks extends Source {
     if (!mod || typeof mod.getStreams !== 'function') return [];
 
     const mediaType = tmdbId.season ? 'tv' : 'movie';
+    const preloaded = { title: name, year: year ? String(year) : '', brand: 'CinebyRocks' };
     let streams;
     try {
       streams = await Promise.race([
-        mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null),
+        mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded),
         new Promise(r => setTimeout(() => r(null), 30000)),
       ]);
     } catch (e) {

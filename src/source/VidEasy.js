@@ -1,23 +1,22 @@
 // src/source/VidEasy.js
 // videasy — movies and TV series with multi-quality HLS streams (up to 4K)
 //
-// Uses the Nuvio provider (src/nuvio/videasy.cjs) which queries 10 speedracelight
-// servers in parallel (Hydrogen, Titanium, Oxygen, Lithium, Krypton, Carbon,
-// Aluminium, Nitrogen, Neon, Helium). Returns HLS URLs from moon.ironwallnet.net.
-// Requires Referer: https://www.vidking.net/
+// Task 258 REWRITE (2026-10-13): the speedracelight backend (WINGS seed +
+// "mvm1" cipher over 10 servers, src/nuvio/videasy.cjs) is dead at the edge —
+// 502 with every transport from every egress (measured; filmu's own videasy
+// pool ALSO 407s on the seed, confirming upstream-wide death). Revived via
+// filmu's videasy aggregator: showbox.filmu.in/scrape/Videasy/{movie|tv}/
+// {imdb|tmdb{id}} with filmu's x-api-key → provider streams (Phoenix/Seattle/
+// Paris) that ship REQUIRED vidy.st Origin/Referer headers — verified: bare
+// curl 403s, with the shipped headers the paleoak master returns #EXTM3U.
+// Cards carry requestHeaders; the resolver wraps HLS+Referer through /proxy
+// (Task 143 pattern). Full trail in src/nuvio/filmu.cjs.
 //
-// Flow:
-//   1. Resolve TMDB ID + name/year
-//   2. Fetch TMDB details to get original_language (for correct audio metadata)
-//   3. Call provider.getStreams(tmdbId, 'movie'|'tv', season, episode)
-//   4. Convert streams to Source result format via buildStreamResults()
-//
-// Audio metadata: VidEasy returns "Original Audio" — the actual language depends
-// on the content. We use TMDB's original_language to set the correct audio:
-//   - Japanese (ja) → "Audio: Japanese" (anime)
-//   - Korean (ko) → "Audio: Korean" (K-drama)
-//   - English (en) → "Audio: English"
-//   - Other → no specific language shown (just "Original")
+// Task 73/74 provider design (HISTORICAL, backend dead):
+//   the Nuvio provider queried 10 speedracelight servers in parallel
+//   (Hydrogen, Titanium, Oxygen, Lithium, Krypton, Carbon, Aluminium,
+//   Nitrogen, Neon, Helium) → HLS from moon.ironwallnet.net with
+//   Referer: https://www.vidking.net/
 
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -26,10 +25,9 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
-import srlSeed from '../utils/srlSeed.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'videasy.cjs');
+const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'filmu.cjs');
 const require_ = createRequire(import.meta.url);
 
 // Cache the scraper module — videasy.cjs is obfuscated and has
@@ -74,12 +72,6 @@ export class VidEasy extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
-    // Task 73: confirmed-down speedracelight API — instant honest zero, skip
-    // even the TMDB lookups (self-heals within 120s of upstream recovery).
-    if (srlSeed.isSrlDown()) {
-      console.log('[VidEasy] speedracelight down (cached edge 5xx) — fast-fail');
-      return [];
-    }
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
@@ -107,44 +99,27 @@ export class VidEasy extends Source {
       : [CountryCode.multi]; // Unknown language — don't show wrong audio
 
     const mediaType = tmdbId.season ? 'tv' : 'movie';
-    // Use direct require (cached) instead of callNuvioProvider — the
-    // obfuscated videasy scraper has initialization that breaks when
-    // loaded via createRequire(providerPath).
+    // Task 258: filmu videasy-scrape backend (showbox pool, deterministic —
+    // measured). Direct require (cached) instead of callNuvioProvider — the
+    // old obfuscated videasy scraper's init breaks under createRequire and
+    // the new module is plain CJS. One empty re-roll kept (pool resolvers can
+    // hiccup); race cap 30s guards the resolver's 35s SOURCE_TIMEOUT.
     const mod = getScraperModule();
-    if (!mod || typeof mod.getStreams !== 'function') return [];
+    if (!mod || typeof mod.getVideasyStreams !== 'function') return [];
 
-    // Retry on empty sweeps: the speedracelight backend fails stochastically
-    // per run (each of the 10 provider servers 404/500s independently — live
-    // sweeps landed "Nitrogen only" then "Hydrogen only" on consecutive
-    // runs), and the /seed fetch is single-shot inside the obfuscated
-    // module. One empty sweep ≠ no streams. Empty sweeps fail fast
-    // (~2-4s), so worst-case wall time stays under the resolver's 35s
-    // per-source cutoff.
-    // Race cap 30s (not 45s): the resolver discards everything past its 35s
-    // SOURCE_TIMEOUT anyway, so a race beyond ~32s only wastes work — and on
-    // CPU-starved Render free-tier instances the cutoff fires mid-retry-loop,
-    // zeroing the whole source. 30s keeps every completed retry loop
-    // deliverable.
-    const EMPTY_RETRY_MAX = 2;
+    const EMPTY_RETRY_MAX = 1;
     const EMPTY_RETRY_DELAY_MS = 2000;
+
+    const preloaded = { title: name, year: year ? String(year) : '' };
 
     let streams;
     try {
       streams = await Promise.race([
         (async () => {
-          let out = await mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null);
+          let out = await mod.getVideasyStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded);
           for (let attempt = 0; Array.isArray(out) && out.length === 0 && attempt < EMPTY_RETRY_MAX; attempt++) {
-            // Task 73: an empty sweep with a definitive edge 5xx on /seed =
-            // whole-API outage — mark down and stop retrying (the ladder
-            // cannot conjure streams from a dead origin, it only burns a
-            // wave-0 slot every refresh).
-            if (await srlSeed.probeSeedDown(tmdbId.id)) {
-              srlSeed.markSrlDown();
-              console.log('[VidEasy] speedracelight edge 5xx — marked down 120s, skipping retries');
-              break;
-            }
             await new Promise(r => setTimeout(r, EMPTY_RETRY_DELAY_MS));
-            out = await mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null);
+            out = await mod.getVideasyStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded);
           }
           return out;
         })(),

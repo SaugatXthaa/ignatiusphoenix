@@ -1,21 +1,19 @@
 // src/source/VideasyTo.js
 // videasy.to — movies and TV series with direct playable HLS/MP4 streams (up to 4K)
 //
-// Uses Playwright headless browser to load player.videasy.to and call the
-// speedracelight.com providers' get() function in the browser context.
-// This is necessary because the API responses are encrypted with a custom
-// stream cipher that's only available in the browser's JS context.
+// Task 258 REWRITE (2026-10-13): the speedracelight backend is dead at the
+// edge (502 every transport/egress — measured; filmu's own videasy pool ALSO
+// 407s on the speedracelight seed, confirming upstream-wide death), and the
+// old Playwright browser-context design is gone with it. Revived via filmu's
+// videasy aggregator (showbox.filmu.in/scrape/Videasy/... with filmu's
+// x-api-key) — the same backend as 'videasy', distinct source label; cards
+// carry the provider's REQUIRED vidy.st Origin/Referer headers (bare requests
+// 403; with them the paleoak master returns #EXTM3U). Full trail in
+// src/nuvio/filmu.cjs.
 //
-// 9 provider backends:
-//   Yoru (cdn) | Cypher (downloader2) | Breach (m4uhd) | Neon (vsrc)
-//   Vyse (hdmovie-en) | Killjoy (meine-de) | Fade (hdmovie-hi) | Omen (lamovie) | Raze (superflix)
-//
-// Streams are DIRECT PLAYABLE (no Referer needed) — returned as HLS or MP4
-// with enriched metadata (quality up to 4K, subtitles from providers).
-//
-// This is a SEPARATE source from 'videasy' (which uses player.videasy.net
-// with an obfuscated scraper that queries speedracelight servers directly
-// without Playwright).
+// HISTORICAL (dead backend): Playwright headless loaded player.videasy.to
+// and called the speedracelight providers' get() in the browser context
+// (Yoru | Cypher | Breach | Neon | Vyse | Killjoy | Fade | Omen | Raze).
 
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -24,13 +22,12 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
-import srlSeed from '../utils/srlSeed.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'videasyto.cjs');
+const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'filmu.cjs');
 const require_ = createRequire(import.meta.url);
 
-// Cache the scraper module — it has Playwright initialization
+// Cache the scraper module — plain CJS, no side effects
 let _scraperMod = null;
 function getScraperModule() {
   if (_scraperMod) return _scraperMod;
@@ -69,31 +66,24 @@ export class VideasyTo extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
-    // Task 147: videasyto rides the same api.speedracelight.com backend as
-    // cineby/videasy but never joined the shared srlSeed down-cache — while
-    // the edge answers 5xx this source burned a 32s race + 2 empty-retry
-    // sweeps per resolve (3× seed fetch measured on one Inception round).
-    // Same guard as VidEasy.handleInternal: cached-down → instant honest
-    // zero; first 5xx from the edge probe marks it down for 120s (self-heals).
-    if (srlSeed.isSrlDown()) {
-      console.log('[videasyto] speedracelight down (cached edge 5xx) — fast-fail');
-      return [];
-    }
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
 
+    // Task 258: filmu videasy-scrape backend (same chain as 'videasy'; the
+    // srlSeed down-cache is gone with the dead speedracelight backend).
     const mod = getScraperModule();
-    if (!mod || typeof mod.getStreams !== 'function') {
-      console.error('[videasyto] scraper module not loaded or missing getStreams export');
+    if (!mod || typeof mod.getVideasyStreams !== 'function') {
+      console.error('[videasyto] scraper module not loaded or missing getVideasyStreams export');
       return [];
     }
 
     const mediaType = tmdbId.season ? 'tv' : 'movie';
+    const preloaded = { title: name, year: year ? String(year) : '' };
     let streams;
     try {
       streams = await Promise.race([
-        mod.getStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null),
+        mod.getVideasyStreams(tmdbId.id, mediaType, tmdbId.season || null, tmdbId.episode || null, preloaded),
         new Promise(r => setTimeout(() => r(null), 32000)),
       ]);
     } catch (e) {
@@ -101,13 +91,7 @@ export class VideasyTo extends Source {
       return [];
     }
 
-    // Task 147 (cont.): a fully-empty sweep with a 5xx-class seed is the
-    // upstream-down signature — probe once, mark the shared cache if proven.
     if (!Array.isArray(streams) || streams.length === 0) {
-      if (await srlSeed.probeSeedDown(tmdbId.id)) {
-        srlSeed.markSrlDown();
-        console.log('[videasyto] speedracelight edge 5xx — marked down 120s');
-      }
       return [];
     }
 
