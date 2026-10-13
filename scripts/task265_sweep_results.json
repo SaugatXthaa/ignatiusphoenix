@@ -1,0 +1,1606 @@
+{
+  "at": "2026-10-13T21:51:06.656Z",
+  "prod": "https://ignatiusphoenix.onrender.com",
+  "rows": [
+    {
+      "id": "moviebox",
+      "tags": [
+        "Fast",
+        "1080p",
+        "Regional",
+        "Anime",
+        "Indie"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 3,
+        "ms": 1436,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "cinewave",
+      "tags": [
+        "HLS",
+        "4K",
+        "1080p",
+        "Mainstream",
+        "Series",
+        "Subtitles",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 22,
+        "ms": 357,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "watchseries",
+      "tags": [
+        "HLS",
+        "1080p",
+        "Series",
+        "Classic TV"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 11,
+        "ms": 184,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "necro",
+      "tags": [
+        "HLS",
+        "1080p",
+        "Multi-Source",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 5,
+        "ms": 178,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "vidsrcsbs",
+      "tags": [
+        "HLS",
+        "1080p",
+        "Mainstream"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 3,
+        "ms": 171,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "vidlink2",
+      "tags": [
+        "HLS",
+        "4K",
+        "1440p",
+        "1080p",
+        "Mainstream",
+        "Classic TV",
+        "Fast",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 3,
+        "ms": 1284,
+        "error": null,
+        "logs": [
+          "[Vidlink] Extracted 3 streams from response",
+          "[Vidlink] Successfully processed 3 streams"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "vidfast",
+      "tags": [
+        "HLS",
+        "4K",
+        "1080p",
+        "Mainstream",
+        "Series",
+        "Fast"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 1,
+        "ms": 177,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "vegamovies",
+      "tags": [
+        "1080p",
+        "Regional",
+        "Hindi",
+        "Series"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 1,
+        "ms": 177,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "primeshows",
+      "tags": [
+        "HLS",
+        "1080p",
+        "Mainstream"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 52,
+        "ms": 478,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "animeflix",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Dub",
+        "Series"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 5729,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "verhdlink",
+      "tags": [
+        "1080p",
+        "Direct",
+        "Movies Only"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 6,
+        "ms": 733,
+        "error": null,
+        "logs": [
+          "[verhdlink] embed-links API: 6 candidate(s) from 6 source(s)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "acermovies",
+      "tags": [
+        "Direct",
+        "1080p",
+        "Regional",
+        "Movies Only",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 177,
+        "error": null,
+        "logs": [
+          "[acermovies] negative cache fresh (10min old) — honest zero, upstream untouched"
+        ]
+      },
+      "verdict": "ZERO",
+      "r2": {
+        "count": 0,
+        "ms": 177,
+        "error": null,
+        "logs": [
+          "[acermovies] negative cache fresh (10min old) — honest zero, upstream untouched"
+        ],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "streamxtv",
+      "tags": [
+        "HLS",
+        "4K",
+        "1080p",
+        "Multi-Provider",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 35,
+        "ms": 22841,
+        "error": null,
+        "logs": [
+          "[StreamXTV]   pekka_x: 7 source(s)",
+          "[StreamXTV] 31 stream(s) total in 22656ms"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "anikoto",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Subtitles",
+        "Dub"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 3134,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "anikage",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Dub",
+        "Series",
+        "Subtitles"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 4,
+        "ms": 20185,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "animo",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Dub",
+        "Series",
+        "Subtitles"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 20188,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "ZERO",
+      "r2": {
+        "count": 0,
+        "ms": 20195,
+        "error": null,
+        "logs": [],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "anipm",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Dub",
+        "Series",
+        "Subtitles"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 3,
+        "ms": 1629,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "anibd",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Series"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 1,
+        "ms": 782,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "2dhive",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Movies Only"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 816,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "anidoor",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Dub"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 4,
+        "ms": 284,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "pantyflix",
+      "tags": [
+        "Anime",
+        "1080p",
+        "Series"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 972,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "ZERO",
+      "r2": {
+        "count": 0,
+        "ms": 639,
+        "error": null,
+        "logs": [],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "animegg",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Dub"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 8,
+        "ms": 2087,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "peckle",
+      "tags": [
+        "4K",
+        "1080p",
+        "Mainstream",
+        "Series"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 9,
+        "ms": 2096,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "hianime",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Dub",
+        "Subtitles"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 3342,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "animekai",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Subtitles"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 1716,
+        "error": null,
+        "logs": [
+          "[AnimeKai] got(h2) 200 len=1841 for https://zokoanime.video/stream/mal/52991/1/dub",
+          "[AnimeKai] S1E1 mal=52991 → 2 stream(s) (direct)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "cineby",
+      "tags": [
+        "HLS",
+        "4K",
+        "1080p",
+        "Multi-Server",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 30218,
+        "error": null,
+        "logs": [
+          "[Cineby] Request: tmdb=209867 type=tv S1E1 imdb=tt22248376 origLang=ja",
+          "[filmu] got-scraping error on embed.filmu.in: Timeout awaiting 'request' for 15000ms"
+        ]
+      },
+      "verdict": "ZERO",
+      "r2": {
+        "count": 0,
+        "ms": 30213,
+        "error": null,
+        "logs": [
+          "[Cineby] Request: tmdb=37854 type=tv S1E1 imdb=tt0388629 origLang=ja",
+          "[filmu] got-scraping error on embed.filmu.in: Timeout awaiting 'request' for 15000ms"
+        ],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "hindmoviez",
+      "tags": [
+        "4K",
+        "1080p",
+        "Hindi",
+        "Regional",
+        "Series"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 4,
+        "ms": 8438,
+        "error": null,
+        "logs": [
+          "[liveness] keep 401 (ip-class) abc.beyoippattotra-2024.workers.dev/",
+          "[liveness] keep 401 (ip-class) abc.croiceloikace-6966.workers.dev/"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "playimdb",
+      "tags": [
+        "HLS",
+        "1080p",
+        "Mainstream"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 3,
+        "ms": 506,
+        "error": null,
+        "logs": [
+          "[🟡 PlayIMDb] Fetching stream data from API: https://streamdata.vaplayer.ru/api.php?tmdb=27205&type=movie"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "movieblast",
+      "tags": [
+        "HLS",
+        "1080p",
+        "Mainstream"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 4,
+        "ms": 291,
+        "error": null,
+        "logs": [
+          "[MovieBlast] Match Found: \"Inception\" (ID: 875)",
+          "[MovieBlast] Successfully found 4 streams."
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "uhdmovies",
+      "tags": [
+        "4K",
+        "1080p",
+        "Direct",
+        "Movies Only",
+        "Dual Audio"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 4,
+        "ms": 4913,
+        "error": null,
+        "logs": [
+          "[UHDMovies] found 5 release(s)",
+          "[UHDMovies] returning 4 stream(s) in 4355ms"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "videasy",
+      "tags": [
+        "HLS",
+        "4K",
+        "1080p",
+        "Multi-Server",
+        "Subtitles"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 3,
+        "ms": 843,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "anikototv",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Series"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 2901,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "animesdigital",
+      "tags": [
+        "Anime",
+        "Series Only",
+        "Dub"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 13210,
+        "error": null,
+        "logs": [
+          "[AnimesDigital] OK slug=sousou-no-frieren-dublado ep=1 url=https://cdn-sv01.maximaimg.online/stream/s/sousou-no-frieren-dublado/01.mp4/index.m3u8 rel=100",
+          "[AnimesDigital] total streams: 2"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "itachi",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Dub"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 8,
+        "ms": 1661,
+        "error": null,
+        "logs": [
+          "[itachi] 8 stream(s) for anilistId=154587 ep=1"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "imdbplay",
+      "tags": [
+        "4K",
+        "HLS",
+        "1080p",
+        "Mainstream",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 4010,
+        "error": null,
+        "logs": [
+          "[imdbplay] ship-time validation failed 404 for bric-a-brac-bulwark.site — dropping",
+          "[imdbplay] 2 direct playable stream(s) [anime]"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "hindmovie",
+      "tags": [
+        "4K",
+        "Hindi",
+        "Regional",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 3823,
+        "error": null,
+        "logs": [
+          "[HindMovie] GDShine: 0 stream(s)",
+          "[HindMovie] 0 stream(s) total"
+        ]
+      },
+      "verdict": "ZERO",
+      "r2": {
+        "count": 0,
+        "ms": 33330,
+        "error": null,
+        "logs": [
+          "[HindMovie] GDShine: 0 stream(s)",
+          "[HindMovie] 0 stream(s) total"
+        ],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "rivestream",
+      "tags": [
+        "4K",
+        "HLS",
+        "1080p",
+        "Multi-Server",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 8,
+        "ms": 10180,
+        "error": null,
+        "logs": [
+          "[RiveStream] 8 stream(s) total",
+          "[rivestream] 8 playable stream(s) [anime]"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "desiflix",
+      "tags": [
+        "Multi-Provider",
+        "Regional",
+        "Series",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 1820,
+        "error": null,
+        "logs": [
+          "[DesiFlix] Path /stream/series/209867:1:1.json failed: Empty streams (addon responded but no streams avai",
+          "[DesiFlix] No streams found for this title (addon responded but no upstream provider has it)"
+        ]
+      },
+      "verdict": "UP(round2)",
+      "r2": {
+        "count": 3,
+        "ms": 1614,
+        "error": null,
+        "logs": [
+          "[DesiFlix] + 480p DesiFlix 480p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/1rS6IVV6AGBM0Rjat0E3ru4DQOKKZBM5v...",
+          "[DesiFlix] 3 stream(s) total"
+        ],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "dexter",
+      "tags": [
+        "HLS",
+        "4K",
+        "Multi-Audio",
+        "Subtitles",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 2362,
+        "error": null,
+        "logs": [
+          "[fetcher] got-scraping fallback dexter.pw → 404 (not 2xx)",
+          "[dexter] series Frieren: Beyond Journey's End S01E01 → 2 card(s)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "movix",
+      "tags": [
+        "HLS",
+        "1080p",
+        "Mainstream",
+        "Series",
+        "Fast"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 7,
+        "ms": 2231,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "persianstremio",
+      "tags": [
+        "Regional",
+        "Persian",
+        "Dual Audio",
+        "4K"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 0,
+        "ms": 5580,
+        "error": null,
+        "logs": [
+          "[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/27205.json",
+          "[PersianStremio] No streams returned from PersianStremio"
+        ]
+      },
+      "verdict": "ZERO",
+      "r2": {
+        "count": 0,
+        "ms": 4760,
+        "error": null,
+        "logs": [
+          "[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/27205.json",
+          "[PersianStremio] No streams returned from PersianStremio"
+        ],
+        "probe": "Inception (movie)"
+      }
+    },
+    {
+      "id": "anichan",
+      "tags": [
+        "Anime",
+        "HLS",
+        "1080p"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 14,
+        "ms": 2359,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "animesuge",
+      "tags": [
+        "Anime",
+        "4K",
+        "HLS",
+        "1080p",
+        "Dub"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 2124,
+        "error": null,
+        "logs": [
+          "[AnimeSuge] Found 4 servers (sub: 2, dub: 2)",
+          "[AnimeSuge] Returning 2 stream(s)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "animotvslash",
+      "tags": [
+        "Anime",
+        "1080p"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 2949,
+        "error": null,
+        "logs": [
+          "[AniMoTVSlash] skip HD3: VidNest SPA — unresolvable (chunked app)",
+          "[AniMoTVSlash] post frieren-beyond-journeys-end → returning 2 stream(s)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "bollyflix",
+      "tags": [
+        "4K",
+        "1080p",
+        "Hindi",
+        "Dual Audio",
+        "Regional"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 5,
+        "ms": 6040,
+        "error": null,
+        "logs": [
+          "[BollyFlix] Extracted 7 download links from post",
+          "[BollyFlix] Resolved 5 direct stream(s)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "rogmovies",
+      "tags": [
+        "Multi"
+      ],
+      "probe": "Dhamaal 4 (Bollywood)",
+      "probeId": "tmdb:1303331",
+      "r1": {
+        "count": 4,
+        "ms": 14140,
+        "error": null,
+        "logs": [
+          "[err] [katdrama] gofile contents 3KSowBmW: error-notFound — code expired/deleted upstream",
+          "[RogMovies] Dhamaal 4: 6 quality rows → 4 direct stream(s)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "moviesmod",
+      "tags": [
+        "Multi"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 2,
+        "ms": 14710,
+        "error": null,
+        "logs": [
+          "[MoviesMod] Inception: 5 quality rows → 2 direct stream(s)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "fourkhdhubone",
+      "tags": [
+        "4K",
+        "1080p",
+        "Mainstream",
+        "Series",
+        "Direct"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 6,
+        "ms": 2087,
+        "error": null,
+        "logs": [
+          "[4KHDHubOne] Found 7 file blocks (movie)",
+          "[4KHDHubOne] Resolved 6 file URLs"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "framextv",
+      "tags": [
+        "HLS",
+        "4K",
+        "1080p",
+        "Anime",
+        "Subtitles"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 3,
+        "ms": 25356,
+        "error": null,
+        "logs": [
+          "[StreamXTV] 3 stream(s) total in 25060ms",
+          "[FrameX] delegated to shared StreamXTV sweep: 3 stream(s)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "cinejoyaio",
+      "tags": [
+        "HLS",
+        "4K",
+        "1080p",
+        "Subtitles",
+        "Series",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 8427,
+        "error": null,
+        "logs": [
+          "  Solara: Solara: Get \"https://cinesrc.st/api/stream?apiKey=392948&episode=1&id=209867&provider=thunder&season=1&type=show\": context deadline exceeded",
+          "  Athens: Athens: empty mirror list for /e/tv/209867/1/1?autostart=true"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "nikastream",
+      "tags": [
+        "Anime",
+        "4K",
+        "HLS",
+        "Subtitles",
+        "Dub"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 175,
+        "error": null,
+        "logs": [
+          "[nikastream] \"Frieren: Beyond Journey's End\" ep 1 → 2 embed stream(s) (anikoto frieren-beyond-journey-s-end-c6fbj)",
+          "[nikastream] Frieren: Beyond Journey's End S01E01 → 2 card(s) (sub+dub megaplay embeds, anilist 154587)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "cinebyrocks",
+      "tags": [
+        "HLS",
+        "4K",
+        "1080p",
+        "Multi-Server",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 30255,
+        "error": null,
+        "logs": [
+          "[filmu] got-scraping error on embed.filmu.in: Timeout awaiting 'request' for 15000ms"
+        ]
+      },
+      "verdict": "ZERO",
+      "r2": {
+        "count": 0,
+        "ms": 30217,
+        "error": null,
+        "logs": [
+          "[filmu] got-scraping error on embed.filmu.in: Timeout awaiting 'request' for 15000ms"
+        ],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "vidy",
+      "tags": [
+        "HLS",
+        "4K",
+        "1080p",
+        "Multi-Server",
+        "Subtitles",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 7,
+        "ms": 24752,
+        "error": null,
+        "logs": [
+          "[vidy] austin failed: HTTP 500",
+          "[vidy] 7 playable stream(s) across 5 server(s)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "stellar",
+      "tags": [
+        "HLS",
+        "4K",
+        "1440p",
+        "1080p",
+        "Mainstream",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": -1,
+        "ms": 35189,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP(round2)",
+      "r2": {
+        "count": 13,
+        "ms": 3866,
+        "error": null,
+        "logs": [
+          "[stellar] /api/download failed (non-fatal): HTTP 404 {\"error\":\"Not found: No 4KHDHub files for \\\"One Piece\\\" S1E1\"}",
+          "[stellar] One Piece S01E01 → 13 card(s) (13 hls + 0 dl)"
+        ],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "hdhub4uv2",
+      "tags": [
+        "4K",
+        "1080p",
+        "Hindi",
+        "Dual Audio",
+        "WEB-DL",
+        "Series"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 6,
+        "ms": 2507,
+        "error": null,
+        "logs": [
+          "[HDHub4u] + 480p 540MB: https://video-downloads.googleusercontent.com/ADGPM2kgFewvxJNxXhWku58b",
+          "[HDHub4u] 6 streams total"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "movieshuntv2",
+      "tags": [
+        "4K",
+        "1080p",
+        "Regional",
+        "Series"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 5,
+        "ms": 3945,
+        "error": null,
+        "logs": [
+          "[MoviesHunt] Found 1 download links",
+          "[MoviesHunt] 5 streams total"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "moviesdrivev2",
+      "tags": [
+        "4K",
+        "1080p",
+        "Direct",
+        "Series",
+        "Dual Audio",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 3,
+        "ms": 5979,
+        "error": null,
+        "logs": [
+          "[MoviesDrive] Quality: 1080p=2, 720p=1",
+          "[moviesdrive-v2] 3 playable stream(s) [anime]"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "katdrama",
+      "tags": [
+        "4K",
+        "1080p",
+        "Hindi",
+        "Dual Audio",
+        "Series",
+        "Direct"
+      ],
+      "probe": "Squid Game S1E1 (episode engine)",
+      "probeId": "tt10919420:1:1",
+      "r1": {
+        "count": 6,
+        "ms": 1778,
+        "error": null,
+        "logs": [
+          "[err] [katdrama] match new.katdrama.my/squid-game-s01 S1E1 episodes=1 goRefs=0 kmhd=0 hub=0",
+          "[katdrama] 6 card(s) (tv)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "animecube",
+      "tags": [
+        "Anime",
+        "4K",
+        "HLS",
+        "Subtitles",
+        "Dub",
+        "Fast"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 216,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "ZERO",
+      "r2": {
+        "count": 0,
+        "ms": 203,
+        "error": null,
+        "logs": [],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "animelover",
+      "tags": [
+        "Anime",
+        "Sub+Dub",
+        "HLS",
+        "1080p",
+        "Subtitles",
+        "Multi-Audio"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 2563,
+        "error": null,
+        "logs": [
+          "[animelover] Frieren: Beyond Journey's End S01E01 → 2 card(s) (AniList 154587)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "cinelite",
+      "tags": [
+        "Anime",
+        "1080p",
+        "HLS",
+        "Subtitles",
+        "Dub"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 4,
+        "ms": 3150,
+        "error": null,
+        "logs": [
+          "[cinelite] vidnest dub via megaplay-edge derivation",
+          "[cinelite] Frieren: Beyond Journey's End S01E01 → 4 card(s) (AniList 154587)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "gogoanime",
+      "tags": [
+        "Anime",
+        "1080p",
+        "HLS",
+        "Subtitles",
+        "Dub"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 7532,
+        "error": null,
+        "logs": [
+          "[gogoanime] series probe frieren-of-the-funeral-eng → https://gogoanime.by/ (redirect/home — reject)",
+          "[gogoanime] Frieren: Beyond Journey's End S01E01 → 0 (no live rows on any candidate)"
+        ]
+      },
+      "verdict": "UP(round2)",
+      "r2": {
+        "count": 2,
+        "ms": 10528,
+        "error": null,
+        "logs": [
+          "[gogoanime] row \"Mega\" iframe https://megavid.buzz/mal/21/1/dub",
+          "[gogoanime] One Piece S01E01 → 2 card(s) (one-piece-1 · prefix one-piece)"
+        ],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "vegamovies2",
+      "tags": [
+        "4K",
+        "1080p",
+        "Regional",
+        "Direct",
+        "Dual Audio",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 1071,
+        "error": null,
+        "logs": [
+          "[VegaMovies]   ✗ 720p: no usable fastdl mirror",
+          "[VegaMovies] ✅ 0 playable stream(s) total"
+        ]
+      },
+      "verdict": "UP(round2)",
+      "r2": {
+        "count": 3,
+        "ms": 2853,
+        "error": null,
+        "logs": [
+          "[VegaMovies] ✅ 3 playable stream(s) total",
+          "[vegamovies2] 3 playable stream(s) [anime]"
+        ],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "cinehdplus",
+      "tags": [
+        "Regional",
+        "Series Only",
+        "HLS"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 1,
+        "ms": 3894,
+        "error": null,
+        "logs": [
+          "[cinehdplus] search imdb: matched via tt1375666 → https://cinehdplus.surf/peliculas/7817-origen-ver-online-hd.html",
+          "[cinehdplus] verhdlink serial: 0 mirror(s) for tt1375666"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "vidzee",
+      "tags": [
+        "HLS",
+        "1080p",
+        "Multi-Server",
+        "Subtitles"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 2,
+        "ms": 194,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "vixsrc",
+      "tags": [
+        "HLS",
+        "1080p",
+        "Regional"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 1,
+        "ms": 187,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "allwish",
+      "tags": [
+        "Anime",
+        "HLS",
+        "Subtitles"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 5663,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "videasyto",
+      "tags": [
+        "HLS",
+        "4K",
+        "1440p",
+        "1080p",
+        "Multi-Server",
+        "Subtitles",
+        "Fast"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 3,
+        "ms": 1203,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "atlantic",
+      "tags": [
+        "HLS",
+        "4K",
+        "1080p",
+        "Multi-Audio",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 2,
+        "ms": 1877,
+        "error": null,
+        "logs": [
+          "[Atlantic] getStreams done: 2 cards in 1686ms (deadline 10500ms)",
+          "[Atlantic] provider returned 2 streams (origLang=ja)"
+        ]
+      },
+      "verdict": "UP"
+    },
+    {
+      "id": "castle",
+      "tags": [
+        "HLS",
+        "Multi-Audio",
+        "Subtitles",
+        "1080p",
+        "Anime"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 1234,
+        "error": null,
+        "logs": [
+          "[castle] empty resolve (attempt 1/2), retrying"
+        ]
+      },
+      "verdict": "ZERO",
+      "r2": {
+        "count": 0,
+        "ms": 1232,
+        "error": null,
+        "logs": [
+          "[castle] empty resolve (attempt 1/2), retrying"
+        ],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "nxsha",
+      "tags": [
+        "HLS",
+        "4K",
+        "Multi-Server",
+        "Multi-Audio",
+        "Subtitles",
+        "Anime",
+        "Anime Sub+Dub"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 26147,
+        "error": null,
+        "logs": [
+          "[warn] [nxsha] mirror error on /api/subtitles: The operation was aborted due to timeout",
+          "[warn] [nxsha] mirror 403 on /api/servers"
+        ]
+      },
+      "verdict": "ZERO",
+      "r2": {
+        "count": 0,
+        "ms": 22519,
+        "error": null,
+        "logs": [
+          "[warn] [nxsha] POST 403 on /api/sources",
+          "[warn] [nxsha] mirror 429 on /api/sources — cooldown 15min"
+        ],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "anisnatch",
+      "tags": [
+        "HLS",
+        "Anime",
+        "Sub+Dub",
+        "Multi-Server",
+        "Subtitles"
+      ],
+      "probe": "Frieren S2E1 (anime)",
+      "probeId": "tmdb:209867:1:1",
+      "r1": {
+        "count": 0,
+        "ms": 32279,
+        "error": null,
+        "logs": [
+          "[warn] [anisnatch] session ok (got): serverTime=1791928210 charset=62"
+        ]
+      },
+      "verdict": "UP(round2)",
+      "r2": {
+        "count": 21,
+        "ms": 22082,
+        "error": null,
+        "logs": [
+          "[anisnatch] 21 playable stream(s)"
+        ],
+        "probe": "One Piece S1E1 (anime rescue)"
+      }
+    },
+    {
+      "id": "devideosrc",
+      "tags": [
+        "HLS",
+        "1080p",
+        "Multi-Server",
+        "Regional"
+      ],
+      "probe": "Inception (movie)",
+      "probeId": "tt1375666",
+      "r1": {
+        "count": 4,
+        "ms": 1007,
+        "error": null,
+        "logs": []
+      },
+      "verdict": "UP"
+    }
+  ]
+}
