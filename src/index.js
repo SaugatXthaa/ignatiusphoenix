@@ -149,7 +149,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.23';
+const VERSION = '1.9.24';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -3512,8 +3512,11 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
       new Promise(resolve => setTimeout(() => resolve(null), 5_500)),
     ]);
     const list = Array.isArray(tracks) ? tracks : [];
+    // Task 277: 48 → 64 — the engine now ships MAX_PER_LANG=6 per language
+    // (user-ordered "lots of subtitles"); the route slice must never be the
+    // thing that cuts a selected language's tracks (48 singles + 8 dual max).
     const out = list
-      .slice(0, 48)
+      .slice(0, 64)
       .map((s, i) => ({
         id: String(s?.id || `phoenix-${i}`),
         lang: String(s?.lang || 'Unknown'),

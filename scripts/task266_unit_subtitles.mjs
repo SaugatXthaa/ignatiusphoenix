@@ -420,9 +420,10 @@ t('subPrefs filter: HI exclude/only + machine/forced gates act on known flags', 
   ];
   const fakeFetcher = { async fetchWithTimeout(_c, url) { return { status: 200, headers: {}, data: JSON.stringify(rows) }; } };
   const base = { imdbId: 'tt0111161', type: 'movie', hostUrl: 'https://addon.test', syncId: 'unit267a', primaryLangs: ['en'], secondaryLangs: [], keys: { wyzie_api_key: 'k' } };
-  // include + all types → all 3 candidates → 2 tracks per lang cap = 2
+  // include + all types → all 3 candidates → Task 277 per-lang cap is 6, so
+  // all 3 ship (the old 2-per-lang slice would have cut one)
   const r1 = await SP.fetchProviderSubtitles(fakeFetcher, {}, { ...base });
-  assert.equal(r1.tracks.length, 2);
+  assert.equal(r1.tracks.length, 3);
   // HI only → only the hi row survives
   const r2 = await SP.fetchProviderSubtitles(fakeFetcher, {}, { ...base, subHi: 'only' });
   assert.equal(r2.tracks.length, 1);

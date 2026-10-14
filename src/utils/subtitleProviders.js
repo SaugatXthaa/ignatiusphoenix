@@ -179,6 +179,13 @@ function subsourceNameToCode(name) {
   // Measured provider aliases (site conventions + Task 49 LANG_MAP heritage).
   const aliases = {
     'portuguese (brazil)': 'pt-br', brazilian: 'pt-br', 'brazilian portuguese': 'pt-br',
+    // Task 277 — measured provider spellings that were silently DROPPED:
+    // subdl rows carry "farsi_persian" (underscored) and "Brazillian
+    // Portuguese" (their own double-L spelling); subsource rows carry
+    // "chinese_bg_code" (OpenSubtitles-heritage name). All three appeared in
+    // live censuses (RRR farsi×3, Inception farsi×3 + chinese_bg_code×5) and
+    // returned code null → candidates discarded before the cap ever saw them.
+    'farsi_persian': 'fa', 'chinese_bg_code': 'zh', 'brazillian portuguese': 'pt-br',
     'chinese (simplified)': 'zh', 'chinese (traditional)': 'zh-tw',
     'chinese simplified': 'zh', 'chinese traditional': 'zh-tw',
     farsi: 'fa', persian: 'fa', tagalog: 'tl', filipino: 'tl',
@@ -303,7 +310,7 @@ function filterBySubPrefs(cands, prefs) {
   });
 }
 
-function bestCandidatesPerLang(cands, { maxPerLang = 2 } = {}) {
+function bestCandidatesPerLang(cands, { maxPerLang = MAX_PER_LANG } = {}) {
   const byLang = new Map();
   for (const c of cands) {
     if (!c.langCode) continue;
@@ -391,6 +398,23 @@ async function searchSubsource(fetcher, ctx, q, log) {
 }
 
 // 2) SubDL — 1-call: /subtitles?imdb_id=tt… (community-verified shape).
+// Task 277: the default response is a 30-row slice that BURIES small
+// languages for big titles (measured: Inception's default 30 rows carry ZERO
+// Indian languages; languages=bengali pulls 4 rows from beyond that slice).
+// The languages= filter takes comma-separated full names, case-insensitive
+// (measured: indonesian/Indonesian identical, telugu/bengali proven). A
+// zero-scoped answer falls back to the paramless default slice so a name
+// subdl spells differently can never lose the old coverage.
+const SUBDL_LANG_ALIASES = {
+  // our table name (lowercased) → subdl's own measured spelling
+  persian: 'farsi_persian',
+  'portuguese (brazil)': 'brazillian portuguese',
+};
+function subdlWantedName(code) {
+  const base = subsourceLangName(code);
+  if (!base) return null;
+  return SUBDL_LANG_ALIASES[base] || base;
+}
 async function searchSubdl(fetcher, ctx, q, log) {
   const key = q.keys.subdl_api_key;
   if (!key || !q.imdbId) return [];
@@ -407,11 +431,24 @@ async function searchSubdl(fetcher, ctx, q, log) {
     params.set('season_number', String(q.season || 1));
     params.set('episode_number', String(q.episode || 1));
   }
+  const wantedNames = [...(q.langSet || [])].map((c) => subdlWantedName(c)).filter(Boolean);
+  if (wantedNames.length) params.set('languages', wantedNames.join(','));
   const url = `https://api.subdl.com/api/v1/subtitles?${params.toString()}`;
   try {
-    const r = await fget(fetcher, ctx, url, { headers: { 'User-Agent': UA_PHOENIX, Accept: 'application/json' } });
+    let r = await fget(fetcher, ctx, url, { headers: { 'User-Agent': UA_PHOENIX, Accept: 'application/json' } });
     if (r.status !== 200) { log(`subdl HTTP ${r.status}`); return []; }
-    const j = JSON.parse(r.body);
+    let j = JSON.parse(r.body);
+    if (wantedNames.length && j?.status === true && Array.isArray(j?.subtitles) && !j.subtitles.length) {
+      // Task 277 zero-fallback: the scoped filter matched nothing subdl
+      // recognizes under our spellings — retry paramless so the default 30
+      // slice (local-filtered as before) still applies.
+      const plain = new URLSearchParams(params);
+      plain.delete('languages');
+      r = await fget(fetcher, ctx, `https://api.subdl.com/api/v1/subtitles?${plain.toString()}`, { headers: { 'User-Agent': UA_PHOENIX, Accept: 'application/json' } });
+      if (r.status !== 200) { log(`subdl fallback HTTP ${r.status}`); return []; }
+      j = JSON.parse(r.body);
+      log('subdl: languages-scoped empty → paramless fallback');
+    }
     if (j?.status !== true || !Array.isArray(j?.subtitles)) { log('subdl: not authorized or empty'); return []; }
     const out = [];
     for (const row of j.subtitles) {
@@ -812,7 +849,13 @@ export function warmTracks(fetcher, ctx, tracks, { storeLookup } = {}) {
 //         syncId, primaryLangs[], secondaryLangs[], dual, keys, storeLookup }
 // Returns { tracks: [{id, url, lang, langName, label, dual}], logs[] }.
 
-const MAX_SINGLE_TRACKS = 24;
+// Task 277: per-language track budget — the user-ordered "lots of
+// subtitles" contract. The old hard 2-per-language slice starved the picker
+// (measured live: Mutiny en had 13 candidates across subsource×8 + wyzie×4 +
+// subdl×1 and shipped exactly 2). 6 per language keeps the best-ranked
+// choices leading while giving real per-provider/release choice.
+const MAX_PER_LANG = 6;
+const MAX_SINGLE_TRACKS = 48;
 const MAX_DUAL_TRACKS = 8;
 
 export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
@@ -875,7 +918,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // Task 267: preference filter runs BEFORE per-language best-picking so a
     // filtered-out candidate can never consume one of the per-lang slots.
     const filtered = filterBySubPrefs(candidates, subPrefs);
-    const byLang = bestCandidatesPerLang(filtered, { maxPerLang: 2 });
+    const byLang = bestCandidatesPerLang(filtered);
     if (filtered.length !== candidates.length) log(`prefs: ${candidates.length} → ${filtered.length} after type/HI filter`);
 
     const tracks = [];
@@ -913,10 +956,10 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       }
     }
 
-    // Single tracks: both language lists (primary first), best 2 per lang.
+    // Single tracks: both language lists (primary first), best MAX_PER_LANG per lang.
     for (const code of [...new Set([...primary, ...secondary])]) {
       const arr = byLang.get(code) || [];
-      for (const c of arr.slice(0, 2)) {
+      for (const c of arr.slice(0, MAX_PER_LANG)) {
         push(refOf(c), c.langCode, c.langName, `${langLabel(code)}${c.release ? ` · ${c.release.slice(0, 26)}` : ''}${c.provider ? ` (${c.provider})` : ''}`);
         if (tracks.length >= MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS) break;
       }
