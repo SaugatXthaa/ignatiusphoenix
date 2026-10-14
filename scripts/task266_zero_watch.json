@@ -1,0 +1,135 @@
+{
+  "rounds": [
+    {
+      "at": "2026-10-14T00:09:50.809Z",
+      "cineby": "RECOVERED",
+      "nxsha": "RECOVERED",
+      "cinebyBest": 1,
+      "nxshaBest": 13,
+      "results": [
+        {
+          "src": "cineby",
+          "id": "tt1375666",
+          "count": 1,
+          "ms": 4265,
+          "error": null,
+          "logged": [
+            "[Cineby] Request: tmdb=27205 type=movie imdb=tt1375666 origLang=en",
+            "[Cineby] provider returned 1 streams"
+          ]
+        },
+        {
+          "src": "cineby",
+          "id": "tt15239678",
+          "count": 1,
+          "ms": 3669,
+          "error": null,
+          "logged": [
+            "[Cineby] Request: tmdb=693134 type=movie imdb=tt15239678 origLang=en",
+            "[Cineby] provider returned 1 streams"
+          ]
+        },
+        {
+          "src": "cineby",
+          "id": "tt0111161",
+          "count": 1,
+          "ms": 3857,
+          "error": null,
+          "logged": [
+            "[Cineby] Request: tmdb=278 type=movie imdb=tt0111161 origLang=en",
+            "[Cineby] provider returned 1 streams"
+          ]
+        },
+        {
+          "src": "cineby",
+          "id": "tt0903747:1:1",
+          "count": 1,
+          "ms": 779,
+          "error": null,
+          "logged": [
+            "[Cineby] Request: tmdb=1396 type=tv S1E1 imdb=tt0903747 origLang=en",
+            "[Cineby] provider returned 1 streams"
+          ]
+        },
+        {
+          "src": "nxsha",
+          "id": "tt1375666",
+          "count": 13,
+          "ms": 19783,
+          "error": null,
+          "logged": [
+            "[warn] [nxsha] mirror 429 on /api/sources — cooldown 15min",
+            "[warn] [nxsha] POST 403 on /api/sources",
+            "[warn] [nxsha] POST 403 on /api/sources"
+          ]
+        },
+        {
+          "src": "nxsha",
+          "id": "tt0111161",
+          "count": 4,
+          "ms": 23203,
+          "error": null,
+          "logged": [
+            "[warn] [nxsha] mirror 429 on /api/sources — cooldown 15min",
+            "[warn] [nxsha] mirror 429 on /api/sources — cooldown 15min",
+            "[warn] [nxsha] POST 403 on /api/sources"
+          ]
+        },
+        {
+          "src": "nxsha",
+          "id": "tt0903747:1:1",
+          "count": 10,
+          "ms": 22993,
+          "error": null,
+          "logged": [
+            "[warn] [nxsha] mirror 504 on /api/sources",
+            "[nxsha] ship-time validation dropped 6/16 dead card(s)",
+            "[nxsha] 10 playable stream(s)"
+          ]
+        }
+      ]
+    }
+  ],
+  "firstRecoveryAt": "2026-10-14T00:09:50.809Z",
+  "oneshot": {
+    "at": "2026-10-14T00:09:50.809Z",
+    "results": [
+      {
+        "src": "animecube",
+        "id": "tt0388629:1:1",
+        "count": 0,
+        "ms": 1020,
+        "error": null,
+        "logged": []
+      },
+      {
+        "src": "animo",
+        "id": "tt2560140:1:1",
+        "count": 0,
+        "ms": 20572,
+        "error": null,
+        "logged": []
+      },
+      {
+        "src": "acermovies",
+        "id": "tt1375666",
+        "count": 3,
+        "ms": 6890,
+        "error": null,
+        "logged": []
+      },
+      {
+        "src": "persianstremio",
+        "id": "tt1375666",
+        "count": 10,
+        "ms": 4778,
+        "error": null,
+        "logged": [
+          "[PersianStremio] Request: tmdbId=27205 type=movie s=null e=null",
+          "[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt1375666.json",
+          "[PersianStremio] Returning 10 sorted streams"
+        ]
+      }
+    ]
+  }
+}
