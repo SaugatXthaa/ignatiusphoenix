@@ -1,4 +1,7 @@
 // src/utils/userStore.cjs — Task 192: UUID CREDENTIAL ACCOUNTS on Neon Postgres
+// Task 273: dual-mode storage — Neon Postgres (pg) OR Turso libSQL, selected
+// by the DATABASE_URL scheme (src/utils/sqlPool.cjs is the seam). All SQL
+// shapes, hashes, blob codecs and JSON contracts are unchanged.
 //
 // Port of the AIOMetadata (github.com/cedya77/aiometadata, addon/lib/database.ts
 // + configApi.js) per-user configuration account model — SAME-TO-SAME contract:
@@ -81,9 +84,8 @@ function loadDotEnv() {
 loadDotEnv();
 
 let bcrypt = null;
-let Pool = null;
 try { bcrypt = require('bcryptjs'); } catch { /* dependency missing — legacy verify degrades to sha256 only */ }
-try { ({ Pool } = require('pg')); } catch { /* dependency missing — store disabled */ }
+const sqlPool = require('./sqlPool.cjs'); // Task 273: dual-mode driver (pg | libsql)
 
 // ── repo cache discipline (Task 95/177/189): capped, TTL'd, evict-oldest ───
 const CONFIG_CACHE_MAX = 500;               // parsed configs per process
@@ -107,12 +109,11 @@ const state = {
 };
 
 function enabled() {
-  // Only a real Postgres URL enables the store — reject placeholder URLs
-  // (e.g. a platform-injected file:/sqlite scaffold value) cleanly.
-  return !!(
-    Pool
-    && /^postgres(ql)?:\/\//i.test(String(process.env.DATABASE_URL || ''))
-  );
+  // Task 273: only a real Postgres (Neon) or libsql (Turso) URL enables the
+  // store — placeholder URLs (e.g. a platform-injected file:/sqlite scaffold
+  // value) are still rejected cleanly, and a tokenless libsql:// can only
+  // 401 so it stays disabled too.
+  return !!sqlPool.driverAvailable(sqlPool.dialectOf(String(process.env.DATABASE_URL || '')));
 }
 
 function parseEndpoint(uri) {
@@ -120,6 +121,11 @@ function parseEndpoint(uri) {
     const u = new URL(uri);
     state.endpointHost = u.hostname;
     state.database = u.pathname.replace(/^\//, '') || null;
+    // libsql://phoenix-ignatiusphoenix.<region>.turso.io has no db path —
+    // label health/debug output with the host's first segment instead.
+    if (!state.database && sqlPool.dialectOf(uri) === 'libsql') {
+      state.database = u.hostname.split('.')[0] || null;
+    }
   } catch { /* keep nulls */ }
 }
 
@@ -130,25 +136,17 @@ function initialize() {
     if (!enabled()) {
       state.lastError = !process.env.DATABASE_URL
         ? 'DATABASE_URL is not set'
-        : 'pg dependency unavailable';
+        : 'sql driver unavailable';
       return false;
     }
     const t0 = Date.now();
     try {
       parseEndpoint(process.env.DATABASE_URL);
-      state.pool = new Pool({
-        connectionString: process.env.DATABASE_URL,
-        max: 5,
-        // Task 211 (user-ordered spec): SSL explicitly enabled. Neon requires
-        // TLS; rejectUnauthorized:false accepts Neon's managed certs (also
-        // covers connection strings that omit sslmode=).
-        ssl: { rejectUnauthorized: false },
-        // pg defaults to connectionTimeoutMillis=0 (wait forever). One stalled
-        // Neon TLS handshake would then pin the memoized initPromise and hang
-        // EVERY account request behind it — bound it and let the retry path
-        // (initPromise reset) take over.
-        connectionTimeoutMillis: 10000,
-      });
+      // Task 273: driver selected by URL scheme — pg (Neon) options preserved
+      // verbatim inside the factory; libsql gets a token-resolved client.
+      const { pool } = await sqlPool.createStorePool({ max: 5, connectionTimeoutMs: 10000 });
+      if (!pool) throw new Error('sql driver unavailable');
+      state.pool = pool;
       await state.pool.query('SELECT 1');
       state.connected = true;
       state.lastConnectMs = Date.now() - t0;
@@ -171,7 +169,15 @@ function initialize() {
 // native uuid, or config_data not bytea — BOTH account tables are DROPPED
 // and recreated in the v2 shape. This runs ONCE per database (after the
 // drop, the shape check finds nothing to reset). Uploads are untouched.
+// Task 273: on libSQL (Turso) the legacy-shape probe (information_schema),
+// the legacy drop and RLS are Postgres-only concerns — a fresh Turso
+// database starts v2-shaped, and libSQL has no RLS (token-layer auth is
+// the database gate; the API layer's per-request authorization stays the
+// primary gate exactly as on Neon).
+const isLibsql = () => sqlPool.dialectOf(String(process.env.DATABASE_URL || '')) === 'libsql';
+
 async function createTables() {
+  if (isLibsql()) return createTablesSqlite();
   try {
     const cols = await getQuery(
       `SELECT
@@ -283,6 +289,51 @@ async function createTables() {
       try { console.log(`[userStore] RLS enable skipped for ${table}: ${String(e?.message || e).slice(0, 120)}`); } catch {}
     }
   }
+}
+
+// libSQL (Turso) v2 schema — same tables, SQLite types: uuid TEXT PKs,
+// BLOB password/config blobs, UTC 'YYYY-MM-DD HH:MM:SS' TEXT timestamps
+// (probe-verified format — byte-identical to sqlPool.nowStr() parameters).
+async function createTablesSqlite() {
+  const queries = [
+    `CREATE TABLE IF NOT EXISTS user_configs (
+      user_uuid TEXT PRIMARY KEY,
+      password_hash BLOB NOT NULL,
+      config_data BLOB NOT NULL,
+      created_at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now')),
+      updated_at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS trusted_uuids (
+      user_uuid TEXT PRIMARY KEY,
+      trusted_at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS users (
+      uuid TEXT PRIMARY KEY,
+      password_hash TEXT NOT NULL,
+      config TEXT NOT NULL,
+      salt TEXT NOT NULL,
+      created_at TEXT DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS uploads (
+      name TEXT PRIMARY KEY,
+      mime TEXT NOT NULL,
+      bytes INTEGER NOT NULL,
+      data BLOB NOT NULL,
+      created_at TEXT DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
+    )`,
+    `CREATE TABLE IF NOT EXISTS install_hints (
+      user_uuid TEXT NOT NULL,
+      version_id TEXT NOT NULL,
+      last_seen INTEGER NOT NULL,
+      PRIMARY KEY (user_uuid, version_id)
+    )`,
+    `CREATE TABLE IF NOT EXISTS version_sids (
+      sid TEXT PRIMARY KEY,
+      user_uuid TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    )`,
+  ];
+  for (const query of queries) await runQuery(query);
 }
 
 // ── low-level helpers ───────────────────────────────────────────────────────
@@ -406,13 +457,27 @@ async function saveUserConfig(userUUID, passwordHash, configData) {
     configJson = typeof configData === 'string' ? configData : JSON.stringify(configData);
   }
 
-  await runQuery(
-    `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at)
-     VALUES ($1, $2, $3, now(), now())
-     ON CONFLICT (user_uuid)
-     DO UPDATE SET password_hash = $2, config_data = $3, updated_at = now()`,
-    [userUUID, passwordHash, encodeConfigBlob(configJson)]
-  );
+  const blob = encodeConfigBlob(configJson);
+  if (isLibsql()) {
+    // libSQL: no now() — UTC 'YYYY-MM-DD HH:MM:SS' parameters (same format
+    // the CURRENT_TIMESTAMP-style defaults produce).
+    const ts = sqlPool.nowStr();
+    await runQuery(
+      `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (user_uuid)
+       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?`,
+      [userUUID, passwordHash, blob, ts, ts, passwordHash, blob, ts]
+    );
+  } else {
+    await runQuery(
+      `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at)
+       VALUES ($1, $2, $3, now(), now())
+       ON CONFLICT (user_uuid)
+       DO UPDATE SET password_hash = $2, config_data = $3, updated_at = now()`,
+      [userUUID, passwordHash, blob]
+    );
+  }
 
   cacheDel(userUUID);
   try { return JSON.parse(configJson); } catch { return null; }
@@ -457,10 +522,17 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
   if (isLegacyHash(storedHash)) {
     try {
       const v2 = hashPassword(password);
-      await runQuery(
-        'UPDATE user_configs SET password_hash = $1, updated_at = now() WHERE user_uuid = $2',
-        [v2, userUUID]
-      );
+      if (isLibsql()) {
+        await runQuery(
+          'UPDATE user_configs SET password_hash = ?, updated_at = ? WHERE user_uuid = ?',
+          [v2, sqlPool.nowStr(), userUUID]
+        );
+      } else {
+        await runQuery(
+          'UPDATE user_configs SET password_hash = $1, updated_at = now() WHERE user_uuid = $2',
+          [v2, userUUID]
+        );
+      }
       // The caller may persist this hash back (update route reuses it) — it
       // must be the EFFECTIVE (upgraded) hash, or the upsert would restore
       // the legacy value.
@@ -497,11 +569,20 @@ async function verifyPassword(userUUID, password) {
 async function trustUUID(userUUID) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!isUuid(userUUID)) throw new Error('invalid user uuid format');
-  await runQuery(
-    `INSERT INTO trusted_uuids (user_uuid, trusted_at) VALUES ($1, now())
-     ON CONFLICT (user_uuid) DO UPDATE SET trusted_at = now()`,
-    [userUUID]
-  );
+  if (isLibsql()) {
+    const ts = sqlPool.nowStr();
+    await runQuery(
+      `INSERT INTO trusted_uuids (user_uuid, trusted_at) VALUES (?, ?)
+       ON CONFLICT (user_uuid) DO UPDATE SET trusted_at = ?`,
+      [userUUID, ts, ts]
+    );
+  } else {
+    await runQuery(
+      `INSERT INTO trusted_uuids (user_uuid, trusted_at) VALUES ($1, now())
+       ON CONFLICT (user_uuid) DO UPDATE SET trusted_at = now()`,
+      [userUUID]
+    );
+  }
 }
 
 async function isUUIDTrusted(userUUID) {
@@ -633,10 +714,18 @@ async function cleanupOldUploads(days) {
   if (!Number.isFinite(d) || d <= 0) return 0;
   if (!(await initialize())) return 0;
   try {
-    const result = await runQuery(
-      'DELETE FROM uploads WHERE created_at < NOW() - ($1 || \' days\')::interval',
-      [String(d)]
-    );
+    let result;
+    if (isLibsql()) {
+      // libSQL: no ::interval arithmetic — compute the UTC cutoff in JS in the
+      // exact format the created_at defaults produce.
+      const cutoff = sqlPool.nowStr(new Date(Date.now() - d * 24 * 60 * 60 * 1000));
+      result = await runQuery('DELETE FROM uploads WHERE created_at < ?', [cutoff]);
+    } else {
+      result = await runQuery(
+        'DELETE FROM uploads WHERE created_at < NOW() - ($1 || \' days\')::interval',
+        [String(d)]
+      );
+    }
     return result?.rowCount || 0;
   } catch { return 0; }
 }

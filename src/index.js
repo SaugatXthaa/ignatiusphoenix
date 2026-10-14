@@ -105,6 +105,8 @@ const streamCacheStore = createRequire(import.meta.url)('./utils/streamCacheStor
 // durable per-user configs + bcrypt passwords behind /api/config/{save,load,
 // update,is-trusted,addon-info}, surfaced to installs as /<uuid>/manifest.json.
 const userStore = createRequire(import.meta.url)('./utils/userStore.cjs');
+// Task 273: one-shot Neon → Turso data migration (boot-time, marker-gated).
+const neonMigrate = createRequire(import.meta.url)('./utils/neonMigrate.cjs');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -147,7 +149,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.19';
+const VERSION = '1.9.20';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -5093,6 +5095,17 @@ app.listen(PORT, HOST, () => {
   userStore.initialize()
     .then((ok) => logger.log(`[${ADDON_NAME}] userStore ${ok ? 'ready (schema ensured, users table created)' : 'unavailable — account endpoints degrade to 503 (see /debug/userstore)'}`))
     .catch((e) => logger.log(`[${ADDON_NAME}] userStore init error: ${e?.message || e}`));
+  // Task 273: one-shot Neon → Turso copy. Only active when DATABASE_URL is
+  // libsql:// AND NEON_MIGRATE_URL carries the old Neon string; runs ONCE
+  // ever (marker in the target DB), never blocks boot, never throws.
+  neonMigrate.migrateFromNeonIfConfigured()
+    .then((r) => {
+      if (!r || r.ran) logger.log(`[${ADDON_NAME}] neon→turso migration: ${r?.summary || 'no-op'}`);
+      else if (r.skipped && r.skipped !== 'already migrated' && !/^NEON_MIGRATE_URL not set/.test(r.skipped)) {
+        logger.log(`[${ADDON_NAME}] neon→turso migration skipped: ${r.skipped}`);
+      }
+    })
+    .catch((e) => logger.log(`[${ADDON_NAME}] neon→turso migration error: ${e?.message || e}`));
 });
 
 process.on('SIGTERM', () => process.exit(0));
