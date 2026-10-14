@@ -1,45 +1,43 @@
-// src/utils/sqlPool.cjs — Task 273: DUAL-MODE SQL DRIVER (Neon Postgres | Turso libSQL)
+// src/utils/sqlPool.cjs — Task 274: TURSO-ONLY SQL DRIVER (Neon removed)
 //
-// User order: "Upgrade the database from neon to turso" (libsql://phoenix-
-// ignatiusphoenix.aws-ap-south-1.turso.io). Turso speaks the libSQL/SQLite
-// protocol, NOT Postgres — so this module is the seam: both stores
-// (userStore.cjs, streamCacheStore.cjs) get their pool from here and keep
-// their query surface (pool.query(sql, params) → { rows, rowCount }).
+// History: Task 273 made this a dual-mode seam (Neon Postgres | Turso libSQL)
+// for the cutover. Task 274 (user order: "No need for neon remove it
+// completely. Remove old values.") strips the Postgres path entirely —
+// postgres:// URLs are now REJECTED (store disabled), the pg dependency is
+// gone, and both stores (userStore.cjs, streamCacheStore.cjs) speak libSQL
+// through this seam only, keeping the query surface
+// pool.query(sql, params) → { rows, rowCount }.
 //
 // DIALECT CONTRACT (measured, probe task273_turso_probe.mjs):
-//   • postgres://|postgresql:// → real `pg` Pool, options preserved verbatim,
-//     SQL passed through UNTOUCHED (the current prod path — zero behavior
-//     change until the operator flips DATABASE_URL on Render).
 //   • libsql:// (libsql://|libsql+ws://) → @libsql/client wrapped in a
 //     pool-like adapter:
 //       - $n placeholders → ? with argument expansion/reordering (a reused
 //         $2 yields two ?s and the argument twice; only sequential-or-reuse
 //         forms exist in this codebase — no $-tokens ever appear inside SQL
-//         string literals; the pg-only RLS DO-$$ blocks never reach here).
-//       - Postgres-only casts/strips: `::int` removed (COUNT(*)::int).
+//         string literals).
+//       - Postgres-era casts/strips: `::int` removed (COUNT(*)::int).
 //       - `GREATEST(` → `MAX(` (SQLite scalar 2-arg MAX, probe-verified).
-//       - `now()` NEVER passes through: call-site dialect branches pass
-//         timestamps as parameters instead (see userStore.cjs).
+//       - `now()` NEVER passes through: call-sites pass UTC 'YYYY-MM-DD
+//         HH:MM:SS' parameters instead (sqlPool.nowStr()).
 //       - BLOB cells come back as CROSS-REALM typed arrays — Buffer.isBuffer()
 //         is FALSE for them (probe-measured) — so every returned cell is
 //         normalized to a same-realm Buffer. Without this the v2 password
 //         verifier would misclassify every hash as "legacy" and break logins.
-//   • Anything else (file:, https scaffold values, absent) → disabled, same
-//     as the pre-273 placeholder-URL rejection.
+//   • Anything else (postgres:// — Neon removed, file:, https scaffold
+//     values, absent) → disabled, same fail-soft as the pre-273
+//     placeholder-URL rejection.
 //
-// AUTH TOKEN RESOLUTION (libsql only): TURSO_AUTH_TOKEN || LIBSQL_AUTH_TOKEN
-// || an `?authToken=` query parameter embedded in DATABASE_URL (parsed off
-// before connect, so a single Render env var can carry url+token).
+// AUTH TOKEN RESOLUTION: TURSO_AUTH_TOKEN || LIBSQL_AUTH_TOKEN || an
+// `?authToken=` query parameter embedded in DATABASE_URL (parsed off before
+// connect, so a single Render env var can carry url+token).
 //
 // Fail-soft discipline unchanged: a missing driver dependency or unknown URL
 // disables the store (enabled() false) — endpoints degrade exactly as before.
 
-const DIALECT_PG_RE = /^postgres(ql)?:\/\//i;
 const DIALECT_LIBSQL_RE = /^libsql(\+ws)?:\/\//i;
 
 function dialectOf(url) {
   const u = String(url || '');
-  if (DIALECT_PG_RE.test(u)) return 'pg';
   if (DIALECT_LIBSQL_RE.test(u)) return 'libsql';
   return null;
 }
@@ -111,48 +109,24 @@ function nowStr(date) {
   return (date instanceof Date ? date : new Date()).toISOString().slice(0, 19).replace('T', ' ');
 }
 
-// pg TIMESTAMPTZ cells arrive as Date objects during migration — same format.
-function pgDateToSqliteStr(d) {
-  return nowStr(d instanceof Date ? d : new Date(d));
-}
-
 // ── driver availability (single require point, synchronous for enabled()) ──
 // Same degradation semantics as pre-273: a missing dependency disables the
 // store instead of throwing.
-let pgPoolClass = null;
 let libsqlCreate = null;
-try { ({ Pool: pgPoolClass } = require('pg')); } catch { /* pg missing */ }
 try { ({ createClient: libsqlCreate } = require('@libsql/client')); } catch { /* libsql missing */ }
 
 function driverAvailable(dialect) {
-  if (dialect === 'pg') return !!pgPoolClass;
-  if (dialect === 'libsql') return !!libsqlCreate;
-  return false;
+  return dialect === 'libsql' ? !!libsqlCreate : false;
 }
 
 // ── pool factory ────────────────────────────────────────────────────────
-// opts: { max, connectionTimeoutMs, pgOptions } — pg branch applies them
-// verbatim (pgOptions spread last for statement_timeout/idleTimeoutMillis);
-// the libsql branch accepts-and-ignores them (single multiplexed connection).
+// opts: { max, connectionTimeoutMs, pgOptions } — accepted-and-ignored
+// (single multiplexed libSQL connection; the knobs only ever tuned pg).
 async function createStorePool(opts = {}) {
   const url = String(process.env.DATABASE_URL || '');
   const dialect = dialectOf(url);
   if (!dialect || !driverAvailable(dialect)) return { driver: null, pool: null };
 
-  if (dialect === 'pg') {
-    const pool = new pgPoolClass({
-      connectionString: url,
-      max: opts.max ?? 5,
-      // Task 211 (user-ordered spec): SSL explicitly enabled. Neon requires
-      // TLS; rejectUnauthorized:false accepts Neon's managed certs.
-      ssl: { rejectUnauthorized: false },
-      connectionTimeoutMillis: opts.connectionTimeoutMs ?? 10000,
-      ...(opts.pgOptions || {}),
-    });
-    return { driver: 'pg', pool };
-  }
-
-  // libsql branch
   const { url: cleanUrl } = stripAuthFromUrl(url);
   const authToken = resolveAuthToken(url);
   if (!authToken) return { driver: null, pool: null }; // a tokenless libsql:// can only 401 — stay disabled
@@ -163,17 +137,17 @@ async function createStorePool(opts = {}) {
       const t = translateSql(sql, params);
       const res = await db.execute({ sql: t.sql, args: t.args });
       const rows = (res.rows || []).map(normalizeRow);
-      // pg parity: SELECT → rows returned; INSERT/UPDATE/DELETE → rowsAffected
-      // (0-row SELECT and 0-affected DELETE both report 0).
+      // Parity contract: SELECT → rows returned; INSERT/UPDATE/DELETE →
+      // rowsAffected (0-row SELECT and 0-affected DELETE both report 0).
       const rowCount = rows.length > 0 ? rows.length : (typeof res.rowsAffected === 'number' ? res.rowsAffected : 0);
       return { rows, rowCount, rowsAffected: res.rowsAffected ?? 0 };
     },
-    on() { /* pg Pool event shim — fail-open stores subscribe nothing */ },
+    on() { /* event shim — fail-open stores subscribe nothing */ },
   };
   return { driver: 'libsql', pool };
 }
 
 module.exports = {
   dialectOf, driverAvailable, resolveAuthToken, stripAuthFromUrl, translateSql,
-  normalizeCell, normalizeRow, nowStr, pgDateToSqliteStr, createStorePool,
+  normalizeCell, normalizeRow, nowStr, createStorePool,
 };

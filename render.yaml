@@ -9,6 +9,16 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
+      # Task 274: Turso-only persistent store (Neon removed). Set in the
+      # Render dashboard (never commit real values): DATABASE_URL is the
+      # libsql:// URL of the `phoenix` database; TURSO_AUTH_TOKEN is a
+      # read-write database auth token.
+      - key: DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: SECRET_KEY
+        sync: false
       # (Task 260/261 MLB_SOLVER_* keys REMOVED Task 264 — retired with the
       # movielinkbd source and its solver-watch infrastructure.)
       - key: TMDB_API_KEY

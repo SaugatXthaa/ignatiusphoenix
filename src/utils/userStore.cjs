@@ -164,138 +164,15 @@ function initialize() {
   return state.initPromise;
 }
 
-// Task 202 v2 schema. FRESH START: the user explicitly ordered the database
-// storage reset. If a legacy (pre-202) user_configs exists — user_uuid not a
-// native uuid, or config_data not bytea — BOTH account tables are DROPPED
-// and recreated in the v2 shape. This runs ONCE per database (after the
-// drop, the shape check finds nothing to reset). Uploads are untouched.
-// Task 273: on libSQL (Turso) the legacy-shape probe (information_schema),
-// the legacy drop and RLS are Postgres-only concerns — a fresh Turso
-// database starts v2-shaped, and libSQL has no RLS (token-layer auth is
+// Task 202 v2 schema (Task 274: Turso-only — the Postgres legacy-shape
+// probe, pg DDL and RLS blocks were removed with Neon; a fresh Turso
+// database starts v2-shaped, and libSQL has no RLS — token-layer auth is
 // the database gate; the API layer's per-request authorization stays the
-// primary gate exactly as on Neon).
-const isLibsql = () => sqlPool.dialectOf(String(process.env.DATABASE_URL || '')) === 'libsql';
-
+// primary gate exactly as before).
 async function createTables() {
-  if (isLibsql()) return createTablesSqlite();
-  try {
-    const cols = await getQuery(
-      `SELECT
-         (SELECT data_type FROM information_schema.columns
-           WHERE table_schema='public' AND table_name='user_configs' AND column_name='user_uuid' LIMIT 1) AS uuid_type,
-         (SELECT data_type FROM information_schema.columns
-           WHERE table_schema='public' AND table_name='user_configs' AND column_name='config_data' LIMIT 1) AS cfg_type`);
-    const uuidType = String(cols?.uuid_type || '');
-    const cfgType = String(cols?.cfg_type || '');
-    if (uuidType && (uuidType !== 'uuid' || cfgType !== 'bytea')) {
-      console.log('[userStore] Task 202 storage reset: dropping legacy account tables (user-ordered fresh start)');
-      await runQuery('DROP TABLE IF EXISTS user_configs CASCADE');
-      await runQuery('DROP TABLE IF EXISTS trusted_uuids CASCADE');
-    }
-  } catch (e) {
-    state.lastError = `202 reset check failed: ${String(e?.message || e).slice(0, 120)}`;
-  }
   const queries = [
-    // v2: minimal tuple. uuid PK = 16B + ONE btree (the PK itself); no SERIAL,
-    // no secondary unique index, no VARCHAR padding.
-    `CREATE TABLE IF NOT EXISTS user_configs (
-      user_uuid UUID PRIMARY KEY,
-      password_hash BYTEA NOT NULL,
-      config_data BYTEA NOT NULL,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-      updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )`,
-    `CREATE TABLE IF NOT EXISTS trusted_uuids (
-      user_uuid UUID PRIMARY KEY,
-      trusted_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    )`,
-    // Task 211 — user-ordered compact account table. SEPARATE from the
-    // Task 192/202 account layer above (user_configs keeps serving the
-    // configure-page accounts untouched). Exactly the spec'd shape: uuid
-    // TEXT PK (crypto.randomUUID()), bcrypt(10) password_hash TEXT, config
-    // TEXT = AES-256-GCM(SECRET_KEY) ciphertext of the config JSON, salt
-    // TEXT = 16 random bytes hex, created_at TIMESTAMPTZ. No indexes beyond
-    // the PK — single small table, minimal storage.
-    `CREATE TABLE IF NOT EXISTS users (
-      uuid TEXT PRIMARY KEY,
-      password_hash TEXT NOT NULL,
-      config TEXT NOT NULL,
-      salt TEXT NOT NULL,
-      created_at TIMESTAMPTZ DEFAULT NOW()
-    )`,
-    // Task 195: DURABLE UPLOADS — Render's disk is ephemeral (every deploy
-    // wipes public/uploads/), so uploaded images are persisted here with the
-    // disk copy demoted to an L1 cache. Name is the random-prefixed filename
-    // already served from /public/uploads/<name>.
-    `CREATE TABLE IF NOT EXISTS uploads (
-      name VARCHAR(160) PRIMARY KEY,
-      mime VARCHAR(64) NOT NULL,
-      bytes INTEGER NOT NULL,
-      data BYTEA NOT NULL,
-      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-    )`,
-    // Task 232 — INSTALL HINTS. Stremio/Nuvio never call home about installs,
-    // but they DO fetch the addon's manifest (install, app start, update
-    // checks) and its streams. Every such hit on an account install is a
-    // durable "this version is in the app" signal: version_id '__main__'
-    // marks the main account addon, any other id is a config-version addon.
-    // Writes are throttled + fire-and-forget (see noteInstallHit) — the
-    // request path never waits on this table.
-    `CREATE TABLE IF NOT EXISTS install_hints (
-      user_uuid UUID NOT NULL,
-      version_id VARCHAR(64) NOT NULL,
-      last_seen BIGINT NOT NULL,
-      PRIMARY KEY (user_uuid, version_id)
-    )`,
-    // Task 243: which account OWNS each config-version sid. The s-form
-    // (/s<sid>/…) carries no uuid, so a store miss (Render restart wiped
-    // /tmp + memory) could only fail-open to ALL sources — the exact
-    // "version addon serves the main config" class. This map lets the
-    // s-form rehydrate the owner account from Neon and re-bridge the
-    // version's real saved snapshot instead.
-    `CREATE TABLE IF NOT EXISTS version_sids (
-      sid VARCHAR(64) NOT NULL,
-      user_uuid UUID NOT NULL,
-      updated_at BIGINT NOT NULL,
-      PRIMARY KEY (sid)
-    )`,
-  ];
-  for (const query of queries) await runQuery(query);
-
-  // Task 239 (security checklist: "enable RLS / enable row level security"):
-  // turn ROW LEVEL SECURITY on for every app table. The addon connects with
-  // a single role that OWNS these tables, and the policies below are the
-  // app-role-permissive pair (USING true / WITH CHECK true) — behavior is
-  // byte-identical, but the tables are no longer RLS-less by default: any
-  // FUTURE narrower role (read-only replica, analytics user, mis-scoped
-  // connection) gets table-owner-only access instead of everything, and
-  // object-level authorization is enforced at the database layer too, not
-  // just the API layer. Idempotent: DO blocks swallow duplicate-policy
-  // errors so every boot can run this safely.
-  const rlsTables = ['user_configs', 'trusted_uuids', 'users', 'uploads', 'install_hints', 'version_sids'];
-  for (const table of rlsTables) {
-    try {
-      await runQuery(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`);
-      await runQuery(`
-        DO $$
-        BEGIN
-          IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = '${table}' AND policyname = 'app_role_full_access') THEN
-            CREATE POLICY app_role_full_access ON ${table} USING (true) WITH CHECK (true);
-          END IF;
-        END $$;`);
-    } catch (e) {
-      // RLS enablement must never block boot (permissions/older Postgres) —
-      // the API layer's per-request authorization stays the primary gate.
-      try { console.log(`[userStore] RLS enable skipped for ${table}: ${String(e?.message || e).slice(0, 120)}`); } catch {}
-    }
-  }
-}
-
-// libSQL (Turso) v2 schema — same tables, SQLite types: uuid TEXT PKs,
-// BLOB password/config blobs, UTC 'YYYY-MM-DD HH:MM:SS' TEXT timestamps
-// (probe-verified format — byte-identical to sqlPool.nowStr() parameters).
-async function createTablesSqlite() {
-  const queries = [
+    // v2: minimal tuple. uuid TEXT PK = ~36B + ONE btree (the PK itself); no
+    // SERIAL, no secondary unique index, no padding.
     `CREATE TABLE IF NOT EXISTS user_configs (
       user_uuid TEXT PRIMARY KEY,
       password_hash BLOB NOT NULL,
@@ -307,6 +184,13 @@ async function createTablesSqlite() {
       user_uuid TEXT PRIMARY KEY,
       trusted_at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
     )`,
+    // Task 211 — user-ordered compact account table. SEPARATE from the
+    // Task 192/202 account layer above (user_configs keeps serving the
+    // configure-page accounts untouched). Exactly the spec'd shape: uuid
+    // TEXT PK (crypto.randomUUID()), bcrypt(10) password_hash TEXT, config
+    // TEXT = AES-256-GCM(SECRET_KEY) ciphertext of the config JSON, salt
+    // TEXT = 16 random bytes hex. No indexes beyond the PK — single small
+    // table, minimal storage.
     `CREATE TABLE IF NOT EXISTS users (
       uuid TEXT PRIMARY KEY,
       password_hash TEXT NOT NULL,
@@ -314,6 +198,10 @@ async function createTablesSqlite() {
       salt TEXT NOT NULL,
       created_at TEXT DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
     )`,
+    // Task 195: DURABLE UPLOADS — Render's disk is ephemeral (every deploy
+    // wipes public/uploads/), so uploaded images are persisted here with the
+    // disk copy demoted to an L1 cache. Name is the random-prefixed filename
+    // already served from /public/uploads/<name>.
     `CREATE TABLE IF NOT EXISTS uploads (
       name TEXT PRIMARY KEY,
       mime TEXT NOT NULL,
@@ -321,12 +209,25 @@ async function createTablesSqlite() {
       data BLOB NOT NULL,
       created_at TEXT DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
     )`,
+    // Task 232 — INSTALL HINTS. Stremio/Nuvio never call home about installs,
+    // but they DO fetch the addon's manifest (install, app start, update
+    // checks) and its streams. Every such hit on an account install is a
+    // durable "this version is in the app" signal: version_id '__main__'
+    // marks the main account addon, any other id is a config-version addon.
+    // Writes are throttled + fire-and-forget (see noteInstallHit) — the
+    // request path never waits on this table.
     `CREATE TABLE IF NOT EXISTS install_hints (
       user_uuid TEXT NOT NULL,
       version_id TEXT NOT NULL,
       last_seen INTEGER NOT NULL,
       PRIMARY KEY (user_uuid, version_id)
     )`,
+    // Task 243: which account OWNS each config-version sid. The s-form
+    // (/s<sid>/…) carries no uuid, so a store miss (Render restart wiped
+    // /tmp + memory) could only fail-open to ALL sources — the exact
+    // "version addon serves the main config" class. This map lets the
+    // s-form rehydrate the owner account from the store and re-bridge the
+    // version's real saved snapshot instead.
     `CREATE TABLE IF NOT EXISTS version_sids (
       sid TEXT PRIMARY KEY,
       user_uuid TEXT NOT NULL,
@@ -458,26 +359,16 @@ async function saveUserConfig(userUUID, passwordHash, configData) {
   }
 
   const blob = encodeConfigBlob(configJson);
-  if (isLibsql()) {
-    // libSQL: no now() — UTC 'YYYY-MM-DD HH:MM:SS' parameters (same format
-    // the CURRENT_TIMESTAMP-style defaults produce).
-    const ts = sqlPool.nowStr();
-    await runQuery(
-      `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (user_uuid)
-       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?`,
-      [userUUID, passwordHash, blob, ts, ts, passwordHash, blob, ts]
-    );
-  } else {
-    await runQuery(
-      `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at)
-       VALUES ($1, $2, $3, now(), now())
-       ON CONFLICT (user_uuid)
-       DO UPDATE SET password_hash = $2, config_data = $3, updated_at = now()`,
-      [userUUID, passwordHash, blob]
-    );
-  }
+  // Task 274 (Turso-only): no now() — UTC 'YYYY-MM-DD HH:MM:SS' parameters
+  // (the same format the STRFTIME defaults produce).
+  const ts = sqlPool.nowStr();
+  await runQuery(
+    `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT (user_uuid)
+     DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?`,
+    [userUUID, passwordHash, blob, ts, ts, passwordHash, blob, ts]
+  );
 
   cacheDel(userUUID);
   try { return JSON.parse(configJson); } catch { return null; }
@@ -522,17 +413,10 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
   if (isLegacyHash(storedHash)) {
     try {
       const v2 = hashPassword(password);
-      if (isLibsql()) {
-        await runQuery(
-          'UPDATE user_configs SET password_hash = ?, updated_at = ? WHERE user_uuid = ?',
-          [v2, sqlPool.nowStr(), userUUID]
-        );
-      } else {
-        await runQuery(
-          'UPDATE user_configs SET password_hash = $1, updated_at = now() WHERE user_uuid = $2',
-          [v2, userUUID]
-        );
-      }
+      await runQuery(
+        'UPDATE user_configs SET password_hash = ?, updated_at = ? WHERE user_uuid = ?',
+        [v2, sqlPool.nowStr(), userUUID]
+      );
       // The caller may persist this hash back (update route reuses it) — it
       // must be the EFFECTIVE (upgraded) hash, or the upsert would restore
       // the legacy value.
@@ -569,20 +453,12 @@ async function verifyPassword(userUUID, password) {
 async function trustUUID(userUUID) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!isUuid(userUUID)) throw new Error('invalid user uuid format');
-  if (isLibsql()) {
-    const ts = sqlPool.nowStr();
-    await runQuery(
-      `INSERT INTO trusted_uuids (user_uuid, trusted_at) VALUES (?, ?)
-       ON CONFLICT (user_uuid) DO UPDATE SET trusted_at = ?`,
-      [userUUID, ts, ts]
-    );
-  } else {
-    await runQuery(
-      `INSERT INTO trusted_uuids (user_uuid, trusted_at) VALUES ($1, now())
-       ON CONFLICT (user_uuid) DO UPDATE SET trusted_at = now()`,
-      [userUUID]
-    );
-  }
+  const ts = sqlPool.nowStr();
+  await runQuery(
+    `INSERT INTO trusted_uuids (user_uuid, trusted_at) VALUES (?, ?)
+     ON CONFLICT (user_uuid) DO UPDATE SET trusted_at = ?`,
+    [userUUID, ts, ts]
+  );
 }
 
 async function isUUIDTrusted(userUUID) {
@@ -714,18 +590,10 @@ async function cleanupOldUploads(days) {
   if (!Number.isFinite(d) || d <= 0) return 0;
   if (!(await initialize())) return 0;
   try {
-    let result;
-    if (isLibsql()) {
-      // libSQL: no ::interval arithmetic — compute the UTC cutoff in JS in the
-      // exact format the created_at defaults produce.
-      const cutoff = sqlPool.nowStr(new Date(Date.now() - d * 24 * 60 * 60 * 1000));
-      result = await runQuery('DELETE FROM uploads WHERE created_at < ?', [cutoff]);
-    } else {
-      result = await runQuery(
-        'DELETE FROM uploads WHERE created_at < NOW() - ($1 || \' days\')::interval',
-        [String(d)]
-      );
-    }
+    // Task 274 (Turso-only): no ::interval arithmetic — compute the UTC
+    // cutoff in JS in the exact format the created_at defaults produce.
+    const cutoff = sqlPool.nowStr(new Date(Date.now() - d * 24 * 60 * 60 * 1000));
+    const result = await runQuery('DELETE FROM uploads WHERE created_at < ?', [cutoff]);
     return result?.rowCount || 0;
   } catch { return 0; }
 }

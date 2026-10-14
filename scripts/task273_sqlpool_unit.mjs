@@ -1,18 +1,19 @@
-// Task 273 — sqlPool dual-mode driver + store round-trip suite (Neon→Turso upgrade).
+// Task 273 — sqlPool driver + store round-trip suite (Turso-only since Task 274).
 //
 // Sections:
-//   A. Adapter units (offline): dialect detection, $n translation (sequential /
-//      reused / reordered args), ::int + GREATEST rewrites, CROSS-REALM blob
+//   A. Adapter units (offline): dialect detection (postgres:// REJECTED —
+//      Neon removed in Task 274), $n translation (sequential / reused /
+//      reordered args), ::int + GREATEST rewrites, CROSS-REALM blob
 //      normalization (vm-realm Uint8Array/ArrayBuffer — reproduces exactly what
 //      @libsql/client returns), nowStr format, token resolution + URL stripping.
-//   B. pg factory wiring (no connect): postgres:// URL → real pg Pool shape.
+//   B. Neon rejection: postgres:// URL → null pool (Task 274).
 //   C. Degradation: tokenless libsql:// stays disabled; unknown scheme null.
 //   D. LIVE Turso (needs TURSO_AUTH_TOKEN env): the REAL userStore +
 //      streamCacheStore round-trips — account save/verify/load, trust, compact
 //      accounts, uploads, install hints, version-sid ownership (incl. foreign
 //      claim refusal), stream-cache hydrate/save/purge, count-cast translation,
 //      uppercase-EXCLUDED upserts, delete cascade. Cleans up every row it makes.
-//   E. neonMigrate skip-path contract (no throw, honest skip reasons).
+//   E. (removed with neonMigrate in Task 274 — the migration is gone)
 //
 // Last stdout line: "task273: <passed>/<total> passed (<failed> failed, <skipped> skipped)".
 
@@ -29,8 +30,8 @@ const DB_URL = 'libsql://phoenix-ignatiusphoenix.aws-ap-south-1.turso.io';
 const DB_TOKEN = process.env.TURSO_AUTH_TOKEN || '';
 
 // ── Section A: adapter units (offline) ──────────────────────────────────────
-ok('A.dialectOf pg', sqlPool.dialectOf('postgresql://u:p@ep-x.neon.tech/db?sslmode=require') === 'pg');
-ok('A.dialectOf postgres://', sqlPool.dialectOf('postgres://u:p@host/db') === 'pg');
+ok('A.dialectOf rejects postgres:// (Neon removed Task 274)', sqlPool.dialectOf('postgresql://u:p@ep-x.neon.tech/db?sslmode=require') === null);
+ok('A.dialectOf rejects postgres:// (Neon removed Task 274)', sqlPool.dialectOf('postgres://u:p@host/db') === null);
 ok('A.dialectOf libsql://', sqlPool.dialectOf(DB_URL) === 'libsql');
 ok('A.dialectOf libsql+ws://', sqlPool.dialectOf('libsql+ws://host') === 'libsql');
 ok('A.dialectOf rejects file:', sqlPool.dialectOf('file:/tmp/scaffold.db') === null);
@@ -71,7 +72,7 @@ ok('A.dialectOf rejects empty', sqlPool.dialectOf('') === null);
 ok('A.nowStr format', /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(sqlPool.nowStr()), sqlPool.nowStr());
 {
   const d = new Date('2026-10-14T05:06:07.000Z');
-  ok('A.pgDateToSqliteStr', sqlPool.pgDateToSqliteStr(d) === '2026-10-14 05:06:07', sqlPool.pgDateToSqliteStr(d));
+  // (A.pgDateToSqliteStr removed with Neon in Task 274 — no pg TIMESTAMPTZ cells exist anymore)
 }
 {
   // Token resolution: env vars take precedence; ?authToken= parsed + stripped.
@@ -98,14 +99,13 @@ ok('A.nowStr format', /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(sqlPool.nowSt
   ok('A.normalize keeps Buffer', Buffer.isBuffer(sqlPool.normalizeCell(Buffer.from([9]))));
 }
 
-// ── Section B: pg factory wiring (construct, never connect) ────────────────
+// ── Section B: Neon rejection (Task 274 — postgres:// URLs are disabled) ────
 {
   const saved = process.env.DATABASE_URL;
   process.env.DATABASE_URL = 'postgresql://u:p@ep-x-pooler.neon.tech/db?sslmode=require';
   try {
     const { driver, pool } = await sqlPool.createStorePool({ max: 2 });
-    ok('B.pg factory driver', driver === 'pg' && typeof pool.query === 'function' && typeof pool.end === 'function');
-    try { await pool.end(); } catch { /* ignore */ }
+    ok('B.postgres:// rejected → null pool (Neon removed)', driver === null && pool === null, `driver=${driver}`);
   } finally { process.env.DATABASE_URL = saved; }
 }
 
@@ -136,7 +136,10 @@ if (!DB_TOKEN) {
 
   const userStore = require('/home/z/my-project/phoenix-analysis/src/utils/userStore.cjs');
   const streamCacheStore = require('/home/z/my-project/phoenix-analysis/src/utils/streamCacheStore.cjs');
-  const neonMigrate = require('/home/z/my-project/phoenix-analysis/src/utils/neonMigrate.cjs');
+  // Task 274: neonMigrate.cjs is deleted — require must fail (module gone).
+  let neonGone = false;
+  try { require('/home/z/my-project/phoenix-analysis/src/utils/neonMigrate.cjs'); } catch { neonGone = true; }
+  ok('D.neonMigrate module removed (Task 274)', neonGone);
 
   ok('D.enabled(libsql)', userStore.enabled());
 
@@ -276,18 +279,11 @@ if (!DB_TOKEN) {
     ok('D.scratch rows cleaned', upGone);
   }
 
-  // ── Section E: neonMigrate skip contract ──────────────────────────────────
-  {
-    const saved = process.env.NEON_MIGRATE_URL;
-    delete process.env.NEON_MIGRATE_URL;
-    const r = await neonMigrate.migrateFromNeonIfConfigured();
-    ok('E.migrate no-op without NEON_MIGRATE_URL', r && r.ran === false && typeof r.skipped === 'string', r?.skipped || '');
-    process.env.NEON_MIGRATE_URL = saved || '';
-    if (!saved) delete process.env.NEON_MIGRATE_URL;
-  }
+  // ── Section E (Task 274): REMOVED with neonMigrate — the migration is gone
+  // entirely (clean fresh start, no data migration ever runs).
 
   // ── Zero-leftover scan: every table this suite touched must be empty ──────
-  // (Turso is pre-cutover — nothing legit can be in these tables yet.)
+  // (Turso is the only store — nothing legit can be in these tables yet.)
   {
     const { pool } = await sqlPool.createStorePool({ max: 1 });
     try {

@@ -32,7 +32,6 @@
     "http-proxy-agent": "^7.0.2",
     "https-proxy-agent": "^7.0.5",
     "minimatch": "^10.0.3",
-    "pg": "^8.23.1",
     "rot13-cipher": "^1.0.0",
     "socks-proxy-agent": "^8.0.4",
     "tough-cookie": "^5.0.0",

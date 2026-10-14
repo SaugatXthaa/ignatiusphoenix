@@ -99,14 +99,14 @@ const formatter = createRequire(import.meta.url)('./utils/formatter.cjs');
 // as STORE[sync_id] > embedded segment > query params, so re-configuring on
 // the web site updates every already-installed addon without a re-add.
 const configSync = createRequire(import.meta.url)('./utils/configSync.cjs');
-// Task 225: persistent per-source stream cache (Neon tier) — /debug visibility.
+// Task 225: persistent per-source stream cache (DB tier) — /debug visibility.
 const streamCacheStore = createRequire(import.meta.url)('./utils/streamCacheStore.cjs');
-// Task 192: UUID credential accounts (AIOMetadata-parity) on Neon Postgres —
+// Task 192: UUID credential accounts (AIOMetadata-parity) on the SQL store —
 // durable per-user configs + bcrypt passwords behind /api/config/{save,load,
 // update,is-trusted,addon-info}, surfaced to installs as /<uuid>/manifest.json.
 const userStore = createRequire(import.meta.url)('./utils/userStore.cjs');
-// Task 273: one-shot Neon → Turso data migration (boot-time, marker-gated).
-const neonMigrate = createRequire(import.meta.url)('./utils/neonMigrate.cjs');
+// Task 274: the Task 273 one-shot Neon → Turso migration module is removed
+// with Neon itself — Turso-only store, clean fresh start (no data migration).
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -129,10 +129,10 @@ try {
 } catch { /* no .env.defaults — fine */ }
 
 // Task 192: local-dev convenience — load .env.local (gitignored; produced by
-// `neon link --env-pull`) when present, OVERRIDING inherited values: the file
+// `dotenv`-style files) when present, OVERRIDING inherited values: the file
 // is machine-local to this checkout, and some platforms pre-inject placeholder
 // DATABASE_URL values (e.g. a scaffold sqlite URL) that would otherwise shadow
-// the linked Neon branch. On Render the file does not exist (gitignored), so
+// the linked environment branch. On Render the file does not exist (gitignored), so
 // production keeps using the env Render injects — unchanged.
 try {
   for (const rawLine of readFileSync(join(__dirname, '..', '.env.local'), 'utf8').split(/\r?\n/)) {
@@ -149,7 +149,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.20';
+const VERSION = '1.9.21';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -249,12 +249,12 @@ app.use((req, res, next) => {
 // ──────────── Task 195: DURABLE UPLOADS + double-slash healing ────────────
 // Three layers:
 //   1. WRITE-THROUGH-ON-READ seeder (BEFORE static so it sees disk hits) —
-//      first request for an upload seeds it into Neon (uploads table) once
+//      first request for an upload seeds it into the DB (uploads table) once
 //      per process; after that the DB is the durable layer and the disk file
 //      is just an L1 cache.
 //   2. STATIC — disk hits answer as before (fast path).
 //   3. DB FALLBACK — when the disk file is gone (Render wipes public/uploads
-//      on every deploy), the bytes are served from Neon so upload URLs
+//      on every deploy), the bytes are served from the DB so upload URLs
 //      survive redeploys.
 // Plus LEADING-SLASH NORMALIZATION for everything: every pre-195 manifest
 // carried logo/configURL built from hostUrlFromReq(req).href, whose trailing
@@ -399,7 +399,7 @@ async function segmentConfigMiddleware(req, res, next) {
   // Task 192: a crypto-UUID segment identifies a durable ACCOUNT install
   // (/<uuid>/manifest.json or /stremio/<uuid>/manifest.json) — its deterministic
   // sync id is 'u' + uuid-without-dashes, so every device using the account's
-  // URL resolves the SAME store entry, rehydrated from Neon on a store miss.
+  // URL resolves the SAME store entry, rehydrated from the DB on a store miss.
   let uuidSegment = null;
   if (!raw && !underStremio && /^s[a-z0-9_-]{3,47}$/i.test(m[1])) syncId = m[1].slice(1);
   // Task 244: the BARE version-sid form (/<versionId>/stream/…) — a client
@@ -415,7 +415,7 @@ async function segmentConfigMiddleware(req, res, next) {
   else if (raw) syncId = typeof raw.sync_id === 'string' && raw.sync_id.trim() ? raw.sync_id : (typeof raw.syncId === 'string' && raw.syncId.trim() ? raw.syncId : null);
   // Task 232: an account-URL hit on a real resource (manifest / stream /
   // subtitles) is the app actually using the MAIN addon — stamp the durable
-  // install hint (memory + throttled Neon write, never on the critical path).
+  // install hint (memory + throttled DB write, never on the critical path).
   // Configure is the dashboard, not the app — excluded. Version installs never
   // reach this branch under their uuid (already rewritten to the s-form); they
   // are stamped in versionInstallMiddleware instead.
@@ -443,7 +443,7 @@ async function segmentConfigMiddleware(req, res, next) {
   rewrite();
   req.configSyncId = syncId;
   if (!stored && uuidSegment) {
-    // Task 192: UUID-account store miss → durable rehydrate from Neon
+    // Task 192: UUID-account store miss → durable rehydrate from the DB
     // (budget-capped, single-flight, negative-cached inside userStore —
     // a slow or missing database degrades to the plain store-miss path).
     const rehydrated = await userStore.rehydrateIntoSyncStore(uuidSegment).catch(() => null);
@@ -456,7 +456,7 @@ async function segmentConfigMiddleware(req, res, next) {
   // ALL 74 sources (probe-proven: /s<unknown-version-sid>/stream answered
   // 59 movie cards for a 7-source anime version). Two-layer cure:
   //   1. the durable version-sid → owner map (version_sids, stamped by every
-  //      bridge) names the owner account → rehydrate it from Neon and
+  //      bridge) names the owner account → rehydrate it from the DB and
   //      re-bridge its versions — the version's REAL saved snapshot comes
   //      back and the stream proceeds normally;
   //   2. no owner (pre-deploy versions, deleted account) → req.versionGhost
@@ -468,7 +468,7 @@ async function segmentConfigMiddleware(req, res, next) {
     if (ownerUuid) {
       // The owner account entry may still be in the store (partial eviction,
       // or the account is simply hotter than this version) — prefer it and
-      // skip the Neon round trip entirely.
+      // skip the DB round trip entirely.
       let accountConfig = configSync.getConfig(userStore.sidForUuid(ownerUuid));
       if (!accountConfig) {
         const rehydrated = await userStore.rehydrateIntoSyncStore(ownerUuid).catch(() => null);
@@ -638,7 +638,7 @@ async function stremioUserAuthMiddleware(req, res, next) {
 //     label as the name ("PhoeniX AIO"), so Stremio/Nuvio keep parallel
 //     installs side by side instead of "That addon is already installed".
 //   • Each version addon runs THAT version's saved settings: the middleware
-//     resolves the account (sync store → Neon rehydrate on a miss), finds
+//     resolves the account (sync store → DB rehydrate on a miss), finds
 //     the version by id (Task 226-era label slugs still resolve), seeds its
 //     snapshot into the store under the version's own sid — ABSENT-ONLY, the
 //     dashboard's fresher POSTs are never clobbered — and rewrites the URL
@@ -704,7 +704,7 @@ function isVersionSid(sid) {
 // Resolve an account's config-version entry by slug: exact version id first
 // (what the dashboard emits — stable across renames), then the slugified
 // label (Task 226-era links). Reads the sync store's account entry and
-// rehydrates it from Neon on a miss (same durability contract as the main
+// rehydrates it from the DB on a miss (same durability contract as the main
 // account install). Returns { version, account } — the raw version entry plus
 // the account config that resolved it (its configVersion drives the Task 239
 // stale-store heal) — or null (unknown uuid / store down / no match → caller
@@ -859,7 +859,7 @@ async function versionInstallMiddleware(req, res, next) {
   req.accountUUID = uuid;
   req.versionInstall = { uuid, versionId: version.id, label: version.label || '' };
   // Task 232: this resource request came from the app ON THIS VERSION's
-  // install URL — durable install hint (memory + throttled Neon write).
+  // install URL — durable install hint (memory + throttled DB write).
   try { userStore.noteInstallHit(uuid, version.id); } catch { /* best-effort */ }
   req.url = `/s${versionSid}/${resourceRaw}${query}`;
   return next();
@@ -870,7 +870,7 @@ app.use(segmentConfigMiddleware);
 
 // Task 243: eager-load the durable version-sid → owner map at boot so the
 // s-form rehydration works from the FIRST request after a restart (no cold
-// Neon lookup on the hot path).
+// DB lookup on the hot path).
 // Task 253 run-2: eager-load failure must be LOUD — a silent empty map was the
 // fail-open boot window in version-sid-provenance-memory-eviction-restamp.
 userStore.loadVersionSidOwners().then((n) => {
@@ -2938,7 +2938,7 @@ app.get('/debug/env', (req, res) => {
   });
 });
 
-// Task 192: UUID-account store health — proves the Neon integration is wired,
+// Task 192: UUID-account store health — proves the DB integration is wired,
 // connected and serving (endpoint host + database name only, credentials and
 // connection strings are never echoed).
 app.get('/debug/userstore', async (req, res) => {
@@ -4029,7 +4029,7 @@ function normalisePreviewSample(raw) {
 // change; already-installed addons resolve the same id on every manifest/
 // stream/subtitles request (store > embedded bootstrap). The id is a random
 // per-browser capability — no auth beyond possessing the id.
-// ──────────── Task 192: UUID credential accounts (AIOMetadata-parity, Neon) ────────────
+// ──────────── Task 192: UUID credential accounts (AIOMetadata-parity) ────────────
 // Same-to-same port of AIOMetadata's per-user configuration account endpoints
 // (addon/lib/configApi.js): POST /api/config/save, POST /api/config/load/:userUUID,
 // PUT /api/config/update/:userUUID, GET /api/config/is-trusted/:uuid, GET
@@ -4040,7 +4040,7 @@ function normalisePreviewSample(raw) {
 // bridged into the Task 124 sync-id store under the account's deterministic
 // 'u<uuid-without-dashes>' sid, so every device installed with the account's
 // /stremio/<uuid>/manifest.json URL picks changes up live (Task 130 machinery)
-// and the store rehydrates from Neon after any redeploy. SSO/session flows are
+// and the store rehydrates from the DB after any redeploy. SSO/session flows are
 // out of scope by design — UUID + password only. Registered BEFORE the generic
 // /api/config/:sid sync-store routes so '/save' is never captured as a sid.
 const ACCOUNT_ADDON_PASSWORD_SET = !!(process.env.ADDON_PASSWORD && process.env.ADDON_PASSWORD.length > 0);
@@ -4214,7 +4214,7 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
     if (!userStore.enabled()) return accountStoreUnavailable(res);
 
     // Task 200: trust check and the password verify are independent reads —
-    // run concurrently instead of paying two sequential Neon round trips.
+    // run concurrently instead of paying two sequential DB round trips.
     const [isTrusted, verified] = await Promise.all([
       userStore.isUUIDTrusted(userUUID),
       userStore.verifyUserGetConfigAndHash(userUUID, password),
@@ -4567,7 +4567,7 @@ app.get('/api/proxy-config', async (req, res) => {
 // The Account tab's version cards badge the versions Stremio/Nuvio actually
 // use. There is no install callback in the protocol — the honest signal is
 // resource traffic on each install URL (manifest fetches, streams), which the
-// middleware stamps into userStore (memory + throttled Neon persistence).
+// middleware stamps into userStore (memory + throttled DB persistence).
 // The uuid acts as the capability — exactly like the install URLs themselves;
 // the response carries only version ids and last-seen timestamps, nothing
 // about the configuration. Unknown uuid → empty object (never an error), so
@@ -4769,7 +4769,7 @@ app.post('/api/upload', express.raw({ type: '*/*', limit: '25mb' }), async (req,
   // Task 195: .origin — the old .href built https://host//public/uploads/...
   // (double slash, 404 for any non-browser client).
   const hostUrl = hostUrlFromReq(req).origin;
-  // Task 195: persist the bytes in Neon so the URL survives redeploys; the
+  // Task 195: persist the bytes in the DB so the URL survives redeploys; the
   // disk write above is only the fast local cache. DB failure degrades to
   // the pre-195 behavior (disk copy works until the next deploy) and is
   // reported honestly via `durable`.
@@ -5038,10 +5038,10 @@ app.listen(PORT, HOST, () => {
   logger.log(`[${ADDON_NAME}] manifest: http://${HOST}:${PORT}/manifest.json`);
   logger.log(`[${ADDON_NAME}] Sources: ${sources.length} (${sources.map(s => s.id).join(', ')})`);
   logger.log(`[${ADDON_NAME}] Extractors: ${extractors.length} (${extractors.map(e => e.id).join(', ')})`);
-  // Task 225: warm the persistent stream-cache pool (Neon) AT BOOT — the
+  // Task 225: warm the persistent stream-cache pool (DB) AT BOOT — the
   // TLS handshake + schema check cost ~2-3s cold, which blew the first
   // resolve's hydration window on every post-restart open. Fire-and-forget:
-  // a Neon outage changes nothing (fail-open store). This is a ONE-connection
+  // a DB outage changes nothing (fail-open store). This is a ONE-connection
   // keepalive, not a prewarm of upstream sources (the Task 54 no-prewarm
   // user contract stands — no origin TLS warmup happens here).
   streamCacheStore.warm();
@@ -5088,24 +5088,16 @@ app.listen(PORT, HOST, () => {
   // safety rules. PHOENIX_SOURCE_MONITOR=0 disables.
   startSourceMonitor(sources, ANIME_ONLY_SOURCE_IDS);
 
-  // Task 211: bring the Neon user store up WITH the server — the startup
+  // Task 211: bring the user store up WITH the server — the startup
   // CREATE TABLE IF NOT EXISTS (user_configs / trusted_uuids / uploads /
   // users) runs here, so a fresh database never meets a missing table.
-  // Fire-and-forget: a slow/unreachable Neon must never hold the boot.
+  // Fire-and-forget: a slow/unreachable database must never hold the boot.
   userStore.initialize()
     .then((ok) => logger.log(`[${ADDON_NAME}] userStore ${ok ? 'ready (schema ensured, users table created)' : 'unavailable — account endpoints degrade to 503 (see /debug/userstore)'}`))
     .catch((e) => logger.log(`[${ADDON_NAME}] userStore init error: ${e?.message || e}`));
-  // Task 273: one-shot Neon → Turso copy. Only active when DATABASE_URL is
-  // libsql:// AND NEON_MIGRATE_URL carries the old Neon string; runs ONCE
-  // ever (marker in the target DB), never blocks boot, never throws.
-  neonMigrate.migrateFromNeonIfConfigured()
-    .then((r) => {
-      if (!r || r.ran) logger.log(`[${ADDON_NAME}] neon→turso migration: ${r?.summary || 'no-op'}`);
-      else if (r.skipped && r.skipped !== 'already migrated' && !/^NEON_MIGRATE_URL not set/.test(r.skipped)) {
-        logger.log(`[${ADDON_NAME}] neon→turso migration skipped: ${r.skipped}`);
-      }
-    })
-    .catch((e) => logger.log(`[${ADDON_NAME}] neon→turso migration error: ${e?.message || e}`));
+  // Task 274: the one-shot Neon → Turso copy (Task 273) is removed with
+  // Neon itself — the store is Turso-only, starting clean and fresh per the
+  // user's order; no data migration runs on any boot.
 });
 
 process.on('SIGTERM', () => process.exit(0));

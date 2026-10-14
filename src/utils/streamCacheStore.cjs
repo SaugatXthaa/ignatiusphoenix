@@ -38,10 +38,11 @@
 //  - Env kill-switch: STREAM_CACHE_DB=0 disables everything (no pool).
 //  - Shares DATABASE_URL with userStore but uses its OWN small pool so
 //    account auth latency can never be coupled to cache traffic.
-// Task 273: dual-mode via src/utils/sqlPool.cjs — Neon Postgres (pg, options
-// preserved verbatim) or Turso libSQL. The libsql branch passes $n/BYTEA-era
-// SQL through the adapter translator; only the now() in the upsert and the
-// DDL types need explicit dialect branches (no now(), TEXT/BLOB types).
+// Task 273: dual-mode via src/utils/sqlPool.cjs — Task 274 (user order:
+// "No need for neon remove it completely") stripped the Postgres path:
+// Turso libSQL is the only driver. $n/BYTEA-era SQL passes through the
+// adapter translator; only the now() in the upsert needed a rewrite (UTC
+// parameter via sqlPool.nowStr()).
 
 const zlib = require('zlib');
 const sqlPool = require('./sqlPool.cjs'); // Task 273: dual-mode driver
@@ -73,38 +74,21 @@ function initialize() {
         return false;
       }
       try {
-        const { pool } = await sqlPool.createStorePool({
-          max: 3,
-          connectionTimeoutMs: 5000,
-          pgOptions: { statement_timeout: 5000, idleTimeoutMillis: 30000 },
-        });
+        const { pool } = await sqlPool.createStorePool({ max: 3, connectionTimeoutMs: 5000 });
         if (!pool) throw new Error('sql driver unavailable');
         state.pool = pool;
         state.pool.on('error', () => { /* swallow — fail-open store */ });
         // Per-source rows: no read-modify-write, conflicts resolve per source.
-        if (sqlPool.dialectOf(String(process.env.DATABASE_URL || '')) === 'libsql') {
-          await state.pool.query(`
-            CREATE TABLE IF NOT EXISTS stream_cache (
-              content_key TEXT   NOT NULL,
-              source_id   TEXT   NOT NULL,
-              data        BLOB   NOT NULL,
-              ts          INTEGER NOT NULL,
-              ttl_ms      INTEGER NOT NULL,
-              updated_at  TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now')),
-              PRIMARY KEY (content_key, source_id)
-            )`);
-        } else {
-          await state.pool.query(`
+        await state.pool.query(`
           CREATE TABLE IF NOT EXISTS stream_cache (
             content_key TEXT   NOT NULL,
             source_id   TEXT   NOT NULL,
-            data        BYTEA  NOT NULL,
-            ts          BIGINT NOT NULL,
-            ttl_ms      BIGINT NOT NULL,
-            updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+            data        BLOB   NOT NULL,
+            ts          INTEGER NOT NULL,
+            ttl_ms      INTEGER NOT NULL,
+            updated_at  TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now')),
             PRIMARY KEY (content_key, source_id)
           )`);
-        }
         state.schemaReady = true;
         return true;
       } catch (e) {
@@ -227,38 +211,20 @@ async function saveEntries(type, id, entries) {
     if (!state.pool || !state.schemaReady) return;
     const values = [];
     const params = [];
-    const libsql = sqlPool.dialectOf(String(process.env.DATABASE_URL || '')) === 'libsql';
-    rows.forEach((r, i) => {
-      const b = i * 5;
-      if (libsql) {
-        values.push('(?,?,?,?,?)');
-        params.push(...r);
-      } else {
-        values.push(`($${b + 1},$${b + 2},$${b + 3},$${b + 4},$${b + 5})`);
-        params.push(...r);
-      }
+    rows.forEach((r) => {
+      values.push('(?,?,?,?,?)');
+      params.push(...r);
     });
-    if (libsql) {
-      // libSQL: no now() — updated_at as a UTC parameter.
-      const ts = sqlPool.nowStr();
-      await state.pool.query(
-        `INSERT INTO stream_cache (content_key, source_id, data, ts, ttl_ms)
-         VALUES ${values.join(',')}
-         ON CONFLICT (content_key, source_id) DO UPDATE
-           SET data = excluded.data, ts = excluded.ts,
-               ttl_ms = excluded.ttl_ms, updated_at = ?`,
-        [...params, ts]
-      );
-    } else {
-      await state.pool.query(
-        `INSERT INTO stream_cache (content_key, source_id, data, ts, ttl_ms)
-         VALUES ${values.join(',')}
-         ON CONFLICT (content_key, source_id) DO UPDATE
-           SET data = EXCLUDED.data, ts = EXCLUDED.ts,
-               ttl_ms = EXCLUDED.ttl_ms, updated_at = now()`,
-        params
-      );
-    }
+    // libSQL: no now() — updated_at as a UTC parameter.
+    const ts = sqlPool.nowStr();
+    await state.pool.query(
+      `INSERT INTO stream_cache (content_key, source_id, data, ts, ttl_ms)
+       VALUES ${values.join(',')}
+       ON CONFLICT (content_key, source_id) DO UPDATE
+         SET data = excluded.data, ts = excluded.ts,
+             ttl_ms = excluded.ttl_ms, updated_at = ?`,
+      [...params, ts]
+    );
     state.writesOk += rows.length;
     state.lastWriteAt = Date.now();
   } catch (e) {
