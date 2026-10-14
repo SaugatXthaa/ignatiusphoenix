@@ -59,7 +59,7 @@ async function assertEgressFinalHop(responseOrUrl) {
 import { AsyncLocalStorage } from 'async_hooks';
 // Task 266: official subtitle provider engine — replaces the retired scraper
 // layers (siteSubtitles.cjs granite/natsuki/subtitlecat + SubtitleFetcher.js
-// anonymous OpenSubtitles XML-RPC). Five official APIs, user-pasted keys.
+// anonymous OpenSubtitles XML-RPC). Four official APIs, user-pasted keys.
 import {
   fetchProviderSubtitles, materializeTrack, encodeTrackRef, decodeTrackRef,
   testSubKey, rememberSubKeys, SUB_PROVIDERS, SUB_LANGUAGES,
@@ -147,7 +147,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.16';
+const VERSION = '1.9.17';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -324,12 +324,12 @@ function manifestConfigArray() {
   cfg.push({ key: 'subtitles_disabled', type: 'checkbox', title: 'Disable subtitles', default: 'unchecked' });
   cfg.push({ key: 'disable_direct', type: 'checkbox', title: 'Hide non-seekable streams', default: 'unchecked' });
   // Task 266: official subtitle providers — native-screen parity with the
-  // custom configure UI (keys + language lists + dual toggle).
+  // custom configure UI (keys + language lists + dual toggle). Task 270:
+  // four providers (OpenSubtitles removed completely); Get key URLs updated.
   cfg.push({ key: 'subsource_api_key', type: 'text', title: 'SubSource API key' });
   cfg.push({ key: 'subdl_api_key', type: 'text', title: 'SubDL API key' });
-  cfg.push({ key: 'wyzie_api_key', type: 'text', title: 'Wyzie API key (free at store.wyzie.io)' });
+  cfg.push({ key: 'wyzie_api_key', type: 'text', title: 'Wyzie API key (free at sub.wyzie.io)' });
   cfg.push({ key: 'jimaku_api_key', type: 'text', title: 'Jimaku API key' });
-  cfg.push({ key: 'opensubtitles_api_key', type: 'text', title: 'OpenSubtitles API key' });
   cfg.push({ key: 'sub_langs_primary', type: 'text', title: 'Subtitle languages (comma ISO codes, e.g. en,ja,es)' });
   cfg.push({ key: 'sub_langs_secondary', type: 'text', title: 'Secondary subtitle languages (comma ISO codes)' });
   cfg.push({ key: 'sub_dual', type: 'checkbox', title: 'Dual subtitles (merge primary + secondary)', default: 'unchecked' });
@@ -3430,8 +3430,9 @@ app.get('/status', (req, res) => {
 // real end-to-end.
 //
 // Task 266 rewrite — the route now serves the OFFICIAL provider engine
-// (subsource / SubDL / wyzie / Jimaku / OpenSubtitles REST v1, each gated by
-// its user-pasted API key from the install config). The Task 201 sync
+// (subsource / SubDL / wyzie / Jimaku official APIs, each gated by
+// its user-pasted API key from the install config; Task 270: OpenSubtitles
+// removed completely). The Task 201 sync
 // lessons carry over: tt→numeric TMDB conversion through the shared cached
 // converter (Jimaku searches by tmdb id), bounded race with the search cache
 // continuing in the background, and short cacheability for empty results so

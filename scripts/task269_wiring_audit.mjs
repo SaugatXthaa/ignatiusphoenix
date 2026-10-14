@@ -20,6 +20,9 @@ const sp = readFileSync(join(ROOT, 'src/utils/subtitleProviders.js'), 'utf8');
 let pass = 0, fail = 0; const fails = [];
 const ok = (cond, name) => { if (cond) { pass++; } else { fail++; fails.push(name); console.error(`FAIL ${name}`); } };
 const has = (hay, needle) => hay.includes(needle);
+// Task 270: assert needles are GONE from a file (functional needles only —
+// historical comment mentions are allowed).
+const absent = (name, needles, hayVar) => ok(!needles.some((n) => has(hayVar, n)), `${name}: removed`);
 
 // ── 1. Master subtitles switch ─────────────────────────────────────────
 // Task 269: switch shares the tab-head ROW with the "Subtitles" h2 (title
@@ -101,12 +104,12 @@ chain('jimaku_api_key', {
   parse: ["'jimaku_api_key'"],
   consume: ['jimaku'],
 });
-chain('opensubtitles_api_key', {
-  emit: ['opensubtitles: ""'],
-  manifest: "key: 'opensubtitles_api_key'",
-  parse: ["'opensubtitles_api_key'"],
-  consume: ['OpenSubtitles'],
-});
+// Task 270 (user): the OpenSubtitles chain was REMOVED — the audit now
+// asserts its functional absence at every layer instead of its presence.
+absent('opensubtitles removed from engine', ['opensubtitles_api_key', 'api.opensubtitles.com', "p === 'opensubtitles'", 'searchOpensubtitles', "/api/v1/download"], sp);
+absent('opensubtitles removed from manifest', ["key: 'opensubtitles_api_key'", 'opensubtitles_api_key'], idx);
+absent('opensubtitles removed from parse', ["'opensubtitles_api_key'", 'opensubtitles_api_key'], ac);
+absent('opensubtitles removed from UI', ['opensubtitles_api_key', 'opensubtitles: ""', '"opensubtitles"'], ui);
 chain('sub_langs_primary', {
   emit: ['config.sub_langs_primary = subPrimaryLangs.join(",")'],
   manifest: "key: 'sub_langs_primary'",
@@ -129,13 +132,15 @@ chain('sub_types', {
   emit: ['if (subTypesCsv) config.sub_types = subTypesCsv;'],
   manifest: "key: 'sub_types'",
   parse: ['cfg.subTypes = subTypes'],
-  consume: ['sanitizeSubTypes(opts.subTypes)', 'typeSet: new Set(sanitizeSubTypes(opts.subTypes))'],
+  // Task 270: BOTH consumers must receive it — the /stream path
+  // (subtitleEngineOpts in StreamResolver.js) previously dropped it.
+  consume: ['sanitizeSubTypes(opts.subTypes)', 'typeSet: new Set(sanitizeSubTypes(opts.subTypes))', 'subTypes: ac.subTypes,'],
 });
 chain('sub_hi', {
   emit: ['if (subHi && subHi !== "include") config.sub_hi = subHi;'],
   manifest: "key: 'sub_hi'",
   parse: ["['include', 'exclude', 'only'].includes(hi)"],
-  consume: ['sanitizeSubHi(opts.subHi)', 'hi: sanitizeSubHi(opts.subHi)'],
+  consume: ['sanitizeSubHi(opts.subHi)', 'hi: sanitizeSubHi(opts.subHi)', 'subHi: ac.subHi,'],
 });
 chain('sub_platform', {
   emit: ['if (subPlatform && subPlatform !== "app") config.sub_platform = subPlatform;'],
@@ -236,6 +241,26 @@ ok(!has(ui, 'langCap') && !/\.length >= 24\b(?!.*68)/.test(ui), 'no 24-language 
 // ── 8. Server gate parity: /api/config save/update refuse subs w/o key ─
 ok(has(idx, 'subtitlesDisabled') , 'server knows subtitles_disabled (config echo)');
 ok(has(idx, "key: 'sub_dual'"), 'manifest parity for dual');
+
+// ── 9. Task 270 export/persistence contract (user: "when exports the
+//      configuration includes all kinds of api keys also exports, if
+//      excluding api key is toggle on then make sure not to export any
+//      kinds of api keys") ────────────────────────────────────────────────
+ok(/impexExcludeApiKeys, setImpexExcludeApiKeys\] = useState\(false\)/.test(ui), 'export default = INCLUDE API keys (toggle opts out)');
+ok(has(ui, 'if (impexExcludeApiKeys && isApiKeyField(k)) continue;'), 'export strips key fields only while the toggle is on');
+ok(has(ui, 'apiKeysExcluded: impexExcludeApiKeys'), 'export stamps metadata.apiKeysExcluded honestly');
+// Every provider key the config can emit MUST match isApiKeyField's strips
+// (the /_api_?key$/ arm). Emission rides the SUB_PROVIDERS_UI loop
+// (config[p.configKey] = subKeys[p.id]), so assert the loop + the table.
+ok(has(ui, 'config[p.configKey] = subKeys[p.id]'), 'provider keys emitted via the SUB_PROVIDERS_UI loop');
+const uiProviderTable = ui.slice(ui.indexOf('const SUB_PROVIDERS_UI'), ui.indexOf('const SUB_CONFIG_KEYS'));
+const tableKeys = [...uiProviderTable.matchAll(/configKey: "([a-z_]+_api_key)"/g)].map((m) => m[1]);
+ok(tableKeys.length === 4 && tableKeys.every((k) => /_api_?key$/.test(k)), 'all four provider config keys match the isApiKeyField strip regex', tableKeys.join(', '));
+ok(has(ui, '"Exclude API keys from export"') && (ui.match(/"Exclude API keys from export"/g) || []).length >= 2, 'exclude toggle labeled for switch + text');
+ok(has(ui, 'impexExcludeApiKeys\n        ? h("span"') || (ui.includes('API keys will be excluded for security') && ui.includes('Full configuration including API keys will be exported')), 'both toggle-state explanations present');
+// Import: keys excluded in the file are honestly noted; keys present re-enter the draft.
+ok(has(ui, 'API keys were not in the file — re-enter them after import.'), 'import notes missing keys honestly');
+ok(has(ui, 'importedApiKeysRef.current = keysExcluded ? (importedApiKeysRef.current || null) : (Object.keys(stash).length ? stash : null);'), 'import stashes carried keys for re-export');
 
 console.log(JSON.stringify({ suite: 'task269_wiring_audit', pass, fail }));
 process.exit(fail ? 1 : 0);

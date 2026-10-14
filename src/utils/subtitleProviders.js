@@ -2,14 +2,15 @@
 //
 // Replaces the retired scraper layers (siteSubtitles.cjs: granite/natsuki/
 // subtitlecat — 3rd-party subtitle websites; SubtitleFetcher.js: anonymous
-// OpenSubtitles XML-RPC) with DIRECT integrations against five OFFICIAL
-// provider APIs, each with its own user-pasted API key (configure UI boxes):
+// OpenSubtitles XML-RPC) with DIRECT integrations against FOUR OFFICIAL
+// provider APIs, each with its own user-pasted API key (configure UI boxes).
+// Task 270 (user): the OpenSubtitles REST integration was removed completely
+// — engine, configure UI and manifest — leaving the four providers below:
 //
-//   subsource      — https://subsource.net/api-docs           (X-API-Key)
+//   subsource      — https://subsource.net                    (X-API-Key)
 //   subdl          — https://subdl.com (api.subdl.com)        (?api_key=)
-//   wyzie          — https://docs.wyzie.io (sub.wyzie.io)     (?key= free key)
+//   wyzie          — https://sub.wyzie.io                     (?key= free key)
 //   jimaku         — https://jimaku.cc/api/docs               (Authorization)
-//   opensubtitles  — https://api.opensubtitles.com/api/v1     (Api-Key)
 //
 // Architecture (mirrors the Task 49 universal-layer contract it replaces):
 //   SEARCH (parallel with source resolves, bounded) → candidate lists per
@@ -39,12 +40,12 @@ import { buildDualCues } from './subtitleMerge.js';
 
 // ─── Provider metadata (drives the configure UI + manifest config) ───────
 
+// Task 270 (user): Get key links target exactly these URLs.
 export const SUB_PROVIDERS = Object.freeze([
-  { id: 'subsource', name: 'SubSource', site: 'https://subsource.net', keyUrl: 'https://subsource.net/api-docs', keyLabel: 'SubSource API key', configKey: 'subsource_api_key' },
-  { id: 'subdl', name: 'SubDL', site: 'https://subdl.com', keyUrl: 'https://subdl.com/api', keyLabel: 'SubDL API key', configKey: 'subdl_api_key' },
-  { id: 'wyzie', name: 'Wyzie Subs', site: 'https://wyzie.m3mish.com', keyUrl: 'https://store.wyzie.io', keyLabel: 'Wyzie API key (free)', configKey: 'wyzie_api_key' },
-  { id: 'jimaku', name: 'Jimaku', site: 'https://jimaku.cc', keyUrl: 'https://jimaku.cc/account', keyLabel: 'Jimaku API key', configKey: 'jimaku_api_key' },
-  { id: 'opensubtitles', name: 'OpenSubtitles', site: 'https://www.opensubtitles.com', keyUrl: 'https://www.opensubtitles.com/en/apikey', keyLabel: 'OpenSubtitles API key', configKey: 'opensubtitles_api_key' },
+  { id: 'subsource', name: 'SubSource', site: 'https://subsource.net', keyUrl: 'https://subsource.net/', keyLabel: 'SubSource API key', configKey: 'subsource_api_key' },
+  { id: 'subdl', name: 'SubDL', site: 'https://subdl.com', keyUrl: 'https://subdl.com/', keyLabel: 'SubDL API key', configKey: 'subdl_api_key' },
+  { id: 'wyzie', name: 'Wyzie Subs', site: 'https://sub.wyzie.io', keyUrl: 'https://sub.wyzie.io/', keyLabel: 'Wyzie API key (free)', configKey: 'wyzie_api_key' },
+  { id: 'jimaku', name: 'Jimaku', site: 'https://jimaku.cc', keyUrl: 'https://jimaku.cc/', keyLabel: 'Jimaku API key', configKey: 'jimaku_api_key' },
 ]);
 
 export const SUB_CONFIG_KEYS = Object.freeze(SUB_PROVIDERS.map((p) => p.configKey));
@@ -55,8 +56,7 @@ export const SUB_CONFIG_KEYS = Object.freeze(SUB_PROVIDERS.map((p) => p.configKe
 //   Hearing Impairment  — INCLUDE / EXCLUDE / ONLY
 //   Platform            — APP / WEBAPP (drives install links in the UI)
 // Wiring: the two fetch-affecting groups filter candidates where a provider
-// exposes the flag (OpenSubtitles attributes, SubDL rows, SubSource rows,
-// wyzie rows). Retail/Translated stay RANKING preferences — no provider but
+// exposes the flag (SubDL rows, SubSource rows, wyzie rows). Retail/Translated stay RANKING preferences — no provider but
 // SubSource labels "retail", and dropping every result lacking metadata
 // would empty honest providers; machine/forced/HI are hard filters on known
 // flags only (unknown flag → keep, so providers without metadata never lie).
@@ -193,10 +193,7 @@ function subdlLangCode(code) {
   if (c === 'pt-br') return 'PT-BR';
   return c.toUpperCase();
 }
-function osLangCode(code) {
-  const c = String(code || '').toLowerCase();
-  return c === 'pt-br' ? 'pt-BR' : c.split('-')[0];
-}
+
 
 // ─── Key vault (in-process; store fallback in the route) ─────────────────
 
@@ -433,7 +430,10 @@ async function searchSubdl(fetcher, ctx, q, log) {
         foreignOnly: Boolean(row.foreign_part || row.foreign_parts_only || row.forced),
         downloads: Number(row.sub_download_count) || undefined,
         rating: Number(row.sub_rating) > 0 ? Number(row.sub_rating) : undefined,
-        ref: { p: 'subdl', u: String(row.url || row.full_url || ''), l: code },
+        // Task 270: measured live — dl.subdl.com serves the zip WITHOUT the
+        // api_key query param (200 with and without). Strip it so the ref
+        // (and therefore the track URL) never carries the user's key.
+        ref: { p: 'subdl', u: String(row.url || row.full_url || '').split('?')[0], l: code },
       });
     }
     return out;
@@ -482,20 +482,136 @@ async function searchWyzie(fetcher, ctx, q, log) {
   } catch (e) { log(`wyzie fail: ${e?.message || e}`); return []; }
 }
 
-// 4) Jimaku — anime-focused; tmdb_id (tv:/movie:) search, episode files.
+// 4) Jimaku — anime-focused; tmdb:tv/movie search first, then anilist_id,
+// then title query. Task 270 (user, measured): Jimaku entries are keyed by
+// AniList/tmdb ids and titles — Frieren's entry carries anilist_id 154587 but
+// NO tmdb_id, so the old TMDB-only search returned ZERO for exactly the anime
+// the addon serves. Jimaku matches romaji, english and japanese titles, so
+// the title ladder uses every name TMDB gives us.
+
+// AniList season-aware resolution (AnimeKai Task 64/92 pattern): search by
+// TMDB's name, score entries by title match + "Nth season" alignment, return
+// the winning anilist id for the requested season.
+const ANILIST_SUB_QUERY = 'query ($search: String) { Page(perPage: 10) { media(search: $search, type: ANIME) { id startDate { year } title { romaji english native } } } }';
+
+function anilistNorm(s) {
+  return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/['\u2019]/g, '').replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+function pickAnilistEntry(media, name, season) {
+  const nameNorm = anilistNorm(name);
+  const seasonNum = Number(season) || 1;
+  let best = null;
+  let bestScore = 0;
+  for (const m of media) {
+    for (const t of [m.title?.romaji, m.title?.english, m.title?.native]) {
+      const tNorm = anilistNorm(t);
+      if (!tNorm) continue;
+      let score = 0;
+      if (tNorm === nameNorm) score = 100;
+      else if (tNorm.includes(nameNorm) || nameNorm.includes(tNorm)) {
+        score = Math.min(tNorm.length, nameNorm.length) / Math.max(tNorm.length, nameNorm.length) * 90;
+      }
+      if (score === 0) continue;
+      const mNth = tNorm.match(/(\d+)(?:nd|rd|th|st) season/) || tNorm.match(/season (\d+)/);
+      const entrySeason = mNth ? Number(mNth[1]) : 1;
+      if (entrySeason === seasonNum) score += 25;
+      else if (seasonNum > 1) score -= 20;
+      if (score > bestScore) { bestScore = score; best = m; }
+    }
+  }
+  return bestScore >= 60 ? best : null;
+}
+
+async function anilistSearchMedia(fetcher, ctx, search, log) {
+  try {
+    const r = await fpost(fetcher, ctx, 'https://graphql.anilist.co',
+      JSON.stringify({ query: ANILIST_SUB_QUERY, variables: { search } }),
+      { headers: { 'Content-Type': 'application/json', Accept: 'application/json' } });
+    if (r.status !== 200) { log(`jimaku anilist HTTP ${r.status}`); return []; }
+    const j = JSON.parse(r.body);
+    return Array.isArray(j?.data?.Page?.media) ? j.data.Page.media : [];
+  } catch (e) { log(`jimaku anilist fail: ${e?.message || e}`); return []; }
+}
+
+// Jimaku file-name language classification (measured name shapes: plain
+// dialogue .srt/.ass are Japanese; "_ja-en" / "[CHS, JPN]" bilinguals keep a
+// Japanese line; ".eng."/"(English)"/"_en" marks English-only files). Token
+// boundaries matter — "Frieren" must NOT read as an "en" marker.
+// Exported for the unit suite (Task 270): the "Frieren"-must-not-match-"en"
+// token-boundary rule is subtle enough to deserve direct asserts.
+export function jimakuFileLang(name) {
+  const raw = String(name || '');
+  const n = raw.toLowerCase();
+  const hasEn = /(^|[^a-z])(en|eng|english)([^a-z]|$)/.test(n);
+  const hasJa = /(^|[^a-z])(ja|jpn|jp)([^a-z]|$)/.test(n) || n.includes('japanese') || /[\u3040-\u30ff\u4e00-\u9fff]/.test(raw);
+  if (hasEn && hasJa) return { code: 'ja', name: 'Japanese + English' };
+  if (hasEn) return { code: 'en', name: 'English' };
+  return { code: 'ja', name: 'Japanese' };
+}
+
 async function searchJimaku(fetcher, ctx, q, log) {
   const key = q.keys.jimaku_api_key;
   if (!key || !q.tmdbId) return [];
   const headers = { Authorization: key, 'User-Agent': UA_PHOENIX, Accept: 'application/json' };
-  const tmdbArg = q.type === 'tv' ? `tv:${q.tmdbId}` : `movie:${q.tmdbId}`;
+  const wantMovie = q.type !== 'tv';
+
+  const entryOk = (e) => e && e.id != null && (Boolean(e.flags?.movie) === wantMovie || e.flags?.movie == null);
+  const pickEntry = (rows) => rows.find(entryOk) || rows[0] || null;
+
+  // Ladder rung 1 — tmdb_id (documented key; works for entries that carry one).
+  const tmdbArg = wantMovie ? `movie:${q.tmdbId}` : `tv:${q.tmdbId}`;
   let entry = null;
   try {
     const r = await fget(fetcher, ctx, `https://jimaku.cc/api/entries/search?tmdb_id=${encodeURIComponent(tmdbArg)}`, { headers });
-    if (r.status !== 200) { log(`jimaku search HTTP ${r.status}`); return []; }
-    const rows = JSON.parse(r.body);
-    if (Array.isArray(rows) && rows.length) entry = rows[0];
-  } catch (e) { log(`jimaku search fail: ${e?.message || e}`); return []; }
-  if (!entry?.id) { log('jimaku: no entry for tmdb id'); return []; }
+    if (r.status === 200) {
+      const rows = JSON.parse(r.body);
+      if (Array.isArray(rows) && rows.length) entry = pickEntry(rows);
+    } else {
+      log(`jimaku search HTTP ${r.status}`);
+    }
+  } catch (e) { log(`jimaku search fail: ${e?.message || e}`); }
+
+  // Ladder rungs 2+3 (only when tmdb missed — measured the common case for
+  // anime): resolve the title's AniList media and query Jimaku by anilist_id;
+  // if that still misses, fall back to direct title queries. Names come from
+  // the shared TMDB helper (cached, in-flight deduped) — name = english,
+  // original = japanese/romaji for anime. Romaji itself needs AniList, which
+  // rung 2 supplies via its own title match.
+  if (!entry) {
+    const names = [];
+    try {
+      const { getTmdbNameAndYear } = await import('./tmdb.js');
+      const [name, , original] = await getTmdbNameAndYear(fetcher, ctx, { id: q.tmdbId, season: wantMovie ? undefined : (q.season || undefined) });
+      for (const n of [original, name]) if (n && !names.includes(n)) names.push(n);
+    } catch { /* name resolution optional — ladder degrades */ }
+
+    for (const n of names) {
+      const media = await anilistSearchMedia(fetcher, ctx, n, log);
+      const picked = pickAnilistEntry(media, n, q.season);
+      if (!picked?.id) continue;
+      try {
+        const r = await fget(fetcher, ctx, `https://jimaku.cc/api/entries/search?anilist_id=${encodeURIComponent(picked.id)}`, { headers });
+        if (r.status !== 200) continue;
+        const rows = JSON.parse(r.body);
+        if (Array.isArray(rows) && rows.length) { entry = pickEntry(rows); log(`jimaku: anilist_id ${picked.id} → entry ${entry?.id}`); break; }
+      } catch { /* next name */ }
+      if (entry) break;
+    }
+
+    if (!entry) {
+      for (const n of names) {
+        try {
+          const r = await fget(fetcher, ctx, `https://jimaku.cc/api/entries/search?query=${encodeURIComponent(n)}&anime=${wantMovie ? 'false' : 'true'}`, { headers });
+          if (r.status !== 200) continue;
+          const rows = JSON.parse(r.body);
+          if (Array.isArray(rows) && rows.length) { entry = pickEntry(rows); log(`jimaku: title query matched entry ${entry?.id}`); break; }
+        } catch { /* next name */ }
+      }
+    }
+  }
+
+  if (!entry?.id) { log('jimaku: no entry for tmdb/anilist/title'); return []; }
 
   try {
     const epQ = q.type === 'tv' ? `?episode=${encodeURIComponent(q.episode || 1)}` : '';
@@ -508,69 +624,20 @@ async function searchJimaku(fetcher, ctx, q, log) {
       if (!f?.url) continue;
       const name = String(f.name || '');
       if (!/\.(srt|ass|ssa|zip|vtt)$/i.test(name)) continue;
-      // Jimaku is a Japanese subtitle directory; flag non-JP variants in the
-      // name when present so they don't mislabel as ja.
-      const isJp = !/(^|[^a-z])(en|eng|english|spa|espanol|por|rus)([^a-z]|$)/i.test(name);
+      const lang = jimakuFileLang(name);
+      if (!q.langSet.has(lang.code)) continue;
       out.push({
         provider: 'jimaku',
-        langCode: 'ja',
-        langName: isJp ? 'Japanese' : name,
+        langCode: lang.code,
+        langName: lang.name,
         release: name,
         trusted: Boolean(entry.flags?.anime && !entry.flags?.unverified),
         downloads: Number(f.size) > 0 ? Math.round(Number(f.size) / 10000) : undefined,
-        ref: { p: 'jimaku', u: String(f.url), l: 'ja', n: name.slice(0, 120) },
-      });
-    }
-    // Jimaku candidates only ship when Japanese is requested.
-    return q.langSet.has('ja') ? out : [];
-  } catch (e) { log(`jimaku files fail: ${e?.message || e}`); return []; }
-}
-
-// 5) OpenSubtitles REST v1 — search + 2-step authorized download.
-async function searchOpensubtitles(fetcher, ctx, q, log) {
-  const key = q.keys.opensubtitles_api_key;
-  if (!key || !q.imdbId) return [];
-  const headers = { 'Api-Key': key, 'User-Agent': UA_PHOENIX, Accept: 'application/json' };
-  const langs = [...q.langSet].map(osLangCode).join(',');
-  const params = new URLSearchParams({
-    imdb_id: String(q.imdbId).replace(/^tt/i, ''),
-    languages: langs || 'en',
-    type: q.type === 'tv' ? 'episode' : 'movie',
-  });
-  if (q.type === 'tv') { params.set('season_number', String(q.season || 1)); params.set('episode_number', String(q.episode || 1)); }
-  const url = `https://api.opensubtitles.com/api/v1/subtitles?${params.toString()}`;
-  try {
-    const r = await fget(fetcher, ctx, url, { headers });
-    if (r.status !== 200) { log(`opensubtitles HTTP ${r.status}`); return []; }
-    const j = JSON.parse(r.body);
-    const rows = Array.isArray(j?.data) ? j.data : [];
-    const out = [];
-    for (const row of rows) {
-      const a = row?.attributes || {};
-      const code = String(a.language || '').toLowerCase();
-      const full = q.langSet.has(code) ? code : (code === 'pt' && q.langSet.has('pt-br') ? 'pt-br' : null);
-      if (!full) continue;
-      const file = (Array.isArray(a.files) && a.files[0]) || null;
-      if (!file || file.file_id == null) continue;
-      const releaseMatch = q.releaseName
-        && String(a.release || '').toLowerCase().includes(String(q.releaseName).toLowerCase().slice(0, 12));
-      out.push({
-        provider: 'opensubtitles',
-        langCode: full,
-        langName: SUB_LANG_BY_CODE[full]?.name || full,
-        release: String(a.release || ''),
-        releaseMatch: Boolean(releaseMatch),
-        fps: Number(a.fps) || undefined,
-        hi: Boolean(a.hearing_impaired),
-        machineTranslated: Boolean(a.machine_translated || a.ai_translated),
-        foreignOnly: Boolean(a.foreign_parts_only),
-        downloads: Number(a.download_count) || undefined,
-        trusted: String(a.uploader?.rank || '').toLowerCase() === 'trusted',
-        ref: { p: 'opensubtitles', fid: file.file_id, l: full },
+        ref: { p: 'jimaku', u: String(f.url), l: lang.code, n: name.slice(0, 120) },
       });
     }
     return out;
-  } catch (e) { log(`opensubtitles fail: ${e?.message || e}`); return []; }
+  } catch (e) { log(`jimaku files fail: ${e?.message || e}`); return []; }
 }
 
 const SEARCHERS = {
@@ -578,7 +645,6 @@ const SEARCHERS = {
   subdl: searchSubdl,
   wyzie: searchWyzie,
   jimaku: searchJimaku,
-  opensubtitles: searchOpensubtitles,
 };
 
 // ─── Materialization — ref → normalized VTT text ─────────────────────────
@@ -591,7 +657,6 @@ const ALLOWED_HOSTS = {
   subdl: /^dl\.subdl\.com$/,
   wyzie: /^sub\.wyzie\.io$/,
   jimaku: /^(jimaku\.cc|[a-z0-9-]+\.jimaku\.cc)$/,
-  opensubtitles: /^(www\.)?opensubtitles\.com$/,
 };
 
 function assertAllowedUrl(provider, url) {
@@ -627,7 +692,8 @@ async function downloadBytes(fetcher, ctx, provider, url) {
   const r = await fget(fetcher, ctx, u.href, { rawBuffer: true, timeoutMs: DOWNLOAD_TIMEOUT_MS, headers: { 'User-Agent': UA_PHOENIX } });
   if (r.status !== 200) throw new Error(`download HTTP ${r.status}`);
   const buf = Buffer.isBuffer(r.body) ? r.body : Buffer.from(String(r.body));
-  // gzip payload (OpenSubtitles download links serve gzipped SRT — Task 201).
+  // gzip payload (some provider downloads serve gzipped subtitles — the
+  // measured Task 201 class).
   if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
     try { return gunzipSync(buf); } catch { /* fall through */ }
   }
@@ -711,16 +777,6 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup } = {}) 
         bytes = Buffer.isBuffer(r.body) ? r.body : Buffer.from(String(r.body));
       } else if (ref.p === 'jimaku') {
         bytes = await downloadBytes(fetcher, ctx, 'jimaku', ref.u);
-      } else if (ref.p === 'opensubtitles') {
-        if (ref.fid == null) return null;
-        const dl = await fpost(fetcher, ctx,
-          'https://api.opensubtitles.com/api/v1/download',
-          JSON.stringify({ file_id: ref.fid }),
-          { headers: { 'Api-Key': keys.opensubtitles_api_key || '', 'User-Agent': UA_PHOENIX, 'Content-Type': 'application/json', Accept: 'application/json' }, timeoutMs: DOWNLOAD_TIMEOUT_MS });
-        if (dl.status !== 200) throw new Error(`os download HTTP ${dl.status}`);
-        const link = JSON.parse(dl.body)?.link;
-        if (!link) return null;
-        bytes = await downloadBytes(fetcher, ctx, 'opensubtitles', link);
       } else {
         return null;
       }
@@ -913,13 +969,6 @@ export async function testSubKey(fetcher, ctx, providerId, key) {
         if (r.status === 200) return finish(true, 'Key accepted by Jimaku');
         if (r.status === 401 || r.status === 403) return finish(false, `Jimaku rejected the key (HTTP ${r.status})`);
         return finish(false, `Jimaku responded HTTP ${r.status}`);
-      }
-      case 'opensubtitles': {
-        const r = await fget(fetcher, ctx, 'https://api.opensubtitles.com/api/v1/subtitles?query=inception',
-          { headers: { ...headers, 'Api-Key': k } });
-        if (r.status === 200) return finish(true, 'Key accepted by OpenSubtitles');
-        if (r.status === 401 || r.status === 403) return finish(false, `OpenSubtitles rejected the key (HTTP ${r.status})`);
-        return finish(false, `OpenSubtitles responded HTTP ${r.status}`);
       }
       default:
         return finish(false, 'Unknown provider');

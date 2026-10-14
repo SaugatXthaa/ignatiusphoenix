@@ -464,12 +464,13 @@ const timeoutOptions = [
 // Mirror of the server-side SUB_PROVIDERS table (src/utils/subtitleProviders.js).
 // Each provider is integrated DIRECTLY with its official API and gets its own
 // key box; the Test API key button validates every pasted key in real time.
+// Task 270 (user): exactly four providers (OpenSubtitles removed completely)
+// and these Get key URLs.
 const SUB_PROVIDERS_UI = [
-  { id: "subsource", name: "SubSource", site: "https://subsource.net", keyUrl: "https://subsource.net/api-docs", configKey: "subsource_api_key", hint: "subsource.net profile → API key" },
-  { id: "subdl", name: "SubDL", site: "https://subdl.com", keyUrl: "https://subdl.com/api", configKey: "subdl_api_key", hint: "subdl.com/api" },
-  { id: "wyzie", name: "Wyzie Subs", site: "https://wyzie.m3mish.com", keyUrl: "https://store.wyzie.io", configKey: "wyzie_api_key", hint: "free key at store.wyzie.io" },
-  { id: "jimaku", name: "Jimaku", site: "https://jimaku.cc", keyUrl: "https://jimaku.cc/account", configKey: "jimaku_api_key", hint: "jimaku.cc account → API (anime subs)" },
-  { id: "opensubtitles", name: "OpenSubtitles", site: "https://www.opensubtitles.com", keyUrl: "https://www.opensubtitles.com/en/apikey", configKey: "opensubtitles_api_key", hint: "opensubtitles.com → API Keys" },
+  { id: "subsource", name: "SubSource", site: "https://subsource.net", keyUrl: "https://subsource.net/", configKey: "subsource_api_key", hint: "subsource.net" },
+  { id: "subdl", name: "SubDL", site: "https://subdl.com", keyUrl: "https://subdl.com/", configKey: "subdl_api_key", hint: "subdl.com" },
+  { id: "wyzie", name: "Wyzie Subs", site: "https://sub.wyzie.io", keyUrl: "https://sub.wyzie.io/", configKey: "wyzie_api_key", hint: "free key at sub.wyzie.io" },
+  { id: "jimaku", name: "Jimaku", site: "https://jimaku.cc", keyUrl: "https://jimaku.cc/", configKey: "jimaku_api_key", hint: "jimaku.cc (anime subs — romaji/english/japanese titles)" },
 ];
 const SUB_CONFIG_KEYS = SUB_PROVIDERS_UI.map((p) => p.configKey);
 const SUB_KEY_IDS = SUB_PROVIDERS_UI.map((p) => p.id);
@@ -1322,7 +1323,7 @@ function App() {
   // master switch (subtitlesDisabled inverted) lives at the TOP of the
   // Subtitles tab ONLY (Task 268 removed the Sources-tab copy);
   // every setting below is only configurable while it is ON.
-  const [subKeys, setSubKeys] = useState({ subsource: "", subdl: "", wyzie: "", jimaku: "", opensubtitles: "" });
+  const [subKeys, setSubKeys] = useState({ subsource: "", subdl: "", wyzie: "", jimaku: "" });
   const [subTest, setSubTest] = useState(null); // { <providerId>: {valid, message, latencyMs} }
   const [subTesting, setSubTesting] = useState(false);
   // Task 268: per-provider key auto-test — the Valid/Invalid chip beside
@@ -1724,7 +1725,7 @@ function App() {
   // Account (signed-in users only, password + warning double-confirm,
   // removes the account from the server store).
   const [addonVersion, setAddonVersion] = useState("");
-  const [impexExcludeApiKeys, setImpexExcludeApiKeys] = useState(true);
+  const [impexExcludeApiKeys, setImpexExcludeApiKeys] = useState(false);
   const [impexExporting, setImpexExporting] = useState(false);
   const [impexImporting, setImpexImporting] = useState(false);
   const [impexUrl, setImpexUrl] = useState("");
@@ -2757,7 +2758,7 @@ function App() {
   // lists and the dual toggle survived both paths (a reset that kept API
   // keys was never a reset).
   function resetSubtitleDraftSettings() {
-    setSubKeys({ subsource: "", subdl: "", wyzie: "", jimaku: "", opensubtitles: "" });
+    setSubKeys({ subsource: "", subdl: "", wyzie: "", jimaku: "" });
     setSubTest(null);
     setSubTestSig("");
     setSubPrimaryLangs(["en"]);
@@ -4117,7 +4118,6 @@ function App() {
       subdl: typeof config.subdl_api_key === "string" ? config.subdl_api_key : "",
       wyzie: typeof config.wyzie_api_key === "string" ? config.wyzie_api_key : "",
       jimaku: typeof config.jimaku_api_key === "string" ? config.jimaku_api_key : "",
-      opensubtitles: typeof config.opensubtitles_api_key === "string" ? config.opensubtitles_api_key : "",
     });
     setSubPrimaryLangs(
       (Array.isArray(config.sub_langs_primary) ? config.sub_langs_primary : String(config.sub_langs_primary || "").split(","))

@@ -47,6 +47,10 @@ function subtitleEngineOpts(ctx, id, type, hostUrl) {
   if (!Object.keys(keys).length) return null; // no keys → no external providers
   const season = typeof id === 'object' ? id.season : undefined;
   const episode = typeof id === 'object' ? id.episode : undefined;
+  // Task 270 WIRING FIX: the Subtitle Type + Hearing Impairment settings
+  // never reached the engine on the /stream path (only /subtitles passed
+  // them) — the player-facing route silently ignored both. The /subtitles
+  // route passes the same ac fields; sanitize lives inside the engine.
   return {
     type,
     season,
@@ -56,6 +60,8 @@ function subtitleEngineOpts(ctx, id, type, hostUrl) {
     primaryLangs: ac.subPrimaryLangs || ['en'],
     secondaryLangs: ac.subSecondaryLangs || [],
     dual: Boolean(ac.subDual),
+    subTypes: ac.subTypes,
+    subHi: ac.subHi,
     keys,
   };
 }

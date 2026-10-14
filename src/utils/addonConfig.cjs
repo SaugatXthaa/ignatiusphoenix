@@ -193,8 +193,9 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     qualityCaps: null,         // Map<'<sourceId>_<height>', n> (0 = block tier)
     formatterName: null,
     formatterDescription: null,
-    // Task 266: official subtitle providers (subsource/subdl/wyzie/jimaku/
-    // opensubtitles). Absent keys → legacy fail-open: engine runs with its
+    // Task 266: official subtitle providers (subsource/subdl/wyzie/jimaku;
+    // Task 270: OpenSubtitles removed). Absent keys → legacy fail-open: engine
+    // runs with its
     // defaults (English, no dual) and only the keys the config carries.
     subKeys: null,             // {subsource_api_key:..., ...} — trimmed strings
     subPrimaryLangs: null,     // [ISO-639-1 codes] user order
@@ -319,7 +320,7 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     return out;
   };
   const subKeys = {};
-  for (const k of ['subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key', 'opensubtitles_api_key']) {
+  for (const k of ['subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key']) {
     const v = raw[k];
     if (typeof v === 'string' && v.trim()) subKeys[k] = v.trim().slice(0, 300);
   }

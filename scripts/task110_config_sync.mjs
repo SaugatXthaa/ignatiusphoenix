@@ -55,7 +55,7 @@ ok('keyIv derivation (base64 key + salt, 16B)', keyIv.length === 16 && keyIv.toS
 
 console.log('── 6. Official subtitle provider engine (Task 266, supersedes the retired siteSubtitles/subtitlecat stack) ──');
 const SP = await import('/home/z/my-project/phoenix-analysis/src/utils/subtitleProviders.js');
-ok('five official providers registered (key-gated)', JSON.stringify(SP.SUB_PROVIDERS.map(p => p.id)) === JSON.stringify(['subsource', 'subdl', 'wyzie', 'jimaku', 'opensubtitles']));
+ok('four official providers registered (key-gated; Task 270 removed OpenSubtitles)', JSON.stringify(SP.SUB_PROVIDERS.map(p => p.id)) === JSON.stringify(['subsource', 'subdl', 'wyzie', 'jimaku']));
 ok('every provider carries its config key + official site URL', SP.SUB_PROVIDERS.every(p => /_api_key$/.test(p.configKey) && /^https:\/\//.test(p.site)));
 ok('language table is rich (>=60) and dedup-safe', SP.SUB_LANGUAGES.length >= 60 && new Set(SP.SUB_LANGUAGES.map(l => l.code)).size === SP.SUB_LANGUAGES.length);
 ok('track refs round-trip and carry NO keys', (() => {

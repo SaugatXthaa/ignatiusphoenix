@@ -235,14 +235,28 @@ t('sanitizeLangList validates against the table and dedupes', () => {
   assert.deepEqual(SP.sanitizeLangList(''), []);
 });
 
-t('SUB_PROVIDERS carries the five official integrations with key boxes', () => {
+t('SUB_PROVIDERS carries the four official integrations with key boxes (Task 270: OpenSubtitles removed)', () => {
   const ids = SP.SUB_PROVIDERS.map((p) => p.id);
-  assert.deepEqual(ids, ['subsource', 'subdl', 'wyzie', 'jimaku', 'opensubtitles']);
+  assert.deepEqual(ids, ['subsource', 'subdl', 'wyzie', 'jimaku']);
   for (const p of SP.SUB_PROVIDERS) {
     assert.match(p.configKey, /_api_key$/);
     assert.match(p.keyUrl, /^https:/);
   }
+  // Task 270: the Get key URLs are EXACTLY the user-specified targets.
+  assert.deepEqual(SP.SUB_PROVIDERS.map((p) => p.keyUrl),
+    ['https://subsource.net/', 'https://subdl.com/', 'https://sub.wyzie.io/', 'https://jimaku.cc/']);
   assert.equal(SP.SUB_LANGUAGES.length >= 60, true);
+});
+
+t('jimakuFileLang: token boundaries — "Frieren" never reads as an "en" marker (Task 270)', () => {
+  const f = SP.jimakuFileLang;
+  assert.deepEqual(f('Sousou no Frieren - 01 「冒険の終わり」 (AT-X 1280x720 x264 AAC).srt'), { code: 'ja', name: 'Japanese' });
+  assert.deepEqual(f('[SubsPlease] Sousou no Frieren - 01 (1080p) [F02B9CEE]_ja.srt'), { code: 'ja', name: 'Japanese' });
+  assert.deepEqual(f('葬送のフリーレン.S01E01.冒険の終わり.WEBRip.Amazon.ja-jp[sdh].srt'), { code: 'ja', name: 'Japanese' });
+  assert.deepEqual(f('[SubsPlease] Sousou no Frieren - 01 (1080p) [F02B9CEE]_ja-en.ass'), { code: 'ja', name: 'Japanese + English' });
+  assert.deepEqual(f('[KitaujiSub] Sousou no Frieren - 01-04 TVSP [CHS, JPN].ass'), { code: 'ja', name: 'Japanese' }); // CHS = Chinese, no English marker
+  assert.deepEqual(f('Anime.2011.1080p.BluRay.eng.srt'), { code: 'en', name: 'English' });
+  assert.deepEqual(f('[E-Type] Show (English dub).ass'), { code: 'en', name: 'English' });
 });
 
 t('fetchProviderSubtitles: no keys → honest empty, no upstream calls', async () => {
