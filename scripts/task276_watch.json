@@ -1,0 +1,43 @@
+{
+  "cycles": [
+    {
+      "at": "2026-10-14T19:31:30.489Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 1823,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 1960,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_STILL_DOWN",
+        "count": 0,
+        "ms": 26241,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 0,
+          "proxied": 0,
+          "withReferer": 0,
+          "tinyeagle": 0
+        },
+        "routingOk": false,
+        "note": "0 cards"
+      }
+    }
+  ],
+  "firstRecoveryAt": null,
+  "firstT4aOkAt": "2026-10-14T19:31:30.489Z"
+}
