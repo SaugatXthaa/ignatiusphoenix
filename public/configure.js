@@ -2898,16 +2898,37 @@ function App() {
         ? j.config.activated_version_id
         : null;
       mainDraftBeforeActivationRef.current = j.config || null;
-      pendingMarkerReactivateRef.current = (!urlVersionParam && restoredMarker) ? restoredMarker : null;
+      // Task 271 (user: "i opened the gear icon from main addon not the
+      // configured id … showing the another configured movies and series
+      // config version which i installed later"): the MAIN addon's own gear
+      // deep link — /stremio/<uuid>/configure with NO ?version= (exactly the
+      // configURL the main manifest advertises) — is an identity just like a
+      // version deep link: this gear belongs to the MAIN addon, so the login
+      // must land on the MAIN configuration. A version installed LATER used
+      // to hijack this login twice over: the durable Activated marker
+      // restored its badge and reactivated its snapshot (Task 240 path, incl.
+      // the library restore inside applyServerConfig), and the freshest
+      // manifest add-gesture stamp activated it again (Task 241 path). Both
+      // stay DORMANT here and the marker is stripped from the IN-MEMORY
+      // restore only — the saved marker in the database is untouched, and
+      // each version addon's own gear still carries ?version= and activates
+      // itself exactly as before. A foreign-uuid login on this page keeps
+      // the plain-login behavior (the gear identity names its own account).
+      const mainGearDeepLink = Boolean(urlConfigUuid) && !urlVersionParam && uuid === urlConfigUuid;
+      const restoreConfig = mainGearDeepLink && j.config && typeof j.config === "object"
+        ? { ...j.config, activated_version_id: null }
+        : (j.config || null);
+      pendingMarkerReactivateRef.current = (!urlVersionParam && !mainGearDeepLink && restoredMarker) ? restoredMarker : null;
       // Task 241: a plain login (no gear deep link) defers to the ADD-gesture
       // hint — the version whose manifest the app just fetched activates once
       // the hints response lands (the effect below). A gear deep link skips
-      // this: the deep link already names its own version.
-      pendingHintActivateRef.current = !urlVersionParam ? Date.now() : null;
+      // this: the deep link already names its own version (version gear) or
+      // the main addon (main gear — Task 271).
+      pendingHintActivateRef.current = (!urlVersionParam && !mainGearDeepLink) ? Date.now() : null;
       // Task 198: libraries:true — the login is the ONE path that restores
       // the saved config's formatter templates, versions and activated
       // marker (server copy only).
-      applyServerConfig(j.config || {}, { libraries: true });
+      applyServerConfig(restoreConfig || {}, { libraries: true });
       // Task 236: a fresh login disarms the draft-follow — the restored
       // draft is the MAIN config; the restored activated marker alone must
       // never publish the main draft into the version (the Task 236 clobber
@@ -2923,9 +2944,11 @@ function App() {
       // buildConfig() output (schema drift), and comparing across shapes
       // lit a false "Unsaved changes" on every fresh login (img 5060).
       pendingBaselineRef.current = true;
-      setSavedBaseline(stableConfigJson(j.config || {}));
+      setSavedBaseline(stableConfigJson(restoreConfig || {}));
       setLoginOpen(false); setLoginPw("");
-      setAccountMsg({ kind: "ok", text: "Configuration loaded — this device now syncs with that UUID." });
+      setAccountMsg({ kind: "ok", text: mainGearDeepLink
+        ? "Configuration loaded — this gear belongs to your main PhoeniX addon, so your MAIN configuration is active. Each config version keeps its own settings on its own addon's gear."
+        : "Configuration loaded — this device now syncs with that UUID." });
     } catch (e) { setAccountMsg({ kind: "err", text: "Load failed: " + (e?.message || e) }); }
     setLoadingCfg(false);
   }

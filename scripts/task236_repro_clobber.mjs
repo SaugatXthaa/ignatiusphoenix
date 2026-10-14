@@ -95,8 +95,13 @@ try {
   };
 
   // ══ SCENARIO A — plain login: the marker REACTIVATES (Task 240) ══
-  await page.goto(`${BASE}/stremio/${UUID}/configure`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  // Task 271: /stremio/<uuid>/configure with NO ?version= is now the MAIN
+  // addon's gear identity — its login lands on the MAIN config by contract.
+  // The Task 240 marker reactivation lives on the PLAIN dashboard login.
+  await page.goto(`${BASE}/configure`, { waitUntil: 'domcontentloaded', timeout: 60000 });
+  await page.locator('button[aria-label*="Log in"]').first().click();
   await page.waitForSelector('#login-uuid-input', { timeout: 30000 });
+  await page.fill('#login-uuid-input', UUID);
   await page.fill('#login-pw-input', PASSWORD);
   await page.locator('.install-modal:has(#login-uuid-input) button.primary', { hasText: 'Load' }).click();
   await page.waitForSelector('#login-uuid-input', { state: 'detached', timeout: 20000 });

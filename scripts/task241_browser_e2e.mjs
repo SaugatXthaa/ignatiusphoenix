@@ -37,9 +37,14 @@ async function deleteAccount(uuid, pw) {
 }
 
 async function login(page, uuid, pw) {
-  await page.goto(`${BASE}/stremio/${uuid}/configure`, { waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('input[type="password"]', { timeout: 20000 });
-  await page.fill('input[type="password"]', pw);
+  // Task 271: /stremio/<uuid>/configure with NO ?version= is the MAIN
+  // addon's gear identity — its login lands on the MAIN config by contract.
+  // The Task 241 add-gesture activation lives on the PLAIN dashboard login.
+  await page.goto(`${BASE}/configure`, { waitUntil: 'domcontentloaded' });
+  await page.locator('button[aria-label*="Log in"]').first().click();
+  await page.waitForSelector('#login-uuid-input', { timeout: 20000 });
+  await page.fill('#login-uuid-input', uuid);
+  await page.fill('#login-pw-input', pw);
   await page.getByRole('button', { name: /load|sign in/i }).first().click();
   await page.waitForTimeout(6000);
 }
