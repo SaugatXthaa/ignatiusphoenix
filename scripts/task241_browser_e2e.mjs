@@ -15,7 +15,9 @@ const REG = (await (await fetch(`${BASE}/sources.json`)).json());
 const IDS = REG.map((p) => p.id);
 const ANIME7 = REG.filter((p) => p.animeOnly).map((p) => p.id).slice(0, 7);
 const mk = (id, on) => {
-  const c = { sync_id: id, max_timeout: 15, formatter_name: '{stream.title}', formatter_description: '{stream.description}' };
+  // Task 271: subtitles_disabled='on' — the suite predates the Task 267/268
+  // subtitle save-gate; its probe saves must not be gate-blocked.
+  const c = { sync_id: id, max_timeout: 15, formatter_name: '{stream.title}', formatter_description: '{stream.description}', subtitles_disabled: 'on' };
   for (const p of REG) c[`source_${p.id}`] = on.includes(p.id) ? 'on' : 'off';
   for (const q of ['res_480', 'res_720', 'res_1080', 'res_1440', 'res_2160']) c[q] = 'on';
   return c;

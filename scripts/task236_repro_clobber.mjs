@@ -34,6 +34,7 @@ const TEST_SNAPSHOT = {
   source_anikage: 'on', source_animo: 'on', source_hianime: 'on', source_itachi: 'on',
   source_cinewave: 'off', source_vegamovies: 'off', source_watchseries: 'off',
   res_1080: 'on', max_timeout: 6, sync_id: V.test,
+  subtitles_disabled: 'on', // Task 271: the suite predates the Task 267/268 subtitle save-gate — keep its saves ungated
   formatter_name: 'AnimeFormat', formatter_description: '{stream.source} anime',
 };
 // The MAIN config: the AIO-style draft (cinewave on, default formatter —
@@ -41,12 +42,13 @@ const TEST_SNAPSHOT = {
 const MAIN_CONFIG = {
   sync_id: 'u' + UUID.replace(/-/g, ''),
   res_1080: 'on', max_timeout: 45,
+  subtitles_disabled: 'on', // Task 271: see above — pre-gate suite, saves must not be gate-blocked
   source_cinewave: 'on', source_vegamovies: 'on', source_anikage: 'on',
   source_animo: 'off', source_hianime: 'off', source_itachi: 'off',
   local_versions: [
     { id: V.test, label: 'Test', createdAt: '2026-10-10T00:00:00.000Z', config: TEST_SNAPSHOT },
     { id: V.aio, label: 'AIO', createdAt: '2026-10-10T00:00:00.000Z', config: {
-      source_cinewave: 'on', source_vegamovies: 'on', res_1080: 'on', max_timeout: 45, sync_id: V.aio } },
+      source_cinewave: 'on', source_vegamovies: 'on', res_1080: 'on', max_timeout: 45, sync_id: V.aio, subtitles_disabled: 'on' } },
   ],
   activated_version_id: V.test,
 };
