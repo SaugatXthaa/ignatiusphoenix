@@ -277,24 +277,41 @@ if (!DB_TOKEN) {
     }
     const upGone = await (async () => { try { return (await userStore.getUpload('t273-test-image.png')) === null; } catch { return false; } })();
     ok('D.scratch rows cleaned', upGone);
+
+  // ── Zero-leftover scan (namespace-scoped since Task 275) ─────────────────
+  // Originally asserted GLOBAL table emptiness ("nothing legit can be in
+  // these tables yet") — true only while the DB was test-exclusive. The
+  // Turso DB is now LIVE with real accounts (measured 2026-10-14: prod
+  // user_configs/trusted_uuids/version_sids/stream_cache rows), so the scan
+  // asserts exactly what this suite owns: zero rows under its own uuids and
+  // t273% namespaces must remain after the cleanup block above.
+  {
+    const { pool } = await sqlPool.createStorePool({ max: 1 });
+    try {
+      const mine = [uuid, other, acct && acct.uuid].filter(Boolean);
+      const ph = mine.map(() => '?').join(',');
+      const scoped = [
+        ['user_configs', `SELECT COUNT(*) AS c FROM user_configs WHERE user_uuid IN (${ph})`, mine],
+        ['trusted_uuids', `SELECT COUNT(*) AS c FROM trusted_uuids WHERE user_uuid IN (${ph})`, mine],
+        ['users', `SELECT COUNT(*) AS c FROM users WHERE uuid IN (${ph})`, mine],
+        ['uploads', `SELECT COUNT(*) AS c FROM uploads WHERE name = ?`, ['t273-test-image.png']],
+        ['install_hints', `SELECT COUNT(*) AS c FROM install_hints WHERE user_uuid IN (${ph})`, mine],
+        ['version_sids', `SELECT COUNT(*) AS c FROM version_sids WHERE user_uuid IN (${ph}) OR sid LIKE 't273%'`, mine],
+        ['stream_cache', `SELECT COUNT(*) AS c FROM stream_cache WHERE content_key = ? OR content_key LIKE '%t273%'`, ['movie:t273test']],
+      ];
+      for (const [t, q, args] of scoped) {
+        const exists = (await pool.query(`SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?`, [t])).rows.length > 0;
+        if (!exists) { ok(`D.zero leftovers in ${t}`, true, 'table not created yet'); continue; }
+        const n = (await pool.query(q, args)).rows[0]?.c;
+        ok(`D.zero leftovers in ${t}`, Number(n) === 0, `count=${n} (namespace-scoped)`);
+      }
+    } catch (e) { ok('D.zero leftovers scan', false, String(e?.message || e).slice(0, 100)); }
+  }
   }
 
   // ── Section E (Task 274): REMOVED with neonMigrate — the migration is gone
   // entirely (clean fresh start, no data migration ever runs).
 
-  // ── Zero-leftover scan: every table this suite touched must be empty ──────
-  // (Turso is the only store — nothing legit can be in these tables yet.)
-  {
-    const { pool } = await sqlPool.createStorePool({ max: 1 });
-    try {
-      for (const t of ['user_configs', 'trusted_uuids', 'users', 'uploads', 'install_hints', 'version_sids', 'stream_cache', '_schema_migrations']) {
-        const exists = (await pool.query(`SELECT 1 FROM sqlite_master WHERE type='table' AND name = ?`, [t])).rows.length > 0;
-        if (!exists) { ok(`D.zero leftovers in ${t}`, true, 'table not created yet'); continue; }
-        const n = (await pool.query(`SELECT COUNT(*) AS c FROM ${t}`)).rows[0]?.c;
-        ok(`D.zero leftovers in ${t}`, Number(n) === 0, `count=${n}`);
-      }
-    } catch (e) { ok('D.zero leftovers scan', false, String(e?.message || e).slice(0, 100)); }
-  }
 }
 
 // ── report ──────────────────────────────────────────────────────────────────

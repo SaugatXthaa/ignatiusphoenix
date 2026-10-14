@@ -36,6 +36,8 @@ import { MoviesDriveV2 } from './MoviesDriveV2.js';
 // sites; hubcloud/gdflix pages resolve via HubExtractor. AnimeCube —
 // animecube.live donghua/anime via Dailymotion + Rumble (4K + goodSub).
 import { KatDrama } from './KatDrama.js';
+// ToonWorld4All — toonworld4all.me (toon/anime multi-audio dubs; Task 275)
+import { ToonWorld4All } from './ToonWorld4All.js';
 import { AnimeCube } from './AnimeCube.js';
 // Task 220 — animelover.site: anime sub+dub via the site's own /api/stream
 // resolvers (tsuki HLS + gigi MP4 + rai megaplay), AniList-keyed with
@@ -382,6 +384,10 @@ export const createSources = (fetcher) => {
     // KatDrama — movies/TV via new.katmoviehd.top + new.katdrama.my (SvelteKit
     // NDJSON → kmhd/hubcloud/gdflix/mnmcloud/gofile; up to 4K, Task 209)
     new KatDrama(fetcher),
+    // ToonWorld4All — toon/anime via toonworld4all.me (search → archive
+    // __PROPS__ → AES-CTR redirect decrypt → hubcloud/gdflix page cards
+    // resolved downstream by HubExtractor; multi-audio Hindi dubs, Task 275)
+    new ToonWorld4All(fetcher),
     // AnimeCube — anime via animecube.live (Dailymotion/Rumble, 4K + goodSub,
     // Task 209) — ANIME_ONLY: skipped on non-anime movie requests
     new AnimeCube(fetcher),

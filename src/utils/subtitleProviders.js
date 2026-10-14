@@ -833,7 +833,13 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
 
   const fp = [opts.imdbId || opts.tmdbId || '', opts.type || 'movie', opts.season || 0, opts.episode || 0,
     wanted.join(','), opts.dual ? 'd1' : 'd0', subPrefs.hi, [...subPrefs.typeSet].sort().join('+'),
-    Object.keys(keys).sort().map((k) => `${k[0]}:${keys[k].length}`).join('|')].join('~');
+    Object.keys(keys).sort().map((k) => `${k[0]}:${keys[k].length}`).join('|'),
+    // Task 275: refs embed ref.k = syncId (materialization resolves keys from
+    // the vault/store BY sid). Two installs sharing a title+langs fingerprint
+    // must NOT share cached refs — a keyless install's cached tracks carried
+    // k:'' and materialized 404 on a keyed install (measured live), and the
+    // inverse would resolve ANOTHER install's keys. Namespace by syncId.
+    opts.syncId || ''].join('~');
 
   cacheSweep();
   const cached = searchCache.get(fp);

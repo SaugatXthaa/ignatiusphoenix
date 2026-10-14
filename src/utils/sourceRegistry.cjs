@@ -162,6 +162,9 @@ const SOURCE_ADDED_AT = {
   // Task 178 (2026-10-05): movix.cash onboarding wave 1 — uqload extractors
   // live; remaining embed hosts drop honestly until their extractors land.
   movix: '2026-10-04T22:00:00Z',
+  // Task 275 (2026-10-14): toonworld4all.me integration — toon/anime
+  // multi-audio dubs via archive redirect decrypt + hubcloud/gdflix pages.
+  toonworld4all: '2026-10-14T00:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {
