@@ -5114,7 +5114,7 @@ function App() {
                     }),
                   ),
                   h("div", { className: "option-block", style: { marginTop: "14px" } },
-                    h("span", { className: "option-label" }, "Secondary language", h("span", { className: "help-icon", "data-tooltip": "Second languages for dual subtitles and extra single tracks — tap the box and pick from the same alphabetical country list. With dual subtitles on, each primary language is merged with the first secondary language that has subtitles for the title." }, "?")),
+                    h("span", { className: "option-label" }, "Secondary language", h("span", { className: "help-icon", "data-tooltip": "Second languages for dual subtitles and extra single tracks — tap the box and pick from the same alphabetical country list. With dual subtitles on, EVERY primary×secondary pair that has subtitles for the title gets its own merged track — e.g. primary English + secondary Nepali and Korean gives 'English + Nepali (Dual)' AND 'English + Korean (Dual)'." }, "?")),
                     subLangDropdown({
                       selected: subSecondaryLangs,
                       onToggle: (code) => setSubSecondaryLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
@@ -5129,7 +5129,7 @@ function App() {
                     h("span", { className: "option-label" }, "Dual subtitles", h("span", { className: "help-icon", "data-tooltip": "Merges your primary and secondary languages into one track: primary bold on top, secondary italic beneath ('> line'). The secondary is auto-aligned to the primary's timeline first (constant offsets, fps drift and cut shifts), so both lines follow the same speech. Off = both languages still return as separate tracks you can switch between." }, "?")),
                     h("button", { type: "button", role: "switch", "aria-checked": subDual, "aria-label": "Dual subtitles on/off", className: `switch${subDual ? " is-on" : ""}`, onClick: () => setSubDual((v) => !v) }),
                   ),
-                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — each primary language (${subPrimaryLangs.map(subLangLabel).join(", ") || "none selected"}) merges with the first secondary language available for the title, labeled like "English + Turkish (Dual)" in the player. Both languages also stay available as single tracks.`) : null,
+                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — every primary×secondary pair you picked gets its own merged track when subtitles exist for the title, labeled like "English + Nepali (Dual)" in the player. Both languages also stay available as single tracks.`) : null,
                   !subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
                 ),
                 // ── Subtitle Type (subsource same-to-same: Translated /
