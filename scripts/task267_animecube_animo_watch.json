@@ -1,0 +1,104 @@
+{
+  "rounds": [
+    {
+      "at": "2026-10-14T05:28:45.321Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 1729,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 400,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 228,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20369,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20201,
+          "error": null,
+          "logged": []
+        }
+      ]
+    },
+    {
+      "at": "2026-10-14T05:29:33.380Z",
+      "animecube": "still-zero (cooldown fast-zero class)",
+      "animo": "still-zero (soft-block class)",
+      "animecubeBest": 0,
+      "animoBest": 0,
+      "results": [
+        {
+          "src": "animecube",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 688,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt0903747:1:1",
+          "count": 0,
+          "ms": 222,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animecube",
+          "id": "tt1375666",
+          "count": 0,
+          "ms": 215,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt2560140:1:1",
+          "count": 0,
+          "ms": 20183,
+          "error": null,
+          "logged": []
+        },
+        {
+          "src": "animo",
+          "id": "tt0388629:1:1",
+          "count": 0,
+          "ms": 20853,
+          "error": null,
+          "logged": []
+        }
+      ]
+    }
+  ],
+  "firstRecoveryAt": null,
+  "bothRecoveredAt": null
+}
