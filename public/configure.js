@@ -4934,24 +4934,30 @@ function App() {
 
         // ── Task 266: Subtitles tab (after Playback, before Status) ──
         // Same UI primitives (section cards, option rows, switches, chips)
-        // and the same color variables as every other tab. The whole tab
-        // greys out while the Sources-tab master switch is OFF — pointer
-        // events disabled so nothing is configurable hidden (user contract:
-        // "After you press on then only make it able to configure all the
-        // subtitles settings, if off then make it grey out").
+        // and the same color variables as every other tab. The master ON/OFF
+        // switch lives HERE at the top of this tab (Task 269: inside the
+        // tab-head row, beside the "Subtitles" title) and the whole tab
+        // greys out while it is OFF — pointer events disabled so nothing is
+        // configurable hidden (user contract: "After you press on then only
+        // make it able to configure all the subtitles settings, if off then
+        // make it grey out").
         activeTab === "subtitles" ? h("div", null,
+          // Task 269 (user: "Keep this subtitle and toggle on and off on same
+          // horizontal line, while toggle on and off is showing below of
+          // subtitle"): the bare master ON/OFF switch now shares the tab-head
+          // ROW with the "Subtitles" title — title left, switch right, ONE
+          // line. The standalone switch row that used to hang below the title
+          // is gone, so no extra line or gap. Still OUTSIDE the grey-out
+          // wrapper so it stays pressable when OFF, and still label-free
+          // (Task 268: no written "subtitle on/off" word).
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Subtitles"), h("p", { style: { whiteSpace: "nowrap" } }, "Official subtitle providers, languages and dual subtitles.")),
-          ),
-          // Task 268 (user: "remove the subtitle on and off written word above
-          // of the subtitle on and off option. Put subtitle on and off option
-          // on top without big gaps"): the master ON/OFF switch is the ONLY
-          // thing at the top of the tab — a bare switch (aria-labelled, no
-          // written title, no card header, no status text), one slim row
-          // directly under the tab head. It sits OUTSIDE the grey-out wrapper
-          // so it stays pressable when OFF.
-          h("div", { style: { display: "flex", justifyContent: "flex-end", alignItems: "center", padding: "0 2px", marginBottom: "10px" } },
-            h("button", { type: "button", role: "switch", "aria-checked": !subtitlesDisabled, "aria-label": "Subtitles on/off", title: "Subtitles on/off", className: `switch${!subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
+            h("div", { style: { flex: 1, minWidth: 0 } },
+              h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" } },
+                h("h2", null, "Subtitles"),
+                h("button", { type: "button", role: "switch", "aria-checked": !subtitlesDisabled, "aria-label": "Subtitles on/off", title: "Subtitles on/off", className: `switch${!subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
+              ),
+              h("p", { style: { whiteSpace: "nowrap" } }, "Official subtitle providers, languages and dual subtitles."),
+            ),
           ),
           // Task 267 save gate — the exact reason a Save was refused shows
           // here (the Overview save area shows the same text via accountMsg).
