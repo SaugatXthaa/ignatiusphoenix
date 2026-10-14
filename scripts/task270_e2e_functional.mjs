@@ -48,7 +48,8 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log(`PASS ${name
       if (ref.p === 'subsource') ok(!JSON.stringify(ref).includes(KEYS.subsource), 'subsource ref carries NO api key');
     } catch { ok(false, 'ref decodable', String(s.url).slice(0, 60)); }
   }
-  // Multi-provider rounds rank candidates per language (Task 277: 6 slots/lang), so a
+  // Multi-provider rounds rank candidates per language (Task 278: per-lang
+  // budget UNLIMITED, all ranked candidates ship), so a
   // provider can be crowded out by better-scored siblings BY DESIGN. SubDL
   // gets its own solo round below.
   ok(providers.size >= 2, 'multi-provider round mixes providers', [...providers].join(','));

@@ -73,8 +73,45 @@
         "routingOk": false,
         "note": "probe timeout / api origin still 504-class"
       }
+    },
+    {
+      "at": "2026-10-14T21:56:28.690Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 2400,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 1706,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 12011,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 0,
+          "tinyeagle": 0
+        },
+        "routingOk": false,
+        "note": "recovered but shape unexpected: direct=5 proxied=0 withReferer=0"
+      }
     }
   ],
-  "firstRecoveryAt": null,
+  "firstRecoveryAt": "2026-10-14T21:56:28.690Z",
   "firstT4aOkAt": "2026-10-14T19:31:30.489Z"
 }

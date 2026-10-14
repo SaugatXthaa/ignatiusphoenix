@@ -321,7 +321,9 @@ function bestCandidatesPerLang(cands, { maxPerLang = MAX_PER_LANG } = {}) {
   const out = new Map();
   for (const [code, arr] of byLang) {
     arr.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
-    out.set(code, arr.slice(0, maxPerLang));
+    // Task 278: maxPerLang defaults to Infinity (unlimited per user order);
+    // a finite value still slices for callers that opt into a budget.
+    out.set(code, Number.isFinite(maxPerLang) ? arr.slice(0, maxPerLang) : arr);
   }
   return out;
 }
@@ -849,14 +851,19 @@ export function warmTracks(fetcher, ctx, tracks, { storeLookup } = {}) {
 //         syncId, primaryLangs[], secondaryLangs[], dual, keys, storeLookup }
 // Returns { tracks: [{id, url, lang, langName, label, dual}], logs[] }.
 
-// Task 277: per-language track budget — the user-ordered "lots of
-// subtitles" contract. The old hard 2-per-language slice starved the picker
-// (measured live: Mutiny en had 13 candidates across subsource×8 + wyzie×4 +
-// subdl×1 and shipped exactly 2). 6 per language keeps the best-ranked
-// choices leading while giving real per-provider/release choice.
-const MAX_PER_LANG = 6;
-const MAX_SINGLE_TRACKS = 48;
-const MAX_DUAL_TRACKS = 8;
+// Task 278 (user order: "Set max per languages to unlimited to any languages
+// that are selected"): the per-language budget is GONE — every candidate the
+// providers return for every selected language ships, best-ranked first.
+// (Task 277 had raised 2 → 6; the live probe measured 10 en candidates → 6
+// shipped, i.e. the cap was still visibly cutting.) What remains are overall
+// safety ceilings, not per-language cuts: MAX_SINGLE_TRACKS bounds the total
+// single list well above any realistic provider census (subsource tops out
+// at 100 rows, subdl's scoped slices add tens, wyzie/jimaku tens more) and
+// MAX_DUAL_TRACKS bounds the primary×secondary pair list. Upstream search
+// pagination is unchanged by design (top-by-rating is the quality contract).
+const MAX_PER_LANG = Infinity;
+const MAX_SINGLE_TRACKS = 250;
+const MAX_DUAL_TRACKS = 24;
 
 export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
   const logs = [];
@@ -930,19 +937,24 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     const langLabel = (code) => SUB_LANG_BY_CODE[code]?.name || code;
     const refOf = (cand) => ({ ...cand.ref, k: opts.syncId || '' });
 
-    // DUAL mode: one merged track per primary language, paired with the
-    // first secondary language that has candidates for this title (user
-    // order respected). Single tracks for BOTH lists follow as fallbacks —
-    // turning the toggle off or picking a single track in the player both
-    // behave as expected.
+    // DUAL mode: ONE merged track per primary×secondary pair with candidates
+    // (user order respected). Task 278 measured the old shape dropping pairs
+    // twice over: secondary list [en, es] with primary en produced ZERO duals
+    // (the same-language guard did `break`, killing the whole inner loop —
+    // any primary/secondary overlap silently disabled dual) and multiple
+    // secondaries shipped only the FIRST pair (en+es; en+fr never listed).
+    // Both are real "dual subtitles are not working" reports. Single tracks
+    // for BOTH lists follow as fallbacks — turning the toggle off or picking
+    // a single track in the player both behave as expected.
     if (opts.dual && primary.length && secondary.length) {
+      dualLoop:
       for (const pl of primary) {
         const pBest = byLang.get(pl)?.[0];
         if (!pBest) { log(`dual: no candidates for primary ${pl}`); continue; }
         for (const sl of secondary) {
+          if (pl === sl) continue; // same-language dual is meaningless (strelingo guard) — skip, don't stop
           const sBest = byLang.get(sl)?.[0];
           if (!sBest) continue;
-          if (pl === sl) break; // same-language dual is meaningless (strelingo guard)
           push(
             { p: 'dual', a: refOf(pBest), b: refOf(sBest), k: opts.syncId || '' },
             `${pl}+${sl}`,
@@ -950,23 +962,27 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
             `${langLabel(pl)} + ${langLabel(sl)} (Dual)`,
             true,
           );
-          break;
+          if (tracks.filter((t) => t.dual).length >= MAX_DUAL_TRACKS) {
+            log(`dual: MAX_DUAL_TRACKS (${MAX_DUAL_TRACKS}) reached — remaining pairs bounded`);
+            break dualLoop;
+          }
         }
-        if (tracks.filter((t) => t.dual).length >= MAX_DUAL_TRACKS) break;
       }
     }
 
-    // Single tracks: both language lists (primary first), best MAX_PER_LANG per lang.
+    // Single tracks: both language lists (primary first), ALL ranked
+    // candidates per lang (Task 278 unlimited), bounded only by the overall
+    // MAX_SINGLE_TRACKS ceiling.
     for (const code of [...new Set([...primary, ...secondary])]) {
       const arr = byLang.get(code) || [];
-      for (const c of arr.slice(0, MAX_PER_LANG)) {
+      for (const c of arr) {
         push(refOf(c), c.langCode, c.langName, `${langLabel(code)}${c.release ? ` · ${c.release.slice(0, 26)}` : ''}${c.provider ? ` (${c.provider})` : ''}`);
         if (tracks.length >= MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS) break;
       }
     }
     log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length} provider(s)`);
 
-    const result = { tracks: tracks.slice(0, 48), logs };
+    const result = { tracks: tracks.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs };
     if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: tracks.length >= 8 });
     else searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false });
     return result;
