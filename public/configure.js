@@ -473,6 +473,10 @@ const SUB_PROVIDERS_UI = [
 ];
 const SUB_CONFIG_KEYS = SUB_PROVIDERS_UI.map((p) => p.configKey);
 const SUB_KEY_IDS = SUB_PROVIDERS_UI.map((p) => p.id);
+// Task 268 (user): the Subtitles save-gate warning shows this EXACT text,
+// same to same, never reworded — "for subtitle warning only" (no other
+// warning text in the app may change).
+const SUB_SAVE_GATE_MSG = "Couldn't save the configuration. The configured API key was rejected, either API key may be invalid or incorrect. Please add at least one valid API key in the Subtitles tab, or disable subtitles in the Subtitles section.";
 
 // Language table (canonical server copy: SUB_LANGUAGES in
 // src/utils/subtitleProviders.js). Primary = the languages the addon fetches
@@ -1315,12 +1319,15 @@ function App() {
   const [selectedQualities, setSelectedQualities] = useState(initialSelectedQualities);
   const [subtitlesDisabled, setSubtitlesDisabled] = useState(false);
   // Task 266: official subtitle provider settings (Subtitles tab). The
-  // Sources tab's "Subtitles" toggle (renamed from the old Playback-tab
-  // "Hide subtitles") is the master switch — subtitlesDisabled inverted;
+  // master switch (subtitlesDisabled inverted) lives at the TOP of the
+  // Subtitles tab ONLY (Task 268 removed the Sources-tab copy);
   // every setting below is only configurable while it is ON.
   const [subKeys, setSubKeys] = useState({ subsource: "", subdl: "", wyzie: "", jimaku: "", opensubtitles: "" });
   const [subTest, setSubTest] = useState(null); // { <providerId>: {valid, message, latencyMs} }
   const [subTesting, setSubTesting] = useState(false);
+  // Task 268: per-provider key auto-test — the Valid/Invalid chip beside
+  // each Get key updates as the user types (debounced) and on load.
+  const [subTestingId, setSubTestingId] = useState(null);
   const [subPrimaryLangs, setSubPrimaryLangs] = useState(["en"]);
   const [subSecondaryLangs, setSubSecondaryLangs] = useState([]);
   const [subDual, setSubDual] = useState(false);
@@ -1340,6 +1347,12 @@ function App() {
   // ones until a valid key exists or Subtitles is toggled off.
   const [subTestSig, setSubTestSig] = useState("");
   const [subGateChecking, setSubGateChecking] = useState(false);
+  // Task 268 per-key auto-test machinery: pending debounce timers, a
+  // response sequence guard (an older reply never overwrites a newer
+  // verdict) and the last-tested id:key signatures.
+  const subAutoTimersRef = useRef({});
+  const subAutoSeqRef = useRef({});
+  const subTestedSigsRef = useRef({});
   const [saveGateMsg, setSaveGateMsg] = useState(null);
   const [subDdOpen, setSubDdOpen] = useState({ p: false, s: false });
   const [disableDirect, setDisableDirect] = useState(false);
@@ -2624,11 +2637,64 @@ function App() {
     setSubTestSig(subKeysSignature());
     return verdicts;
   }
+  // Task 268: live test of ONE provider's key (the chip beside its Get key).
+  // Only that provider's verdict is merged back — a partial response can
+  // never clobber the other providers' verdicts. A per-provider sequence
+  // guard means an older in-flight reply never overwrites a newer verdict.
+  async function autoTestSubKey(id, value) {
+    const seq = (subAutoSeqRef.current[id] || 0) + 1;
+    subAutoSeqRef.current[id] = seq;
+    setSubTestingId(id);
+    try {
+      const r = await fetch("/api/subtitles/test-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [id]: value }),
+      });
+      const data = await r.json();
+      if (subAutoSeqRef.current[id] !== seq) return;
+      setSubTest((prev) => ({ ...(prev || {}), [id]: data?.results?.[id] || { provider: id, valid: false, message: "Test request failed", latencyMs: 0 } }));
+    } catch {
+      if (subAutoSeqRef.current[id] !== seq) return;
+      setSubTest((prev) => ({ ...(prev || {}), [id]: { provider: id, valid: false, message: "Test request failed", latencyMs: 0 } }));
+    } finally {
+      if (subAutoSeqRef.current[id] === seq) setSubTestingId((cur) => (cur === id ? null : cur));
+    }
+  }
+  // Task 268: key edits (paste/type/clear/restore) drive the chip in real
+  // time — 900ms after the last keystroke the key is tested against its
+  // provider; an emptied box drops the verdict immediately (chip reads
+  // Invalid). Disabled tab ⇒ no calls (chips are greyed); the pending
+  // signature is NOT marked tested, so re-enabling fires the tests.
+  useEffect(() => {
+    SUB_KEY_IDS.forEach((id) => {
+      const value = (subKeys?.[id] || "").trim();
+      const sig = `${id}:${value}`;
+      if (subTestedSigsRef.current[id] === sig) return;
+      clearTimeout(subAutoTimersRef.current[id]);
+      if (!value) {
+        subTestedSigsRef.current[id] = sig;
+        setSubTest((prev) => {
+          if (!prev || !(id in prev)) return prev;
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        return;
+      }
+      if (subtitlesDisabled) return; // greyed — will test when re-enabled
+      subAutoTimersRef.current[id] = setTimeout(() => {
+        subTestedSigsRef.current[id] = sig;
+        autoTestSubKey(id, value);
+      }, 900);
+    });
+  }, [subKeys, subtitlesDisabled]);
   async function ensureSubtitleSaveReady() {
     if (subtitlesDisabled) return null;
     const setIds = SUB_KEY_IDS.filter((id) => (subKeys?.[id] || "").trim());
     if (!setIds.length) {
-      return "Couldn't save the configuration — Subtitles is ON but no provider API key is set. Add at least 1 API key (any provider) in the Subtitles tab, or toggle Subtitles off in Sources.";
+      // Task 268: the exact user text — same to same, subtitle warning only.
+      return SUB_SAVE_GATE_MSG;
     }
     let verdicts = subTest;
     const fresh = subTestSig === subKeysSignature();
@@ -2642,7 +2708,8 @@ function App() {
     }
     const anyValid = setIds.some((id) => verdicts?.[id]?.valid);
     if (!anyValid) {
-      return `Couldn't save the configuration — ${setIds.length === 1 ? "the set API key was" : `all ${setIds.length} set API keys were`} rejected by its provider in the live test. Add at least 1 valid API key in the Subtitles tab, or toggle Subtitles off in Sources.`;
+      // Task 268: the exact user text — same to same, subtitle warning only.
+      return SUB_SAVE_GATE_MSG;
     }
     return null;
   }
@@ -4394,23 +4461,11 @@ function App() {
             h("div", null, h("h2", null, "Sources"), h("p", { style: { whiteSpace: "nowrap" } }, "Select providers and resolutions. The dot on each card is its live status.")),
             h("div", { className: "tab-actions" }, h("button", { className: "clear-button", onClick: clearAll }, "Clear all")),
           ),
-          // Task 266: the Subtitles master switch — renamed from the old
-          // Playback-tab "Hide subtitles" row and moved to the TOP of the
-          // Sources section (user order). div-not-label wrapping: the switch
-          // toggles ONLY on direct taps on the switch itself (Task 150 rule).
-          // ON = subtitles enabled + the Subtitles tab configurable; OFF =
-          // every subtitle track stripped, the tab greys out.
-          h("section", { className: "section", style: { marginBottom: "16px" } },
-            h("div", { className: "section-header" },
-              h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Subtitles"),
-              h("span", { className: "section-meta" }, !subtitlesDisabled ? "On" : "Off"),
-            ),
-            h("div", { className: "option-row" },
-              h("span", { className: "option-label" }, "Subtitles", h("span", { className: "help-icon", "data-tooltip": "Master subtitle switch. On = provider + embedded subtitle tracks ship with every stream and the Subtitles tab is configurable. Off = subtitles hidden everywhere and the Subtitles tab greys out. Applies to the installed addon on its next load — no reinstall." }, "?")),
-              h("button", { type: "button", role: "switch", "aria-checked": !subtitlesDisabled, className: `switch${!subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
-            ),
-            h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Configure providers, API keys, languages and dual subtitles in the Subtitles tab. Subtitles that come embedded with a stream itself always follow this switch too."),
-          ),
+          // Task 268 (user): the extra Subtitles on/off switch that sat here
+          // in the Sources section is REMOVED COMPLETELY — the one master
+          // switch now lives ONLY at the top of the Subtitles tab (bare,
+          // no written title). div-not-label wrapping and the Task 150
+          // switch-only tap rule still govern the surviving switch.
           h("section", { className: "section" },
             h("div", { className: "section-header" },
               h("h3", { className: "section-title" }, h(MonitorPlay, { size: 14 }), "Providers"),
@@ -4887,36 +4942,25 @@ function App() {
         activeTab === "subtitles" ? h("div", null,
           h("div", { className: "tab-head" },
             h("div", null, h("h2", null, "Subtitles"), h("p", { style: { whiteSpace: "nowrap" } }, "Official subtitle providers, languages and dual subtitles.")),
-            h("div", { className: "tab-actions" },
-              h("span", { className: `status-line${subtitlesDisabled ? " is-warning" : ""}`, style: { whiteSpace: "nowrap" } }, !subtitlesDisabled ? "Subtitles on" : "Subtitles off"),
-            ),
           ),
-          // Task 267 (user: "There is no subtitles on and off option. Fix it."):
-          // the master ON/OFF switch now lives AT THE TOP of the Subtitles tab
-          // too — the SAME state as the Sources-tab switch (subtitlesDisabled
-          // inverted), switch-only toggling per the Task 150 rule. It sits
-          // OUTSIDE the grey-out wrapper so it stays pressable when OFF.
-          h("section", { className: "section", style: { marginBottom: "16px" } },
-            h("div", { className: "section-header" },
-              h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Subtitles"),
-              h("span", { className: "section-meta" }, !subtitlesDisabled ? "On" : "Off"),
-            ),
-            h("div", { className: "option-row" },
-              h("span", { className: "option-label" }, "Subtitles", h("span", { className: "help-icon", "data-tooltip": "Master subtitle switch — same switch as the Sources tab. On = provider + embedded subtitle tracks ship with every stream and every setting below is configurable. Off = subtitles hidden everywhere, the tab greys out and Save is not blocked by API keys. Applies to the installed addon on its next load — no reinstall." }, "?")),
-              h("button", { type: "button", role: "switch", "aria-checked": !subtitlesDisabled, className: `switch${!subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
-            ),
+          // Task 268 (user: "remove the subtitle on and off written word above
+          // of the subtitle on and off option. Put subtitle on and off option
+          // on top without big gaps"): the master ON/OFF switch is the ONLY
+          // thing at the top of the tab — a bare switch (aria-labelled, no
+          // written title, no card header, no status text), one slim row
+          // directly under the tab head. It sits OUTSIDE the grey-out wrapper
+          // so it stays pressable when OFF.
+          h("div", { style: { display: "flex", justifyContent: "flex-end", alignItems: "center", padding: "0 2px", marginBottom: "10px" } },
+            h("button", { type: "button", role: "switch", "aria-checked": !subtitlesDisabled, "aria-label": "Subtitles on/off", title: "Subtitles on/off", className: `switch${!subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
           ),
           // Task 267 save gate — the exact reason a Save was refused shows
           // here (the Overview save area shows the same text via accountMsg).
           saveGateMsg ? h("div", { className: "auth-error", role: "alert", style: { marginBottom: "12px" } }, saveGateMsg) : null,
           h("div", { className: !subtitlesDisabled ? "subtitles-enabled" : "subtitles-disabled", "aria-disabled": subtitlesDisabled },
-            // Single stack in the user's exact order: the five provider key
-            // boxes → Test API key → Select language → Subtitle Type →
-            // Hearing Impairment → Platform → Secondary preferred language →
-            // Dual subtitles ("same to same from select language to bellow
-            // only with those i told you to add extra settings" — the
-            // subsource.strem.top control block, our colors, zero rate-limit
-            // warnings).
+            // Single stack in the user's exact Task 268 order: the five
+            // provider key boxes (+ Test API key) → Languages (Primary
+            // language → Secondary language → Dual subtitle on/off, kept
+            // together) → Subtitle Type → Hearing Impairment → Platform.
             h("div", { className: "stack" },
                 // ── Providers: five official integrations, one key box each ──
                 h("section", { className: "section" },
@@ -4931,12 +4975,22 @@ function App() {
                         h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
                           h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } },
                             p.name,
-                            // Task 267 (user img 5134): the Valid/Invalid badge
-                            // that duplicated the verdict rows below was the
-                            // "extra invalid" — removed. Live results live in
-                            // ONE place: the Test API key verdict list.
                           ),
-                          h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key"),
+                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px", minWidth: 0 } },
+                            // Task 268 (user): the verdict lives HERE — beside
+                            // Get key INSIDE the box. "Valid" only when the
+                            // live test passed; "Invalid" when the key is
+                            // wrong or not configured. The verdict rows that
+                            // used to hang below the Test API key button are
+                            // gone ("Don't show below of api key") — the long
+                            // reason survives as the chip's hover title.
+                            (subTesting || subTestingId === p.id)
+                              ? h("span", { className: "subkey-chip", style: { color: "var(--muted)", background: "color-mix(in srgb, var(--muted) 12%, transparent)" } }, "Testing…")
+                              : subTest?.[p.id]?.valid
+                                ? h("span", { className: "subkey-chip is-ok", title: `${subTest[p.id].message}${subTest[p.id].latencyMs ? ` · ${subTest[p.id].latencyMs}ms` : ""}` }, "Valid")
+                                : h("span", { className: "subkey-chip is-bad", title: subTest?.[p.id] ? subTest[p.id].message : "No key provided — paste this provider's API key to test it" }, "Invalid"),
+                            h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key"),
+                          ),
                         ),
                         h("input", {
                           type: "text",
@@ -4951,7 +5005,10 @@ function App() {
                   ),
                   // ── Test API key — after ALL provider key boxes, above the
                   // language lists (user order). Real-time verdicts: the
-                  // server pings each provider with the pasted key live.
+                  // server pings each provider with the pasted key live and
+                  // the chips beside the Get keys update. Nothing renders
+                  // below the button (Task 268: verdicts show ONLY beside
+                  // Get key, never below the API key).
                   h("div", { style: { display: "flex", alignItems: "center", gap: "10px", marginTop: "14px", flexWrap: "wrap" } },
                     h("button", {
                       className: "button primary",
@@ -4960,7 +5017,6 @@ function App() {
                       onClick: async () => {
                         if (subTesting) return;
                         setSubTesting(true);
-                        setSubTest(null);
                         try {
                           const r = await fetch("/api/subtitles/test-keys", {
                             method: "POST",
@@ -4978,30 +5034,20 @@ function App() {
                         }
                       },
                     }, subTesting ? "Testing keys…" : "Test API key"),
-                    h("span", { style: { color: "var(--subtle)", fontSize: "0.78rem" } }, subTest
-                      ? `${SUB_KEY_IDS.filter((id) => subTest[id]?.valid).length} of ${SUB_KEY_IDS.filter((id) => subKeys?.[id]).length} set keys valid — verdicts are live from each provider`
-                      : "Checks every pasted key against its provider in real time"),
                   ),
-                  subTest ? h("div", { style: { display: "grid", gap: "6px", marginTop: "10px" } },
-                    SUB_KEY_IDS.filter((id) => subTest[id]).map((id) =>
-                      h("div", { key: id, style: { display: "flex", justifyContent: "space-between", gap: "8px", fontSize: "0.8rem", padding: "6px 10px", border: "1px solid var(--line)", borderRadius: "8px" } },
-                        h("span", { style: { color: "var(--text)" } }, SUB_PROVIDERS_UI.find((p) => p.id === id)?.name || id),
-                        h("span", { className: `subkey-chip${subTest[id].valid ? " is-ok" : " is-bad"}`, title: subTest[id].message }, `${subTest[id].message}${subTest[id].latencyMs ? ` · ${subTest[id].latencyMs}ms` : ""}`),
-                      ),
-                    ),
-                  ) : null,
                 ),
-                // ── Languages (Select language — subsource same-to-same) ──
+                // ── Languages (Task 268 user order — kept together):
+                // Primary language → Secondary language → Dual subtitle
+                // on/off. Tapping a box opens the alphabetical country list;
+                // every chosen row gets the accent tick; the box shows the
+                // chosen languages. Unlimited multi-select. ──
                 h("section", { className: "section", style: { marginTop: "16px" } },
                   h("div", { className: "section-header" },
                     h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Languages"),
                     h("span", { className: "section-meta" }, `${subPrimaryLangs.length} primary · ${subSecondaryLangs.length} secondary`),
                   ),
-                  // Select language (primary) — tapping the box opens the
-                  // alphabetical country list; every chosen row gets the
-                  // accent tick; the box shows the chosen languages. Unlimited.
                   h("div", { className: "option-block" },
-                    h("span", { className: "option-label" }, "Select language", h("span", { className: "help-icon", "data-tooltip": "Subtitle languages the addon fetches for every title, returned live for exactly the languages you pick. Tap the box to open the alphabetical country list, tap a row to choose or unchoose it — the tick marks the chosen ones. The first selection leads dual-subtitle pairing." }, "?")),
+                    h("span", { className: "option-label" }, "Primary language", h("span", { className: "help-icon", "data-tooltip": "Subtitle languages the addon fetches for every title, returned live for exactly the languages you pick. Tap the box to open the alphabetical country list, tap a row to choose or unchoose it — the tick marks the chosen ones. The first selection leads dual-subtitle pairing." }, "?")),
                     subLangDropdown({
                       selected: subPrimaryLangs,
                       onToggle: (code) => setSubPrimaryLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
@@ -5012,6 +5058,24 @@ function App() {
                       label: "Select languages you like",
                     }),
                   ),
+                  h("div", { className: "option-block", style: { marginTop: "14px" } },
+                    h("span", { className: "option-label" }, "Secondary language", h("span", { className: "help-icon", "data-tooltip": "Second languages for dual subtitles and extra single tracks — tap the box and pick from the same alphabetical country list. With dual subtitles on, each primary language is merged with the first secondary language that has subtitles for the title." }, "?")),
+                    subLangDropdown({
+                      selected: subSecondaryLangs,
+                      onToggle: (code) => setSubSecondaryLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
+                      open: subDdOpen.s,
+                      setOpen: (v) => setSubDdOpen((s) => ({ ...s, s: v })),
+                      query: subLangQueryS,
+                      setQuery: setSubLangQueryS,
+                      label: "Select secondary languages",
+                    }),
+                  ),
+                  h("div", { className: "option-row", style: { marginTop: "14px" } },
+                    h("span", { className: "option-label" }, "Dual subtitles", h("span", { className: "help-icon", "data-tooltip": "Merges your primary and secondary languages into one track: primary bold on top, secondary italic beneath ('> line'). The secondary is auto-aligned to the primary's timeline first (constant offsets, fps drift and cut shifts), so both lines follow the same speech. Off = both languages still return as separate tracks you can switch between." }, "?")),
+                    h("button", { type: "button", role: "switch", "aria-checked": subDual, "aria-label": "Dual subtitles on/off", className: `switch${subDual ? " is-on" : ""}`, onClick: () => setSubDual((v) => !v) }),
+                  ),
+                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — each primary language (${subPrimaryLangs.map(subLangLabel).join(", ") || "none selected"}) merges with the first secondary language available for the title, labeled like "English + Turkish (Dual)" in the player. Both languages also stay available as single tracks.`) : null,
+                  !subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
                 ),
                 // ── Subtitle Type (subsource same-to-same: Translated /
                 // Retail / Machine AI / Forced pill checkboxes, all on by
@@ -5033,10 +5097,10 @@ function App() {
                         h("span", { className: "sub-type-label" }, label),
                       )),
                   ),
-                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Machine/AI and Forced are hard filters — candidates the provider flags as machine-translated or forced/foreign-only are dropped when their box is unchecked. Translated and Retail lead the ranking (most providers don't label them, so nothing is dropped for those)."),
                 ),
                 // ── Hearing Impairment (subsource same-to-same: INCLUDE /
-                // EXCLUDE / ONLY segmented cards with the ear-off icon) ──
+                // EXCLUDE / ONLY segmented cards with the ear-off icon;
+                // Task 268: info paragraph removed, icon a size bigger) ──
                 h("section", { className: "section", style: { marginTop: "16px" } },
                   h("div", { className: "section-header" },
                     h("h3", { className: "section-title" }, h(EarOff, { size: 14 }), "Hearing Impairment"),
@@ -5050,11 +5114,10 @@ function App() {
                         "aria-pressed": subHi === id,
                         onClick: () => setSubHi(id),
                       },
-                        h(EarOff, { size: 17 }),
+                        h(EarOff, { size: 22 }),
                         h("span", null, label),
                       )),
                   ),
-                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "INCLUDE = hearing-impaired tracks are welcome; EXCLUDE drops every track the provider flags as hearing-impaired; ONLY returns just those (closed-caption dialogue like [music], [gunshot]). Tracks without that flag are kept — a provider that doesn't label it can never be emptied by a guess."),
                 ),
                 // ── Platform (subsource same-to-same: APP / WEBAPP — drives
                 // the install deep-link the same way the reference addon does:
@@ -5072,38 +5135,10 @@ function App() {
                         "aria-pressed": subPlatform === id,
                         onClick: () => setSubPlatform(id),
                       },
-                        h(Icon, { size: 17 }),
+                        h(Icon, { size: 22 }),
                         h("span", null, label),
                       )),
                   ),
-                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Where Install opens the addon: APP hands the Stremio app deep link (stremio://), WEBAPP opens the addon's install page on web.stremio.com. Same behavior as the reference SubSource addon — Copy always copies the plain manifest URL."),
-                ),
-                // ── Dual subtitles (our extra settings: Secondary preferred
-                // language — same alphabetical dropdown — then the toggle
-                // directly after it, per the original order contract) ──
-                h("section", { className: "section", style: { marginTop: "16px" } },
-                  h("div", { className: "section-header" },
-                    h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Dual subtitles"),
-                    h("span", { className: "section-meta" }, `${subSecondaryLangs.length} secondary`),
-                  ),
-                  h("div", { className: "option-block" },
-                    h("span", { className: "option-label" }, "Secondary preferred language", h("span", { className: "help-icon", "data-tooltip": "Second languages for dual subtitles and extra single tracks — tap the box and pick from the same alphabetical country list. With dual subtitles on, each primary language is merged with the first secondary language that has subtitles for the title." }, "?")),
-                    subLangDropdown({
-                      selected: subSecondaryLangs,
-                      onToggle: (code) => setSubSecondaryLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
-                      open: subDdOpen.s,
-                      setOpen: (v) => setSubDdOpen((s) => ({ ...s, s: v })),
-                      query: subLangQueryS,
-                      setQuery: setSubLangQueryS,
-                      label: "Select secondary languages",
-                    }),
-                  ),
-                  h("div", { className: "option-row", style: { marginTop: "12px" } },
-                    h("span", { className: "option-label" }, "Dual subtitles", h("span", { className: "help-icon", "data-tooltip": "Merges your primary and secondary languages into one track: primary bold on top, secondary italic beneath ('> line'). The secondary is auto-aligned to the primary's timeline first (constant offsets, fps drift and cut shifts), so both lines follow the same speech. Off = both languages still return as separate tracks you can switch between." }, "?")),
-                    h("button", { type: "button", role: "switch", "aria-checked": subDual, className: `switch${subDual ? " is-on" : ""}`, onClick: () => setSubDual((v) => !v) }),
-                  ),
-                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — each primary language (${subPrimaryLangs.map(subLangLabel).join(", ") || "none selected"}) merges with the first secondary language available for the title, labeled like "English + Turkish (Dual)" in the player. Both languages also stay available as single tracks.`) : null,
-                  !subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
                 ),
                 // ── How delivery works (no rate-limit warnings anywhere) ──
                 h("section", { className: "section", style: { marginTop: "16px" } },

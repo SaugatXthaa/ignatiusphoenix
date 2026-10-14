@@ -74,7 +74,9 @@ ok('retired scraper modules are gone from src', (() => {
 })());
 ok('configure UI carries the Subtitles tab + test-keys + dual markers', (() => {
   const cj = require_('fs').readFileSync('/home/z/my-project/phoenix-analysis/public/configure.js', 'utf8');
-  return cj.includes('"subtitles"') && cj.includes('Test API key') && cj.includes('Secondary preferred language')
+  // Task 268: labels renamed — "Primary language" / "Secondary language" replaced
+  // "Select language" / "Secondary preferred language" (user's exact names).
+  return cj.includes('"subtitles"') && cj.includes('Test API key') && cj.includes('Primary language') && cj.includes('Secondary language')
     && cj.includes('sub_langs_primary') && cj.includes('sub_dual') && cj.includes('subtitles-disabled');
 })());
 ok('Task 267: subsource control block wired (types/HI/platform + gate + dropdowns)', (() => {
