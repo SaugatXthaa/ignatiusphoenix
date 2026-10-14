@@ -110,6 +110,117 @@
         "routingOk": false,
         "note": "recovered but shape unexpected: direct=5 proxied=0 withReferer=0"
       }
+    },
+    {
+      "at": "2026-10-14T23:18:40.778Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 3388,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 3065,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 1638,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 0,
+          "tinyeagle": 0
+        },
+        "routingOk": false,
+        "note": "recovered but shape unexpected: direct=5 proxied=0 withReferer=0"
+      }
+    },
+    {
+      "at": "2026-10-14T23:19:07.258Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 979,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 804,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 1175,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 0,
+          "tinyeagle": 0
+        },
+        "routingOk": false,
+        "note": "recovered but shape unexpected: direct=5 proxied=0 withReferer=0"
+      }
+    },
+    {
+      "at": "2026-10-14T23:19:30.950Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 4219,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 828,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 1136,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 5,
+          "tinyeagle": 0
+        },
+        "routingOk": true,
+        "note": "direct+proxyHeaders cards confirmed on prod (Task 276 fix live E2E)"
+      }
     }
   ],
   "firstRecoveryAt": "2026-10-14T21:56:28.690Z",

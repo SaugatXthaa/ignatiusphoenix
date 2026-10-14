@@ -50,7 +50,12 @@ function summarizeStellarResults(results) {
     const u = String(r.url || '');
     if (u.includes('/proxy?')) shape.proxied++;
     else shape.direct++;
-    if (r.requestHeaders?.Referer) shape.withReferer++;
+    if (r.requestHeaders?.Referer || r.headers?.Referer
+      || r.behaviorHints?.proxyHeaders?.request?.Referer
+      // /debug/source results carry the Task 276 direct-routing markers in
+      // meta (nuvioReferer/nuvioOrigin + nuvioDirectWithHeaders), NOT in
+      // requestHeaders (null there — the formatter fills the card later).
+      || r.meta?.nuvioReferer || r.meta?.nuvioDirectWithHeaders) shape.withReferer++;
     if (u.includes('tinyeagle.top') || decodeURIComponent(u).includes('tinyeagle.top')) shape.tinyeagle++;
   }
   return shape;
