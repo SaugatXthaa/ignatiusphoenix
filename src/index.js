@@ -57,8 +57,13 @@ async function assertEgressFinalHop(responseOrUrl) {
   }
 }
 import { AsyncLocalStorage } from 'async_hooks';
-// Task 49: shared subtitle module — used by the /debug/subs diagnostic.
-const { fetchUnifiedSubs } = createRequire(import.meta.url)('./utils/siteSubtitles.cjs');
+// Task 266: official subtitle provider engine — replaces the retired scraper
+// layers (siteSubtitles.cjs granite/natsuki/subtitlecat + SubtitleFetcher.js
+// anonymous OpenSubtitles XML-RPC). Five official APIs, user-pasted keys.
+import {
+  fetchProviderSubtitles, materializeTrack, encodeTrackRef, decodeTrackRef,
+  testSubKey, rememberSubKeys, SUB_PROVIDERS, SUB_LANGUAGES,
+} from './utils/subtitleProviders.js';
 // (reanimeSegmentKey import REMOVED Task 264 with the /reanime-proxy route.)
 // Task 54: playback-priority gate — /proxy + /range-proxy raise it while
 // serving so the resolver's post-budget background work can yield to playback.
@@ -142,7 +147,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.12';
+const VERSION = '1.9.13';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -318,6 +323,16 @@ function manifestConfigArray() {
   }
   cfg.push({ key: 'subtitles_disabled', type: 'checkbox', title: 'Disable subtitles', default: 'unchecked' });
   cfg.push({ key: 'disable_direct', type: 'checkbox', title: 'Hide non-seekable streams', default: 'unchecked' });
+  // Task 266: official subtitle providers — native-screen parity with the
+  // custom configure UI (keys + language lists + dual toggle).
+  cfg.push({ key: 'subsource_api_key', type: 'text', title: 'SubSource API key' });
+  cfg.push({ key: 'subdl_api_key', type: 'text', title: 'SubDL API key' });
+  cfg.push({ key: 'wyzie_api_key', type: 'text', title: 'Wyzie API key (free at store.wyzie.io)' });
+  cfg.push({ key: 'jimaku_api_key', type: 'text', title: 'Jimaku API key' });
+  cfg.push({ key: 'opensubtitles_api_key', type: 'text', title: 'OpenSubtitles API key' });
+  cfg.push({ key: 'sub_langs_primary', type: 'text', title: 'Subtitle languages (comma ISO codes, e.g. en,ja,es)' });
+  cfg.push({ key: 'sub_langs_secondary', type: 'text', title: 'Secondary subtitle languages (comma ISO codes)' });
+  cfg.push({ key: 'sub_dual', type: 'checkbox', title: 'Dual subtitles (merge primary + secondary)', default: 'unchecked' });
   cfg.push({ key: 'min_size_gb', type: 'number', title: 'Minimum filesize (GB)' });
   cfg.push({ key: 'max_size_gb', type: 'number', title: 'Maximum filesize (GB)' });
   cfg.push({ key: 'formatter_name', type: 'text', title: 'Formatter: stream name template' });
@@ -344,6 +359,12 @@ async function segmentConfigMiddleware(req, res, next) {
   // (e.g. /stremio/<uuid>/configure); without this it was an Express 404 dead end.
   const m = /^\/(?:stremio\/)?([^/]+)(\/(?:manifest\.json|stream\/.+|subtitles\/.+|debug\/stream|configure))\/?$/.exec(req.url.split('?')[0]);
   if (!m) return next();
+  // Task 266: the addon's OWN /api/* and /public/* routes must never be read
+  // as a config segment — the `subtitles\/.+` arm matches /api/subtitles/*
+  // too, and the rewrite below mangled the path into a Cannot-POST 404
+  // (measured live on /api/subtitles/test-keys). First segments 'api' and
+  // 'public' are addon routes, not config segments.
+  if (m[1] === 'api' || m[1] === 'public') return next();
   // Task 193: the configure shell is config-agnostic (the page boots from the
   // registry + browser/account state), so serve it immediately for ANY segment
   // form — /<seg>/configure and /stremio/<uuid>/configure alike.
@@ -1161,6 +1182,10 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
   const normalizedAddonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
   ctx.addonConfig = normalizedAddonConfig;
+  // Task 266: seed the subtitle key vault for THIS install id — the
+  // /subtitle-file endpoint later resolves provider keys from here without
+  // ever carrying them in track URLs.
+  rememberSubKeys(req.configSyncId || rawAddonConfig.sync_id, rawAddonConfig);
   // Task 245: scope the resolver's in-flight dedup to THIS config identity.
   // Stremio requests the same title from EVERY installed addon at once
   // (main account + each config version); an identity-less dedup served the
@@ -3119,6 +3144,8 @@ app.get('/debug/stream', async (req, res) => {
     ? { ...(req.rawConfig || {}) }
     : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
   ctx.addonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
+  // Task 266: subtitle key vault seed — same contract as /stream.
+  rememberSubKeys(req.configSyncId || rawAddonConfig.sync_id, rawAddonConfig);
   // Task 245: same config-identity scoping as the real /stream route — the
   // debug resolve must never share an in-flight flight with a DIFFERENT
   // config (a Diagnose press during an app round otherwise answered with
@@ -3397,40 +3424,24 @@ app.get('/status', (req, res) => {
 // never sees cards carry tracks (resolver skips the merge), so the toggle is
 // real end-to-end.
 //
-// Task 201 — the installed-addon starvation root cause (user: "only max 2 or
-// 3 subtitles … don't only get real subtitles in your sandbox, also get for
-// installed addon"). TWO measured defects on this route:
-//   ① tt ids were passed to fetchUnifiedSubs with parsedId.id = "tt1375666"
-//      as tmdbId — granite answers tt-strings with 200 [] (Task 62 evidence),
-//      subtitlecat was skipped (no TMDB name/year for a tt "id"), and the
-//      cache key became `movie:tt1375666:0:0` — a DIFFERENT key than the
-//      resolver's numeric `movie:27205:0:0`, so this resource could never
-//      reuse the warm set the cards already had. The picker fell back to
-//      Stremio's builtin entries (2-3) while sandbox probes with numeric
-//      ids looked perfectly healthy.
-//   ② The 12s race: a cold unified fetch (providers ~6-15s + content guard)
-//      exceeded it → [] served, and Cache-Control max-age=600 pinned that
-//      empty result. Stremio's picker then showed no addon subtitles for
-//      the whole session even after the cache had warmed.
-// Fixes: ① convert tt→numeric TMDB through the shared cached converter
-// (same module+cache the resolver uses) and pass BOTH ids so the cache key
-// matches the resolver's; ② cache-first responses (a warm fetchUnifiedSubs
-// hits the 6h/10min/5min tiered cache in ~0ms), a 5.5s bounded race on cold
-// titles whose underlying fetch CONTINUES and fills the shared cache (the
-// next picker open is instant+rich), and short cacheability for empty
-// results so an empty answer is never pinned.
+// Task 266 rewrite — the route now serves the OFFICIAL provider engine
+// (subsource / SubDL / wyzie / Jimaku / OpenSubtitles REST v1, each gated by
+// its user-pasted API key from the install config). The Task 201 sync
+// lessons carry over: tt→numeric TMDB conversion through the shared cached
+// converter (Jimaku searches by tmdb id), bounded race with the search cache
+// continuing in the background, and short cacheability for empty results so
+// an empty answer is never pinned. Config-driven language lists + dual mode
+// resolve exactly like /stream (segment > store > query).
 app.get('/subtitles/:type/:id.json', async (req, res) => {
   const { type, id } = req.params;
   if (type !== 'movie' && type !== 'series') return res.json({ subtitles: [] });
   // Task 243: version-sid ghost (unreachable saved snapshot) — honest
   // empties, never the main config's subtitle behavior through a version addon.
   if (req.versionGhost) { res.setHeader('Cache-Control', 'no-store'); return res.json({ subtitles: [] }); }
-  // Task 130: honor "Hide subtitles" here — the manifest advertises the
-  // subtitles resource unconditionally now (byte-stable manifest = no
-  // "install the new configuration" nag), so the toggle's behavior moved
-  // fully server-side: disabled configs get an empty list without any
-  // upstream work. Works for segment-path installs (rawConfig resolved by
-  // the middleware) and sync-store installs alike.
+  // Task 130/266: honor the Subtitles toggle here — the manifest advertises
+  // the subtitles resource unconditionally (byte-stable manifest = no
+  // "install the new configuration" nag), the toggle's behavior is fully
+  // server-side: disabled configs get an empty list without any upstream work.
   const rawDisabled = req.rawConfig?.subtitles_disabled;
   if (rawDisabled === 'on' || rawDisabled === '1' || rawDisabled === 'true' || rawDisabled === true) {
     res.setHeader('Cache-Control', 'public, max-age=600');
@@ -3442,11 +3453,9 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
     else if (id.startsWith('tt')) parsedId = ImdbId.fromString(id);
     else return res.status(400).json({ error: `Unsupported ID: ${id}` });
 
-    // Task 201 ①: resolve the NUMERIC TMDB id for tt requests (cached,
-    // in-flight deduped — shared with the resolver so both paths converge on
-    // the same cache key). Conversion failure (unknown tt) degrades to
-    // imdbId-only (natsuki + its wrong-content guard still work); numeric
-    // tmdb ids keep their fast path untouched.
+    // Task 201 ① heritage: resolve the NUMERIC TMDB id for tt requests
+    // (cached, in-flight deduped) — Jimaku searches by tmdb id and SubSource
+    // benefits too. Conversion failure degrades to imdbId-only.
     let tmdbId = typeof parsedId.id === 'number' ? parsedId.id : null;
     const imdbId = /^tt\d+$/i.test(String(parsedId.id)) ? String(parsedId.id) : null;
     if (!tmdbId && imdbId) {
@@ -3458,40 +3467,120 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
     }
     if (!tmdbId && !imdbId) return res.json({ subtitles: [] });
 
-    const subs = await Promise.race([
-      fetchUnifiedSubs({
-        tmdbId,
+    // Task 266: config-driven provider search. Keys + language lists + dual
+    // come from the install's config (segment/store/query — same resolution
+    // contract as /stream). Absent keys → honest empty (external subtitle
+    // providers are key-gated by design; source-embedded tracks still ship
+    // on the stream cards themselves).
+    const rawAddonConfig = req.configSyncHit
+      ? { ...(req.rawConfig || {}) }
+      : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
+    rememberSubKeys(req.configSyncId || rawAddonConfig.sync_id, rawAddonConfig);
+    const ac = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
+    const syncId = String(req.configSyncId || rawAddonConfig.sync_id || '');
+
+    const { tracks } = await Promise.race([
+      fetchProviderSubtitles(fetcher, { hostUrl: hostUrlFromReq(req) }, {
         imdbId,
+        tmdbId,
         type,
         season: parsedId.season,
         episode: parsedId.episode,
         hostUrl: hostUrlFromReq(req),
-        fetcher,
-        ctx: { id: 'subs-route', hostUrl: hostUrlFromReq(req) },
+        syncId,
+        primaryLangs: ac.subPrimaryLangs || ['en'],
+        secondaryLangs: ac.subSecondaryLangs || [],
+        dual: Boolean(ac.subDual),
+        keys: ac.subKeys || {},
+        storeLookup: (k) => {
+          try { return configSync.getConfig(configSync.normaliseSid(k)); } catch { return null; }
+        },
       }),
-      // Task 201 ②: 5.5s bounded race — the shared promise keeps running and
-      // caches the set (in-flight dedupe means the resolver's parallel fetch
-      // and this route share ONE upstream pass), so the next picker open is
-      // served from cache instantly.
+      // Bounded race — the shared search cache (in-flight deduped) warms for
+      // the next picker open; never hold the response past 5.5s.
       new Promise(resolve => setTimeout(() => resolve(null), 5_500)),
     ]);
-    const list = Array.isArray(subs) ? subs : [];
+    const list = Array.isArray(tracks) ? tracks : [];
     const out = list
       .slice(0, 48)
       .map((s, i) => ({
-        id: `phoenix-${i}`,
+        id: String(s?.id || `phoenix-${i}`),
         lang: String(s?.lang || 'Unknown'),
+        // Stremio renders the `label` in the subtitle picker when present —
+        // carries "English + Turkish (Dual)" pair labels and provider tags.
+        ...(s?.label ? { label: String(s.label) } : {}),
         ...(s?.url ? { url: s.url } : {}),
       }))
       .filter(s => s.url);
-    // Task 201 ②: never pin an empty/timeout answer — a short TTL lets the
-    // warmed cache win the next request; rich sets stay cacheable 10min.
+    // Never pin an empty/timeout answer — a short TTL lets the warmed cache
+    // win the next request; rich sets stay cacheable 10min.
     res.setHeader('Cache-Control', `public, max-age=${out.length > 0 ? 600 : 30}`);
     res.json({ subtitles: out });
   } catch (e) {
     logger.error(`[${ADDON_NAME}] subtitles error: ${e?.message || e}`);
     res.json({ subtitles: [] });
   }
+});
+
+// ─── Task 266: subtitle track materialization endpoint ───────────────────
+// Serves the engine's tracks: /subtitle-file/<base64url-ref>.vtt
+//   - ref = provider-specific download pointer (NO API keys ever embedded;
+//     keys resolve per-install from the vault/store via ref.k = sync id)
+//   - materialize = fetch (host-allowlisted, egress-guarded) → unzip →
+//     decode → sanitize → normalize → (dual: auto-align + merge) → VTT
+//   - 6h cache + in-flight dedupe; miss after a restart re-materializes.
+app.get('/subtitle-file/:ref', async (req, res) => {
+  const rawRef = String(req.params.ref || '').replace(/\.vtt$/i, '');
+  const ref = decodeTrackRef(rawRef);
+  if (!ref || typeof ref.p !== 'string' || (ref.p !== 'dual' && !SUB_PROVIDERS.some((p) => p.id === ref.p))) {
+    return res.status(400).send('bad subtitle ref');
+  }
+  try {
+    const vtt = await Promise.race([
+      materializeTrack(fetcher, { hostUrl: hostUrlFromReq(req) }, ref, {
+        storeLookup: (k) => {
+          try { return configSync.getConfig(configSync.normaliseSid(k)); } catch { return null; }
+        },
+      }),
+      new Promise(resolve => setTimeout(() => resolve(null), 12_000)),
+    ]);
+    if (!vtt) {
+      res.setHeader('Cache-Control', 'public, max-age=60');
+      return res.status(404).send('subtitle unavailable');
+    }
+    res.setHeader('Content-Type', 'text/vtt; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=21600');
+    res.send(vtt);
+  } catch (e) {
+    logger.error(`[${ADDON_NAME}] subtitle-file error: ${e?.message || e}`);
+    res.status(502).send('subtitle fetch failed');
+  }
+});
+
+// ─── Task 266: real-time provider key validation (configure UI Test) ─────
+app.post('/api/subtitles/test-keys', async (req, res) => {
+  // Same same-origin/operator-token guard as /api/status/refresh — the test
+  // endpoint triggers up-to-5 upstream API calls per press and must not be
+  // scriptable cross-origin.
+  const origin = String(req.headers.origin || '');
+  const host = String(req.headers.host || '');
+  const originOk = origin && /^https?:\/\//i.test(origin) && new URL(origin).host === host;
+  const tokenOk = process.env.ADDON_PASSWORD && addonPasswordMatches(req.headers['x-phoenix-token']);
+  if (!originOk && !tokenOk) {
+    return res.status(403).json({ error: 'Key testing requires a same-origin browser request or the operator token.' });
+  }
+  const body = (req.body && typeof req.body === 'object') ? req.body : {};
+  const results = {};
+  const jobs = SUB_PROVIDERS.map(async (p) => {
+    const key = typeof body[p.id] === 'string' ? body[p.id].slice(0, 300) : '';
+    results[p.id] = key ? await testSubKey(fetcher, { hostUrl: hostUrlFromReq(req) }, p.id, key) : { provider: p.id, valid: false, message: 'No key provided', latencyMs: 0 };
+  });
+  await Promise.race([
+    Promise.all(jobs),
+    new Promise(resolve => setTimeout(resolve, 9000)),
+  ]);
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ results, languages: SUB_LANGUAGES });
 });
 
 // Real-time source status — the payload the configure UI's per-source dots

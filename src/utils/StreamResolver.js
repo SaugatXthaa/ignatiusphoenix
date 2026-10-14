@@ -4,7 +4,6 @@ import bytes from 'bytes';
 import { Format } from '../types.js';
 import { getClosestResolution } from './resolution.js';
 import { flagFromCountryCode, languageFromCountryCode } from './language.js';
-import { SubtitleFetcher } from './SubtitleFetcher.js';
 import streamGate from './streamGate.cjs';
 // Task 96: seekGate — google-family targets get a 1KB-capped Range probe
 // (fire-and-forget, verdict-cached); 'seekable' verdicts upgrade the card to
@@ -28,12 +27,38 @@ import { recordSourceOutcome, productiveSourceIds } from './SourceStatus.js';
 const streamCacheStore = createRequire(import.meta.url)('./streamCacheStore.cjs');
 import { createRequire } from 'module';
 
-// Task 49: unified subtitle providers — the atlantic.st site stack (granite
-// VTT + natsuki SRT), shared across ALL sources so movies, series, kdramas
-// and animes carry the same subtitle set on every card (user requirement).
+// Task 266: official subtitle provider engine (subsource / SubDL / wyzie /
+// Jimaku / OpenSubtitles REST v1 — each gated by its user-pasted API key).
+// Replaces the retired scraper layers (siteSubtitles.cjs granite/natsuki/
+// subtitlecat + SubtitleFetcher.js anonymous XML-RPC): the same universal
+// layer contract (fetched ONCE per title in parallel with the source
+// resolves, merged into EVERY card from EVERY source), but source-provided
+// tracks (NikaStream/AniSuge/atlantic — they come WITH the stream) keep
+// priority and the provider set now comes from the configure UI.
 const require_ = createRequire(import.meta.url);
-const { fetchUnifiedSubs, mergeSubtitleTracks } = require_('./siteSubtitles.cjs');
+import { fetchProviderSubtitles, warmTracks } from './subtitleProviders.js';
 const { toSubfixUrl } = require_('./subSanitize.cjs');
+
+// Task 266: config → engine options. One place so the resolve call stays
+// tidy. Keys ride ctx.addonConfig.subKeys (normalized in addonConfig.cjs).
+function subtitleEngineOpts(ctx, id, type, hostUrl) {
+  const ac = ctx?.addonConfig;
+  const keys = ac?.subKeys || {};
+  if (!Object.keys(keys).length) return null; // no keys → no external providers
+  const season = typeof id === 'object' ? id.season : undefined;
+  const episode = typeof id === 'object' ? id.episode : undefined;
+  return {
+    type,
+    season,
+    episode,
+    hostUrl,
+    syncId: ctx?.subSyncId || '',
+    primaryLangs: ac.subPrimaryLangs || ['en'],
+    secondaryLangs: ac.subSecondaryLangs || [],
+    dual: Boolean(ac.subDual),
+    keys,
+  };
+}
 // Task 110: anime-only classification lives in the shared sourceRegistry
 // (seeded with this file's previous hardcoded set; future sources declaring
 // `animeOnly: true` self-register at boot — no edit needed here).
@@ -62,6 +87,30 @@ function wrapGatedSubs(tracks, ctx) {
     return t;
   });
 }
+// Task 266: per-card subtitle merge — source-provided tracks first (same
+// origin as the video = best sync), then the official provider tracks
+// (already deduped per language, dual tracks labeled "A + B (Dual)").
+// Dedupe key: base language code + url (a dual track and a single track for
+// the same language legitimately coexist). Capped at 48 (Stremio-tested).
+function mergeCardSubs(ownSubs, providerTracks, ctx) {
+  const own = (Array.isArray(ownSubs) && ownSubs.length > 0) ? ownSubs : [];
+  const provider = Array.isArray(providerTracks) ? providerTracks : [];
+  if (!own.length && !provider.length) return [];
+  const seen = new Set();
+  const out = [];
+  const push = (t) => {
+    if (!t || typeof t.url !== 'string' || !t.url) return;
+    const langKey = String(t.lang || t.langName || '').toLowerCase().split(/[^a-z]+/)[0] || '';
+    const key = `${langKey}|${t.url}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(t.url === String(t.url) ? t : { ...t, url: String(t.url) });
+  };
+  for (const t of own) push(t);
+  for (const t of provider) push({ id: t.id, url: t.url, lang: t.label || t.langName || t.lang });
+  return wrapGatedSubs(out.slice(0, 48), ctx);
+}
+
 // Task 98: custom stream name/description template engine (configure UI's
 // "Custom formatter"). Only invoked when a configured install ships
 // formatter_name / formatter_description.
@@ -201,75 +250,6 @@ export const disableDirectDrops = (disableDirect, urlResult) => {
   if (!urlResult?.url) return false;
   return seekGate.verdictSync(urlResult.url.href) === 'linear';
 };
-
-// Extract a release name from a stream's meta + URL for OpenSubtitles
-// release-name matching. Returns "" if no recognizable release name found.
-//
-// Checks (in order of reliability):
-//   1. meta.filename (set by 4KHDHub, MoviesDrive, HubCloud sources)
-//   2. URL pathname last segment (if it looks like a real filename)
-//   3. meta.title (sometimes contains release info)
-//
-// Delegates the actual validation/sanitization to SubtitleFetcher's
-// sanitizeReleaseName logic via a simple regex check here — the full
-// validation happens in SubtitleFetcher.fetchByTmdbId().
-function extractReleaseNameFromStream(urlResult) {
-  if (!urlResult || !urlResult.url) return '';
-  const meta = urlResult.meta || {};
-
-  // 1. Try meta.filename first (most reliable — set by download sources)
-  if (meta.filename && typeof meta.filename === 'string') {
-    const cleaned = meta.filename.split('?')[0].split('#')[0].split('/').pop() || meta.filename;
-    // Quick sanity check — must contain year or quality marker
-    if (/(19|20)\d{2}|\b(1080|720|480|2160|4k)p?\b|S\d{1,2}E\d{1,2}/i.test(cleaned)) {
-      return cleaned;
-    }
-  }
-
-  // 2. Try URL pathname
-  const url = urlResult.url;
-  const pathSegments = url.pathname.split('/').filter(Boolean);
-  if (pathSegments.length > 0) {
-    const lastSegment = pathSegments[pathSegments.length - 1];
-    // Check if it looks like a release name (has dots/spaces + year/quality)
-    if (/(19|20)\d{2}|\b(1080|720|480|2160|4k)p?\b|S\d{1,2}E\d{1,2}/i.test(lastSegment)) {
-      // Don't return .m3u8 segment files — they're playlist indices, not releases
-      if (!/^index-|^master\.|^playlist\./i.test(lastSegment)) {
-        return lastSegment;
-      }
-    }
-    // Try second-to-last segment too (some CDNs put the filename there)
-    if (pathSegments.length > 1) {
-      const secondLast = pathSegments[pathSegments.length - 2];
-      if (/(19|20)\d{2}|\b(1080|720|480|2160|4k)p?\b|S\d{1,2}E\d{1,2}/i.test(secondLast)) {
-        if (!/^index-|^master\.|^playlist\./i.test(secondLast)) {
-          return secondLast;
-        }
-      }
-    }
-  }
-
-  // 3. Try meta.releaseName — Task 118: extractors stash the raw release /
-  //    page title here instead of clobbering meta.title. More reliable than
-  //    meta.title for release matching (it IS the release string).
-  if (meta.releaseName && typeof meta.releaseName === 'string') {
-    const rnMatch = meta.releaseName.match(/([A-Za-z0-9][A-Za-z0-9._\-\s]+?\b(?:19|20)\d{2}\b[A-Za-z0-9._\-\s]*\b(?:1080|720|480|2160|4k)p?\b[A-Za-z0-9._\-\s]*)/i);
-    if (rnMatch && rnMatch[1].length > 10 && rnMatch[1].length < 200) {
-      return rnMatch[1].trim();
-    }
-  }
-
-  // 4. Try meta.title — some sources embed release info in the title
-  if (meta.title && typeof meta.title === 'string') {
-    // Look for a pattern like "Movie.Title.2024.1080p.WEB-DL" in the title
-    const titleMatch = meta.title.match(/([A-Za-z0-9][A-Za-z0-9._\-\s]+?\b(?:19|20)\d{2}\b[A-Za-z0-9._\-\s]*\b(?:1080|720|480|2160|4k)p?\b[A-Za-z0-9._\-\s]*)/i);
-    if (titleMatch && titleMatch[1].length > 10 && titleMatch[1].length < 200) {
-      return titleMatch[1].trim();
-    }
-  }
-
-  return '';
-}
 
 // Parse metadata from stream title and URL when the source doesn't provide it.
 // This enriches the display without modifying any source files or stream URLs.
@@ -923,7 +903,7 @@ export class StreamResolver {
   constructor(logger, extractorRegistry, fetcher) {
     this.logger = logger;
     this.extractorRegistry = extractorRegistry;
-    this.fetcher = fetcher; // used by SubtitleFetcher for TMDB → IMDB lookup
+    this.fetcher = fetcher; // used by the subtitle engine for TMDB → IMDB lookups
     // Dedupe concurrent stream requests — Stremio sends 2-3 duplicate
     // requests for the same content in parallel. Without dedup, each
     // request runs all 85 sources simultaneously (3×85=255 concurrent
@@ -1022,19 +1002,13 @@ export class StreamResolver {
     let minTtlMs = Infinity;
     let resolvePartial = false;
 
-    // Task 49: fire the unified subtitle fetch (granite + natsuki) IN PARALLEL
-    // with the source resolves — zero added latency. By the time sources
-    // settle (or the budget expires) the set is usually already resolved and
-    // cached (6h in-module cache), so EVERY response path — full, partial,
-    // cold, warm — attaches the same subtitle providers to every card.
-    // Task 62: granite+natsuki are TMDB-NUMERIC keyed. The raw Stremio id is
-    // IMDb ("tt...") and granite answers tt-strings with an empty set
-    // (verified live: /v1/tv/tt0903747/1/1 → 200 [], /v1/tv/1396/1/1 → 48
-    // tracks) — every Stremio-requested title silently lost its universal
-    // subs once natsuki's series path degraded. Convert the IMDb id to the
-    // numeric TMDB id once here (module-level cache shared with the source
-    // resolves) and pass BOTH ids: numeric for granite, imdb for the natsuki
-    // wrong-content guard.
+    // Task 266: fire the OFFICIAL provider subtitle search IN PARALLEL with
+    // the source resolves — the same universal-layer contract the retired
+    // granite+natsuki stack had (zero added latency, in-module caches), now
+    // driven by the configure UI: five official APIs, the install's API keys,
+    // primary/secondary language lists, dual-subtitle merge.
+    // tt→numeric TMDB conversion stays (shared cached converter): Jimaku
+    // searches by tmdb id and SubSource match quality benefits too.
     let subsTmdbId = typeof id === 'object' ? id.id : id;
     const subsImdbId = (typeof id === 'object' && /^tt\d+$/i.test(String(id.id || ''))) ? id.id : null;
     if (subsImdbId) {
@@ -1042,51 +1016,35 @@ export class StreamResolver {
         const { getTmdbIdFromImdbId } = await import('./tmdb.js');
         const converted = await getTmdbIdFromImdbId(this.fetcher, ctx, { id: subsImdbId, season: id.season, episode: id.episode });
         if (converted && converted.id) subsTmdbId = converted.id;
-      } catch { /* no TMDB mapping — granite returns [] then; natsuki still queried with the imdb id */ }
+      } catch { /* no TMDB mapping — providers degrade to imdb-id search */ }
     }
     const subsState = { settled: false, value: [] };
     // Task 98: a configured install can disable subtitles entirely
     // (subtitles_disabled=on). Skip the upstream fetch AND the per-card merge;
     // a pre-resolved promise keeps the wait machinery below intact.
     const universalSubsWanted = !ctx.addonConfig?.subtitlesDisabled;
-    // Task 178: the OpenSubtitles phase below only ran on the FULL path
-    // (allSettled && settled-early) — cold/partial responses (the 40s budget
-    // expires with 69 sources in flight; the normal first-open case) shipped
-    // with ONLY the unified set, and when that set was a poverty set the user
-    // saw 2-6 subtitle languages. Fix: fire the IMDB-only OpenSubtitles fetch
-    // HERE, in parallel with the source resolves (same pattern as the unified
-    // fetch — zero added latency; SubtitleFetcher's 6h cache dedupes with the
-    // full path's later imdbOnlyGroup lookup, which hits the same cache key).
-    // At card-build time streams without release-matched tracks get this base
-    // set as their primary. Best-effort: unsettled at ship time → skipped.
-    const osBaseState = { settled: false, value: [] };
-    const osBaseP = universalSubsWanted
-      ? SubtitleFetcher.fetchByTmdbId(
-          this.fetcher, ctx,
-          id,
-          type,
-          typeof id === 'object' ? id.season : undefined,
-          typeof id === 'object' ? id.episode : undefined,
-        )
-      : Promise.resolve([]);
-    osBaseP
-      .then(v => { osBaseState.settled = true; osBaseState.value = Array.isArray(v) ? v : []; })
-      .catch(() => { osBaseState.settled = true; osBaseState.value = [] });
-    const unifiedSubsP = universalSubsWanted ? fetchUnifiedSubs({
-      tmdbId: subsTmdbId,
-      imdbId: subsImdbId,
-      type,
-      season: typeof id === 'object' ? id.season : undefined,
-      episode: typeof id === 'object' ? id.episode : undefined,
-      hostUrl: ctx.hostUrl,
-      // Task 49 production finding: route upstream calls through the addon's
-      // Fetcher (family:4, node-level timeout) — bare undici fetch hangs on
-      // Render storm windows past AbortSignal deadlines (DNS lookup class).
-      fetcher: this.fetcher,
-      ctx,
-    }) : Promise.resolve([]);
-    unifiedSubsP
-      .then(v => { subsState.settled = true; subsState.value = Array.isArray(v) ? v : []; })
+    const subOpts = universalSubsWanted
+      ? subtitleEngineOpts(ctx, id, type, ctx.hostUrl)
+      : null;
+    if (subOpts) { subOpts.imdbId = subsImdbId; subOpts.tmdbId = subsTmdbId; }
+    const providerSubsP = subOpts
+      ? fetchProviderSubtitles(this.fetcher, ctx, subOpts)
+      : Promise.resolve({ tracks: [], logs: [] });
+    providerSubsP
+      .then((v) => {
+        subsState.settled = true;
+        subsState.value = Array.isArray(v?.tracks) ? v.tracks : [];
+        // Fire-and-forget warm: the player's first subtitle-file fetch then
+        // serves from the materialization cache with zero upstream latency.
+        warmTracks(this.fetcher, ctx, subsState.value, {
+          storeLookup: (k) => {
+            try { return require_('./configSync.cjs').getConfig(require_('./configSync.cjs').normaliseSid(k)); } catch { return null; }
+          },
+        });
+        if (Array.isArray(v?.logs) && v.logs.length) {
+          this.logger.info(`StreamResolver subs: ${v.logs[v.logs.length - 1]}`);
+        }
+      })
       .catch(() => { subsState.settled = true; subsState.value = []; });
 
     const streams = [];
@@ -1682,146 +1640,6 @@ export class StreamResolver {
       }
     }
 
-    // ─── Universal Subtitle Injection ───────────────────────────────────
-    // For streams that DON'T have subtitles from their own source (most
-    // movie/TV sources — anime sources like NikaStream/AnimeSuge already
-    // return subtitles via meta.subtitles), fetch subtitles from
-    // OpenSubtitles by TMDB ID + season + episode.
-    //
-    // SYNC STRATEGY:
-    //   1. If a stream has a recognizable release name (from meta.filename
-    //      or the URL), query OpenSubtitles with `moviereleasename` →
-    //      subtitles match the EXACT release → perfect sync.
-    //   2. If no release name, fall back to IMDB-only search → subtitles
-    //      match the movie/show but may be for a different release →
-    //      quality scoring (FPS, encoding, rating) picks the best.
-    //   3. Source-provided subtitles (NikaStream, AnimeSuge, etc.) are
-    //      always preferred — they come from the same source as the video.
-    //
-    // This is BEST-EFFORT — if OpenSubtitles fails (timeout, rate limit,
-    // no result), streams are returned WITHOUT subtitles. Never breaks
-    // stream playback.
-    // Skip OpenSubtitles on the partial (budget-expired) path — subs are
-    // best-effort and the 9s lookup would blow the budget promise to the
-    // client. Also skip when everything settled LATE in the budget window
-    // (sandbox evidence: all-70 settled at ~14.9s → full path → +9s subs →
-    // 29s response, beyond client patience). Warm resolves that settle
-    // comfortably early still get the full subtitle injection.
-    if (allSettled && (Date.now() - resolveT0) < CLIENT_BUDGET_MS - 2000) {
-    // Task 53: the 9s OpenSubtitles races below used to run UNBOUNDED inside
-    // this block. Production evidence (Sep 2026): warm all-settled responses
-    // measured 19-22s — past Stremio's ~20s client patience — so the user saw
-    // "no streams" on refresh after refresh even though the sources had
-    // delivered. Subtitles are best-effort; the client budget is a promise.
-    // Bound the whole phase to the remaining budget (floor 500ms).
-    const SUBS_PHASE_DEADLINE_MS = Math.max(500, CLIENT_BUDGET_MS - 1500 - (Date.now() - resolveT0));
-    try {
-      // Identify streams that need OpenSubtitles fallback
-      const streamsNeedingSubs = urlResults.filter(r =>
-        !r.error && !r.meta?.subtitles && r.url && typeof r.url === 'object'
-      );
-
-      if (streamsNeedingSubs.length > 0) {
-        // Extract release names and group streams
-        // Key: releaseName (or "" for IMDB-only fallback)
-        // Value: array of urlResult objects
-        const groups = new Map();
-        for (const r of streamsNeedingSubs) {
-          const releaseName = extractReleaseNameFromStream(r);
-          const key = releaseName || '';
-          if (!groups.has(key)) groups.set(key, []);
-          groups.get(key).push(r);
-        }
-
-        // Cap the number of distinct release-name lookups to prevent
-        // OpenSubtitles API abuse. If there are more than 5 distinct
-        // release names, only the 5 most common are fetched; the rest
-        // fall back to IMDB-only (key="").
-        const MAX_RELEASE_LOOKUPS = 5;
-        const sortedGroups = [...groups.entries()].sort((a, b) => b[1].length - a[1].length);
-        const releaseGroups = sortedGroups.filter(([k]) => k !== '').slice(0, MAX_RELEASE_LOOKUPS);
-        const imdbOnlyGroup = groups.get('') || [];
-
-        // If we exceeded the cap, move excess release groups to IMDB-only
-        if (sortedGroups.filter(([k]) => k !== '').length > MAX_RELEASE_LOOKUPS) {
-          for (const [k, rs] of sortedGroups.filter(([k]) => k !== '').slice(MAX_RELEASE_LOOKUPS)) {
-            imdbOnlyGroup.push(...rs);
-          }
-        }
-
-        // Fetch subtitles for each group IN PARALLEL with a 9s global timeout.
-        // Each SubtitleFetcher call is cached, so repeated release names
-        // across different movies don't re-fetch.
-        const fetchTasks = [];
-
-        // IMDB-only fallback (no release name)
-        if (imdbOnlyGroup.length > 0) {
-          fetchTasks.push(
-            Promise.race([
-              // Task 178: pass the id OBJECT (tt string ids handled inside
-              // fetchByTmdbId — the old id.id string hit parseInt('tt…')=NaN)
-              SubtitleFetcher.fetchByTmdbId(
-                this.fetcher, ctx,
-                id,
-                type,
-                typeof id === 'object' ? id.season : undefined,
-                typeof id === 'object' ? id.episode : undefined,
-              ),
-              new Promise(resolve => setTimeout(() => resolve([]), 9000)),
-            ]).then(subs => ({ key: '', subs: Array.isArray(subs) ? subs : [] }))
-          );
-        }
-
-        // Per-release-name lookups
-        for (const [releaseName] of releaseGroups) {
-          fetchTasks.push(
-            Promise.race([
-              SubtitleFetcher.fetchByTmdbId(
-                this.fetcher, ctx,
-                id, // Task 178: object form — tt ids resolved inside fetchByTmdbId
-                type,
-                typeof id === 'object' ? id.season : undefined,
-                typeof id === 'object' ? id.episode : undefined,
-                releaseName,
-              ),
-              new Promise(resolve => setTimeout(() => resolve([]), 9000)),
-            ]).then(subs => ({ key: releaseName, subs: Array.isArray(subs) ? subs : [] }))
-          );
-        }
-
-        // Task 53: race the whole lookup batch against the remaining client
-        // budget — on deadline, ship WITHOUT subs instead of overshooting the
-        // response past Stremio's patience. Deadline → empty batch; the attach
-        // loop below no-ops on it (every entry filtered by subs.length === 0).
-        const results = await Promise.race([
-          Promise.all(fetchTasks),
-          new Promise(resolve => setTimeout(() => resolve([]), SUBS_PHASE_DEADLINE_MS)),
-        ]);
-        if (!Array.isArray(results) || results.length === 0) {
-          this.logger.info(`StreamResolver: subtitle phase hit its ${SUBS_PHASE_DEADLINE_MS}ms deadline (or no subs) — shipping to protect the client budget`);
-        }
-
-        // Attach subtitles to each group
-        let totalAttached = 0;
-        for (const { key, subs } of results) {
-          if (subs.length === 0) continue;
-          const groupStreams = key === '' ? imdbOnlyGroup : (groups.get(key) || []);
-          for (const r of groupStreams) {
-            r.meta = r.meta || {};
-            r.meta.subtitles = subs;
-            totalAttached++;
-          }
-          const label = key ? `release "${key.slice(0, 30)}"` : 'IMDB fallback';
-          this.logger.info(`StreamResolver: ${subs.length} subs for ${label} → ${groupStreams.length} streams`);
-        }
-        if (totalAttached > 0) {
-          this.logger.info(`StreamResolver: subtitles attached to ${totalAttached}/${streamsNeedingSubs.length} streams`);
-        }
-      }
-    } catch (e) {
-      this.logger.warn(`StreamResolver: subtitle fetch failed — ${e?.message || e}`);
-    }
-    } // end if (allSettled && settled-early) — late-settled/partial responses skip the 9s subtitle lookup
 
     // Sort (user requirement, Task 46 + Task 154 always-on contract):
     // streams that support up-to-4K ALWAYS come first, then progressively
@@ -1920,13 +1738,13 @@ export class StreamResolver {
     //   - partial path (budget expired) → 0 wait — ship whatever is ready so
     //     the client-budget contract (Task 36) stays intact.
     if (!subsState.settled && allSettled) {
-      // Task 53: the flat 3s wait could push the response past the client
-      // budget (3s + card build after a late settle). Bound it by remaining.
-      const unifiedWaitMs = Math.max(0, Math.min(3000, CLIENT_BUDGET_MS - 1200 - (Date.now() - resolveT0)));
-      if (unifiedWaitMs > 0) {
+      // Task 53/266: bounded wait — never push the response past the client
+      // budget; the underlying search continues and fills the shared cache.
+      const subsWaitMs = Math.max(0, Math.min(3000, CLIENT_BUDGET_MS - 1200 - (Date.now() - resolveT0)));
+      if (subsWaitMs > 0) {
         await Promise.race([
-          unifiedSubsP.catch(() => []),
-          new Promise(resolve => setTimeout(resolve, unifiedWaitMs)),
+          providerSubsP.catch(() => ({ tracks: [] })),
+          new Promise(resolve => setTimeout(resolve, subsWaitMs)),
         ]);
       }
     }
@@ -1941,12 +1759,12 @@ export class StreamResolver {
     // warm cache hits settle instantly with 0 added latency): cold titles
     // get their tracks on round 1 far more often, and the /subtitles
     // resource (same shared cache key since Task 201) covers the rest.
-    if (!subsState.settled || !osBaseState.settled) {
+    if (!subsState.settled) {
       const elapsed = Date.now() - resolveT0;
       const fastWaitMs = Math.max(0, Math.min(4000, CLIENT_BUDGET_MS - 2000 - elapsed));
       if (fastWaitMs > 0) {
         await Promise.race([
-          Promise.allSettled([unifiedSubsP, osBaseP]),
+          providerSubsP.catch(() => ({ tracks: [] })),
           new Promise(resolve => setTimeout(resolve, fastWaitMs)),
         ]);
       }
@@ -2369,19 +2187,14 @@ export class StreamResolver {
         // merge skipped).
         ...(() => {
           if (ctx.addonConfig?.subtitlesDisabled) return {};
-          // Task 178: primary = release-matched OpenSubtitles tracks (full path
-          // attach) when present, else the early IMDB-only base set (partial
-          // path gets real subs too); universal granite+natsuki+subtitlecat
-          // fills the rest. Deduped by language, capped at 48.
+          // Task 266: source-provided tracks (they come WITH the stream —
+          // NikaStream/AniSuge/atlantic meta.subtitles) keep priority; the
+          // official provider tracks (configure UI keys + language lists +
+          // dual merge) fill the rest. Deduped by lang+url, capped at 48.
           // NB: an EMPTY meta.subtitles array is TRUTHY in JS — sources that
-          // attach `subtitles: []` (Stellar's "+ 0 subtitle(s)", multishows,
-          // …) must fall through to the osBase/universal providers, measured
-          // 108 of 261 cards shipped zero tracks through exactly this hole.
+          // attach `subtitles: []` must fall through to the provider set.
           const ownSubs = urlResult.meta?.subtitles;
-          const primarySubs = (Array.isArray(ownSubs) && ownSubs.length > 0)
-            ? ownSubs
-            : (osBaseState.settled ? osBaseState.value : null);
-          const merged = wrapGatedSubs(mergeSubtitleTracks(primarySubs, universalSubs), ctx);
+          const merged = mergeCardSubs(ownSubs, subsState.value, ctx);
           return merged.length > 0 ? { subtitles: merged } : {};
         })(),
       };

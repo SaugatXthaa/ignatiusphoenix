@@ -1,0 +1,879 @@
+// src/utils/subtitleProviders.js — Task 266: official subtitle provider engine.
+//
+// Replaces the retired scraper layers (siteSubtitles.cjs: granite/natsuki/
+// subtitlecat — 3rd-party subtitle websites; SubtitleFetcher.js: anonymous
+// OpenSubtitles XML-RPC) with DIRECT integrations against five OFFICIAL
+// provider APIs, each with its own user-pasted API key (configure UI boxes):
+//
+//   subsource      — https://subsource.net/api-docs           (X-API-Key)
+//   subdl          — https://subdl.com (api.subdl.com)        (?api_key=)
+//   wyzie          — https://docs.wyzie.io (sub.wyzie.io)     (?key= free key)
+//   jimaku         — https://jimaku.cc/api/docs               (Authorization)
+//   opensubtitles  — https://api.opensubtitles.com/api/v1     (Api-Key)
+//
+// Architecture (mirrors the Task 49 universal-layer contract it replaces):
+//   SEARCH (parallel with source resolves, bounded) → candidate lists per
+//   language → track list (dual-paired when configured) → track URLs point
+//   at THIS addon's /subtitle-file/<ref>.vtt → materialize-on-fetch (download,
+//   unzip, decode, sanitize, fps/offset hygiene, merge) with a 6h cache.
+//
+// Keys NEVER appear in track URLs: refs carry the install's sync id and the
+// endpoint resolves keys from the in-process vault (rememberKeys, seeded by
+// every /stream + /subtitles request) with the durable sync-store as fallback.
+//
+// Sync doctrine (user requirement: subtitles must match the real speech, not
+// just share a timeline): every track passes cue-level hygiene (monotonic
+// timings, spam/empty drops — the measured Task 143/201b spam classes), and
+// DUAL tracks get the strelingo auto-alignment (secondary warped onto the
+// primary's timeline — constant offsets, fps drift, step offsets — gated by a
+// before/after score). Single tracks additionally rank release-matched /
+// fps-matched candidates first so the best-synced variant leads, and every
+// language keeps 2 variants so a bad-sync track has an alternate one tap away.
+
+import { gunzipSync } from 'node:zlib';
+import {
+  parseCues, sanitizeCues, cuesToVtt, normalizeToVtt, decodeSubtitleText,
+  extractSubtitleFromZip,
+} from './subtitleText.js';
+import { buildDualCues } from './subtitleMerge.js';
+
+// ─── Provider metadata (drives the configure UI + manifest config) ───────
+
+export const SUB_PROVIDERS = Object.freeze([
+  { id: 'subsource', name: 'SubSource', site: 'https://subsource.net', keyUrl: 'https://subsource.net/api-docs', keyLabel: 'SubSource API key', configKey: 'subsource_api_key' },
+  { id: 'subdl', name: 'SubDL', site: 'https://subdl.com', keyUrl: 'https://subdl.com/api', keyLabel: 'SubDL API key', configKey: 'subdl_api_key' },
+  { id: 'wyzie', name: 'Wyzie Subs', site: 'https://wyzie.m3mish.com', keyUrl: 'https://store.wyzie.io', keyLabel: 'Wyzie API key (free)', configKey: 'wyzie_api_key' },
+  { id: 'jimaku', name: 'Jimaku', site: 'https://jimaku.cc', keyUrl: 'https://jimaku.cc/account', keyLabel: 'Jimaku API key', configKey: 'jimaku_api_key' },
+  { id: 'opensubtitles', name: 'OpenSubtitles', site: 'https://www.opensubtitles.com', keyUrl: 'https://www.opensubtitles.com/en/apikey', keyLabel: 'OpenSubtitles API key', configKey: 'opensubtitles_api_key' },
+]);
+
+export const SUB_CONFIG_KEYS = Object.freeze(SUB_PROVIDERS.map((p) => p.configKey));
+
+// Track URL base path (served in src/index.js).
+export const SUBTITLE_FILE_PATH = '/subtitle-file';
+
+// ─── Languages (configure UI multi-selects + provider formats) ───────────
+// code = ISO 639-1 (the addon's canonical form), name = English display,
+// native = endonym. Provider-specific request formats derive from these.
+
+export const SUB_LANGUAGES = Object.freeze([
+  { code: 'en', name: 'English', native: 'English' },
+  { code: 'es', name: 'Spanish', native: 'Español' },
+  { code: 'fr', name: 'French', native: 'Français' },
+  { code: 'de', name: 'German', native: 'Deutsch' },
+  { code: 'it', name: 'Italian', native: 'Italiano' },
+  { code: 'pt', name: 'Portuguese', native: 'Português' },
+  { code: 'pt-br', name: 'Portuguese (Brazil)', native: 'Português (Brasil)' },
+  { code: 'ru', name: 'Russian', native: 'Русский' },
+  { code: 'ja', name: 'Japanese', native: '日本語' },
+  { code: 'ko', name: 'Korean', native: '한국어' },
+  { code: 'zh', name: 'Chinese', native: '中文' },
+  { code: 'ar', name: 'Arabic', native: 'العربية' },
+  { code: 'hi', name: 'Hindi', native: 'हिन्दी' },
+  { code: 'tr', name: 'Turkish', native: 'Türkçe' },
+  { code: 'nl', name: 'Dutch', native: 'Nederlands' },
+  { code: 'pl', name: 'Polish', native: 'Polski' },
+  { code: 'sv', name: 'Swedish', native: 'Svenska' },
+  { code: 'no', name: 'Norwegian', native: 'Norsk' },
+  { code: 'da', name: 'Danish', native: 'Dansk' },
+  { code: 'fi', name: 'Finnish', native: 'Suomi' },
+  { code: 'cs', name: 'Czech', native: 'Čeština' },
+  { code: 'el', name: 'Greek', native: 'Ελληνικά' },
+  { code: 'he', name: 'Hebrew', native: 'עברית' },
+  { code: 'hu', name: 'Hungarian', native: 'Magyar' },
+  { code: 'id', name: 'Indonesian', native: 'Bahasa Indonesia' },
+  { code: 'sr', name: 'Serbian', native: 'Српски' },
+  { code: 'sk', name: 'Slovak', native: 'Slovenčina' },
+  { code: 'sl', name: 'Slovenian', native: 'Slovenščina' },
+  { code: 'th', name: 'Thai', native: 'ไทย' },
+  { code: 'uk', name: 'Ukrainian', native: 'Українська' },
+  { code: 'vi', name: 'Vietnamese', native: 'Tiếng Việt' },
+  { code: 'ro', name: 'Romanian', native: 'Română' },
+  { code: 'bg', name: 'Bulgarian', native: 'Български' },
+  { code: 'hr', name: 'Croatian', native: 'Hrvatski' },
+  { code: 'fa', name: 'Persian', native: 'فارسی' },
+  { code: 'bn', name: 'Bengali', native: 'বাংলা' },
+  { code: 'ta', name: 'Tamil', native: 'தமிழ்' },
+  { code: 'te', name: 'Telugu', native: 'తెలుగు' },
+  { code: 'ml', name: 'Malayalam', native: 'മലയാളം' },
+  { code: 'kn', name: 'Kannada', native: 'ಕನ್ನಡ' },
+  { code: 'mr', name: 'Marathi', native: 'मराठी' },
+  { code: 'gu', name: 'Gujarati', native: 'ગુજરાતી' },
+  { code: 'pa', name: 'Punjabi', native: 'ਪੰਜਾਬੀ' },
+  { code: 'ur', name: 'Urdu', native: 'اردو' },
+  { code: 'ne', name: 'Nepali', native: 'नेपाली' },
+  { code: 'si', name: 'Sinhala', native: 'සිංහල' },
+  { code: 'ms', name: 'Malay', native: 'Bahasa Melayu' },
+  { code: 'tl', name: 'Filipino', native: 'Tagalog' },
+  { code: 'km', name: 'Khmer', native: 'ភាសាខ្មែរ' },
+  { code: 'my', name: 'Burmese', native: 'မြန်မာ' },
+  { code: 'ka', name: 'Georgian', native: 'ქართული' },
+  { code: 'hy', name: 'Armenian', native: 'Հայերեն' },
+  { code: 'az', name: 'Azerbaijani', native: 'Azərbaycan' },
+  { code: 'kk', name: 'Kazakh', native: 'Қазақша' },
+  { code: 'uz', name: 'Uzbek', native: 'Oʻzbekcha' },
+  { code: 'et', name: 'Estonian', native: 'Eesti' },
+  { code: 'lv', name: 'Latvian', native: 'Latviešu' },
+  { code: 'lt', name: 'Lithuanian', native: 'Lietuvių' },
+  { code: 'is', name: 'Icelandic', native: 'Íslenska' },
+  { code: 'mk', name: 'Macedonian', native: 'Македонски' },
+  { code: 'sq', name: 'Albanian', native: 'Shqip' },
+  { code: 'bs', name: 'Bosnian', native: 'Bosanski' },
+  { code: 'ca', name: 'Catalan', native: 'Català' },
+  { code: 'eu', name: 'Basque', native: 'Euskara' },
+  { code: 'gl', name: 'Galician', native: 'Galego' },
+  { code: 'af', name: 'Afrikaans', native: 'Afrikaans' },
+  { code: 'sw', name: 'Swahili', native: 'Kiswahili' },
+  { code: 'am', name: 'Amharic', native: 'አማርኛ' },
+]);
+
+export const SUB_LANG_BY_CODE = Object.freeze(
+  Object.fromEntries(SUB_LANGUAGES.map((l) => [l.code, l])),
+);
+
+// Provider language request formats.
+function subsourceLangName(code) {
+  const l = SUB_LANG_BY_CODE[code];
+  return l ? l.name.toLowerCase() : null;
+}
+function subsourceNameToCode(name) {
+  const s = String(name || '').trim().toLowerCase();
+  if (!s) return null;
+  const direct = SUB_LANGUAGES.find((l) => l.name.toLowerCase() === s);
+  if (direct) return direct.code;
+  // Measured provider aliases (site conventions + Task 49 LANG_MAP heritage).
+  const aliases = {
+    'portuguese (brazil)': 'pt-br', brazilian: 'pt-br', 'brazilian portuguese': 'pt-br',
+    'chinese (simplified)': 'zh', 'chinese (traditional)': 'zh-tw',
+    'chinese simplified': 'zh', 'chinese traditional': 'zh-tw',
+    farsi: 'fa', persian: 'fa', tagalog: 'tl', filipino: 'tl',
+    'norwegian bokmål': 'no', bokmål: 'no', 'bokmal': 'no',
+    'greek (modern)': 'el', ukrainian: 'uk',
+  };
+  return aliases[s] || (/^([a-z]{2})(-[a-z]{2})?$/.exec(s) ? s : null);
+}
+function subdlLangCode(code) {
+  // Request format: uppercase 2-letter, region style PT-BR (community-verified).
+  const c = String(code || '').toLowerCase();
+  if (c === 'pt-br') return 'PT-BR';
+  return c.toUpperCase();
+}
+function osLangCode(code) {
+  const c = String(code || '').toLowerCase();
+  return c === 'pt-br' ? 'pt-BR' : c.split('-')[0];
+}
+
+// ─── Key vault (in-process; store fallback in the route) ─────────────────
+
+const KEY_VAULT_MAX = 600;
+const keyVault = new Map(); // syncId → {subsource_api_key, ...}
+
+export function rememberSubKeys(syncId, rawConfig) {
+  const sid = String(syncId || '').slice(0, 80);
+  if (!sid || !rawConfig || typeof rawConfig !== 'object') return;
+  const keys = {};
+  for (const k of SUB_CONFIG_KEYS) {
+    const v = rawConfig[k];
+    if (typeof v === 'string' && v.trim()) keys[k] = v.trim().slice(0, 300);
+  }
+  if (!Object.keys(keys).length) return;
+  if (keyVault.size >= KEY_VAULT_MAX) {
+    const oldest = keyVault.keys().next().value;
+    keyVault.delete(oldest);
+  }
+  keyVault.set(sid, keys);
+}
+
+export function getSubKeysFor(syncId) {
+  const sid = String(syncId || '').slice(0, 80);
+  return sid ? (keyVault.get(sid) || null) : null;
+}
+
+// ─── Caches (search + in-flight dedupe; same tiering as the old layer) ───
+
+const SEARCH_TTL_RICH = 6 * 60 * 60 * 1000;   // 6h — subtitle sets are stable
+const SEARCH_TTL_POOR = 10 * 60 * 1000;       // 10min — poverty sets re-fetch
+const SEARCH_TTL_NEG = 5 * 60 * 1000;         // 5min — don't hammer flaky upstreams
+const SEARCH_CACHE_MAX = 300;
+const searchCache = new Map();   // fp → { ts, tracks, rich }
+const searchInflight = new Map();
+
+function cacheSweep() {
+  const now = Date.now();
+  for (const [k, v] of searchCache) {
+    if (now - v.ts > (v.rich ? SEARCH_TTL_RICH : v.tracks.length ? SEARCH_TTL_POOR : SEARCH_TTL_NEG)) searchCache.delete(k);
+  }
+  if (searchCache.size > SEARCH_CACHE_MAX) {
+    const entries = [...searchCache.entries()].sort((a, b) => a[1].ts - b[1].ts);
+    for (let i = 0; i < 50; i++) searchCache.delete(entries[i][0]);
+  }
+}
+
+// ─── Track refs (URL-safe JSON, keys never embedded) ─────────────────────
+
+export function encodeTrackRef(ref) {
+  return Buffer.from(JSON.stringify(ref), 'utf8').toString('base64url');
+}
+export function decodeTrackRef(b64) {
+  try {
+    const parsed = JSON.parse(Buffer.from(String(b64), 'base64url').toString('utf8'));
+    return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
+  } catch { return null; }
+}
+
+function trackUrlFor(hostUrl, ref) {
+  if (!hostUrl) return null;
+  const base = String(hostUrl).replace(/\/+$/, '');
+  return `${base}${SUBTITLE_FILE_PATH}/${encodeTrackRef(ref)}.vtt`;
+}
+
+// ─── Candidate scoring (sync-first) ──────────────────────────────────────
+// Higher = better expected sync. Release matches lead; NTSC-film fps rates
+// lead; reported fps 25/29.97 drifts on modern video; machine-translated and
+// hearing-impaired tracks rank lower. Provider download popularity tiebreaks.
+
+function scoreCandidate(c) {
+  let s = 0;
+  const rel = String(c.release || '').toLowerCase();
+  if (c.releaseMatch) s += 100;
+  else if (rel && /\b(bluray|web[- ]?dl|webrip|hdrip|bdrip|remux)\b/.test(rel)) s += 20;
+  const fps = Number(c.fps);
+  if (Number.isFinite(fps) && fps > 0) {
+    if (Math.abs(fps - 23.976) < 0.01 || Math.abs(fps - 24) < 0.01) s += 40;
+    else if (Math.abs(fps - 25) < 0.01 || Math.abs(fps - 29.97) < 0.01) s -= 40;
+  }
+  if (c.trusted) s += 15;
+  if (Number.isFinite(c.rating) && c.rating >= 7) s += 12;
+  else if (Number.isFinite(c.rating) && c.rating > 0 && c.rating < 3) s -= 10;
+  if (c.machineTranslated) s -= 30;
+  if (c.hi) s -= 8;
+  if (c.foreignOnly) s -= 20;
+  if (Number.isFinite(c.downloads)) s += Math.min(10, Math.log10(Math.max(1, c.downloads)) * 4);
+  return s;
+}
+
+function bestCandidatesPerLang(cands, { maxPerLang = 2 } = {}) {
+  const byLang = new Map();
+  for (const c of cands) {
+    if (!c.langCode) continue;
+    const arr = byLang.get(c.langCode) || [];
+    arr.push(c);
+    byLang.set(c.langCode, arr);
+  }
+  const out = new Map();
+  for (const [code, arr] of byLang) {
+    arr.sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+    out.set(code, arr.slice(0, maxPerLang));
+  }
+  return out;
+}
+
+// ─── Transport (the addon's battle-tested Fetcher everywhere) ────────────
+
+const SEARCH_TIMEOUT_MS = 4500;   // settle during the source resolves (Task 201 window)
+const DOWNLOAD_TIMEOUT_MS = 9000;
+
+async function fget(fetcher, ctx, url, { headers = {}, timeoutMs = SEARCH_TIMEOUT_MS, rawBuffer = false } = {}) {
+  const r = await fetcher.fetchWithTimeout(ctx, new URL(url), { timeout: timeoutMs, headers, rawBuffer });
+  return { status: r.status, headers: r.headers, body: r.data };
+}
+
+async function fpost(fetcher, ctx, url, body, { headers = {}, timeoutMs = SEARCH_TIMEOUT_MS } = {}) {
+  const r = await fetcher.fetchWithTimeout(ctx, new URL(url), {
+    timeout: timeoutMs, headers, method: 'POST', data: body,
+  });
+  return { status: r.status, headers: r.headers, body: r.data };
+}
+
+// ─── Provider adapters — search: title → candidates[] ────────────────────
+// Candidate shape: { provider, langCode, langName, release, fps, hi,
+// machineTranslated, foreignOnly, trusted, rating, downloads, releaseMatch,
+// ref: {…provider-specific download pointer…} } — refs contain NO keys.
+
+const UA_PHOENIX = 'PhoeniX Stremio Addon (github.com/SaugatXthaa/ignatiusphoenix)';
+
+// 1) SubSource — 2-step: /movies/search (imdb) → movieId → /subtitles list.
+async function searchSubsource(fetcher, ctx, q, log) {
+  const key = q.keys.subsource_api_key;
+  if (!key || !q.imdbId) return [];
+  const headers = { 'X-API-Key': key, 'User-Agent': UA_PHOENIX, Accept: 'application/json' };
+  const sUrl = `https://api.subsource.net/api/v1/movies/search?searchType=imdb&imdb=${encodeURIComponent(q.imdbId)}`;
+  let movieId = null;
+  try {
+    const r = await fget(fetcher, ctx, sUrl, { headers });
+    if (r.status !== 200) { log(`subsource search HTTP ${r.status}`); return []; }
+    const j = JSON.parse(r.body);
+    const rows = Array.isArray(j?.data) ? j.data : [];
+    const exact = rows.find((m) => String(m?.imdbId || '').toLowerCase() === String(q.imdbId).toLowerCase());
+    const chosen = exact || rows[0];
+    if (!chosen?.movieId) { log('subsource: no movie match'); return []; }
+    movieId = chosen.movieId;
+  } catch (e) { log(`subsource search fail: ${e?.message || e}`); return []; }
+
+  const listUrl = `https://api.subsource.net/api/v1/subtitles?movieId=${encodeURIComponent(movieId)}&sort=rating&limit=100`;
+  try {
+    const r = await fget(fetcher, ctx, listUrl, { headers });
+    if (r.status !== 200) { log(`subsource list HTTP ${r.status}`); return []; }
+    const j = JSON.parse(r.body);
+    const rows = Array.isArray(j?.data) ? j.data : [];
+    const out = [];
+    for (const row of rows) {
+      if (!row?.subtitleId) continue;
+      const code = subsourceNameToCode(row.language);
+      if (!code || !q.langSet.has(code)) continue;
+      out.push({
+        provider: 'subsource',
+        langCode: code,
+        langName: row.language,
+        release: Array.isArray(row.releaseInfo) ? row.releaseInfo.join('.') : '',
+        fps: Number(row.framerate) || undefined,
+        hi: Boolean(row.hearingImpaired),
+        foreignOnly: Boolean(row.foreignParts),
+        rating: Number(row.rating?.total > 0 ? (row.rating.good || 0) / row.rating.total * 10 : NaN) || undefined,
+        downloads: Number(row.downloads) || undefined,
+        ref: { p: 'subsource', sid: String(row.subtitleId), l: code },
+      });
+    }
+    return out;
+  } catch (e) { log(`subsource list fail: ${e?.message || e}`); return []; }
+}
+
+// 2) SubDL — 1-call: /subtitles?imdb_id=tt… (community-verified shape).
+async function searchSubdl(fetcher, ctx, q, log) {
+  const key = q.keys.subdl_api_key;
+  if (!key || !q.imdbId) return [];
+  const params = new URLSearchParams({
+    api_key: key,
+    imdb_id: q.imdbId,
+    type: q.type === 'tv' ? 'tv' : 'movie',
+    subs_per_page: '30',
+  });
+  if (q.type === 'tv') {
+    // Both parameter spellings exist in community clients; send the
+    // documented-looking one first — the response rows carry season/episode
+    // numbers we filter on locally anyway.
+    params.set('season_number', String(q.season || 1));
+    params.set('episode_number', String(q.episode || 1));
+  }
+  const url = `https://api.subdl.com/api/v1/subtitles?${params.toString()}`;
+  try {
+    const r = await fget(fetcher, ctx, url, { headers: { 'User-Agent': UA_PHOENIX, Accept: 'application/json' } });
+    if (r.status !== 200) { log(`subdl HTTP ${r.status}`); return []; }
+    const j = JSON.parse(r.body);
+    if (j?.status !== true || !Array.isArray(j?.subtitles)) { log('subdl: not authorized or empty'); return []; }
+    const out = [];
+    for (const row of j.subtitles) {
+      const code = subsourceNameToCode(row.lang) || String(row.lang || '').toLowerCase();
+      if (!code || !q.langSet.has(code)) continue;
+      if (q.type === 'tv' && row.season != null && row.episode != null) {
+        if (Number(row.season) !== Number(q.season) || Number(row.episode) !== Number(q.episode)) continue;
+      }
+      out.push({
+        provider: 'subdl',
+        langCode: code,
+        langName: String(row.lang || code),
+        release: String(row.release_name || ''),
+        hi: Boolean(row.hearing_impaired),
+        downloads: Number(row.sub_download_count) || undefined,
+        rating: Number(row.sub_rating) > 0 ? Number(row.sub_rating) : undefined,
+        ref: { p: 'subdl', u: String(row.url || row.full_url || ''), l: code },
+      });
+    }
+    return out;
+  } catch (e) { log(`subdl fail: ${e?.message || e}`); return []; }
+}
+
+// 3) Wyzie — 1-call /search (id=tt… or tmdb numeric; language=ISO codes).
+async function searchWyzie(fetcher, ctx, q, log) {
+  const key = q.keys.wyzie_api_key;
+  if (!key) return [];
+  const params = new URLSearchParams({ id: q.imdbId || String(q.tmdbId || ''), key });
+  if (!q.imdbId && q.tmdbId) params.set('id', String(q.tmdbId));
+  if (!params.get('id')) return [];
+  if (q.type === 'tv') { params.set('season', String(q.season || 1)); params.set('episode', String(q.episode || 1)); }
+  const langs = [...q.langSet].map((c) => c.split('-')[0]);
+  if (langs.length) params.set('language', langs.join(','));
+  const url = `https://sub.wyzie.io/search?${params.toString()}`;
+  try {
+    const r = await fget(fetcher, ctx, url, { headers: { 'User-Agent': UA_PHOENIX, Accept: 'application/json' } });
+    if (r.status !== 200) { log(`wyzie HTTP ${r.status}`); return []; }
+    const j = JSON.parse(r.body);
+    const rows = Array.isArray(j) ? j : (Array.isArray(j?.results) ? j.results : []);
+    const out = [];
+    for (const row of rows) {
+      if (!row?.url) continue;
+      const code = String(row.language || '').toLowerCase();
+      const full = q.langSet.has(code) ? code
+        : (code === 'pt' && q.langSet.has('pt-br') ? 'pt-br' : null);
+      if (!full) continue;
+      const releaseMatch = q.releaseName
+        && String(row.release || row.matchedRelease || '').toLowerCase().includes(String(q.releaseName).toLowerCase().slice(0, 12));
+      out.push({
+        provider: 'wyzie',
+        langCode: full,
+        langName: String(row.display || SUB_LANG_BY_CODE[full]?.name || full),
+        release: String(row.release || ''),
+        releaseMatch: Boolean(releaseMatch),
+        hi: Boolean(row.isHearingImpaired),
+        downloads: Number(row.downloadCount) || undefined,
+        ref: { p: 'wyzie', u: String(row.url), l: full },
+      });
+    }
+    return out;
+  } catch (e) { log(`wyzie fail: ${e?.message || e}`); return []; }
+}
+
+// 4) Jimaku — anime-focused; tmdb_id (tv:/movie:) search, episode files.
+async function searchJimaku(fetcher, ctx, q, log) {
+  const key = q.keys.jimaku_api_key;
+  if (!key || !q.tmdbId) return [];
+  const headers = { Authorization: key, 'User-Agent': UA_PHOENIX, Accept: 'application/json' };
+  const tmdbArg = q.type === 'tv' ? `tv:${q.tmdbId}` : `movie:${q.tmdbId}`;
+  let entry = null;
+  try {
+    const r = await fget(fetcher, ctx, `https://jimaku.cc/api/entries/search?tmdb_id=${encodeURIComponent(tmdbArg)}`, { headers });
+    if (r.status !== 200) { log(`jimaku search HTTP ${r.status}`); return []; }
+    const rows = JSON.parse(r.body);
+    if (Array.isArray(rows) && rows.length) entry = rows[0];
+  } catch (e) { log(`jimaku search fail: ${e?.message || e}`); return []; }
+  if (!entry?.id) { log('jimaku: no entry for tmdb id'); return []; }
+
+  try {
+    const epQ = q.type === 'tv' ? `?episode=${encodeURIComponent(q.episode || 1)}` : '';
+    const r = await fget(fetcher, ctx, `https://jimaku.cc/api/entries/${encodeURIComponent(entry.id)}/files${epQ}`, { headers });
+    if (r.status !== 200) { log(`jimaku files HTTP ${r.status}`); return []; }
+    const files = JSON.parse(r.body);
+    if (!Array.isArray(files)) return [];
+    const out = [];
+    for (const f of files) {
+      if (!f?.url) continue;
+      const name = String(f.name || '');
+      if (!/\.(srt|ass|ssa|zip|vtt)$/i.test(name)) continue;
+      // Jimaku is a Japanese subtitle directory; flag non-JP variants in the
+      // name when present so they don't mislabel as ja.
+      const isJp = !/(^|[^a-z])(en|eng|english|spa|espanol|por|rus)([^a-z]|$)/i.test(name);
+      out.push({
+        provider: 'jimaku',
+        langCode: 'ja',
+        langName: isJp ? 'Japanese' : name,
+        release: name,
+        trusted: Boolean(entry.flags?.anime && !entry.flags?.unverified),
+        downloads: Number(f.size) > 0 ? Math.round(Number(f.size) / 10000) : undefined,
+        ref: { p: 'jimaku', u: String(f.url), l: 'ja', n: name.slice(0, 120) },
+      });
+    }
+    // Jimaku candidates only ship when Japanese is requested.
+    return q.langSet.has('ja') ? out : [];
+  } catch (e) { log(`jimaku files fail: ${e?.message || e}`); return []; }
+}
+
+// 5) OpenSubtitles REST v1 — search + 2-step authorized download.
+async function searchOpensubtitles(fetcher, ctx, q, log) {
+  const key = q.keys.opensubtitles_api_key;
+  if (!key || !q.imdbId) return [];
+  const headers = { 'Api-Key': key, 'User-Agent': UA_PHOENIX, Accept: 'application/json' };
+  const langs = [...q.langSet].map(osLangCode).join(',');
+  const params = new URLSearchParams({
+    imdb_id: String(q.imdbId).replace(/^tt/i, ''),
+    languages: langs || 'en',
+    type: q.type === 'tv' ? 'episode' : 'movie',
+  });
+  if (q.type === 'tv') { params.set('season_number', String(q.season || 1)); params.set('episode_number', String(q.episode || 1)); }
+  const url = `https://api.opensubtitles.com/api/v1/subtitles?${params.toString()}`;
+  try {
+    const r = await fget(fetcher, ctx, url, { headers });
+    if (r.status !== 200) { log(`opensubtitles HTTP ${r.status}`); return []; }
+    const j = JSON.parse(r.body);
+    const rows = Array.isArray(j?.data) ? j.data : [];
+    const out = [];
+    for (const row of rows) {
+      const a = row?.attributes || {};
+      const code = String(a.language || '').toLowerCase();
+      const full = q.langSet.has(code) ? code : (code === 'pt' && q.langSet.has('pt-br') ? 'pt-br' : null);
+      if (!full) continue;
+      const file = (Array.isArray(a.files) && a.files[0]) || null;
+      if (!file || file.file_id == null) continue;
+      const releaseMatch = q.releaseName
+        && String(a.release || '').toLowerCase().includes(String(q.releaseName).toLowerCase().slice(0, 12));
+      out.push({
+        provider: 'opensubtitles',
+        langCode: full,
+        langName: SUB_LANG_BY_CODE[full]?.name || full,
+        release: String(a.release || ''),
+        releaseMatch: Boolean(releaseMatch),
+        fps: Number(a.fps) || undefined,
+        hi: Boolean(a.hearing_impaired),
+        machineTranslated: Boolean(a.machine_translated || a.ai_translated),
+        downloads: Number(a.download_count) || undefined,
+        trusted: String(a.uploader?.rank || '').toLowerCase() === 'trusted',
+        ref: { p: 'opensubtitles', fid: file.file_id, l: full },
+      });
+    }
+    return out;
+  } catch (e) { log(`opensubtitles fail: ${e?.message || e}`); return []; }
+}
+
+const SEARCHERS = {
+  subsource: searchSubsource,
+  subdl: searchSubdl,
+  wyzie: searchWyzie,
+  jimaku: searchJimaku,
+  opensubtitles: searchOpensubtitles,
+};
+
+// ─── Materialization — ref → normalized VTT text ─────────────────────────
+// Host allowlist per provider (defense-in-depth against reforged refs; the
+// Fetcher already enforces per-hop egress guards). Keys come from the vault
+// (rememberSubKeys) or the caller-provided store fallback.
+
+const ALLOWED_HOSTS = {
+  subsource: /^api\.subsource\.net$/,
+  subdl: /^dl\.subdl\.com$/,
+  wyzie: /^sub\.wyzie\.io$/,
+  jimaku: /^(jimaku\.cc|[a-z0-9-]+\.jimaku\.cc)$/,
+  opensubtitles: /^(www\.)?opensubtitles\.com$/,
+};
+
+function assertAllowedUrl(provider, url) {
+  let u;
+  try { u = new URL(url); } catch { return null; }
+  if (u.protocol !== 'https:' || !ALLOWED_HOSTS[provider]?.test(u.hostname)) return null;
+  return u;
+}
+
+const fileCache = new Map();   // refKey → { ts, vtt }
+const fileInflight = new Map();
+const FILE_TTL = 6 * 60 * 60 * 1000;
+const FILE_CACHE_MAX = 400;
+const FILE_CACHE_BYTES = 64 * 1024 * 1024;
+let fileCacheBytes = 0;
+
+function fileCacheSweep() {
+  const now = Date.now();
+  for (const [k, v] of fileCache) {
+    if (now - v.ts > FILE_TTL) { fileCacheBytes -= v.size; fileCache.delete(k); }
+  }
+  while (fileCache.size > FILE_CACHE_MAX || fileCacheBytes > FILE_CACHE_BYTES) {
+    const oldest = fileCache.keys().next().value;
+    if (oldest === undefined) break;
+    fileCacheBytes -= fileCache.get(oldest).size;
+    fileCache.delete(oldest);
+  }
+}
+
+async function downloadBytes(fetcher, ctx, provider, url) {
+  const u = assertAllowedUrl(provider, url);
+  if (!u) throw new Error(`blocked subtitle host for ${provider}`);
+  const r = await fget(fetcher, ctx, u.href, { rawBuffer: true, timeoutMs: DOWNLOAD_TIMEOUT_MS, headers: { 'User-Agent': UA_PHOENIX } });
+  if (r.status !== 200) throw new Error(`download HTTP ${r.status}`);
+  const buf = Buffer.isBuffer(r.body) ? r.body : Buffer.from(String(r.body));
+  // gzip payload (OpenSubtitles download links serve gzipped SRT — Task 201).
+  if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
+    try { return gunzipSync(buf); } catch { /* fall through */ }
+  }
+  return buf;
+}
+
+async function bytesToVtt(provider, bytes) {
+  let payload = bytes;
+  // ZIP payloads (SubSource/SubDL downloads, Jimaku packs).
+  if (payload.length > 4 && payload[0] === 0x50 && payload[1] === 0x4b) {
+    const inner = await extractSubtitleFromZip(payload);
+    if (!inner) return null;
+    payload = Buffer.from(inner);
+  }
+  const norm = normalizeToVtt(payload);
+  return norm ? norm.vtt : null;
+}
+
+// Resolve the API keys for a ref's sync id: vault first, store fallback.
+export function resolveKeysForRef(ref, storeLookup) {
+  const keys = getSubKeysFor(ref?.k);
+  if (keys && Object.keys(keys).length) return keys;
+  if (typeof storeLookup === 'function') {
+    try {
+      const raw = storeLookup(ref?.k);
+      if (raw && typeof raw === 'object') {
+        const out = {};
+        for (const k of SUB_CONFIG_KEYS) {
+          const v = raw[k];
+          if (typeof v === 'string' && v.trim()) out[k] = v.trim().slice(0, 300);
+        }
+        if (Object.keys(out).length) return out;
+      }
+    } catch { /* store-less installs rely on the vault */ }
+  }
+  return {};
+}
+
+// Materialize one track ref → VTT text (cached, in-flight deduped).
+export async function materializeTrack(fetcher, ctx, ref, { storeLookup } = {}) {
+  if (!ref || typeof ref !== 'object') return null;
+
+  // Dual refs: materialize both sides, auto-align, merge.
+  if (ref.p === 'dual') {
+    const [aVtt, bVtt] = await Promise.all([
+      materializeTrack(fetcher, ctx, ref.a, { storeLookup }),
+      materializeTrack(fetcher, ctx, ref.b, { storeLookup }),
+    ]);
+    if (!aVtt || !bVtt) return null;
+    const aCues = sanitizeCues(parseCues(aVtt));
+    const bCues = sanitizeCues(parseCues(bVtt));
+    const merged = buildDualCues(aCues, bCues);
+    if (!merged) return null;
+    return cuesToVtt(sanitizeCues(merged));
+  }
+
+  const key = encodeTrackRef(ref);
+  const cached = fileCache.get(key);
+  if (cached) return cached.vtt;
+  if (fileInflight.has(key)) return fileInflight.get(key);
+
+  const job = (async () => {
+    try {
+      const keys = resolveKeysForRef(ref, storeLookup);
+      let bytes = null;
+      if (ref.p === 'wyzie') {
+        const u = assertAllowedUrl('wyzie', ref.u);
+        if (!u) return null;
+        // The tok-URL already carries the key-encrypted token — fetch as-is.
+        bytes = await downloadBytes(fetcher, ctx, 'wyzie', ref.u);
+      } else if (ref.p === 'subdl') {
+        if (!ref.u) return null;
+        const url = String(ref.u).startsWith('http') ? ref.u : `https://dl.subdl.com${ref.u.startsWith('/') ? '' : '/'}${ref.u}`;
+        bytes = await downloadBytes(fetcher, ctx, 'subdl', url);
+      } else if (ref.p === 'subsource') {
+        if (!ref.sid) return null;
+        const r = await fget(fetcher, ctx,
+          `https://api.subsource.net/api/v1/subtitles/${encodeURIComponent(ref.sid)}/download`,
+          { rawBuffer: true, timeoutMs: DOWNLOAD_TIMEOUT_MS, headers: { 'X-API-Key': keys.subsource_api_key || '', 'User-Agent': UA_PHOENIX } });
+        if (r.status !== 200) throw new Error(`subsource download HTTP ${r.status}`);
+        bytes = Buffer.isBuffer(r.body) ? r.body : Buffer.from(String(r.body));
+      } else if (ref.p === 'jimaku') {
+        bytes = await downloadBytes(fetcher, ctx, 'jimaku', ref.u);
+      } else if (ref.p === 'opensubtitles') {
+        if (ref.fid == null) return null;
+        const dl = await fpost(fetcher, ctx,
+          'https://api.opensubtitles.com/api/v1/download',
+          JSON.stringify({ file_id: ref.fid }),
+          { headers: { 'Api-Key': keys.opensubtitles_api_key || '', 'User-Agent': UA_PHOENIX, 'Content-Type': 'application/json', Accept: 'application/json' }, timeoutMs: DOWNLOAD_TIMEOUT_MS });
+        if (dl.status !== 200) throw new Error(`os download HTTP ${dl.status}`);
+        const link = JSON.parse(dl.body)?.link;
+        if (!link) return null;
+        bytes = await downloadBytes(fetcher, ctx, 'opensubtitles', link);
+      } else {
+        return null;
+      }
+      const vtt = await bytesToVtt(ref.p, bytes);
+      if (vtt && vtt.length < 2 * 1024 * 1024) {
+        fileCache.set(key, { ts: Date.now(), vtt, size: vtt.length });
+        fileCacheBytes += vtt.length;
+        fileCacheSweep();
+      }
+      return vtt;
+    } catch {
+      return null;
+    } finally {
+      fileInflight.delete(key);
+    }
+  })();
+  fileInflight.set(key, job);
+  return job;
+}
+
+// Fire-and-forget warm of the tracks a listing just returned (the player's
+// first fetch then serves from cache with zero upstream latency).
+export function warmTracks(fetcher, ctx, tracks, { storeLookup } = {}) {
+  for (const t of (tracks || []).slice(0, 12)) {
+    const ref = decodeTrackRef(String(t?.url || '').split('/subtitle-file/')[1]?.replace(/\.vtt.*$/, ''));
+    if (!ref) continue;
+    materializeTrack(fetcher, ctx, ref, { storeLookup }).catch(() => {});
+  }
+}
+
+// ─── Unified search entry — the shape both /stream and /subtitles use ────
+// opts: { imdbId, tmdbId, type, season, episode, releaseName, hostUrl,
+//         syncId, primaryLangs[], secondaryLangs[], dual, keys, storeLookup }
+// Returns { tracks: [{id, url, lang, langName, label, dual}], logs[] }.
+
+const MAX_SINGLE_TRACKS = 24;
+const MAX_DUAL_TRACKS = 8;
+
+export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
+  const logs = [];
+  const log = (m) => logs.push(String(m).slice(0, 200));
+  const keys = opts.keys || {};
+  const primary = (Array.isArray(opts.primaryLangs) ? opts.primaryLangs : []).filter((c) => SUB_LANG_BY_CODE[c]);
+  const secondary = (Array.isArray(opts.secondaryLangs) ? opts.secondaryLangs : []).filter((c) => SUB_LANG_BY_CODE[c]);
+  const wanted = [...new Set([...primary, ...secondary])];
+  if (!wanted.length) wanted.push('en');
+  const langSet = new Set(wanted);
+
+  const fp = [opts.imdbId || opts.tmdbId || '', opts.type || 'movie', opts.season || 0, opts.episode || 0,
+    wanted.join(','), opts.dual ? 'd1' : 'd0', Object.keys(keys).sort().map((k) => `${k[0]}:${keys[k].length}`).join('|')].join('~');
+
+  cacheSweep();
+  const cached = searchCache.get(fp);
+  if (cached) return { tracks: cached.tracks, logs: cached.logs };
+
+  if (searchInflight.has(fp)) {
+    try { return await searchInflight.get(fp); } catch { return { tracks: [], logs }; }
+  }
+
+  const job = (async () => {
+    const q = {
+      imdbId: opts.imdbId && /^tt\d+$/i.test(String(opts.imdbId)) ? String(opts.imdbId) : null,
+      tmdbId: Number.isFinite(Number(opts.tmdbId)) && Number(opts.tmdbId) > 0 ? Number(opts.tmdbId) : null,
+      type: opts.type === 'tv' || opts.type === 'series' ? 'tv' : 'movie',
+      season: Number(opts.season) || undefined,
+      episode: Number(opts.episode) || undefined,
+      releaseName: String(opts.releaseName || ''),
+      langSet,
+      keys,
+    };
+
+    // Fire every key-carrying provider in parallel; each bounded by the
+    // search timeout inside its adapter. Failures degrade to empty lists.
+    const active = SUB_PROVIDERS.filter((p) => keys[p.configKey] && SEARCHERS[p.id]);
+    const settled = await Promise.allSettled(
+      active.map((p) => SEARCHERS[p.id](fetcher, ctx, q, log)),
+    );
+    const candidates = [];
+    for (const s of settled) {
+      if (s.status === 'fulfilled' && Array.isArray(s.value)) candidates.push(...s.value);
+      else if (s.status === 'rejected') log(`provider rejected: ${s.reason?.message || s.reason}`);
+    }
+    const byLang = bestCandidatesPerLang(candidates, { maxPerLang: 2 });
+
+    const tracks = [];
+    const push = (ref, lang, langName, label, dual = false) => {
+      const url = trackUrlFor(opts.hostUrl, ref);
+      if (!url) return;
+      tracks.push({ id: `phoenix-${tracks.length + 1}`, url, lang, langName, label, dual });
+    };
+    const langLabel = (code) => SUB_LANG_BY_CODE[code]?.name || code;
+    const refOf = (cand) => ({ ...cand.ref, k: opts.syncId || '' });
+
+    // DUAL mode: one merged track per primary language, paired with the
+    // first secondary language that has candidates for this title (user
+    // order respected). Single tracks for BOTH lists follow as fallbacks —
+    // turning the toggle off or picking a single track in the player both
+    // behave as expected.
+    if (opts.dual && primary.length && secondary.length) {
+      for (const pl of primary) {
+        const pBest = byLang.get(pl)?.[0];
+        if (!pBest) { log(`dual: no candidates for primary ${pl}`); continue; }
+        for (const sl of secondary) {
+          const sBest = byLang.get(sl)?.[0];
+          if (!sBest) continue;
+          if (pl === sl) break; // same-language dual is meaningless (strelingo guard)
+          push(
+            { p: 'dual', a: refOf(pBest), b: refOf(sBest), k: opts.syncId || '' },
+            `${pl}+${sl}`,
+            `${langLabel(pl)} + ${langLabel(sl)}`,
+            `${langLabel(pl)} + ${langLabel(sl)} (Dual)`,
+            true,
+          );
+          break;
+        }
+        if (tracks.filter((t) => t.dual).length >= MAX_DUAL_TRACKS) break;
+      }
+    }
+
+    // Single tracks: both language lists (primary first), best 2 per lang.
+    for (const code of [...new Set([...primary, ...secondary])]) {
+      const arr = byLang.get(code) || [];
+      for (const c of arr.slice(0, 2)) {
+        push(refOf(c), c.langCode, c.langName, `${langLabel(code)}${c.release ? ` · ${c.release.slice(0, 26)}` : ''}${c.provider ? ` (${c.provider})` : ''}`);
+        if (tracks.length >= MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS) break;
+      }
+    }
+    log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length} provider(s)`);
+
+    const result = { tracks: tracks.slice(0, 48), logs };
+    if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: tracks.length >= 8 });
+    else searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false });
+    return result;
+  })();
+
+  searchInflight.set(fp, job);
+  try {
+    return await job;
+  } finally {
+    searchInflight.delete(fp);
+  }
+}
+
+// ─── Real-time API key validation (configure UI Test button) ─────────────
+// Hits each provider with the pasted key and reports the LIVE verdict.
+
+export async function testSubKey(fetcher, ctx, providerId, key) {
+  const t0 = Date.now();
+  const finish = (valid, message) => ({ provider: providerId, valid: Boolean(valid), message: String(message || '').slice(0, 140), latencyMs: Date.now() - t0 });
+  if (!key || typeof key !== 'string' || !key.trim()) return finish(false, 'No key provided');
+  const k = key.trim();
+  const pn = (SUB_PROVIDERS.find((p) => p.id === providerId)?.name) || providerId;
+  const headers = { 'User-Agent': UA_PHOENIX, Accept: 'application/json' };
+  try {
+    switch (providerId) {
+      case 'subsource': {
+        const r = await fget(fetcher, ctx, 'https://api.subsource.net/api/v1/movies/search?searchType=text&q=inception',
+          { headers: { ...headers, 'X-API-Key': k } });
+        if (r.status === 200) return finish(true, 'Key accepted by SubSource');
+        if (r.status === 401 || r.status === 403) return finish(false, `SubSource rejected the key (HTTP ${r.status})`);
+        return finish(false, `SubSource responded HTTP ${r.status}`);
+      }
+      case 'subdl': {
+        const r = await fget(fetcher, ctx, 'https://api.subdl.com/api/v1/subtitles?api_key=' + encodeURIComponent(k) + '&imdb_id=tt0111161&type=movie',
+          { headers });
+        const body = (() => { try { return JSON.parse(r.body); } catch { return {}; } })();
+        if (r.status === 200 && body?.status === true) return finish(true, 'Key accepted by SubDL');
+        if (body?.error === 'not_authorized' || r.status === 403) return finish(false, 'SubDL rejected the key (not authorized)');
+        return finish(false, `SubDL responded HTTP ${r.status}`);
+      }
+      case 'wyzie': {
+        const r = await fget(fetcher, ctx, 'https://sub.wyzie.io/search?id=tt0111161&key=' + encodeURIComponent(k), { headers });
+        if (r.status === 200) return finish(true, 'Key accepted by Wyzie');
+        if (r.status === 401) return finish(false, 'Wyzie rejected the key (401)');
+        return finish(false, `Wyzie responded HTTP ${r.status}`);
+      }
+      case 'jimaku': {
+        const r = await fget(fetcher, ctx, 'https://jimaku.cc/api/entries/search?query=naruto', { headers: { ...headers, Authorization: k } });
+        if (r.status === 200) return finish(true, 'Key accepted by Jimaku');
+        if (r.status === 401 || r.status === 403) return finish(false, `Jimaku rejected the key (HTTP ${r.status})`);
+        return finish(false, `Jimaku responded HTTP ${r.status}`);
+      }
+      case 'opensubtitles': {
+        const r = await fget(fetcher, ctx, 'https://api.opensubtitles.com/api/v1/subtitles?query=inception',
+          { headers: { ...headers, 'Api-Key': k } });
+        if (r.status === 200) return finish(true, 'Key accepted by OpenSubtitles');
+        if (r.status === 401 || r.status === 403) return finish(false, `OpenSubtitles rejected the key (HTTP ${r.status})`);
+        return finish(false, `OpenSubtitles responded HTTP ${r.status}`);
+      }
+      default:
+        return finish(false, 'Unknown provider');
+    }
+  } catch (e) {
+    // Fetcher 4xx answers arrive as HttpError (status on e, empty message) —
+    // a 401/403 IS the provider's live "invalid key" verdict, not a network
+    // failure. Map it honestly.
+    const status = e?.status ?? e?.statusCode;
+    if (status === 401 || status === 403) return finish(false, `${pn} rejected the key (HTTP ${status})`);
+    if (status === 429) return finish(false, `${pn} rate-limited the test (HTTP 429) — try again shortly`);
+    return finish(false, `Network error: ${e?.message || e?.code || (status ? `HTTP ${status}` : String(e?.name || e))}`);
+  }
+}
+
+// Validate every configured language list against SUB_LANGUAGES (config
+// normalizer helper).
+export function sanitizeLangList(raw, max = 24) {
+  if (Array.isArray(raw)) {
+    return [...new Set(raw.map((c) => String(c).trim().toLowerCase()).filter((c) => SUB_LANG_BY_CODE[c]))].slice(0, max);
+  }
+  if (typeof raw === 'string' && raw.trim()) {
+    return [...new Set(raw.split(',').map((c) => c.trim().toLowerCase()).filter((c) => SUB_LANG_BY_CODE[c]))].slice(0, max);
+  }
+  return [];
+}
+
+

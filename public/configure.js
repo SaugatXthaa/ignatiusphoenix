@@ -43,6 +43,7 @@ const Film = (p) => _ic(["M7 2v20", "M17 2v20", "M2 12h20", "M2 7h5", "M2 17h5",
 const WandIcon = (p) => _ic(["m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72Z", "m14 7 3 3", "M5 6v4", "M19 14v4", "M10 2v2", "M7 8H3", "M21 16h-4", "M11 3H9"], p);
 const FilterIcon = (p) => _ic(["M22 3H2l8 9.46V19l4 2v-8.54L22 3z"], p);
 const Settings2 = (p) => _ic(["M20 7H4", "M20 12H4", "M20 17H4"], p);
+const CaptionsIcon = (p) => _ic(["M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M7 15h4m4 0h2M7 11h2m4 0h4"], p);
 const Zap = (p) => _ic(["M13 2 3 14h9l-1 8 10-12h-9l1-8z"], p);
 const Bookmark = (p) => _ic(["m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"], p);
 const Download = (p) => _ic(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M7 10l5 5 5-5", "M12 15V3"], p);
@@ -295,8 +296,27 @@ function canonicalSettingsForCompare(cfg) {
       if (list.length) out.provider_order = list;
       continue;
     }
-    if (k === "subtitles_disabled" || k === "disable_direct") {
+    if (k === "subtitles_disabled" || k === "disable_direct" || k === "sub_dual") {
       if (v === "on" || v === true) out[k] = "on";
+      continue;
+    }
+    // Task 266: subtitle provider settings — same restore-faithful shape.
+    // Keys are trimmed strings (absent/empty → dropped, mirrors the emit rule
+    // "only emit non-empty"); language lists keep the USER'S ORDER (it decides
+    // dual pairing), deduped, validated against the known table.
+    if (SUB_CONFIG_KEYS.includes(k)) {
+      const s = String(v || "").trim();
+      if (s) out[k] = s;
+      continue;
+    }
+    if (k === "sub_langs_primary" || k === "sub_langs_secondary") {
+      const arr = Array.isArray(v) ? v : String(v || "").split(",");
+      const codes = [];
+      for (const c of arr) {
+        const code = String(c || "").trim().toLowerCase();
+        if (SUB_LANG_TABLE.some((l) => l.code === code) && !codes.includes(code)) codes.push(code);
+      }
+      if (codes.length) out[k] = codes;
       continue;
     }
     if (k === "formatter_name" || k === "formatter_description") {
@@ -435,6 +455,99 @@ const timeoutOptions = [
   { value: 30, label: "30s", hint: "Thorough" },
   { value: 45, label: "45s", hint: "Patient" },
 ];
+
+// ── Task 266: official subtitle providers (Subtitles tab) ──
+// Mirror of the server-side SUB_PROVIDERS table (src/utils/subtitleProviders.js).
+// Each provider is integrated DIRECTLY with its official API and gets its own
+// key box; the Test API key button validates every pasted key in real time.
+const SUB_PROVIDERS_UI = [
+  { id: "subsource", name: "SubSource", site: "https://subsource.net", keyUrl: "https://subsource.net/api-docs", configKey: "subsource_api_key", hint: "subsource.net profile → API key" },
+  { id: "subdl", name: "SubDL", site: "https://subdl.com", keyUrl: "https://subdl.com/api", configKey: "subdl_api_key", hint: "subdl.com/api" },
+  { id: "wyzie", name: "Wyzie Subs", site: "https://wyzie.m3mish.com", keyUrl: "https://store.wyzie.io", configKey: "wyzie_api_key", hint: "free key at store.wyzie.io" },
+  { id: "jimaku", name: "Jimaku", site: "https://jimaku.cc", keyUrl: "https://jimaku.cc/account", configKey: "jimaku_api_key", hint: "jimaku.cc account → API (anime subs)" },
+  { id: "opensubtitles", name: "OpenSubtitles", site: "https://www.opensubtitles.com", keyUrl: "https://www.opensubtitles.com/en/apikey", configKey: "opensubtitles_api_key", hint: "opensubtitles.com → API Keys" },
+];
+const SUB_CONFIG_KEYS = SUB_PROVIDERS_UI.map((p) => p.configKey);
+const SUB_KEY_IDS = SUB_PROVIDERS_UI.map((p) => p.id);
+
+// Language table (canonical server copy: SUB_LANGUAGES in
+// src/utils/subtitleProviders.js). Primary = the languages the addon fetches
+// first and pairs as the dual track's main line; Secondary = dual-subtitle
+// translation line + extra single tracks. Unlimited selection, user order kept.
+const SUB_LANG_TABLE = [
+  { code: "en", name: "English", native: "English" },
+  { code: "es", name: "Spanish", native: "Español" },
+  { code: "fr", name: "French", native: "Français" },
+  { code: "de", name: "German", native: "Deutsch" },
+  { code: "it", name: "Italian", native: "Italiano" },
+  { code: "pt", name: "Portuguese", native: "Português" },
+  { code: "pt-br", name: "Portuguese (Brazil)", native: "Português (Brasil)" },
+  { code: "ru", name: "Russian", native: "Русский" },
+  { code: "ja", name: "Japanese", native: "日本語" },
+  { code: "ko", name: "Korean", native: "한국어" },
+  { code: "zh", name: "Chinese", native: "中文" },
+  { code: "ar", name: "Arabic", native: "العربية" },
+  { code: "hi", name: "Hindi", native: "हिन्दी" },
+  { code: "tr", name: "Turkish", native: "Türkçe" },
+  { code: "nl", name: "Dutch", native: "Nederlands" },
+  { code: "pl", name: "Polish", native: "Polski" },
+  { code: "sv", name: "Swedish", native: "Svenska" },
+  { code: "no", name: "Norwegian", native: "Norsk" },
+  { code: "da", name: "Danish", native: "Dansk" },
+  { code: "fi", name: "Finnish", native: "Suomi" },
+  { code: "cs", name: "Czech", native: "Čeština" },
+  { code: "el", name: "Greek", native: "Ελληνικά" },
+  { code: "he", name: "Hebrew", native: "עברית" },
+  { code: "hu", name: "Hungarian", native: "Magyar" },
+  { code: "id", name: "Indonesian", native: "Bahasa Indonesia" },
+  { code: "sr", name: "Serbian", native: "Српски" },
+  { code: "sk", name: "Slovak", native: "Slovenčina" },
+  { code: "sl", name: "Slovenian", native: "Slovenščina" },
+  { code: "th", name: "Thai", native: "ไทย" },
+  { code: "uk", name: "Ukrainian", native: "Українська" },
+  { code: "vi", name: "Vietnamese", native: "Tiếng Việt" },
+  { code: "ro", name: "Romanian", native: "Română" },
+  { code: "bg", name: "Bulgarian", native: "Български" },
+  { code: "hr", name: "Croatian", native: "Hrvatski" },
+  { code: "fa", name: "Persian", native: "فارسی" },
+  { code: "bn", name: "Bengali", native: "বাংলা" },
+  { code: "ta", name: "Tamil", native: "தமிழ்" },
+  { code: "te", name: "Telugu", native: "తెలుగు" },
+  { code: "ml", name: "Malayalam", native: "മലയാളം" },
+  { code: "kn", name: "Kannada", native: "ಕನ್ನಡ" },
+  { code: "mr", name: "Marathi", native: "मराठी" },
+  { code: "gu", name: "Gujarati", native: "ગુજરાતી" },
+  { code: "pa", name: "Punjabi", native: "ਪੰਜਾਬੀ" },
+  { code: "ur", name: "Urdu", native: "اردو" },
+  { code: "ne", name: "Nepali", native: "नेपाली" },
+  { code: "si", name: "Sinhala", native: "සිංහල" },
+  { code: "ms", name: "Malay", native: "Bahasa Melayu" },
+  { code: "tl", name: "Filipino", native: "Tagalog" },
+  { code: "km", name: "Khmer", native: "ភាសាខ្មែរ" },
+  { code: "my", name: "Burmese", native: "မြန်မာ" },
+  { code: "ka", name: "Georgian", native: "ქართული" },
+  { code: "hy", name: "Armenian", native: "Հայերեն" },
+  { code: "az", name: "Azerbaijani", native: "Azərbaycan" },
+  { code: "kk", name: "Kazakh", native: "Қазақша" },
+  { code: "uz", name: "Uzbek", native: "Oʻzbekcha" },
+  { code: "et", name: "Estonian", native: "Eesti" },
+  { code: "lv", name: "Latvian", native: "Latviešu" },
+  { code: "lt", name: "Lithuanian", native: "Lietuvių" },
+  { code: "is", name: "Icelandic", native: "Íslenska" },
+  { code: "mk", name: "Macedonian", native: "Македонски" },
+  { code: "sq", name: "Albanian", native: "Shqip" },
+  { code: "bs", name: "Bosnian", native: "Bosanski" },
+  { code: "ca", name: "Catalan", native: "Català" },
+  { code: "eu", name: "Basque", native: "Euskara" },
+  { code: "gl", name: "Galician", native: "Galego" },
+  { code: "af", name: "Afrikaans", native: "Afrikaans" },
+  { code: "sw", name: "Swahili", native: "Kiswahili" },
+  { code: "am", name: "Amharic", native: "አማርኛ" },
+];
+const subLangLabel = (code) => {
+  const l = SUB_LANG_TABLE.find((x) => x.code === code);
+  return l ? l.name : code;
+};
 
 // Community formatter templates — written for the fields this addon's
 // resolver actually provides (see /api/formatter-preview for live truth).
@@ -1195,6 +1308,18 @@ function App() {
   const [selectedSources, setSelectedSources] = useState(null);
   const [selectedQualities, setSelectedQualities] = useState(initialSelectedQualities);
   const [subtitlesDisabled, setSubtitlesDisabled] = useState(false);
+  // Task 266: official subtitle provider settings (Subtitles tab). The
+  // Sources tab's "Subtitles" toggle (renamed from the old Playback-tab
+  // "Hide subtitles") is the master switch — subtitlesDisabled inverted;
+  // every setting below is only configurable while it is ON.
+  const [subKeys, setSubKeys] = useState({ subsource: "", subdl: "", wyzie: "", jimaku: "", opensubtitles: "" });
+  const [subTest, setSubTest] = useState(null); // { <providerId>: {valid, message, latencyMs} }
+  const [subTesting, setSubTesting] = useState(false);
+  const [subPrimaryLangs, setSubPrimaryLangs] = useState(["en"]);
+  const [subSecondaryLangs, setSubSecondaryLangs] = useState([]);
+  const [subDual, setSubDual] = useState(false);
+  const [subLangQueryP, setSubLangQueryP] = useState("");
+  const [subLangQueryS, setSubLangQueryS] = useState("");
   const [disableDirect, setDisableDirect] = useState(false);
   const [qualityLimits, setQualityLimits] = useState({});
   const [groupBy, setGroupBy] = useState("none");
@@ -1602,7 +1727,7 @@ function App() {
     const live = canonicalSettingsForCompare(stripLibraries(buildConfig())); delete live.sync_id;
     const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
     return stableString(live) !== stableString(saved);
-  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
   // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
   // "reload + re-login must reset to the last-saved settings for the main
   // overview AND all config versions, with no save prompt for discarded
@@ -1626,7 +1751,7 @@ function App() {
     if (!selectedSources) return false;
     if (!savedBaseline) return true;
     return stableConfigJson(buildConfig()) !== savedBaseline;
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId]);
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -1706,7 +1831,7 @@ function App() {
     try {
       setSavedBaseline(stableConfigJson(buildConfig()));
     } catch { /* keep the interim baseline */ }
-  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId]);
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId]);
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -2336,6 +2461,16 @@ function App() {
       config[quality.key] = selectedQualities[quality.key] ? "on" : "off";
     }
     if (subtitlesDisabled) config.subtitles_disabled = "on";
+    // Task 266: subtitle provider settings ride the saved config exactly like
+    // every other section (sync model: server touched ONLY by Save). Keys are
+    // emitted only when non-empty; language lists keep the user's order (it
+    // decides dual pairing); dual only when on.
+    for (const p of SUB_PROVIDERS_UI) {
+      if (subKeys?.[p.id]) config[p.configKey] = subKeys[p.id];
+    }
+    if (Array.isArray(subPrimaryLangs) && subPrimaryLangs.length) config.sub_langs_primary = subPrimaryLangs.join(",");
+    if (Array.isArray(subSecondaryLangs) && subSecondaryLangs.length) config.sub_langs_secondary = subSecondaryLangs.join(",");
+    if (subDual) config.sub_dual = "on";
     if (disableDirect) config.disable_direct = "on";
     if (minSizeGb !== "" && Number(minSizeGb) > 0) config.min_size_gb = Number(minSizeGb);
     if (maxSizeGb !== "" && Number(maxSizeGb) > 0) config.max_size_gb = Number(maxSizeGb);
@@ -2739,7 +2874,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick]);
   // Task 226 (img 5086/5087): the copied overview URL and the Install
   // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
   // before the effect re-ran (or on a restored tab) handed out the giant
@@ -3746,6 +3881,27 @@ function App() {
     }
     setSelectedQualities(selectedQualitiesObj);
     setSubtitlesDisabled(config.subtitles_disabled === "on" || config.subtitles_disabled === true);
+    // Task 266: restore the subtitle provider settings (same flat-map shape
+    // they were emitted with).
+    setSubKeys({
+      subsource: typeof config.subsource_api_key === "string" ? config.subsource_api_key : "",
+      subdl: typeof config.subdl_api_key === "string" ? config.subdl_api_key : "",
+      wyzie: typeof config.wyzie_api_key === "string" ? config.wyzie_api_key : "",
+      jimaku: typeof config.jimaku_api_key === "string" ? config.jimaku_api_key : "",
+      opensubtitles: typeof config.opensubtitles_api_key === "string" ? config.opensubtitles_api_key : "",
+    });
+    setSubPrimaryLangs(
+      (Array.isArray(config.sub_langs_primary) ? config.sub_langs_primary : String(config.sub_langs_primary || "").split(","))
+        .map((c) => String(c || "").trim().toLowerCase())
+        .filter((c) => SUB_LANG_TABLE.some((l) => l.code === c))
+    );
+    setSubSecondaryLangs(
+      (Array.isArray(config.sub_langs_secondary) ? config.sub_langs_secondary : String(config.sub_langs_secondary || "").split(","))
+        .map((c) => String(c || "").trim().toLowerCase())
+        .filter((c) => SUB_LANG_TABLE.some((l) => l.code === c))
+    );
+    setSubDual(config.sub_dual === "on" || config.sub_dual === true);
+    setSubTest(null); // stale verdicts never survive a restore
     setDisableDirect(config.disable_direct === "on" || config.disable_direct === true);
     setGroupBy(config.group_by || "none");
     setSortBy(config.sort_by || "quality");
@@ -3810,6 +3966,11 @@ function App() {
     // reference page's menu order), migrated out of Playback.
     { id: "formatter", label: "Formatter", icon: WandIcon, badge: savedTemplates.length ? String(savedTemplates.length) : null },
     { id: "playback", label: "Playback", icon: SlidersHorizontal, badge: null },
+    // Task 266: Subtitles gets its own tab, after Playback and before Status
+    // (user order), carrying the official provider keys, the Test API key
+    // button and the language/dual settings. The master switch lives at the
+    // TOP of the Sources tab (renamed from the old Playback "Hide subtitles").
+    { id: "subtitles", label: "Subtitles", icon: CaptionsIcon, badge: null },
     { id: "status", label: "Status", icon: Gauge, badge: null },
     { id: "account", label: "Account", icon: Settings2, badge: localVersions.length ? String(localVersions.length) : null },
   ];
@@ -3853,7 +4014,7 @@ function App() {
     : tabId === "sources" ? `${selectedProviderCount} sources · ${selectedQualityCount} qualities`
     : tabId === "filtering" ? "Filesize bounds & stream filters"
     : tabId === "formatter" ? "Templates, saved formats & live preview"
-    : tabId === "playback" ? "Subtitles, grouping & timeouts"
+    : tabId === "playback" ? "Grouping & timeouts"
     : tabId === "status" ? "Provider health"
     : "Versions & session";
 
@@ -4054,6 +4215,23 @@ function App() {
           h("div", { className: "tab-head" },
             h("div", null, h("h2", null, "Sources"), h("p", { style: { whiteSpace: "nowrap" } }, "Select providers and resolutions. The dot on each card is its live status.")),
             h("div", { className: "tab-actions" }, h("button", { className: "clear-button", onClick: clearAll }, "Clear all")),
+          ),
+          // Task 266: the Subtitles master switch — renamed from the old
+          // Playback-tab "Hide subtitles" row and moved to the TOP of the
+          // Sources section (user order). div-not-label wrapping: the switch
+          // toggles ONLY on direct taps on the switch itself (Task 150 rule).
+          // ON = subtitles enabled + the Subtitles tab configurable; OFF =
+          // every subtitle track stripped, the tab greys out.
+          h("section", { className: "section", style: { marginBottom: "16px" } },
+            h("div", { className: "section-header" },
+              h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Subtitles"),
+              h("span", { className: "section-meta" }, !subtitlesDisabled ? "On" : "Off"),
+            ),
+            h("div", { className: "option-row" },
+              h("span", { className: "option-label" }, "Subtitles", h("span", { className: "help-icon", "data-tooltip": "Master subtitle switch. On = provider + embedded subtitle tracks ship with every stream and the Subtitles tab is configurable. Off = subtitles hidden everywhere and the Subtitles tab greys out. Applies to the installed addon on its next load — no reinstall." }, "?")),
+              h("button", { type: "button", role: "switch", "aria-checked": !subtitlesDisabled, className: `switch${!subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
+            ),
+            h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Configure providers, API keys, languages and dual subtitles in the Subtitles tab. Subtitles that come embedded with a stream itself always follow this switch too."),
           ),
           h("section", { className: "section" },
             h("div", { className: "section-header" },
@@ -4462,19 +4640,12 @@ function App() {
 
         activeTab === "playback" ? h("div", null,
           h("div", { className: "tab-head" },
-            h("div", null, h("h2", null, "Playback"), h("p", { style: { whiteSpace: "nowrap" } }, "Subtitles, grouping and timeout settings for playback.")),
+            h("div", null, h("h2", null, "Playback"), h("p", { style: { whiteSpace: "nowrap" } }, "Grouping and timeout settings for playback.")),
           ),
           h("div", { className: "overview-grid" },
             h("div", { className: "stack" },
               h("section", { className: "section" },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(SlidersHorizontal, { size: 14 }), "Preferences")),
-                h("div", { className: "options-block" },
-                  // div, not <label> — switch must toggle only on direct taps (Task 150)
-                  h("div", { className: "option-row" },
-                    h("span", { className: "option-label" }, "Hide subtitles", h("span", { className: "help-icon", "data-tooltip": "Strips subtitle tracks from every stream and serves an empty list for subtitle requests. On = hidden everywhere, Off = subtitles back — both apply to the installed addon on its next load, no reinstall." }, "?")),
-                    h("button", { type: "button", role: "switch", "aria-checked": subtitlesDisabled, className: `switch${subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
-                  ),
-                ),
                 h("div", { className: "option-block" },
                   h("span", { className: "option-label" }, "Group streams by", h("span", { className: "help-icon", "data-tooltip": "Cluster mirrors in Stremio's player: by Provider (one group per source) or by Quality (one group per resolution). Default keeps each provider's own grouping." }, "?")),
                   h("div", { className: "segmented", role: "group", "aria-label": "Group streams by" },
@@ -4524,6 +4695,156 @@ function App() {
                   h("div", { style: { display: "flex", justifyContent: "space-between", fontSize: "0.86rem" } }, h("span", { style: { color: "var(--muted)" } }, "Resolutions"), h("strong", null, `${selectedQualityCount} / ${qualities.length}`)),
                 ),
               ),
+            ),
+          ),
+        ) : null,
+
+        // ── Task 266: Subtitles tab (after Playback, before Status) ──
+        // Same UI primitives (section cards, option rows, switches, chips)
+        // and the same color variables as every other tab. The whole tab
+        // greys out while the Sources-tab master switch is OFF — pointer
+        // events disabled so nothing is configurable hidden (user contract:
+        // "After you press on then only make it able to configure all the
+        // subtitles settings, if off then make it grey out").
+        activeTab === "subtitles" ? h("div", null,
+          h("div", { className: "tab-head" },
+            h("div", null, h("h2", null, "Subtitles"), h("p", { style: { whiteSpace: "nowrap" } }, "Official subtitle providers, languages and dual subtitles.")),
+            h("div", { className: "tab-actions" },
+              h("span", { className: `status-line${subtitlesDisabled ? " is-warning" : ""}`, style: { whiteSpace: "nowrap" } }, !subtitlesDisabled ? "Subtitles on" : "Subtitles off — enable in Sources"),
+            ),
+          ),
+          h("div", { className: !subtitlesDisabled ? "subtitles-enabled" : "subtitles-disabled", "aria-disabled": subtitlesDisabled },
+            // Single stack in the user's exact order: the five provider key
+            // boxes → Test API key → Select language → Secondary preferred
+            // language → Dual subtitles toggle ("test api key at last of all
+            // the subtitles lists and above of Select language").
+            h("div", { className: "stack" },
+                // ── Providers: five official integrations, one key box each ──
+                h("section", { className: "section" },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Providers"),
+                    h("span", { className: "section-meta" }, `${SUB_KEY_IDS.filter((id) => subKeys?.[id]).length}/${SUB_PROVIDERS_UI.length} keys set`),
+                  ),
+                  h("p", { style: { margin: "0 0 12px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Every provider below is integrated directly with its official API. Paste each provider's API key in its box — keys are sent only to this addon's server, never embedded in subtitle URLs. A provider without a key is simply skipped."),
+                  h("div", { style: { display: "grid", gap: "10px" } },
+                    SUB_PROVIDERS_UI.map((p) =>
+                      h("div", { key: p.id, style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
+                        h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
+                          h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } },
+                            p.name,
+                            subTest?.[p.id] ? h("span", { className: `subkey-chip${subTest[p.id].valid ? " is-ok" : " is-bad"}` }, subTest[p.id].valid ? "Valid" : "Invalid") : null,
+                          ),
+                          h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key"),
+                        ),
+                        h("input", {
+                          type: "text",
+                          value: subKeys?.[p.id] || "",
+                          placeholder: `${p.name} API key`,
+                          "aria-label": `${p.name} API key`,
+                          onChange: (e) => setSubKeys((prev) => ({ ...(prev || {}), [p.id]: e.target.value })),
+                        }),
+                        h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, p.hint),
+                      ),
+                    ),
+                  ),
+                  // ── Test API key — after ALL provider key boxes, above the
+                  // language lists (user order). Real-time verdicts: the
+                  // server pings each provider with the pasted key live.
+                  h("div", { style: { display: "flex", alignItems: "center", gap: "10px", marginTop: "14px", flexWrap: "wrap" } },
+                    h("button", {
+                      className: "button primary",
+                      type: "button",
+                      disabled: subTesting || subtitlesDisabled,
+                      onClick: async () => {
+                        if (subTesting) return;
+                        setSubTesting(true);
+                        setSubTest(null);
+                        try {
+                          const r = await fetch("/api/subtitles/test-keys", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, subKeys?.[id] || ""]))),
+                          });
+                          const data = await r.json();
+                          setSubTest(data?.results || {});
+                        } catch {
+                          setSubTest(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, { provider: id, valid: false, message: "Test request failed", latencyMs: 0 }])));
+                        } finally {
+                          setSubTesting(false);
+                        }
+                      },
+                    }, subTesting ? "Testing keys…" : "Test API key"),
+                    h("span", { style: { color: "var(--subtle)", fontSize: "0.78rem" } }, subTest
+                      ? `${SUB_KEY_IDS.filter((id) => subTest[id]?.valid).length} of ${SUB_KEY_IDS.filter((id) => subKeys?.[id]).length} set keys valid — verdicts are live from each provider`
+                      : "Checks every pasted key against its provider in real time"),
+                  ),
+                  subTest ? h("div", { style: { display: "grid", gap: "6px", marginTop: "10px" } },
+                    SUB_KEY_IDS.filter((id) => subTest[id]).map((id) =>
+                      h("div", { key: id, style: { display: "flex", justifyContent: "space-between", gap: "8px", fontSize: "0.8rem", padding: "6px 10px", border: "1px solid var(--line)", borderRadius: "8px" } },
+                        h("span", { style: { color: "var(--text)" } }, SUB_PROVIDERS_UI.find((p) => p.id === id)?.name || id),
+                        h("span", { className: `subkey-chip${subTest[id].valid ? " is-ok" : " is-bad"}`, title: subTest[id].message }, `${subTest[id].message}${subTest[id].latencyMs ? ` · ${subTest[id].latencyMs}ms` : ""}`),
+                      ),
+                    ),
+                  ) : null,
+                ),
+                // ── Languages ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Languages"),
+                    h("span", { className: "section-meta" }, `${subPrimaryLangs.length} primary · ${subSecondaryLangs.length} secondary`),
+                  ),
+                  // Select language (primary) — multi-select, unlimited count.
+                  h("div", { className: "option-block" },
+                    h("span", { className: "option-label" }, "Select language", h("span", { className: "help-icon", "data-tooltip": "Subtitle languages the addon fetches for every title. Pick as many as you want — the player lists a track per language, best-synced variant first. The first selection leads dual-subtitle pairing." }, "?")),
+                    h("input", { type: "text", value: subLangQueryP, placeholder: "Filter languages…", "aria-label": "Filter primary languages", onChange: (e) => setSubLangQueryP(e.target.value) }),
+                    h("div", { className: "sub-lang-grid" },
+                      SUB_LANG_TABLE.filter((l) => !subLangQueryP || `${l.name} ${l.native} ${l.code}`.toLowerCase().includes(subLangQueryP.toLowerCase())).map((l) =>
+                        h("button", {
+                          type: "button", key: l.code,
+                          className: `sub-lang-chip${subPrimaryLangs.includes(l.code) ? " is-active" : ""}`,
+                          "aria-pressed": subPrimaryLangs.includes(l.code),
+                          title: `${l.name} — ${l.native} (${l.code})`,
+                          onClick: () => setSubPrimaryLangs((prev) => prev.includes(l.code) ? prev.filter((c) => c !== l.code) : [...prev, l.code]),
+                        }, l.name),
+                      ),
+                    ),
+                    subPrimaryLangs.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "8px" } },
+                      subPrimaryLangs.map((c, i) => h("span", { key: c, className: "sub-order-chip" }, `${i + 1}. ${subLangLabel(c)}`)),
+                    ) : null,
+                  ),
+                  // Secondary preferred language — after Select language.
+                  h("div", { className: "option-block", style: { marginTop: "14px" } },
+                    h("span", { className: "option-label" }, "Secondary preferred language", h("span", { className: "help-icon", "data-tooltip": "Second languages for dual subtitles and extra single tracks. With dual subtitles on, each primary language is merged with the first secondary language that has subtitles for the title." }, "?")),
+                    h("input", { type: "text", value: subLangQueryS, placeholder: "Filter languages…", "aria-label": "Filter secondary languages", onChange: (e) => setSubLangQueryS(e.target.value) }),
+                    h("div", { className: "sub-lang-grid" },
+                      SUB_LANG_TABLE.filter((l) => !subLangQueryS || `${l.name} ${l.native} ${l.code}`.toLowerCase().includes(subLangQueryS.toLowerCase())).map((l) =>
+                        h("button", {
+                          type: "button", key: l.code,
+                          className: `sub-lang-chip${subSecondaryLangs.includes(l.code) ? " is-active" : ""}`,
+                          "aria-pressed": subSecondaryLangs.includes(l.code),
+                          title: `${l.name} — ${l.native} (${l.code})`,
+                          onClick: () => setSubSecondaryLangs((prev) => prev.includes(l.code) ? prev.filter((c) => c !== l.code) : [...prev, l.code]),
+                        }, l.name),
+                      ),
+                    ),
+                    subSecondaryLangs.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "8px" } },
+                      subSecondaryLangs.map((c, i) => h("span", { key: c, className: "sub-order-chip" }, `${i + 1}. ${subLangLabel(c)}`)),
+                    ) : null,
+                  ),
+                  // Dual subtitles toggle — after the secondary list.
+                  h("div", { className: "option-block", style: { marginTop: "14px" } },
+                    h("span", { className: "option-label" }, "Dual subtitles", h("span", { className: "help-icon", "data-tooltip": "Merges your primary and secondary languages into one track: primary bold on top, secondary italic beneath ('> line'). The secondary is auto-aligned to the primary's timeline first (constant offsets, fps drift and cut shifts), so both lines follow the same speech. Off = both languages still return as separate tracks you can switch between." }, "?")),
+                    h("button", { type: "button", role: "switch", "aria-checked": subDual, className: `switch${subDual ? " is-on" : ""}`, onClick: () => setSubDual((v) => !v) }),
+                  ),
+                  subDual ? h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — each primary language (${subPrimaryLangs.map(subLangLabel).join(", ") || "none selected"}) merges with the first secondary language available for the title, labeled like "English + Turkish (Dual)" in the player. Both languages also stay available as single tracks.`) : null,
+                  !subDual ? h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
+                ),
+                // ── How delivery works (no rate-limit warnings anywhere) ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Zap, { size: 14 }), "Delivery & sync")),
+                  h("p", { style: { margin: "0 0 8px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Tracks are fetched from each provider's official API, unzipped, cleaned of ad-spam cue blocks, normalized to valid WebVTT and cached for 6 hours — the player receives a stable URL that serves the corrected file."),
+                  h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Sync: release-matched and fps-matched variants rank first, every language keeps two variants so a badly-synced file is one tap away from its alternate, and dual tracks auto-align the secondary line to the primary's timeline before merging."),
+                ),
             ),
           ),
         ) : null,

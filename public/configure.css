@@ -1798,3 +1798,90 @@
         font-weight: 600;
         line-height: 1.5;
       }
+
+      /* ── Task 266: Subtitles tab (official providers, languages, dual) ── */
+      /* Master switch off: the whole tab greys out and nothing is
+         configurable — exact same disabled language as .button:disabled. */
+      .subtitles-disabled {
+        opacity: 0.45;
+        filter: grayscale(0.7);
+        pointer-events: none;
+        user-select: none;
+      }
+      .subtitles-enabled {
+        opacity: 1;
+      }
+
+      /* Provider key rows */
+      .subkey-link {
+        color: var(--accent);
+        font-size: 0.78rem;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
+      }
+      .subkey-link:hover {
+        text-decoration: underline;
+      }
+      .subkey-chip {
+        display: inline-flex;
+        align-items: center;
+        border-radius: 6px;
+        padding: 1px 8px;
+        font-size: 0.72rem;
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
+      }
+      .subkey-chip.is-ok {
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+      }
+      .subkey-chip.is-bad {
+        color: var(--danger);
+        background: color-mix(in srgb, var(--danger) 12%, transparent);
+      }
+
+      /* Language multi-select grids (primary + secondary) — chip per language,
+         same active treatment as .preset-chip.is-active. Unlimited selection. */
+      .sub-lang-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        margin-top: 8px;
+      }
+      .sub-lang-chip {
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: transparent;
+        color: var(--muted);
+        padding: 4px 10px;
+        font-size: 0.78rem;
+        font-weight: 500;
+        cursor: pointer;
+        transition: color 120ms var(--ease), background 120ms var(--ease), border-color 120ms var(--ease);
+        white-space: nowrap;
+      }
+      .sub-lang-chip:hover {
+        color: var(--text);
+        border-color: var(--line-strong);
+      }
+      .sub-lang-chip.is-active {
+        color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 12%, transparent);
+        border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+      }
+
+      /* Selected-order chips (1. English · 2. Turkish …) */
+      .sub-order-chip {
+        display: inline-flex;
+        align-items: center;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 2px 8px;
+        font-size: 0.74rem;
+        color: var(--text);
+        background: var(--surface);
+      }

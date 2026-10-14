@@ -25,6 +25,7 @@
     "express": "^4.21.1",
     "express-rate-limit": "^7.4.1",
     "fast-levenshtein": "^3.0.0",
+    "fflate": "^0.8.3",
     "fuse.js": "^7.5.0",
     "got-scraping": "^4.2.1",
     "http-proxy-agent": "^7.0.2",

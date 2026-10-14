@@ -1,0 +1,326 @@
+#!/usr/bin/env node
+// Task 266 unit suite — subtitle engine (subtitleText / subtitleMerge /
+// subtitleProviders / addonConfig new keys). Run: node scripts/task266_unit_subtitles.mjs
+import { strict as assert } from 'node:assert';
+import { deflateRawSync } from 'node:zlib';
+
+let pass = 0, fail = 0;
+function t(name, fn) {
+  try { fn(); pass++; console.log(`  ok ${name}`); }
+  catch (e) { fail++; console.error(`FAIL ${name}: ${e?.message || e}`); }
+}
+
+// ─── subtitleText ────────────────────────────────────────────────────────
+const ST = await import('../src/utils/subtitleText.js');
+
+t('tsToMs parses SRT and VTT stamps', () => {
+  assert.equal(ST.tsToMs('00:00:05,240'), 5240);
+  assert.equal(ST.tsToMs('0:00:05.24'), 5240);
+  assert.equal(ST.tsToMs('01:02:03.004'), 3723004);
+  assert.equal(ST.tsToMs('02:03.5'), 123500);
+  assert.equal(ST.tsToMs('garbage'), null);
+});
+
+t('parseCues parses SRT with sequence numbers', () => {
+  const srt = '1\n00:00:01,000 --> 00:00:03,000\nHello\n\n2\n00:00:04,000 --> 00:00:06,000\nWorld\n';
+  const cues = ST.parseCues(srt);
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].startMs, 1000);
+  assert.equal(cues[0].text, 'Hello');
+  assert.equal(cues[1].text, 'World');
+});
+
+t('parseCues parses VTT with cue settings', () => {
+  const vtt = 'WEBVTT\n\n00:00:01.000 --> 00:00:03.000 position:50%\nHi there\n\n00:00:04.000 --> 00:00:05.500\nSecond\n';
+  const cues = ST.parseCues(vtt);
+  assert.equal(cues.length, 2);
+  assert.equal(cues[1].endMs, 5500);
+});
+
+t('parseCues parses ASS dialogue and strips override tags', () => {
+  const ass = '[Script Info]\nTitle: x\n\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\nDialogue: 0,0:00:05.24,0:00:09.10,Default,,0,0,0,,{\\i1}Konnichiwa{\\i0} world, commas stay\n';
+  const cues = ST.parseCues(ass);
+  assert.equal(cues.length, 1);
+  assert.equal(cues[0].startMs, 5240);
+  assert.equal(cues[0].text.includes('Konnichiwa'), true);
+  assert.equal(cues[0].text.includes('{\\i1}'), false);
+  assert.equal(cues[0].text.includes('commas stay'), true);
+});
+
+t('sanitizeCues drops spam + empty, clamps overlaps, enforces monotonic', () => {
+  const raw = [
+    { startMs: 6000, endMs: 9000, text: 'Visit hoofoot.ru to watch all sports livestream and highlights for free' },
+    { startMs: 1000, endMs: 2000, text: 'First' },
+    { startMs: 1500, endMs: 1800, text: 'Contained dup' },
+    { startMs: 1800, endMs: 2600, text: 'Overlapping' },
+    { startMs: 4000, endMs: 3000, text: 'Inverted' },
+    { startMs: 5000, endMs: 6000, text: '' },
+  ];
+  const out = ST.sanitizeCues(raw);
+  // First kept; Contained dropped (fully inside First); Overlapping clamped
+  // to start at First's end; Inverted + empty + spam dropped.
+  assert.equal(out.length, 2);
+  assert.equal(out[0].text, 'First');
+  assert.equal(out[1].text, 'Overlapping');
+  assert.equal(out[1].startMs >= out[0].endMs, true);
+});
+
+t('sanitizeCues strips ad URLs and OS VIP promo', () => {
+  const out = ST.sanitizeCues([
+    { startMs: 0, endMs: 1000, text: 'https://spam.example.com/watch' },
+    { startMs: 1000, endMs: 2000, text: 'Become OpenSubtitles.org VIP' },
+    { startMs: 2000, endMs: 3000, text: 'Real dialogue' },
+  ]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].text, 'Real dialogue');
+});
+
+t('offsetCues + rescaleCues apply sync transforms', () => {
+  const cues = [{ startMs: 1000, endMs: 2000, text: 'A' }];
+  assert.equal(ST.offsetCues(cues, 500)[0].startMs, 1500);
+  assert.equal(ST.offsetCues(cues, -2000)[0].startMs, 0);
+  // 25fps sub on 23.976 video: 1000ms * (25/23.976) ≈ 1042
+  const r = ST.rescaleCues(cues, 25, 23.976);
+  assert.equal(Math.abs(r[0].startMs - 1042) <= 1, true);
+  assert.equal(ST.rescaleCues(cues, 24, 24)[0].startMs, 1000); // no-op
+});
+
+t('cuesToVtt serializes valid WebVTT', () => {
+  const vtt = ST.cuesToVtt([{ startMs: 1000, endMs: 2000, text: 'Line' }]);
+  assert.equal(vtt.startsWith('WEBVTT'), true);
+  assert.equal(vtt.includes('00:00:01.000 --> 00:00:02.000'), true);
+  assert.equal(vtt.includes('Line'), true);
+  const cues = ST.parseCues(vtt);
+  assert.equal(cues.length, 1);
+});
+
+t('normalizeToVtt round-trips mixed input + decodes UTF-16', () => {
+  const norm = ST.normalizeToVtt(Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nHéllo\n'));
+  assert.equal(norm.cueCount, 1);
+  assert.equal(norm.vtt.includes('Héllo'), true);
+  const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from('1\n00:00:01,000 --> 00:00:02,000\nWide\n', 'utf16le')]);
+  const norm2 = ST.normalizeToVtt(utf16);
+  assert.equal(norm2.vtt.includes('Wide'), true);
+  assert.equal(ST.normalizeToVtt(Buffer.from('no cues here at all')), null);
+});
+
+t('extractSubtitleFromZip picks the best .srt entry', async () => {
+  const { zipSync, strToU8 } = await import('fflate');
+  const zip = zipSync({ 'readme.txt': strToU8('ignore'), 'subs_eng.srt': strToU8('1\n00:00:01,000 --> 00:00:02,000\nFrom zip\n'), 'subs_big.srt': strToU8('1\n00:00:01,000 --> 00:00:03,000\nBigger\n') });
+  const picked = await ST.extractSubtitleFromZip(Buffer.from(zip));
+  const text = Buffer.from(picked).toString('utf8');
+  assert.equal(text.includes('Bigger'), true);
+});
+
+// ─── subtitleMerge ───────────────────────────────────────────────────────
+const SM = await import('../src/utils/subtitleMerge.js');
+
+function cue(s, e, text) { return { startMs: s, endMs: e, text }; }
+
+t('mergeCues stacks primary + secondary with strelingo markup', () => {
+  const main = [cue(1000, 3000, 'Hello'), cue(4000, 6000, 'How are you?')];
+  const trans = [cue(1000, 3000, 'Hola'), cue(4000, 6000, '¿Cómo estás?')];
+  const merged = SM.mergeCues(main, trans);
+  assert.equal(merged.length, 2);
+  assert.equal(merged[0].text, '<b>Hello</b>\n<i>> Hola</i>');
+  assert.equal(merged[1].text.includes('<b>How are you?</b>'), true);
+  assert.equal(merged[1].text.includes('> ¿Cómo estás?'), true);
+});
+
+t('mergeCues aligns a constant 3s offset via autoAlign (irregular cues)', () => {
+  // Irregular spacing/durations — real subtitle cadence. Uniform synthetic
+  // grids are pathologically ambiguous for ANY nearest-cue aligner (every
+  // neighbor pair is duration-identical), so the test models speech.
+  const starts = [1200, 5200, 9800, 14100, 21000, 24300, 29900, 36700, 41200, 47800,
+    53100, 58900, 66400, 71200, 77600, 82900, 89800, 95400, 101100, 107900];
+  const durs = [2100, 1500, 3200, 1800, 2400, 1300, 2900, 1700, 2200, 1600,
+    2700, 1900, 1500, 2500, 1800, 2300, 1600, 2100, 1700, 2400];
+  const main = starts.map((s, i) => cue(s, s + durs[i], `L${i}`));
+  const shifted = main.map((c, i) => cue(c.startMs + 3000, c.endMs + 3000, `T${i}`));
+  const aligned = SM.autoAlign(main, shifted);
+  const deltas = aligned.map((c, i) => Math.abs(c.startMs - main[i].startMs));
+  const medianDelta = deltas.slice().sort((a, b) => a - b)[Math.floor(deltas.length / 2)];
+  assert.equal(medianDelta < 700, true, `median delta ${medianDelta}`);
+  const merged = SM.mergeCues(main, aligned);
+  assert.equal(merged.length, main.length);
+  // every merged cue carries BOTH lines
+  for (const m of merged) {
+    assert.equal(m.text.includes('<i>> T'), true);
+  }
+});
+
+t('mergeCues keeps primary-only cues and orphan translation lines', () => {
+  const main = [cue(1000, 3000, 'A'), cue(5000, 7000, 'B')];
+  const trans = [cue(1000, 3000, 'X'), cue(30_000, 32_000, 'Orphan translation')];
+  const merged = SM.mergeCues(main, trans);
+  // 2 merged + 1 orphan; B found no fallback candidate within its window →
+  // ships primary-only (bold, no translation line).
+  assert.equal(merged.length, 3);
+  const orphan = merged.find((m) => m.text.includes('Orphan translation'));
+  assert.equal(orphan.text.startsWith('<i>> '), true);
+  assert.equal(!!merged.find((m) => m.text === '<b>B</b>'), true);
+});
+
+t('buildDualCues returns null on empty inputs', () => {
+  assert.equal(SM.buildDualCues([], [cue(0, 100, 'x')]), null);
+  assert.equal(SM.buildDualCues([cue(0, 100, 'x')], []), null);
+});
+
+// ─── addonConfig: new subtitle keys ─────────────────────────────────────
+const SP = await import('../src/utils/subtitleProviders.js');
+const { createRequire } = await import('node:module');
+const require_ = createRequire(import.meta.url);
+const { normalizeConfig } = require_('../src/utils/addonConfig.cjs');
+
+t('normalizeConfig parses provider keys + langs + dual', () => {
+  const cfg = normalizeConfig({
+    wyzie_api_key: ' wyzie-abc ',
+    subsource_api_key: 'ss-key',
+    sub_langs_primary: 'en, ja , en,bogus',
+    sub_langs_secondary: 'es,tr',
+    sub_dual: 'on',
+  }, { allSourceIds: new Set() });
+  assert.deepEqual(cfg.subKeys, { wyzie_api_key: 'wyzie-abc', subsource_api_key: 'ss-key' });
+  assert.deepEqual(cfg.subPrimaryLangs, ['en', 'ja']);
+  assert.deepEqual(cfg.subSecondaryLangs, ['es', 'tr']);
+  assert.equal(cfg.subDual, true);
+  assert.equal(cfg.hasAny, true);
+});
+
+t('normalizeConfig accepts array language payloads (store form)', () => {
+  const cfg = normalizeConfig({ sub_langs_primary: ['en', 'pt-br'], sub_dual: true }, {});
+  assert.deepEqual(cfg.subPrimaryLangs, ['en', 'pt-br']);
+  assert.equal(cfg.subDual, true);
+});
+
+t('normalizeConfig keeps legacy subtitles_disabled semantics', () => {
+  assert.equal(normalizeConfig({ subtitles_disabled: 'on' }, {}).subtitlesDisabled, true);
+  assert.equal(normalizeConfig({}, {}).subtitlesDisabled, false);
+  assert.equal(normalizeConfig({}, {}).subDual, false);
+  assert.equal(normalizeConfig({ sub_dual: 'off' }, {}).subDual, false);
+});
+
+t('normalizeConfig caps language lists at 24 (valid codes)', () => {
+  const many = SP.SUB_LANGUAGES.slice(0, 40).map((l) => l.code).join(',');
+  const cfg = normalizeConfig({ sub_langs_primary: many }, {});
+  assert.equal(cfg.subPrimaryLangs.length, 24);
+});
+
+// ─── subtitleProviders: refs, vault, scoring shape ──────────────────────
+
+t('track refs round-trip and never embed keys', () => {
+  const ref = { p: 'wyzie', u: 'https://sub.wyzie.io/c/x?tok=abc', l: 'en', k: 'sid-123' };
+  const enc = SP.encodeTrackRef(ref);
+  assert.equal(enc.includes('='), false);
+  const dec = SP.decodeTrackRef(enc);
+  assert.deepEqual(dec, ref);
+  assert.equal(SP.decodeTrackRef('!!!not-base64url!!!'), null);
+  const json = Buffer.from(enc, 'base64url').toString();
+  assert.equal(json.includes('api_key'), false);
+});
+
+t('rememberSubKeys/getSubKeysFor vault round-trip + trimming', () => {
+  SP.rememberSubKeys('sync-test-1', { wyzie_api_key: '  wyzie-k  ', subdl_api_key: '', garbage: 'x' });
+  const got = SP.getSubKeysFor('sync-test-1');
+  assert.deepEqual(got, { wyzie_api_key: 'wyzie-k' });
+  assert.equal(SP.getSubKeysFor('unknown-sid'), null);
+});
+
+t('sanitizeLangList validates against the table and dedupes', () => {
+  assert.deepEqual(SP.sanitizeLangList('en, JA, en, xx'), ['en', 'ja']);
+  assert.deepEqual(SP.sanitizeLangList(['pt-br', 'pt-BR', 'nope']), ['pt-br']);
+  assert.deepEqual(SP.sanitizeLangList(''), []);
+});
+
+t('SUB_PROVIDERS carries the five official integrations with key boxes', () => {
+  const ids = SP.SUB_PROVIDERS.map((p) => p.id);
+  assert.deepEqual(ids, ['subsource', 'subdl', 'wyzie', 'jimaku', 'opensubtitles']);
+  for (const p of SP.SUB_PROVIDERS) {
+    assert.match(p.configKey, /_api_key$/);
+    assert.match(p.keyUrl, /^https:/);
+  }
+  assert.equal(SP.SUB_LANGUAGES.length >= 60, true);
+});
+
+t('fetchProviderSubtitles: no keys → honest empty, no upstream calls', async () => {
+  const r = await SP.fetchProviderSubtitles({}, { hostUrl: 'https://x.test' }, {
+    imdbId: 'tt1375666', tmdbId: 27205, type: 'movie', hostUrl: 'https://x.test',
+    primaryLangs: ['en'], secondaryLangs: [], dual: false, keys: {},
+  });
+  assert.deepEqual(r.tracks, []);
+});
+
+t('fetchProviderSubtitles: dual pairing builds a dual ref when both langs present', async () => {
+  // Offline unit: monkey-patch nothing — instead verify the dual branch via a
+  // shaped candidate set by calling the internal flow through a fake fetcher
+  // that returns provider JSON. wyzie is the simplest 1-call adapter.
+  const wyzieResp = {
+    results: [
+      { url: 'https://sub.wyzie.io/c/1?format=srt&tok=a', language: 'en', display: 'English', release: 'BluRay.1080p.x264', isHearingImpaired: false },
+      { url: 'https://sub.wyzie.io/c/2?format=srt&tok=b', language: 'tr', display: 'Turkish', release: 'BluRay.1080p.x264', isHearingImpaired: false },
+    ],
+  };
+  const fakeFetcher = {
+    async fetchWithTimeout(_ctx, url) {
+      const href = String(url.href || url);
+      if (href.startsWith('https://sub.wyzie.io/search')) {
+        return { status: 200, headers: {}, data: JSON.stringify(wyzieResp) };
+      }
+      throw new Error('unexpected fetch ' + href.slice(0, 60));
+    },
+  };
+  const r = await SP.fetchProviderSubtitles(fakeFetcher, { hostUrl: 'https://addon.test' }, {
+    imdbId: 'tt0111161', type: 'movie', hostUrl: 'https://addon.test', syncId: 'unit-sync',
+    primaryLangs: ['en'], secondaryLangs: ['tr'], dual: true,
+    keys: { wyzie_api_key: 'wyzie-unit' },
+  });
+  assert.equal(r.tracks.length >= 3, true, `expected dual+2 singles, got ${r.tracks.length}`);
+  const dual = r.tracks.find((t2) => t2.dual);
+  assert.equal(dual.label, 'English + Turkish (Dual)');
+  const dualRef = SP.decodeTrackRef(dual.url.split('/subtitle-file/')[1].replace(/\.vtt$/, ''));
+  assert.equal(dualRef.p, 'dual');
+  assert.equal(dualRef.a.p, 'wyzie');
+  assert.equal(dualRef.b.p, 'wyzie');
+  assert.equal(dualRef.a.u.includes('tok=a'), true);
+  // singles exist for both languages, dual first in the list
+  assert.equal(r.tracks[0].dual, true);
+  const trSingle = r.tracks.find((t2) => !t2.dual && t2.lang === 'tr');
+  assert.equal(!!trSingle, true);
+});
+
+t('dual cache-key fingerprint: different keys → different fp (no cross-config bleed)', async () => {
+  // same fetcher as above; changing the key length must not reuse the cache
+  const fakeFetcher = {
+    async fetchWithTimeout(_ctx, url) {
+      const href = String(url.href || url);
+      if (href.startsWith('https://sub.wyzie.io/search')) {
+        return { status: 200, headers: {}, data: JSON.stringify({ results: [] }) };
+      }
+      throw new Error('unexpected fetch');
+    },
+  };
+  const r2 = await SP.fetchProviderSubtitles(fakeFetcher, { hostUrl: 'https://addon.test' }, {
+    imdbId: 'tt0111161', type: 'movie', hostUrl: 'https://addon.test', syncId: 'unit-sync-2',
+    primaryLangs: ['en'], secondaryLangs: ['tr'], dual: true,
+    keys: { wyzie_api_key: 'a-much-longer-wyzie-key' },
+  });
+  assert.deepEqual(r2.tracks, []); // empty result from the NEW key's own fetch
+});
+
+t('materializeTrack rejects non-allowlisted hosts (SSRF guard)', async () => {
+  const fakeFetcher = {
+    async fetchWithTimeout() { throw new Error('must not be called'); },
+  };
+  const ref = { p: 'wyzie', u: 'https://evil.example.com/x', l: 'en', k: 's' };
+  const vtt = await SP.materializeTrack(fakeFetcher, {}, ref);
+  assert.equal(vtt, null);
+});
+
+t('testSubKey: empty key → honest invalid without network', async () => {
+  const r = await SP.testSubKey({}, {}, 'wyzie', '');
+  assert.equal(r.valid, false);
+  assert.equal(r.message, 'No key provided');
+});
+
+console.log(`\ntask266_unit_subtitles: ${pass} pass / ${fail} fail`);
+process.exit(fail ? 1 : 0);

@@ -193,6 +193,13 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     qualityCaps: null,         // Map<'<sourceId>_<height>', n> (0 = block tier)
     formatterName: null,
     formatterDescription: null,
+    // Task 266: official subtitle providers (subsource/subdl/wyzie/jimaku/
+    // opensubtitles). Absent keys → legacy fail-open: engine runs with its
+    // defaults (English, no dual) and only the keys the config carries.
+    subKeys: null,             // {subsource_api_key:..., ...} — trimmed strings
+    subPrimaryLangs: null,     // [ISO-639-1 codes] user order
+    subSecondaryLangs: null,   // [ISO-639-1 codes] user order
+    subDual: false,            // dual-subtitle merge toggle
     hasAny: false,
   };
   if (!raw || typeof raw !== 'object') return cfg;
@@ -293,6 +300,33 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   if (typeof raw.formatter_description === 'string' && raw.formatter_description.trim() && !isOldDefaultPair) {
     cfg.formatterDescription = raw.formatter_description.slice(0, 20000); cfg.hasAny = true;
   }
+
+  // Task 266: official subtitle provider settings. Language lists accept a
+  // comma string (segment config) or an array (store payload); codes are
+  // validated ISO-639-1 shape here, and the engine's SUB_LANG_BY_CODE does
+  // the final known-language filter (keeps this CJS module self-contained).
+  const isLangCode = (s) => /^[a-z]{2}(-[a-z]{2})?$/.test(s);
+  const langList = (v) => {
+    const arr = Array.isArray(v) ? v : (typeof v === 'string' ? v.split(',') : []);
+    const out = [];
+    for (const c of arr) {
+      const code = String(c || '').trim().toLowerCase();
+      if (isLangCode(code) && !out.includes(code)) out.push(code);
+      if (out.length >= 24) break;
+    }
+    return out;
+  };
+  const subKeys = {};
+  for (const k of ['subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key', 'opensubtitles_api_key']) {
+    const v = raw[k];
+    if (typeof v === 'string' && v.trim()) subKeys[k] = v.trim().slice(0, 300);
+  }
+  if (Object.keys(subKeys).length) { cfg.subKeys = subKeys; cfg.hasAny = true; }
+  const primaryLangs = langList(raw.sub_langs_primary);
+  const secondaryLangs = langList(raw.sub_langs_secondary);
+  if (primaryLangs.length) { cfg.subPrimaryLangs = primaryLangs; cfg.hasAny = true; }
+  if (secondaryLangs.length) { cfg.subSecondaryLangs = secondaryLangs; cfg.hasAny = true; }
+  if (raw.sub_dual != null) { cfg.subDual = on(raw.sub_dual) || raw.sub_dual === true; cfg.hasAny = true; }
   return cfg;
 }
 

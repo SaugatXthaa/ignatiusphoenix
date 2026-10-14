@@ -53,12 +53,30 @@ const castle = require_('/home/z/my-project/phoenix-analysis/src/nuvio/castle.cj
 const keyIv = castle.deriveKeyIv('ZkpBVG0qa2dmSg==');
 ok('keyIv derivation (base64 key + salt, 16B)', keyIv.length === 16 && keyIv.toString('utf8') === 'fJATm*kgfJT!BgJB', keyIv.toString('utf8'));
 
-console.log('── 6. SubtitleCat wiring (Task 111 unified subs) ──');
-const siteSubs = require_('/home/z/my-project/phoenix-analysis/src/utils/siteSubtitles.cjs');
-ok('fetchSubtitleCatSubs exported', typeof siteSubs.fetchSubtitleCatSubs === 'function');
-// fail-open + wrong-content: an unmatched title must return [] (no rows ship)
-const wrong = await siteSubs.fetchSubtitleCatSubs({ title: 'Zq9x7 No Such Title Ever Qq3', year: 1888, tv: false, season: 0, episode: 0 });
-ok('subtitlecat fail-open on unmatched title', Array.isArray(wrong) && wrong.length === 0);
+console.log('── 6. Official subtitle provider engine (Task 266, supersedes the retired siteSubtitles/subtitlecat stack) ──');
+const SP = await import('/home/z/my-project/phoenix-analysis/src/utils/subtitleProviders.js');
+ok('five official providers registered (key-gated)', JSON.stringify(SP.SUB_PROVIDERS.map(p => p.id)) === JSON.stringify(['subsource', 'subdl', 'wyzie', 'jimaku', 'opensubtitles']));
+ok('every provider carries its config key + official site URL', SP.SUB_PROVIDERS.every(p => /_api_key$/.test(p.configKey) && /^https:\/\//.test(p.site)));
+ok('language table is rich (>=60) and dedup-safe', SP.SUB_LANGUAGES.length >= 60 && new Set(SP.SUB_LANGUAGES.map(l => l.code)).size === SP.SUB_LANGUAGES.length);
+ok('track refs round-trip and carry NO keys', (() => {
+  const enc = SP.encodeTrackRef({ p: 'wyzie', u: 'https://sub.wyzie.io/c/x?tok=t', l: 'en', k: 'sid' });
+  const json = Buffer.from(enc, 'base64url').toString();
+  return SP.decodeTrackRef(enc).p === 'wyzie' && !json.includes('api_key');
+})());
+ok('no keys → honest empty without upstream calls', (await SP.fetchProviderSubtitles({}, {}, { imdbId: 'tt1375666', type: 'movie', keys: {} })).tracks.length === 0);
+const { normalizeConfig } = require_('/home/z/my-project/phoenix-analysis/src/utils/addonConfig.cjs');
+const nc = normalizeConfig({ wyzie_api_key: 'k', sub_langs_primary: 'en,ja', sub_dual: 'on' }, {});
+ok('config layer parses sub keys + langs + dual', nc.subKeys?.wyzie_api_key === 'k' && JSON.stringify(nc.subPrimaryLangs) === '["en","ja"]' && nc.subDual === true);
+ok('retired scraper modules are gone from src', (() => {
+  const { existsSync } = require_('fs');
+  return !existsSync('/home/z/my-project/phoenix-analysis/src/utils/siteSubtitles.cjs')
+    && !existsSync('/home/z/my-project/phoenix-analysis/src/utils/SubtitleFetcher.js');
+})());
+ok('configure UI carries the Subtitles tab + test-keys + dual markers', (() => {
+  const cj = require_('fs').readFileSync('/home/z/my-project/phoenix-analysis/public/configure.js', 'utf8');
+  return cj.includes('"subtitles"') && cj.includes('Test API key') && cj.includes('Secondary preferred language')
+    && cj.includes('sub_langs_primary') && cj.includes('sub_dual') && cj.includes('subtitles-disabled');
+})());
 const { orderSourcesForRequest } = await import('/home/z/my-project/phoenix-analysis/src/utils/StreamResolver.js');
 const ordered = orderSourcesForRequest(sources, 'movie');
 const firstWaveIndex = (id) => ordered.findIndex(s => s.id === id);
