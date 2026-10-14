@@ -312,7 +312,9 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     for (const c of arr) {
       const code = String(c || '').trim().toLowerCase();
       if (isLangCode(code) && !out.includes(code)) out.push(code);
-      if (out.length >= 24) break;
+      // Task 267: unlimited selection — the cap is the full language table
+      // (68 entries), not an arbitrary 24.
+      if (out.length >= 68) break;
     }
     return out;
   };
@@ -327,6 +329,23 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   if (primaryLangs.length) { cfg.subPrimaryLangs = primaryLangs; cfg.hasAny = true; }
   if (secondaryLangs.length) { cfg.subSecondaryLangs = secondaryLangs; cfg.hasAny = true; }
   if (raw.sub_dual != null) { cfg.subDual = on(raw.sub_dual) || raw.sub_dual === true; cfg.hasAny = true; }
+  // Task 267: subsource-reference subtitle preferences — Subtitle Type
+  // (csv/array subset of translated,retail,machine,forced), Hearing
+  // Impairment (include|exclude|only), Platform (app|webapp). Sanitization
+  // to the full default set lives in subtitleProviders.js (single source of
+  // truth); here we only admit known values so the segment stays clean.
+  const SUB_TYPE_IDS = ['translated', 'retail', 'machine', 'forced'];
+  const subTypesIn = Array.isArray(raw.sub_types) ? raw.sub_types : String(raw.sub_types ?? '').split(',');
+  const subTypes = [...new Set(subTypesIn.map((s) => String(s).trim().toLowerCase()).filter((s) => SUB_TYPE_IDS.includes(s)))];
+  if (subTypes.length) { cfg.subTypes = subTypes; cfg.hasAny = true; }
+  if (raw.sub_hi != null) {
+    const hi = String(raw.sub_hi).trim().toLowerCase();
+    if (['include', 'exclude', 'only'].includes(hi)) { cfg.subHi = hi; cfg.hasAny = true; }
+  }
+  if (raw.sub_platform != null) {
+    const pl = String(raw.sub_platform).trim().toLowerCase();
+    if (['app', 'webapp'].includes(pl)) { cfg.subPlatform = pl; cfg.hasAny = true; }
+  }
   return cfg;
 }
 

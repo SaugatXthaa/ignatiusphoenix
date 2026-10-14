@@ -5,10 +5,11 @@ import { strict as assert } from 'node:assert';
 import { deflateRawSync } from 'node:zlib';
 
 let pass = 0, fail = 0;
-function t(name, fn) {
-  try { fn(); pass++; console.log(`  ok ${name}`); }
-  catch (e) { fail++; console.error(`FAIL ${name}: ${e?.message || e}`); }
-}
+// Task 267 runner fix: the old runner called fn() synchronously — an async
+// test's rejection escaped the try/catch entirely and could never fail the
+// suite. Tests are now queued and every one (sync or async) is awaited.
+const TESTS = [];
+function t(name, fn) { TESTS.push({ name, fn }); }
 
 // ─── subtitleText ────────────────────────────────────────────────────────
 const ST = await import('../src/utils/subtitleText.js');
@@ -106,7 +107,9 @@ t('normalizeToVtt round-trips mixed input + decodes UTF-16', () => {
 
 t('extractSubtitleFromZip picks the best .srt entry', async () => {
   const { zipSync, strToU8 } = await import('fflate');
-  const zip = zipSync({ 'readme.txt': strToU8('ignore'), 'subs_eng.srt': strToU8('1\n00:00:01,000 --> 00:00:02,000\nFrom zip\n'), 'subs_big.srt': strToU8('1\n00:00:01,000 --> 00:00:03,000\nBigger\n') });
+  // subs_big must genuinely be the largest .srt (the pre-267 runner never
+  // executed this async test — its data was actually 1 byte smaller).
+  const zip = zipSync({ 'readme.txt': strToU8('ignore'), 'subs_eng.srt': strToU8('1\n00:00:01,000 --> 00:00:02,000\nFrom zip\n'), 'subs_big.srt': strToU8('1\n00:00:01,000 --> 00:00:03,000\nBigger — the largest payload wins inside the format class\n') });
   const picked = await ST.extractSubtitleFromZip(Buffer.from(zip));
   const text = Buffer.from(picked).toString('utf8');
   assert.equal(text.includes('Bigger'), true);
@@ -200,10 +203,10 @@ t('normalizeConfig keeps legacy subtitles_disabled semantics', () => {
   assert.equal(normalizeConfig({ sub_dual: 'off' }, {}).subDual, false);
 });
 
-t('normalizeConfig caps language lists at 24 (valid codes)', () => {
+t('normalizeConfig keeps the full language table (Task 267: cap 68, not 24)', () => {
   const many = SP.SUB_LANGUAGES.slice(0, 40).map((l) => l.code).join(',');
   const cfg = normalizeConfig({ sub_langs_primary: many }, {});
-  assert.equal(cfg.subPrimaryLangs.length, 24);
+  assert.equal(cfg.subPrimaryLangs.length, 40); // pre-267 this was capped to 24
 });
 
 // ─── subtitleProviders: refs, vault, scoring shape ──────────────────────
@@ -321,6 +324,121 @@ t('testSubKey: empty key → honest invalid without network', async () => {
   assert.equal(r.valid, false);
   assert.equal(r.message, 'No key provided');
 });
+
+// ─── Task 267: SCC / SBV / TTML format parsers + subsource preferences ──
+
+t('SCC pop-on captions decode with BOTH chars per CEA-608 word', () => {
+  const scc = 'Scenarist_SCC V1.0\n\n00:00:01;05\t9420 9420 616c 6c6f 2066 7269 656e 6420 97a1 942f\n\n00:00:05;10\t9420 942c\n';
+  const cues = ST.parseCues(scc);
+  assert.equal(cues.length, 1);
+  assert.equal(cues[0].text, 'allo friend'); // 616c='al' 6c6f='lo' … — both bytes per word
+  assert.equal(cues[0].startMs > 0 && cues[0].endMs > cues[0].startMs, true);
+});
+
+t('SCC roll-up flushes at display events and stays monotonic', () => {
+  const ru = 'Scenarist_SCC V1.0\n\n00:00:02;00\t1425 6162 6364\n\n00:00:04;00\t6461 7461 142f\n';
+  const cues = ST.sanitizeCues(ST.parseCues(ru));
+  assert.equal(cues.length >= 1, true);
+  for (let i = 1; i < cues.length; i++) assert.equal(cues[i].startMs >= cues[i - 1].endMs - 1, true);
+});
+
+t('SBV (YouTube SubViewer) blocks parse', () => {
+  const sbv = '0:00:01.000,0:00:03.500\nHello from SBV\n\n0:00:04.000,0:00:06.000\nSecond line\n';
+  const cues = ST.parseCues(sbv);
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].startMs, 1000);
+  assert.equal(cues[0].endMs, 3500);
+  assert.equal(cues[1].text, 'Second line');
+});
+
+t('TTML/DFXP parses clock, metric and dur= forms + entities', () => {
+  const ttml = '<?xml version="1.0"?><tt xmlns="http://www.w3.org/ns/ttml"><body><div>'
+    + '<p begin="00:00:01.000" end="00:00:03.500">Hello <br/>TTML &amp; friends</p>'
+    + '<p begin="4s" dur="2.5s">Second</p>'
+    + '</div></body></tt>';
+  const cues = ST.parseCues(ttml);
+  assert.equal(cues.length, 2);
+  assert.equal(cues[0].text.includes('TTML & friends'), true);
+  assert.equal(cues[1].startMs, 4000);
+  assert.equal(cues[1].endMs, 6500); // dur
+});
+
+t('normalizeToVtt handles the new formats end-to-end', () => {
+  const scc = ST.normalizeToVtt(Buffer.from('Scenarist_SCC V1.0\n\n00:00:01;05\t9420 9420 616c 6c6f 942f\n\n00:00:05;10\t9420 942c\n'));
+  assert.equal(scc !== null && scc.cueCount >= 1, true);
+  assert.equal(scc.vtt.startsWith('WEBVTT'), true);
+  const sbv = ST.normalizeToVtt(Buffer.from('0:00:01.000,0:00:02.000\nHi\n'));
+  assert.equal(sbv.cueCount, 1);
+});
+
+t('sanitizeSubTypes: default all four, csv/array forms, unknown dropped', async () => {
+  const SP = await import('../src/utils/subtitleProviders.js');
+  assert.deepEqual(SP.sanitizeSubTypes(), ['translated', 'retail', 'machine', 'forced']);
+  assert.deepEqual(SP.sanitizeSubTypes('machine'), ['machine']);
+  assert.deepEqual(SP.sanitizeSubTypes(['retail', 'bogus']), ['retail']);
+  assert.equal(SP.sanitizeSubHi('only'), 'only');
+  assert.equal(SP.sanitizeSubHi('weird'), 'include');
+  assert.equal(SP.sanitizeSubPlatform('webapp'), 'webapp');
+  assert.equal(SP.sanitizeSubPlatform('x'), 'app');
+});
+
+t('addonConfig parses sub_types/sub_hi/sub_platform (csv + array + invalid)', async () => {
+  const { normalizeConfig } = await import('../src/utils/addonConfig.cjs');
+  const a = normalizeConfig({ sub_types: 'machine,forced', sub_hi: 'only', sub_platform: 'webapp' }, {});
+  assert.deepEqual(a.subTypes, ['machine', 'forced']);
+  assert.equal(a.subHi, 'only');
+  assert.equal(a.subPlatform, 'webapp');
+  const b = normalizeConfig({ sub_types: ['translated'], sub_hi: 'bogus', sub_platform: 'bogus' }, {});
+  assert.deepEqual(b.subTypes, ['translated']);
+  assert.equal(b.subHi, undefined); // invalid values never land in config
+  assert.equal(b.subPlatform, undefined);
+  const c = normalizeConfig({ sub_langs_primary: 'en,es,fr,de,it,pt,pt-br,ru,ja,ko,zh,ar,hi,tr,nl,pl,sv,no,da,fi,cs,el,he,hu,id,sr,sk,sl,th,uk,vi,ro,bg,hr,fa,bn,ta,te,ml,kn,mr,gu,pa,ur,ne,si,ms,tl,km,my,ka,hy,az,kk,uz,et,lv,lt,is,mk,sq,bs,ca,eu,gl,af,sw,am' }, {});
+  assert.equal(c.subPrimaryLangs.length, 68); // Task 267: unlimited = full table
+});
+
+t('subPrefs filter: HI exclude/only + machine/forced gates act on known flags', async () => {
+  const SP = await import('../src/utils/subtitleProviders.js');
+  // wyzie fake: rows carry isHearingImpaired + machineTranslated flags.
+  const rows = [
+    { url: 'https://sub.wyzie.io/f/a.srt', language: 'en', isHearingImpaired: false, machineTranslated: false },
+    { url: 'https://sub.wyzie.io/f/b.srt', language: 'en', isHearingImpaired: true, machineTranslated: false },
+    { url: 'https://sub.wyzie.io/f/c.srt', language: 'en', isHearingImpaired: false, machineTranslated: true },
+  ];
+  const fakeFetcher = { async fetchWithTimeout(_c, url) { return { status: 200, headers: {}, data: JSON.stringify(rows) }; } };
+  const base = { imdbId: 'tt0111161', type: 'movie', hostUrl: 'https://addon.test', syncId: 'unit267a', primaryLangs: ['en'], secondaryLangs: [], keys: { wyzie_api_key: 'k' } };
+  // include + all types → all 3 candidates → 2 tracks per lang cap = 2
+  const r1 = await SP.fetchProviderSubtitles(fakeFetcher, {}, { ...base });
+  assert.equal(r1.tracks.length, 2);
+  // HI only → only the hi row survives
+  const r2 = await SP.fetchProviderSubtitles(fakeFetcher, {}, { ...base, subHi: 'only' });
+  assert.equal(r2.tracks.length, 1);
+  assert.equal(/english/i.test(r2.tracks[0].label), true);
+  // machine unchecked → the machine row drops
+  const r3 = await SP.fetchProviderSubtitles(fakeFetcher, {}, { ...base, subTypes: ['translated', 'retail', 'forced'] });
+  assert.equal(r3.tracks.length, 2);
+  // HI exclude → the hi row drops
+  const r4 = await SP.fetchProviderSubtitles(fakeFetcher, {}, { ...base, subHi: 'exclude' });
+  assert.equal(r4.tracks.length, 2);
+});
+
+t('search fingerprint changes with prefs (no stale cached tracks)', async () => {
+  const SP = await import('../src/utils/subtitleProviders.js');
+  const rows = [{ url: 'https://sub.wyzie.io/f/a.srt', language: 'en', isHearingImpaired: true }];
+  const fakeFetcher = { async fetchWithTimeout() { return { status: 200, headers: {}, data: JSON.stringify(rows) }; } };
+  const base = { imdbId: 'tt0133093', type: 'movie', hostUrl: 'https://addon.test', syncId: 'unit267b', primaryLangs: ['en'], secondaryLangs: [], keys: { wyzie_api_key: 'k' } };
+  const r1 = await SP.fetchProviderSubtitles(fakeFetcher, {}, { ...base, subHi: 'include' });
+  const r2 = await SP.fetchProviderSubtitles(fakeFetcher, {}, { ...base, subHi: 'only' });
+  const r3 = await SP.fetchProviderSubtitles(fakeFetcher, {}, { ...base, subHi: 'exclude' });
+  assert.equal(r1.tracks.length, 1);
+  assert.equal(r2.tracks.length, 1);
+  assert.equal(r3.tracks.length, 0); // exclude with the only row being HI → empty, own fetch
+});
+
+// Task 267 runner: execute every queued test in order, awaiting async ones.
+for (const { name, fn } of TESTS) {
+  try { await fn(); pass++; console.log(`  ok ${name}`); }
+  catch (e) { fail++; console.error(`FAIL ${name}: ${e?.message || e}`); }
+}
 
 console.log(`\ntask266_unit_subtitles: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);

@@ -70,7 +70,7 @@ export function msToVttTime(ms) {
   return `${pad(h, 2)}:${pad(m, 2)}:${pad(s, 2)}.${pad(milli, 3)}`;
 }
 
-// ─── Parsing (SRT / WebVTT / basic ASS+SSA) ─────────────────────────────
+// ─── Parsing (SRT / WebVTT / ASS+SSA / SBV / TTML-DFXP / SCC) ───────────────
 
 const TIMING_RE = /-->/;
 
@@ -93,11 +93,19 @@ function textOfCue(lines) {
   return cleaned.join('\n').trim();
 }
 
-// Parse SRT/WebVTT into cue objects { startMs, endMs, text }.
+// Parse any supported subtitle format into cue objects { startMs, endMs, text }.
 // Format-tolerant: SRT sequence numbers optional, VTT header/cue-settings
-// tolerated ("00:00:01.000 --> 00:00:04.000 position:50%" etc.).
+// tolerated ("00:00:01.000 --> 00:00:04.000 position:50%" etc.). Detection
+// order: SCC → TTML/DFXP → ASS/SSA → SRT/VTT blocks → SBV (no '→' arrow, so
+// it can never collide with the generic parser).
 export function parseCues(text) {
   const src = String(text ?? '').replace(/\r\n?/g, '\n');
+  // Scenarist CEA-608 closed captions (broadcast .scc).
+  if (/^\s*Scenarist_SCC/i.test(src)) return parseSccCues(src);
+  // TTML/DFXP (XML timed text — <tt ...><body><div><p begin=...>…)
+  if (/<\s*(?:tt\b|tt:tt\b)/i.test(src) && /<\s*p\b[^>]*\bbegin\s*=/i.test(src)) {
+    return parseTtmlCues(src);
+  }
   const cues = [];
   // ASS/SSA detection: [Script Info] / Dialogue: lines.
   if (/^\s*\[Script Info\]/m.test(src) || /^\s*Dialogue:/m.test(src)) {
@@ -118,6 +126,9 @@ export function parseCues(text) {
     if (!text) continue;
     cues.push({ startMs, endMs, text });
   }
+  // SBV fallback: same blank-line blocks but "H:MM:SS.mmm,H:MM:SS.mmm"
+  // first rows (no '-->' arrow), so it only fires when SRT/VTT matched nothing.
+  if (!cues.length) return parseSbvCues(src);
   return cues;
 }
 
@@ -137,6 +148,176 @@ function parseAssCues(src) {
     const text = textOfCue([fields.slice(9).join(',')]);
     if (!text) continue;
     cues.push({ startMs, endMs, text });
+  }
+  return cues;
+}
+
+// ─── SBV (YouTube SubViewer) ─────────────────────────────────────────────
+// "0:00:01.000,0:00:03.500" newline text lines until a blank line.
+function parseSbvCues(src) {
+  const cues = [];
+  for (const block of src.split(/\n{2,}/)) {
+    const lines = block.split('\n').map((l) => l.trim()).filter(Boolean);
+    if (lines.length < 2) continue;
+    const tm = /^(\d{1,3}:\d{2}:\d{2}\.\d{1,3})\s*,\s*(\d{1,3}:\d{2}:\d{2}\.\d{1,3})$/.exec(lines[0]);
+    if (!tm) continue;
+    const startMs = tsToMs(tm[1]);
+    const endMs = tsToMs(tm[2]);
+    if (startMs == null || endMs == null || endMs <= startMs) continue;
+    const text = textOfCue(lines.slice(1));
+    if (!text) continue;
+    cues.push({ startMs, endMs, text });
+  }
+  return cues;
+}
+
+// ─── TTML / DFXP (XML timed text) ────────────────────────────────────────
+function ttmlTimeToMs(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  // Metric forms: "1.5s" / "1500ms" / "1500mt"
+  const metric = /^([\d.]+)(ms|mt|s|h|m)?$/.exec(s);
+  if (metric) {
+    const v = parseFloat(metric[1]);
+    if (!Number.isFinite(v)) return null;
+    if (metric[2] === 'ms' || metric[2] === 'mt') return Math.round(v);
+    if (metric[2] === 'h') return Math.round(v * 3600000);
+    if (metric[2] === 'm') return Math.round(v * 60000);
+    return Math.round(v * 1000); // bare seconds + "s"
+  }
+  // Clock forms: [H:]M:S(.f|,f)? — frames "S:FF" treated as fraction fields.
+  const m = /^(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.:](\d{1,3}))?$/.exec(s);
+  if (m) {
+    const h = m[1] ? parseInt(m[1], 10) : 0;
+    const ms = m[4] ? parseInt((m[4] + '000').slice(0, 3), 10) : 0;
+    return ((h * 60 + parseInt(m[2], 10)) * 60 + parseInt(m[3], 10)) * 1000 + ms;
+  }
+  return null;
+}
+const TTML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+function ttmlDecode(s) {
+  return String(s)
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch { return ''; } })
+    .replace(/&#(\d+);/g, (_, d) => { try { return String.fromCodePoint(parseInt(d, 10)); } catch { return ''; } })
+    .replace(/&([a-z]+);/gi, (m, n) => TTML_ENTITIES[n.toLowerCase()] ?? m);
+}
+function parseTtmlCues(src) {
+  const cues = [];
+  const pRe = /<p\b([^>]*)>([\s\S]*?)<\/p\s*>/gi;
+  let m;
+  while ((m = pRe.exec(src))) {
+    const attrs = m[1] || '';
+    const inner = m[2] || '';
+    const attr = (name) => {
+      const a = new RegExp(`\\b${name}\\s*=\\s*["']([^"']*)["']`, 'i').exec(attrs);
+      return a ? a[1] : null;
+    };
+    let startMs = ttmlTimeToMs(attr('begin'));
+    let endMs = ttmlTimeToMs(attr('end'));
+    const durMs = ttmlTimeToMs(attr('dur'));
+    if (startMs == null) continue;
+    if (endMs == null && durMs != null) endMs = startMs + durMs;
+    if (endMs == null || endMs <= startMs) continue;
+    const text = ttmlDecode(
+      String(inner)
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<[^>]+>/g, '')
+    ).replace(/\r/g, '').trim();
+    if (!text) continue;
+    cues.push({ startMs, endMs, text });
+  }
+  return cues;
+}
+
+// ─── SCC (Scenarist CEA-608 closed captions) ─────────────────────────────
+// Pop-on is the dominant broadcast style: caption bytes accumulate in
+// non-displayed memory and EOC (End Of Caption) swaps them on-screen. We
+// flush a cue at every display/roll event; the sanitizer then clamps the
+// overlaps. CEA-608 parity bits are masked; mid-row/PAC/TO control words
+// carry positioning/color only (no text) and are skipped; field-2 (CC3/CC4)
+// words are ignored so CC1 text never doubles.
+const CCA_SPECIAL = { 0x30: '®', 0x31: '°', 0x32: '½', 0x33: '¿', 0x34: '™', 0x35: '¢', 0x37: '♪', 0x38: 'à', 0x3A: 'è', 0x3B: 'â', 0x3C: 'ê', 0x3D: 'î', 0x3E: 'ô', 0x3F: 'û' };
+const CCA_ES = { 0x20: 'Á', 0x21: 'É', 0x22: 'Ó', 0x23: 'Ú', 0x24: 'Ü', 0x25: 'ü', 0x26: '‘', 0x27: '¡', 0x28: '*', 0x29: "'", 0x2A: '—', 0x2B: '©', 0x2D: '·', 0x2E: '“', 0x2F: '”', 0x30: 'À', 0x31: 'Â', 0x32: 'Ä', 0x33: 'Ç', 0x34: 'È', 0x35: 'É', 0x36: 'Ê', 0x37: 'Ë', 0x38: 'ë', 0x39: 'Í', 0x3A: 'Î', 0x3B: 'Ï', 0x3D: 'Ò', 0x3E: 'Ô', 0x3F: 'ù' };
+const CCA_PT = { 0x20: 'À', 0x21: 'ä', 0x22: 'È', 0x24: 'ì', 0x25: 'ò', 0x26: 'ù', 0x27: 'À', 0x28: 'Ö', 0x29: 'Ü', 0x2A: '“', 0x2B: '„', 0x2C: 'ñ', 0x2D: 'Ñ', 0x2E: 'º', 0x2F: 'ã', 0x30: 'À', 0x31: 'â', 0x32: 'è', 0x34: 'í', 0x35: 'ó', 0x36: 'ú', 0x38: 'ö', 0x39: 'ü' };
+function ccaChar(b1, b2) {
+  const c1 = b1 & 0x7f, c2 = b2 & 0x7f;
+  // G0 text pair: BOTH bytes of the word are characters (CEA-608 packs two
+  // 7-bit chars per 16-bit word — dropping the first byte halves the text).
+  if (c1 >= 0x20 && c1 <= 0x7f) {
+    let out = c1 === 0x7f ? '♪' : String.fromCharCode(c1);
+    if (c2 >= 0x20 && c2 <= 0x7f) out += c2 === 0x7f ? '♪' : String.fromCharCode(c2);
+    return out;
+  }
+  // Extended two-byte selectors (0x11 special / 0x12 Spanish-French /
+  // 0x13 Portuguese-German) — the second byte indexes the accented char.
+  if (c1 === 0x11) return CCA_SPECIAL[c2] ?? '';
+  if (c1 === 0x12) return CCA_ES[c2] ?? '';
+  if (c1 === 0x13) return CCA_PT[c2] ?? '';
+  return '';
+}
+function sccTimeToMs(raw) {
+  const m = /^\s*(\d{1,2}):(\d{2}):(\d{2})[:;](\d{2})\s*$/.exec(String(raw || ''));
+  if (!m) return null;
+  // SCC timecodes run at 29.97 (drop-frame ';' — the frame DURATION is the
+  // same 1001/30 ms either way at this precision).
+  const frameMs = 1001 / 30;
+  return ((parseInt(m[1], 10) * 60 + parseInt(m[2], 10)) * 60 + parseInt(m[3], 10)) * 1000 + Math.round(parseInt(m[4], 10) * frameMs);
+}
+function parseSccCues(src) {
+  const cues = [];
+  let buffer = [];          // non-displayed caption text lines
+  let pendingStart = null;  // load time of the current caption
+  let lastEnd = 0;
+  const flush = (atMs, untilMs) => {
+    const text = buffer.map((l) => l.trim()).filter(Boolean).join('\n');
+    buffer = [];
+    if (!text) { pendingStart = null; return; }
+    const start = Math.max(0, pendingStart != null ? pendingStart : Math.max(0, atMs - 2000));
+    let end = untilMs != null ? untilMs : atMs + 3000;
+    if (end <= start) end = start + 1500;
+    if (start < lastEnd) start = lastEnd;
+    if (end <= start) { pendingStart = null; return; }
+    cues.push({ startMs: start, endMs: end, text });
+    lastEnd = end;
+    pendingStart = null;
+  };
+  for (const line of String(src ?? '').replace(/\r\n?/g, '\n').split('\n')) {
+    if (/^\s*Scenarist_SCC/i.test(line)) continue;
+    if (!line.trim()) continue;
+    const tm = /^(\d{1,2}:\d{2}:\d{2}[:;]\d{2})/.exec(line);
+    if (!tm) continue;
+    const tMs = sccTimeToMs(tm[1]) ?? 0;
+    const words = line.slice(tm[1].length).trim().split(/\s+/).filter((w) => /^[0-9a-fA-F]{4}$/.test(w));
+    for (const w of words) {
+      const b1 = parseInt(w.slice(0, 2), 16) & 0x7f;
+      const b2 = parseInt(w.slice(2, 4), 16) & 0x7f;
+      const raw1 = parseInt(w.slice(0, 2), 16);
+      // Field 2 words (CC3/CC4) — ignore to avoid doubled text.
+      if (raw1 === 0x1c || raw1 === 0x1d) continue;
+      if (b1 === 0x14 || b1 === 0x15) {
+        if (b2 === 0x20) { buffer = []; pendingStart = tMs; continue; }        // RCL
+        if (b2 === 0x21) { if (buffer.length && buffer[buffer.length - 1].length) buffer[buffer.length - 1] = buffer[buffer.length - 1].slice(0, -1); continue; } // BS
+        if (b2 === 0x2b) { continue; }                                          // AOF
+        if (b2 === 0x2c) { flush(tMs, tMs); continue; }                         // EDM (clear screen)
+        if (b2 === 0x2e) { continue; }                                          // ENM (clear non-displayed)
+        if (b2 === 0x2f) { flush(tMs, null); continue; }                        // EOC (display = pop-on cue)
+        if (b2 >= 0x25 && b2 <= 0x29 && b2 !== 0x27) { flush(tMs, null); continue; } // RU1-RU4/CR roll-up flushes
+        continue; // remaining control words ( alarms, TR, etc.) carry no text
+      }
+      if (b1 >= 0x10 && b1 <= 0x1f) { // extended char pair or positioning PAC/mid-row
+        const ch = ccaChar(b1, b2);
+        if (ch) {
+          if (!buffer.length) buffer.push('');
+          buffer[buffer.length - 1] += ch;
+        }
+        continue;
+      }
+      // Plain G0 text pair
+      const ch = ccaChar(b1, b2);
+      if (!ch) continue;
+      if (!buffer.length) buffer.push('');
+      buffer[buffer.length - 1] += ch;
+    }
   }
   return cues;
 }
@@ -247,8 +428,8 @@ export function normalizeToVtt(bufOrText) {
 
 // Providers ship subtitle files inside ZIPs (SubSource download, SubDL dl.*,
 // Jimaku multi-file entries, OpenSubtitles legacy packs). Extract the best
-// candidate: prefer .srt > .vtt > .ass/.ssa, largest text payload wins inside
-// a format class. Returns Buffer | null.
+// candidate: prefer .srt > .vtt > .ass/.ssa > .sbv/.ttml/.dfxp/.scc > .txt/.sub,
+// largest text payload wins inside a format class. Returns Buffer | null.
 export async function extractSubtitleFromZip(zipBuf) {
   const { unzipSync } = await import('fflate');
   let entries;
@@ -258,6 +439,6 @@ export async function extractSubtitleFromZip(zipBuf) {
     .map(([name, data]) => ({ name, data, lower: name.toLowerCase() }));
   const pick = (re) => files
     .filter((f) => re.test(f.lower))
-    .sort((a, b) => b.data.length - a.data.length)[0] || null;
-  return pick(/\.srt$/) || pick(/\.vtt$/) || pick(/\.(ass|ssa)$/) || pick(/\.(txt|sub)$/) || (files[0]?.data ?? null) || null;
+    .sort((a, b) => b.data.length - a.data.length)[0]?.data || null;
+  return pick(/\.srt$/) || pick(/\.vtt$/) || pick(/\.(ass|ssa)$/) || pick(/\.(sbv|ttml|dfxp|scc)$/) || pick(/\.(xml|sub|txt)$/) || (files[0]?.data ?? null) || null;
 }

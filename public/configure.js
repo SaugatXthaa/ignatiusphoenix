@@ -44,6 +44,10 @@ const WandIcon = (p) => _ic(["m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 
 const FilterIcon = (p) => _ic(["M22 3H2l8 9.46V19l4 2v-8.54L22 3z"], p);
 const Settings2 = (p) => _ic(["M20 7H4", "M20 12H4", "M20 17H4"], p);
 const CaptionsIcon = (p) => _ic(["M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M7 15h4m4 0h2M7 11h2m4 0h4"], p);
+// Task 267: subsource-reference control icons (Hearing Impairment / Platform).
+const EarOff = (p) => _ic(["M6 18.5a6 6 0 0 1-1.553-3.965", "M8.514 12.5a3.5 3.5 0 0 0-1.006 2.476", "M10.5 8.5a3.5 3.5 0 1 1 4.99 3.146", "M13 12.5a3.5 3.5 0 0 0-1 2.5v2.5a3.5 3.5 0 0 1-7 0V17", "M17.5 17.5a3.5 3.5 0 0 0 3-3.5", "m2 2 20 20"], p);
+const Monitor = (p) => _ic(["M2 3h20a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M8 21h8", "M12 17v4"], p);
+const AppWindow = (p) => _ic(["M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z", "M2 8h20", "M6 4v4", "M10 4v4"], p);
 const Zap = (p) => _ic(["M13 2 3 14h9l-1 8 10-12h-9l1-8z"], p);
 const Bookmark = (p) => _ic(["m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"], p);
 const Download = (p) => _ic(["M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4", "M7 10l5 5 5-5", "M12 15V3"], p);
@@ -548,6 +552,8 @@ const subLangLabel = (code) => {
   const l = SUB_LANG_TABLE.find((x) => x.code === code);
   return l ? l.name : code;
 };
+// Task 267: the dropdown lists every country language ALPHABETICALLY.
+const SUB_LANGS_ALPHA = [...SUB_LANG_TABLE].sort((a, b) => a.name.localeCompare(b.name));
 
 // Community formatter templates — written for the fields this addon's
 // resolver actually provides (see /api/formatter-preview for live truth).
@@ -1320,6 +1326,22 @@ function App() {
   const [subDual, setSubDual] = useState(false);
   const [subLangQueryP, setSubLangQueryP] = useState("");
   const [subLangQueryS, setSubLangQueryS] = useState("");
+  // Task 267: subsource-reference preference trio + save-gate state.
+  // subTypes mirrors the SubSource addon exactly (all four on by default);
+  // subHi is include|exclude|only; subPlatform swaps the install deep-link
+  // between the Stremio app (stremio://) and Stremio Web — same-to-same
+  // with the reference addon's Platform control.
+  const [subTypes, setSubTypes] = useState({ translated: true, retail: true, machine: true, forced: true });
+  const [subHi, setSubHi] = useState("include");
+  const [subPlatform, setSubPlatform] = useState("app");
+  // Save gating (user contract): Subtitles ON requires ≥1 provider key that
+  // the live Test API key verdict marks VALID — otherwise Save is refused
+  // for signed-in users and the create-password dialog never opens for new
+  // ones until a valid key exists or Subtitles is toggled off.
+  const [subTestSig, setSubTestSig] = useState("");
+  const [subGateChecking, setSubGateChecking] = useState(false);
+  const [saveGateMsg, setSaveGateMsg] = useState(null);
+  const [subDdOpen, setSubDdOpen] = useState({ p: false, s: false });
   const [disableDirect, setDisableDirect] = useState(false);
   const [qualityLimits, setQualityLimits] = useState({});
   const [groupBy, setGroupBy] = useState("none");
@@ -1727,7 +1749,7 @@ function App() {
     const live = canonicalSettingsForCompare(stripLibraries(buildConfig())); delete live.sync_id;
     const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
     return stableString(live) !== stableString(saved);
-  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
   // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
   // "reload + re-login must reset to the last-saved settings for the main
   // overview AND all config versions, with no save prompt for discarded
@@ -1751,7 +1773,7 @@ function App() {
     if (!selectedSources) return false;
     if (!savedBaseline) return true;
     return stableConfigJson(buildConfig()) !== savedBaseline;
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId]);
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -1831,7 +1853,7 @@ function App() {
     try {
       setSavedBaseline(stableConfigJson(buildConfig()));
     } catch { /* keep the interim baseline */ }
-  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId]);
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId]);
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -2471,6 +2493,13 @@ function App() {
     if (Array.isArray(subPrimaryLangs) && subPrimaryLangs.length) config.sub_langs_primary = subPrimaryLangs.join(",");
     if (Array.isArray(subSecondaryLangs) && subSecondaryLangs.length) config.sub_langs_secondary = subSecondaryLangs.join(",");
     if (subDual) config.sub_dual = "on";
+    // Task 267: subsource-reference preference trio rides the saved config —
+    // types as a csv subset (empty = all, the subsource type:0 semantics),
+    // HI mode and Platform always (they have fixed defaults).
+    const subTypesCsv = Object.entries(subTypes || {}).filter(([, v]) => v).map(([k]) => k).join(",");
+    if (subTypesCsv) config.sub_types = subTypesCsv;
+    if (subHi && subHi !== "include") config.sub_hi = subHi;
+    if (subPlatform && subPlatform !== "app") config.sub_platform = subPlatform;
     if (disableDirect) config.disable_direct = "on";
     if (minSizeGb !== "" && Number(minSizeGb) > 0) config.min_size_gb = Number(minSizeGb);
     if (maxSizeGb !== "" && Number(maxSizeGb) > 0) config.max_size_gb = Number(maxSizeGb);
@@ -2570,9 +2599,124 @@ function App() {
   // configuration" opens the same create-password Save dialog a fresh
   // configuration gets from the Overview button, and tapping "Saved
   // configuration" saves in place to that uuid.
-  function requestSave() {
-    if (!canGenerate || savingCfg) return;
+  //
+  // Task 267 save gate (user contract): with Subtitles ON, saving requires
+  // at least ONE provider API key whose live Test verdict says VALID.
+  //  • no key pasted → refused with the exact issue
+  //  • keys pasted but untested / changed since the last test → a fresh
+  //    real-time POST /api/subtitles/test-keys runs right here (the verdicts
+  //    the user sees update with it)
+  //  • all set keys rejected → refused with the exact issue
+  // New users never see the create-password dialog until the gate passes or
+  // Subtitles is toggled off; signed-in users get the warning message.
+  function subKeysSignature() {
+    return JSON.stringify(SUB_KEY_IDS.map((id) => (subKeys?.[id] || "").trim()));
+  }
+  async function runLiveKeyTest() {
+    const r = await fetch("/api/subtitles/test-keys", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, subKeys?.[id] || ""]))),
+    });
+    const data = await r.json();
+    const verdicts = data?.results || {};
+    setSubTest(verdicts);
+    setSubTestSig(subKeysSignature());
+    return verdicts;
+  }
+  async function ensureSubtitleSaveReady() {
+    if (subtitlesDisabled) return null;
+    const setIds = SUB_KEY_IDS.filter((id) => (subKeys?.[id] || "").trim());
+    if (!setIds.length) {
+      return "Couldn't save the configuration — Subtitles is ON but no provider API key is set. Add at least 1 API key (any provider) in the Subtitles tab, or toggle Subtitles off in Sources.";
+    }
+    let verdicts = subTest;
+    const fresh = subTestSig === subKeysSignature();
+    if (!verdicts || !fresh) {
+      try { verdicts = await runLiveKeyTest(); }
+      catch {
+        verdicts = Object.fromEntries(SUB_KEY_IDS.map((id) => [id, { provider: id, valid: false, message: "Test request failed", latencyMs: 0 }]));
+        setSubTest(verdicts);
+        setSubTestSig(subKeysSignature());
+      }
+    }
+    const anyValid = setIds.some((id) => verdicts?.[id]?.valid);
+    if (!anyValid) {
+      return `Couldn't save the configuration — ${setIds.length === 1 ? "the set API key was" : `all ${setIds.length} set API keys were`} rejected by its provider in the live test. Add at least 1 valid API key in the Subtitles tab, or toggle Subtitles off in Sources.`;
+    }
+    return null;
+  }
+  // Task 267: the language dropdown — a closed box showing the chosen
+  // country languages, opening an alphabetical list with accent-colored tick
+  // marks beside the selected rows (tick sits in a reserved slot so it never
+  // covers the label). Unlimited multi-select; both language lists use it.
+  function subLangDropdown({ selected, onToggle, open, setOpen, query, setQuery, label }) {
+    const chosen = selected.map(subLangLabel).join(", ");
+    const rows = SUB_LANGS_ALPHA.filter((l) => !query || `${l.name} ${l.native} ${l.code}`.toLowerCase().includes(query.toLowerCase()));
+    return h("div", { style: { position: "relative" } },
+      h("button", {
+        type: "button",
+        className: "sub-dd-box",
+        "aria-haspopup": "listbox",
+        "aria-expanded": open,
+        title: chosen || undefined,
+        onClick: () => { setOpen(!open); if (!open) setQuery(""); },
+      },
+        h("span", { className: "sub-dd-value", style: !chosen ? { color: "var(--muted)" } : null }, chosen || label),
+        h(ChevronDown, { size: 15, style: { flex: "none", color: "var(--muted)", transform: open ? "rotate(180deg)" : "none", transition: "transform .15s" } }),
+      ),
+      open ? h("div", { className: "sub-dd-backdrop", onClick: () => setOpen(false) }) : null,
+      open ? h("div", { className: "sub-dd-panel", role: "listbox", "aria-multiselectable": "true", "aria-label": label },
+        h("input", { type: "text", value: query, placeholder: "Filter languages…", "aria-label": `Filter ${label}`, className: "sub-dd-filter", autoFocus: true, onChange: (e) => setQuery(e.target.value) }),
+        rows.length ? rows.map((l) => {
+          const active = selected.includes(l.code);
+          return h("div", {
+            key: l.code,
+            role: "option",
+            "aria-selected": active,
+            className: `sub-dd-row${active ? " is-active" : ""}`,
+            title: `${l.name} — ${l.native} (${l.code})`,
+            onClick: () => onToggle(l.code),
+          },
+            h("span", { className: "sub-dd-name" }, l.name, h("span", { className: "sub-dd-native" }, l.native)),
+            h("span", { className: "sub-dd-tick" }, active ? h(Check, { size: 15 }) : null),
+          );
+        }) : h("div", { className: "sub-dd-empty" }, "No language matches that filter"),
+      ) : null,
+    );
+  }
+  // Task 267: one shared subtitle-draft reset — used by sign-out AND
+  // reset-to-defaults. Fixes the Task 266 gap where provider keys, language
+  // lists and the dual toggle survived both paths (a reset that kept API
+  // keys was never a reset).
+  function resetSubtitleDraftSettings() {
+    setSubKeys({ subsource: "", subdl: "", wyzie: "", jimaku: "", opensubtitles: "" });
+    setSubTest(null);
+    setSubTestSig("");
+    setSubPrimaryLangs(["en"]);
+    setSubSecondaryLangs([]);
+    setSubDual(false);
+    setSubTypes({ translated: true, retail: true, machine: true, forced: true });
+    setSubHi("include");
+    setSubPlatform("app");
+    setSubLangQueryP("");
+    setSubLangQueryS("");
+    setSaveGateMsg(null);
+    setSubDdOpen({ p: false, s: false });
+  }
+  async function requestSave() {
+    if (!canGenerate || savingCfg || subGateChecking) return;
     setAccountMsg(null);
+    setSaveGateMsg(null);
+    setSubGateChecking(true);
+    let gate = null;
+    try { gate = await ensureSubtitleSaveReady(); } catch { gate = "Couldn't verify the subtitle API keys — check your connection and try again."; }
+    setSubGateChecking(false);
+    if (gate) {
+      setSaveGateMsg(gate);
+      setAccountMsg({ kind: "err", text: gate });
+      return;
+    }
     if (accountRef.current?.uuid) { void saveToAccount(); }
     else { setPw1(""); setPw2(""); setPw1Show(false); setPw2Show(false); setPwDialogOpen(true); }
   }
@@ -2734,6 +2878,7 @@ function App() {
     setSelectedSources(Object.fromEntries(providers().map((p) => [p.key, true])));
     setSelectedQualities(initialSelectedQualities);
     setSubtitlesDisabled(false);
+    resetSubtitleDraftSettings(); // Task 267: keys/languages/dual/trio die with the session
     setDisableDirect(false);
     setQualityLimits({});
     setGroupBy("none");
@@ -2874,7 +3019,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick]);
   // Task 226 (img 5086/5087): the copied overview URL and the Install
   // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
   // before the effect re-ran (or on a restored tab) handed out the giant
@@ -2983,13 +3128,23 @@ function App() {
     // Task 194: an open session installs the ACCOUNT URL — the same UUID
     // resolves the same server-side config on every device. The embedded
     // segment URL stays the pre-account fallback.
+    // Task 267: the Subtitles tab's Platform control decides HOW the install
+    // opens — same-to-same with the reference SubSource addon: APP → the
+    // Stremio app deep link, WEBAPP → the addon's page on web.stremio.com.
+    const openByPlatform = (httpsUrl) => {
+      if (subPlatform === "webapp") {
+        window.location.href = `https://web.stremio.com/#/addons?addon=${encodeURIComponent(httpsUrl)}`;
+      } else {
+        window.location.href = `stremio://${httpsUrl.replace(/^https?:\/\//, "")}`;
+      }
+    };
     if (accountRef.current?.uuid) {
-      window.location.href = `stremio://${window.location.host}/stremio/${accountRef.current.uuid}/manifest.json`;
+      openByPlatform(`${window.location.origin}/stremio/${accountRef.current.uuid}/manifest.json`);
       return;
     }
     const config = buildConfig();
     manifestPath(config).then((path) => {
-      window.location.href = `stremio://${window.location.host}${path}`;
+      openByPlatform(`${window.location.origin}${path}`);
     }).catch(() => {});
   }
 
@@ -3412,6 +3567,7 @@ function App() {
     setSelectedSources(Object.fromEntries(providers().map((p) => [p.key, true])));
     setSelectedQualities(initialSelectedQualities);
     setSubtitlesDisabled(false);
+    resetSubtitleDraftSettings(); // Task 267: a defaults reset includes the whole Subtitles draft
     setDisableDirect(false);
     setQualityLimits({});
     setGroupBy("none");
@@ -3582,12 +3738,18 @@ function App() {
     // of them still opens the MAIN account dashboard (main uuid login).
     // Anonymous falls back to the embedded segment (no account exists to
     // hang the version URL on).
+    // Task 267: version installs honor the Platform control too — WEBAPP
+    // opens the version's manifest on web.stremio.com, APP deep-links the app.
+    const versionUrl = (path) => `${window.location.origin}${path}`;
     if (accountRef.current?.uuid) {
-      window.location.href = `stremio://${window.location.host}/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`;
+      const u = `/stremio/${accountRef.current.uuid}-${version.id}/manifest.json`;
+      if (subPlatform === "webapp") window.location.href = `https://web.stremio.com/#/addons?addon=${encodeURIComponent(versionUrl(u))}`;
+      else window.location.href = `stremio://${window.location.host}${u}`;
       return;
     }
     manifestPath({ ...(version.config || {}), sync_id: version.id }).then((path) => {
-      window.location.href = `stremio://${window.location.host}${path}`;
+      if (subPlatform === "webapp") window.location.href = `https://web.stremio.com/#/addons?addon=${encodeURIComponent(versionUrl(path))}`;
+      else window.location.href = `stremio://${window.location.host}${path}`;
     }).catch(() => setVersionError("Could not build that version's link."));
   }
   async function copyVersionLink(id) {
@@ -3901,7 +4063,21 @@ function App() {
         .filter((c) => SUB_LANG_TABLE.some((l) => l.code === c))
     );
     setSubDual(config.sub_dual === "on" || config.sub_dual === true);
+    // Task 267: the subsource-reference preference trio restores exactly like
+    // the rest of the subtitle settings (all config sync paths share this).
+    setSubTypes((() => {
+      const csv = Array.isArray(config.sub_types) ? config.sub_types : String(config.sub_types || "").split(",");
+      const ids = csv.map((s) => String(s || "").trim().toLowerCase()).filter((s) => ["translated", "retail", "machine", "forced"].includes(s));
+      const next = { translated: false, retail: false, machine: false, forced: false };
+      for (const id of ids) next[id] = true;
+      // Absent/empty → all four (subsource type:0 semantics — the server's
+      // sanitizeSubTypes does the same for installs).
+      return ids.length ? next : { translated: true, retail: true, machine: true, forced: true };
+    })());
+    setSubHi(["exclude", "only"].includes(String(config.sub_hi || "")) ? String(config.sub_hi) : "include");
+    setSubPlatform(String(config.sub_platform || "") === "webapp" ? "webapp" : "app");
     setSubTest(null); // stale verdicts never survive a restore
+    setSubTestSig("");
     setDisableDirect(config.disable_direct === "on" || config.disable_direct === true);
     setGroupBy(config.group_by || "none");
     setSortBy(config.sort_by || "quality");
@@ -4148,10 +4324,12 @@ function App() {
                       : accountRef.current?.uuid
                         ? "Updates your saved configuration on the server."
                         : "You'll create a password, then get a UUID and install URL."),
-                  h("button", { className: "button primary", type: "button", style: { width: "100%", justifyContent: "center", padding: "12px 16px", fontSize: "0.98rem" }, disabled: !canGenerate || savingCfg, onClick: requestSave },
+                  h("button", { className: "button primary", type: "button", style: { width: "100%", justifyContent: "center", padding: "12px 16px", fontSize: "0.98rem" }, disabled: !canGenerate || savingCfg || subGateChecking, onClick: requestSave },
                     savingCfg
                       ? "Saving…"
-                      : h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px" } }, h(SaveIcon, { size: 17 }), armedVersion ? `Save into "${armedVersion.label}"` : "Save Configuration")),
+                      : subGateChecking
+                        ? "Checking subtitle keys…"
+                        : h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px" } }, h(SaveIcon, { size: 17 }), armedVersion ? `Save into "${armedVersion.label}"` : "Save Configuration")),
                   accountMsg ? h("p", { style: { margin: 0, fontSize: "0.86rem", color: accountMsg.kind === "err" ? "var(--danger)" : "var(--success)" } }, accountMsg.text) : null,
                 ),
               ),
@@ -4710,14 +4888,35 @@ function App() {
           h("div", { className: "tab-head" },
             h("div", null, h("h2", null, "Subtitles"), h("p", { style: { whiteSpace: "nowrap" } }, "Official subtitle providers, languages and dual subtitles.")),
             h("div", { className: "tab-actions" },
-              h("span", { className: `status-line${subtitlesDisabled ? " is-warning" : ""}`, style: { whiteSpace: "nowrap" } }, !subtitlesDisabled ? "Subtitles on" : "Subtitles off — enable in Sources"),
+              h("span", { className: `status-line${subtitlesDisabled ? " is-warning" : ""}`, style: { whiteSpace: "nowrap" } }, !subtitlesDisabled ? "Subtitles on" : "Subtitles off"),
             ),
           ),
+          // Task 267 (user: "There is no subtitles on and off option. Fix it."):
+          // the master ON/OFF switch now lives AT THE TOP of the Subtitles tab
+          // too — the SAME state as the Sources-tab switch (subtitlesDisabled
+          // inverted), switch-only toggling per the Task 150 rule. It sits
+          // OUTSIDE the grey-out wrapper so it stays pressable when OFF.
+          h("section", { className: "section", style: { marginBottom: "16px" } },
+            h("div", { className: "section-header" },
+              h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Subtitles"),
+              h("span", { className: "section-meta" }, !subtitlesDisabled ? "On" : "Off"),
+            ),
+            h("div", { className: "option-row" },
+              h("span", { className: "option-label" }, "Subtitles", h("span", { className: "help-icon", "data-tooltip": "Master subtitle switch — same switch as the Sources tab. On = provider + embedded subtitle tracks ship with every stream and every setting below is configurable. Off = subtitles hidden everywhere, the tab greys out and Save is not blocked by API keys. Applies to the installed addon on its next load — no reinstall." }, "?")),
+              h("button", { type: "button", role: "switch", "aria-checked": !subtitlesDisabled, className: `switch${!subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
+            ),
+          ),
+          // Task 267 save gate — the exact reason a Save was refused shows
+          // here (the Overview save area shows the same text via accountMsg).
+          saveGateMsg ? h("div", { className: "auth-error", role: "alert", style: { marginBottom: "12px" } }, saveGateMsg) : null,
           h("div", { className: !subtitlesDisabled ? "subtitles-enabled" : "subtitles-disabled", "aria-disabled": subtitlesDisabled },
             // Single stack in the user's exact order: the five provider key
-            // boxes → Test API key → Select language → Secondary preferred
-            // language → Dual subtitles toggle ("test api key at last of all
-            // the subtitles lists and above of Select language").
+            // boxes → Test API key → Select language → Subtitle Type →
+            // Hearing Impairment → Platform → Secondary preferred language →
+            // Dual subtitles ("same to same from select language to bellow
+            // only with those i told you to add extra settings" — the
+            // subsource.strem.top control block, our colors, zero rate-limit
+            // warnings).
             h("div", { className: "stack" },
                 // ── Providers: five official integrations, one key box each ──
                 h("section", { className: "section" },
@@ -4732,7 +4931,10 @@ function App() {
                         h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" } },
                           h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } },
                             p.name,
-                            subTest?.[p.id] ? h("span", { className: `subkey-chip${subTest[p.id].valid ? " is-ok" : " is-bad"}` }, subTest[p.id].valid ? "Valid" : "Invalid") : null,
+                            // Task 267 (user img 5134): the Valid/Invalid badge
+                            // that duplicated the verdict rows below was the
+                            // "extra invalid" — removed. Live results live in
+                            // ONE place: the Test API key verdict list.
                           ),
                           h("a", { href: p.keyUrl, target: "_blank", rel: "noopener noreferrer", className: "subkey-link" }, "Get key"),
                         ),
@@ -4767,8 +4969,10 @@ function App() {
                           });
                           const data = await r.json();
                           setSubTest(data?.results || {});
+                          setSubTestSig(subKeysSignature()); // Task 267: save gate freshness
                         } catch {
                           setSubTest(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, { provider: id, valid: false, message: "Test request failed", latencyMs: 0 }])));
+                          setSubTestSig(subKeysSignature());
                         } finally {
                           setSubTesting(false);
                         }
@@ -4787,63 +4991,125 @@ function App() {
                     ),
                   ) : null,
                 ),
-                // ── Languages ──
+                // ── Languages (Select language — subsource same-to-same) ──
                 h("section", { className: "section", style: { marginTop: "16px" } },
                   h("div", { className: "section-header" },
                     h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Languages"),
                     h("span", { className: "section-meta" }, `${subPrimaryLangs.length} primary · ${subSecondaryLangs.length} secondary`),
                   ),
-                  // Select language (primary) — multi-select, unlimited count.
+                  // Select language (primary) — tapping the box opens the
+                  // alphabetical country list; every chosen row gets the
+                  // accent tick; the box shows the chosen languages. Unlimited.
                   h("div", { className: "option-block" },
-                    h("span", { className: "option-label" }, "Select language", h("span", { className: "help-icon", "data-tooltip": "Subtitle languages the addon fetches for every title. Pick as many as you want — the player lists a track per language, best-synced variant first. The first selection leads dual-subtitle pairing." }, "?")),
-                    h("input", { type: "text", value: subLangQueryP, placeholder: "Filter languages…", "aria-label": "Filter primary languages", onChange: (e) => setSubLangQueryP(e.target.value) }),
-                    h("div", { className: "sub-lang-grid" },
-                      SUB_LANG_TABLE.filter((l) => !subLangQueryP || `${l.name} ${l.native} ${l.code}`.toLowerCase().includes(subLangQueryP.toLowerCase())).map((l) =>
-                        h("button", {
-                          type: "button", key: l.code,
-                          className: `sub-lang-chip${subPrimaryLangs.includes(l.code) ? " is-active" : ""}`,
-                          "aria-pressed": subPrimaryLangs.includes(l.code),
-                          title: `${l.name} — ${l.native} (${l.code})`,
-                          onClick: () => setSubPrimaryLangs((prev) => prev.includes(l.code) ? prev.filter((c) => c !== l.code) : [...prev, l.code]),
-                        }, l.name),
-                      ),
-                    ),
-                    subPrimaryLangs.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "8px" } },
-                      subPrimaryLangs.map((c, i) => h("span", { key: c, className: "sub-order-chip" }, `${i + 1}. ${subLangLabel(c)}`)),
-                    ) : null,
+                    h("span", { className: "option-label" }, "Select language", h("span", { className: "help-icon", "data-tooltip": "Subtitle languages the addon fetches for every title, returned live for exactly the languages you pick. Tap the box to open the alphabetical country list, tap a row to choose or unchoose it — the tick marks the chosen ones. The first selection leads dual-subtitle pairing." }, "?")),
+                    subLangDropdown({
+                      selected: subPrimaryLangs,
+                      onToggle: (code) => setSubPrimaryLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
+                      open: subDdOpen.p,
+                      setOpen: (v) => setSubDdOpen((s) => ({ ...s, p: v })),
+                      query: subLangQueryP,
+                      setQuery: setSubLangQueryP,
+                      label: "Select languages you like",
+                    }),
                   ),
-                  // Secondary preferred language — after Select language.
-                  h("div", { className: "option-block", style: { marginTop: "14px" } },
-                    h("span", { className: "option-label" }, "Secondary preferred language", h("span", { className: "help-icon", "data-tooltip": "Second languages for dual subtitles and extra single tracks. With dual subtitles on, each primary language is merged with the first secondary language that has subtitles for the title." }, "?")),
-                    h("input", { type: "text", value: subLangQueryS, placeholder: "Filter languages…", "aria-label": "Filter secondary languages", onChange: (e) => setSubLangQueryS(e.target.value) }),
-                    h("div", { className: "sub-lang-grid" },
-                      SUB_LANG_TABLE.filter((l) => !subLangQueryS || `${l.name} ${l.native} ${l.code}`.toLowerCase().includes(subLangQueryS.toLowerCase())).map((l) =>
-                        h("button", {
-                          type: "button", key: l.code,
-                          className: `sub-lang-chip${subSecondaryLangs.includes(l.code) ? " is-active" : ""}`,
-                          "aria-pressed": subSecondaryLangs.includes(l.code),
-                          title: `${l.name} — ${l.native} (${l.code})`,
-                          onClick: () => setSubSecondaryLangs((prev) => prev.includes(l.code) ? prev.filter((c) => c !== l.code) : [...prev, l.code]),
-                        }, l.name),
-                      ),
-                    ),
-                    subSecondaryLangs.length ? h("div", { style: { display: "flex", flexWrap: "wrap", gap: "4px", marginTop: "8px" } },
-                      subSecondaryLangs.map((c, i) => h("span", { key: c, className: "sub-order-chip" }, `${i + 1}. ${subLangLabel(c)}`)),
-                    ) : null,
+                ),
+                // ── Subtitle Type (subsource same-to-same: Translated /
+                // Retail / Machine AI / Forced pill checkboxes, all on by
+                // default — our colors, no rate-limit warnings) ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(FilterIcon, { size: 14 }), "Subtitle Type"),
+                    h("span", { className: "section-meta" }, `${Object.entries(subTypes || {}).filter(([, v]) => v).length}/4 selected`),
                   ),
-                  // Dual subtitles toggle — after the secondary list.
-                  h("div", { className: "option-block", style: { marginTop: "14px" } },
+                  h("div", { className: "sub-type-grid" },
+                    [["translated", "Translated"], ["retail", "Retail"], ["machine", "Machine/AI"], ["forced", "Forced"]].map(([id, label]) =>
+                      h("button", {
+                        type: "button", key: id,
+                        className: `sub-type-card${subTypes?.[id] ? " is-active" : ""}`,
+                        "aria-pressed": !!subTypes?.[id],
+                        onClick: () => setSubTypes((p) => ({ ...(p || {}), [id]: !p[id] })),
+                      },
+                        h("span", { className: "sub-type-check" }, subTypes?.[id] ? h(Check, { size: 13 }) : null),
+                        h("span", { className: "sub-type-label" }, label),
+                      )),
+                  ),
+                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Machine/AI and Forced are hard filters — candidates the provider flags as machine-translated or forced/foreign-only are dropped when their box is unchecked. Translated and Retail lead the ranking (most providers don't label them, so nothing is dropped for those)."),
+                ),
+                // ── Hearing Impairment (subsource same-to-same: INCLUDE /
+                // EXCLUDE / ONLY segmented cards with the ear-off icon) ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(EarOff, { size: 14 }), "Hearing Impairment"),
+                    h("span", { className: "section-meta" }, subHi.toUpperCase()),
+                  ),
+                  h("div", { className: "sub-seg-row" },
+                    [["include", "INCLUDE"], ["exclude", "EXCLUDE"], ["only", "ONLY"]].map(([id, label]) =>
+                      h("button", {
+                        type: "button", key: id,
+                        className: `sub-seg-card${subHi === id ? " is-active" : ""}`,
+                        "aria-pressed": subHi === id,
+                        onClick: () => setSubHi(id),
+                      },
+                        h(EarOff, { size: 17 }),
+                        h("span", null, label),
+                      )),
+                  ),
+                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "INCLUDE = hearing-impaired tracks are welcome; EXCLUDE drops every track the provider flags as hearing-impaired; ONLY returns just those (closed-caption dialogue like [music], [gunshot]). Tracks without that flag are kept — a provider that doesn't label it can never be emptied by a guess."),
+                ),
+                // ── Platform (subsource same-to-same: APP / WEBAPP — drives
+                // the install deep-link the same way the reference addon does:
+                // APP → stremio://, WEBAPP → web.stremio.com addons page) ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(Monitor, { size: 14 }), "Platform"),
+                    h("span", { className: "section-meta" }, subPlatform === "webapp" ? "WEBAPP" : "APP"),
+                  ),
+                  h("div", { className: "sub-seg-row" },
+                    [["app", "APP", Monitor], ["webapp", "WEBAPP", AppWindow]].map(([id, label, Icon]) =>
+                      h("button", {
+                        type: "button", key: id,
+                        className: `sub-seg-card${subPlatform === id ? " is-active" : ""}`,
+                        "aria-pressed": subPlatform === id,
+                        onClick: () => setSubPlatform(id),
+                      },
+                        h(Icon, { size: 17 }),
+                        h("span", null, label),
+                      )),
+                  ),
+                  h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Where Install opens the addon: APP hands the Stremio app deep link (stremio://), WEBAPP opens the addon's install page on web.stremio.com. Same behavior as the reference SubSource addon — Copy always copies the plain manifest URL."),
+                ),
+                // ── Dual subtitles (our extra settings: Secondary preferred
+                // language — same alphabetical dropdown — then the toggle
+                // directly after it, per the original order contract) ──
+                h("section", { className: "section", style: { marginTop: "16px" } },
+                  h("div", { className: "section-header" },
+                    h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Dual subtitles"),
+                    h("span", { className: "section-meta" }, `${subSecondaryLangs.length} secondary`),
+                  ),
+                  h("div", { className: "option-block" },
+                    h("span", { className: "option-label" }, "Secondary preferred language", h("span", { className: "help-icon", "data-tooltip": "Second languages for dual subtitles and extra single tracks — tap the box and pick from the same alphabetical country list. With dual subtitles on, each primary language is merged with the first secondary language that has subtitles for the title." }, "?")),
+                    subLangDropdown({
+                      selected: subSecondaryLangs,
+                      onToggle: (code) => setSubSecondaryLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
+                      open: subDdOpen.s,
+                      setOpen: (v) => setSubDdOpen((s) => ({ ...s, s: v })),
+                      query: subLangQueryS,
+                      setQuery: setSubLangQueryS,
+                      label: "Select secondary languages",
+                    }),
+                  ),
+                  h("div", { className: "option-row", style: { marginTop: "12px" } },
                     h("span", { className: "option-label" }, "Dual subtitles", h("span", { className: "help-icon", "data-tooltip": "Merges your primary and secondary languages into one track: primary bold on top, secondary italic beneath ('> line'). The secondary is auto-aligned to the primary's timeline first (constant offsets, fps drift and cut shifts), so both lines follow the same speech. Off = both languages still return as separate tracks you can switch between." }, "?")),
                     h("button", { type: "button", role: "switch", "aria-checked": subDual, className: `switch${subDual ? " is-on" : ""}`, onClick: () => setSubDual((v) => !v) }),
                   ),
-                  subDual ? h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — each primary language (${subPrimaryLangs.map(subLangLabel).join(", ") || "none selected"}) merges with the first secondary language available for the title, labeled like "English + Turkish (Dual)" in the player. Both languages also stay available as single tracks.`) : null,
-                  !subDual ? h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
+                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — each primary language (${subPrimaryLangs.map(subLangLabel).join(", ") || "none selected"}) merges with the first secondary language available for the title, labeled like "English + Turkish (Dual)" in the player. Both languages also stay available as single tracks.`) : null,
+                  !subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
                 ),
                 // ── How delivery works (no rate-limit warnings anywhere) ──
                 h("section", { className: "section", style: { marginTop: "16px" } },
                   h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Zap, { size: 14 }), "Delivery & sync")),
-                  h("p", { style: { margin: "0 0 8px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Tracks are fetched from each provider's official API, unzipped, cleaned of ad-spam cue blocks, normalized to valid WebVTT and cached for 6 hours — the player receives a stable URL that serves the corrected file."),
-                  h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Sync: release-matched and fps-matched variants rank first, every language keeps two variants so a badly-synced file is one tap away from its alternate, and dual tracks auto-align the secondary line to the primary's timeline before merging."),
+                  h("p", { style: { margin: "0 0 8px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Tracks are fetched from each provider's official API, unzipped, cleaned of ad-spam cue blocks, normalized to valid WebVTT and cached for 6 hours — the player receives a stable URL that serves the corrected file. Every provider format decodes: SRT, WebVTT, SSA/ASS (override tags stripped), SBV, TTML/DFXP and broadcast SCC closed captions."),
+                  h("p", { style: { margin: "0", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Sync: release-matched and fps-matched variants rank first, every language keeps two variants so a badly-synced file is one tap away from its alternate, and dual tracks auto-align the secondary line to the primary's timeline before merging (constant offsets, fps drift, cut shifts) — both lines follow the same speech, not just the same container timeline."),
                 ),
             ),
           ),

@@ -19,6 +19,10 @@ const cfg = {
   sub_langs_primary: 'en,ja',
   sub_langs_secondary: 'es',
   sub_dual: 'on',
+  // Task 267: the subsource-reference preference trio rides the segment too.
+  sub_types: 'translated,retail,forced',
+  sub_hi: 'exclude',
+  sub_platform: 'webapp',
 };
 const seg = segmentFor(cfg);
 const segPath = `/${seg}`;

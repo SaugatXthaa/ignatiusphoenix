@@ -77,6 +77,19 @@ ok('configure UI carries the Subtitles tab + test-keys + dual markers', (() => {
   return cj.includes('"subtitles"') && cj.includes('Test API key') && cj.includes('Secondary preferred language')
     && cj.includes('sub_langs_primary') && cj.includes('sub_dual') && cj.includes('subtitles-disabled');
 })());
+ok('Task 267: subsource control block wired (types/HI/platform + gate + dropdowns)', (() => {
+  const cj = require_('fs').readFileSync('/home/z/my-project/phoenix-analysis/public/configure.js', 'utf8');
+  return cj.includes('"Subtitle Type"') && cj.includes('"Hearing Impairment"') && cj.includes('"Platform"')
+    && cj.includes('sub_types') && cj.includes('sub_hi') && cj.includes('sub_platform')
+    && cj.includes('ensureSubtitleSaveReady') && cj.includes('subLangDropdown')
+    && cj.includes('web.stremio.com/#/addons?addon=');
+})());
+ok('Task 267: sanitize helpers ship the subsource semantics', (() => {
+  return SP.sanitizeSubTypes('machine,forced').join(',') === 'machine,forced'
+    && SP.sanitizeSubTypes('').length === 4
+    && SP.sanitizeSubHi('only') === 'only' && SP.sanitizeSubHi('x') === 'include'
+    && SP.sanitizeSubPlatform('webapp') === 'webapp' && SP.sanitizeSubPlatform('x') === 'app';
+})());
 const { orderSourcesForRequest } = await import('/home/z/my-project/phoenix-analysis/src/utils/StreamResolver.js');
 const ordered = orderSourcesForRequest(sources, 'movie');
 const firstWaveIndex = (id) => ordered.findIndex(s => s.id === id);

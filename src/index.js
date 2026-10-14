@@ -147,7 +147,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.13';
+const VERSION = '1.9.14';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -333,6 +333,11 @@ function manifestConfigArray() {
   cfg.push({ key: 'sub_langs_primary', type: 'text', title: 'Subtitle languages (comma ISO codes, e.g. en,ja,es)' });
   cfg.push({ key: 'sub_langs_secondary', type: 'text', title: 'Secondary subtitle languages (comma ISO codes)' });
   cfg.push({ key: 'sub_dual', type: 'checkbox', title: 'Dual subtitles (merge primary + secondary)', default: 'unchecked' });
+  // Task 267: subsource-reference preference trio — manifest parity with the
+  // configure UI (native-config installs can set them too).
+  cfg.push({ key: 'sub_types', type: 'text', title: 'Subtitle types (translated,retail,machine,forced)' });
+  cfg.push({ key: 'sub_hi', type: 'text', title: 'Hearing impairment (include|exclude|only)' });
+  cfg.push({ key: 'sub_platform', type: 'checkbox', title: 'Install links target Stremio Web (webapp)', default: 'unchecked' });
   cfg.push({ key: 'min_size_gb', type: 'number', title: 'Minimum filesize (GB)' });
   cfg.push({ key: 'max_size_gb', type: 'number', title: 'Maximum filesize (GB)' });
   cfg.push({ key: 'formatter_name', type: 'text', title: 'Formatter: stream name template' });
@@ -3491,6 +3496,9 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         primaryLangs: ac.subPrimaryLangs || ['en'],
         secondaryLangs: ac.subSecondaryLangs || [],
         dual: Boolean(ac.subDual),
+        // Task 267: subsource-reference preferences ride the same config.
+        subTypes: ac.subTypes,
+        subHi: ac.subHi,
         keys: ac.subKeys || {},
         storeLookup: (k) => {
           try { return configSync.getConfig(configSync.normaliseSid(k)); } catch { return null; }

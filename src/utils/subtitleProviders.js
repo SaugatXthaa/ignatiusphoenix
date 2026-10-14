@@ -49,6 +49,41 @@ export const SUB_PROVIDERS = Object.freeze([
 
 export const SUB_CONFIG_KEYS = Object.freeze(SUB_PROVIDERS.map((p) => p.configKey));
 
+// ─── Subtitle preferences (Task 267 — subsource-reference control set) ───
+// Same semantics as the reference addon (subsource.strem.top):
+//   Subtitle Type       — Translated / Retail / Machine AI / Forced
+//   Hearing Impairment  — INCLUDE / EXCLUDE / ONLY
+//   Platform            — APP / WEBAPP (drives install links in the UI)
+// Wiring: the two fetch-affecting groups filter candidates where a provider
+// exposes the flag (OpenSubtitles attributes, SubDL rows, SubSource rows,
+// wyzie rows). Retail/Translated stay RANKING preferences — no provider but
+// SubSource labels "retail", and dropping every result lacking metadata
+// would empty honest providers; machine/forced/HI are hard filters on known
+// flags only (unknown flag → keep, so providers without metadata never lie).
+export const SUB_TYPES = Object.freeze([
+  { id: 'translated', label: 'Translated' },
+  { id: 'retail', label: 'Retail' },
+  { id: 'machine', label: 'Machine/AI' },
+  { id: 'forced', label: 'Forced' },
+]);
+export const SUB_TYPE_IDS = Object.freeze(SUB_TYPES.map((t) => t.id));
+export const SUB_HI_MODES = Object.freeze(['include', 'exclude', 'only']);
+export const SUB_PLATFORMS = Object.freeze(['app', 'webapp']);
+
+export function sanitizeSubTypes(raw) {
+  const arr = Array.isArray(raw) ? raw : String(raw ?? '').split(',');
+  const out = [...new Set(arr.map((s) => String(s).trim().toLowerCase()).filter((s) => SUB_TYPE_IDS.includes(s)))];
+  return out.length ? out : [...SUB_TYPE_IDS]; // empty/invalid → all (subsource type:0 semantics)
+}
+export function sanitizeSubHi(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  return SUB_HI_MODES.includes(s) ? s : 'include';
+}
+export function sanitizeSubPlatform(raw) {
+  const s = String(raw ?? '').trim().toLowerCase();
+  return SUB_PLATFORMS.includes(s) ? s : 'app';
+}
+
 // Track URL base path (served in src/index.js).
 export const SUBTITLE_FILE_PATH = '/subtitle-file';
 
@@ -248,8 +283,27 @@ function scoreCandidate(c) {
   if (c.machineTranslated) s -= 30;
   if (c.hi) s -= 8;
   if (c.foreignOnly) s -= 20;
+  // Task 267: user subtitle-type preferences ride the ranking (retail and
+  // human-translated candidates lead when those types are picked).
+  if (c.prefTranslated && !c.machineTranslated) s += 6;
+  if (c.prefRetail && !c.machineTranslated && (c.trusted || Number.isFinite(c.rating) && c.rating >= 7)) s += 4;
   if (Number.isFinite(c.downloads)) s += Math.min(10, Math.log10(Math.max(1, c.downloads)) * 4);
   return s;
+}
+
+// Task 267: hard preference filter — HI mode + machine/forced type gates.
+// Only KNOWN flags ever drop a candidate (metadata-absent results survive),
+// so a provider that does not expose a flag can never be falsely emptied.
+function filterBySubPrefs(cands, prefs) {
+  if (!prefs) return cands;
+  const { typeSet, hi } = prefs;
+  return cands.filter((c) => {
+    if (hi === 'exclude' && c.hi) return false;
+    if (hi === 'only' && !c.hi) return false;
+    if (!typeSet.has('machine') && c.machineTranslated) return false;
+    if (!typeSet.has('forced') && (c.foreignOnly || c.forced)) return false;
+    return true;
+  });
 }
 
 function bestCandidatesPerLang(cands, { maxPerLang = 2 } = {}) {
@@ -328,7 +382,8 @@ async function searchSubsource(fetcher, ctx, q, log) {
         release: Array.isArray(row.releaseInfo) ? row.releaseInfo.join('.') : '',
         fps: Number(row.framerate) || undefined,
         hi: Boolean(row.hearingImpaired),
-        foreignOnly: Boolean(row.foreignParts),
+        machineTranslated: Boolean(row.machineTranslated || row.aiTranslated || row.machine_translated || row.ai_translated),
+        foreignOnly: Boolean(row.foreignParts || row.foreign_parts),
         rating: Number(row.rating?.total > 0 ? (row.rating.good || 0) / row.rating.total * 10 : NaN) || undefined,
         downloads: Number(row.downloads) || undefined,
         ref: { p: 'subsource', sid: String(row.subtitleId), l: code },
@@ -374,6 +429,8 @@ async function searchSubdl(fetcher, ctx, q, log) {
         langName: String(row.lang || code),
         release: String(row.release_name || ''),
         hi: Boolean(row.hearing_impaired),
+        machineTranslated: Boolean(row.machine_translation || row.ai_translated || row.machine_translated),
+        foreignOnly: Boolean(row.foreign_part || row.foreign_parts_only || row.forced),
         downloads: Number(row.sub_download_count) || undefined,
         rating: Number(row.sub_rating) > 0 ? Number(row.sub_rating) : undefined,
         ref: { p: 'subdl', u: String(row.url || row.full_url || ''), l: code },
@@ -414,7 +471,9 @@ async function searchWyzie(fetcher, ctx, q, log) {
         langName: String(row.display || SUB_LANG_BY_CODE[full]?.name || full),
         release: String(row.release || ''),
         releaseMatch: Boolean(releaseMatch),
-        hi: Boolean(row.isHearingImpaired),
+        hi: Boolean(row.isHearingImpaired || row.hi),
+        machineTranslated: Boolean(row.machineTranslated || row.aiTranslated),
+        foreignOnly: Boolean(row.isForced || row.forced || row.foreignParts),
         downloads: Number(row.downloadCount) || undefined,
         ref: { p: 'wyzie', u: String(row.url), l: full },
       });
@@ -504,6 +563,7 @@ async function searchOpensubtitles(fetcher, ctx, q, log) {
         fps: Number(a.fps) || undefined,
         hi: Boolean(a.hearing_impaired),
         machineTranslated: Boolean(a.machine_translated || a.ai_translated),
+        foreignOnly: Boolean(a.foreign_parts_only),
         downloads: Number(a.download_count) || undefined,
         trusted: String(a.uploader?.rank || '').toLowerCase() === 'trusted',
         ref: { p: 'opensubtitles', fid: file.file_id, l: full },
@@ -708,9 +768,16 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
   const wanted = [...new Set([...primary, ...secondary])];
   if (!wanted.length) wanted.push('en');
   const langSet = new Set(wanted);
+  // Task 267: subtitle preferences — Subtitle Type gates (machine/forced are
+  // hard filters, translated/retail rank) + Hearing Impairment mode.
+  const subPrefs = {
+    typeSet: new Set(sanitizeSubTypes(opts.subTypes)),
+    hi: sanitizeSubHi(opts.subHi),
+  };
 
   const fp = [opts.imdbId || opts.tmdbId || '', opts.type || 'movie', opts.season || 0, opts.episode || 0,
-    wanted.join(','), opts.dual ? 'd1' : 'd0', Object.keys(keys).sort().map((k) => `${k[0]}:${keys[k].length}`).join('|')].join('~');
+    wanted.join(','), opts.dual ? 'd1' : 'd0', subPrefs.hi, [...subPrefs.typeSet].sort().join('+'),
+    Object.keys(keys).sort().map((k) => `${k[0]}:${keys[k].length}`).join('|')].join('~');
 
   cacheSweep();
   const cached = searchCache.get(fp);
@@ -743,7 +810,11 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       if (s.status === 'fulfilled' && Array.isArray(s.value)) candidates.push(...s.value);
       else if (s.status === 'rejected') log(`provider rejected: ${s.reason?.message || s.reason}`);
     }
-    const byLang = bestCandidatesPerLang(candidates, { maxPerLang: 2 });
+    // Task 267: preference filter runs BEFORE per-language best-picking so a
+    // filtered-out candidate can never consume one of the per-lang slots.
+    const filtered = filterBySubPrefs(candidates, subPrefs);
+    const byLang = bestCandidatesPerLang(filtered, { maxPerLang: 2 });
+    if (filtered.length !== candidates.length) log(`prefs: ${candidates.length} → ${filtered.length} after type/HI filter`);
 
     const tracks = [];
     const push = (ref, lang, langName, label, dual = false) => {
@@ -866,7 +937,7 @@ export async function testSubKey(fetcher, ctx, providerId, key) {
 
 // Validate every configured language list against SUB_LANGUAGES (config
 // normalizer helper).
-export function sanitizeLangList(raw, max = 24) {
+export function sanitizeLangList(raw, max = 68) {
   if (Array.isArray(raw)) {
     return [...new Set(raw.map((c) => String(c).trim().toLowerCase()).filter((c) => SUB_LANG_BY_CODE[c]))].slice(0, max);
   }
