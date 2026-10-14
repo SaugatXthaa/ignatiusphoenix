@@ -36,6 +36,43 @@
         "routingOk": false,
         "note": "0 cards"
       }
+    },
+    {
+      "at": "2026-10-14T19:51:32.638Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 971,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 828,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_STILL_DOWN",
+        "count": 0,
+        "ms": 35177,
+        "timedOut": true,
+        "err": null,
+        "shape": {
+          "direct": 0,
+          "proxied": 0,
+          "withReferer": 0,
+          "tinyeagle": 0
+        },
+        "routingOk": false,
+        "note": "probe timeout / api origin still 504-class"
+      }
     }
   ],
   "firstRecoveryAt": null,
