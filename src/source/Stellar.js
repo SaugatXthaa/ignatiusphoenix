@@ -196,6 +196,26 @@ export class Stellar extends Source {
       if (!m) continue;
       if (m._serverName) r.meta.serverName = m._serverName;
       if (m._fileSize) r.meta.bytes = m._fileSize;
+      // Task 276 — direct + proxyHeaders routing for the Referer-bearing HLS
+      // tree (measured, not a guess): the 4K renditions moved to a signed
+      // segment CDN (tinyeagle.top /vdb/<token>/seg-N-s2160p-*.m4s, fMP4-in-
+      // HLS) whose openresty origin hard-403s EVERY /vdb/ path from
+      // DATACENTER egress — garbage token, stellar Referer/Origin and a
+      // Chrome UA all 403 identically while / (root) answers 200 — so the
+      // old /proxy wrap (Render's datacenter IP) can never fetch those
+      // segments (user screenshots: mpv "HTTP error 403 Forbidden" on
+      // /proxy?url=…seg-8/12-s2160p…). The playlist itself still loads
+      // through /proxy (segments were requested = master resolved), but the
+      // whole tree must now ride the PLAYER's residential IP. The family
+      // also ROTATES (reallyfast → plumbingservice → tinyeagle measured), so
+      // no hostname list can track it — the source-level flag is the
+      // rotation-proof discriminator. meta.nuvioDirectWithHeaders is the
+      // existing Task-48 hook (atlantic/vixsrc precedent): NuvioExtractor
+      // ships the playlist URL unchanged with requestHeaders{Referer, Origin,
+      // UA} → behaviorHints.proxyHeaders.request; the player fetches the
+      // whole m3u8 tree from its own IP with the card's headers. DL cards
+      // (no headers, direct files) are untouched.
+      if (m.headers?.Referer) r.meta.nuvioDirectWithHeaders = true;
     }
 
     console.log(`[stellar] ${title} → ${results.length} card(s) (${hlsStreams.length - dlFiles.length} hls + ${dlFiles.length} dl)`);
