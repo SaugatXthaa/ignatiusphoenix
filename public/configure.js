@@ -1631,6 +1631,25 @@ function App() {
       return m ? m[1].toLowerCase() : null;
     } catch { return null; }
   })();
+  // Task 272 (user: "i use any if the config versions gear icon and logged in
+  // then show activated"): the SLUG half of the same path —
+  // /stremio/<uuid>-<slug>/configure is a VERSION addon's gear (the Task
+  // 226-era configURL still carried by every addon installed before the Task
+  // 232 ?version= stamp). The server rewrites this path INTERNALLY — it
+  // appends ?version=<slug> to req.url only (index.js
+  // versionInstallMiddleware) — so the browser URL keeps the slug form with
+  // NO query, and this slug is the only client-visible version signal. The
+  // Task 271 main-gear guard saw the slug STRIPPED out of urlConfigUuid and
+  // no ?version=, so every old-form version gear was misread as the MAIN
+  // addon's gear (marker stripped, nothing Activated). The slug makes the
+  // identity explicit: its presence means "this gear belongs to a version
+  // addon", never the main gear.
+  const urlGearSlug = (() => {
+    try {
+      const m = /^\/(?:stremio\/)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-([a-z0-9][a-z0-9-]*)\/configure\/?$/i.exec(window.location.pathname);
+      return m ? m[1].toLowerCase() : null;
+    } catch { return null; }
+  })();
   // ── Task 232: the version gear deep link — /stremio/<uuid>/configure?version=<id>
   // (stamped onto every version manifest's configURL and onto the version
   // configure rewrite). After the main-UUID login restores the account, THIS
@@ -1653,7 +1672,11 @@ function App() {
   const urlVersionLabel = (() => {
     try { return new URLSearchParams(window.location.search).get("label") || null; } catch { return null; }
   })();
-  const pendingVersionActivateRef = useRef(urlVersionParam || null);
+  // Task 272: the deep link names its version EITHER as ?version=<id|slug>
+  // (Task 232 stamp) OR as the path slug on the Task 226-era gear form —
+  // both resolve through resolveAndActivateVersion (id first, then the
+  // ?label= slug, then the bare slug).
+  const pendingVersionActivateRef = useRef(urlVersionParam || urlGearSlug || null);
   // Task 240 (user: "Nothing has solved … all the config version are just using
   // main configured setting, even though i have configured different as per the
   // config version"): a login-restored Activated marker used to sit as a card
@@ -2911,20 +2934,23 @@ function App() {
       // manifest add-gesture stamp activated it again (Task 241 path). Both
       // stay DORMANT here and the marker is stripped from the IN-MEMORY
       // restore only — the saved marker in the database is untouched, and
-      // each version addon's own gear still carries ?version= and activates
+      // each version addon's own gear still names itself (?version= since
+      // Task 232, the path slug since Task 226 — Task 272) and activates
       // itself exactly as before. A foreign-uuid login on this page keeps
       // the plain-login behavior (the gear identity names its own account).
-      const mainGearDeepLink = Boolean(urlConfigUuid) && !urlVersionParam && uuid === urlConfigUuid;
+      // Task 272: urlGearSlug present means a VERSION addon's gear on the old
+      // path form — NEVER the main gear (the main configURL has no slug).
+      const mainGearDeepLink = Boolean(urlConfigUuid) && !urlVersionParam && !urlGearSlug && uuid === urlConfigUuid;
       const restoreConfig = mainGearDeepLink && j.config && typeof j.config === "object"
         ? { ...j.config, activated_version_id: null }
         : (j.config || null);
-      pendingMarkerReactivateRef.current = (!urlVersionParam && !mainGearDeepLink && restoredMarker) ? restoredMarker : null;
+      pendingMarkerReactivateRef.current = (!urlVersionParam && !urlGearSlug && !mainGearDeepLink && restoredMarker) ? restoredMarker : null;
       // Task 241: a plain login (no gear deep link) defers to the ADD-gesture
       // hint — the version whose manifest the app just fetched activates once
       // the hints response lands (the effect below). A gear deep link skips
       // this: the deep link already names its own version (version gear) or
       // the main addon (main gear — Task 271).
-      pendingHintActivateRef.current = (!urlVersionParam && !mainGearDeepLink) ? Date.now() : null;
+      pendingHintActivateRef.current = (!urlVersionParam && !urlGearSlug && !mainGearDeepLink) ? Date.now() : null;
       // Task 198: libraries:true — the login is the ONE path that restores
       // the saved config's formatter templates, versions and activated
       // marker (server copy only).

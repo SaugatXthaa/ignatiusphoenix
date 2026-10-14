@@ -36,12 +36,15 @@ const t = (ok, name, extra) => { if (ok) { pass++; console.log(`  ✓ ${name}`);
 // ── Section 0: static contract (the guard must exist in the served source) ──
 console.log('══ 0. static contract — the main-gear guard lives in configure.js ══');
 const src = readFileSync(join(ROOT, 'public', 'configure.js'), 'utf8');
-t(/const mainGearDeepLink = Boolean\(urlConfigUuid\) && !urlVersionParam && uuid === urlConfigUuid;/.test(src),
-  'loadConfiguration computes mainGearDeepLink (uuid-scoped page, no ?version=, login uuid matches)');
+// Task 272 migration: the guard is slug-aware now — a slug-bearing path is a
+// VERSION addon's gear (Task 226-era form), never the main gear.
+t(/const mainGearDeepLink = Boolean\(urlConfigUuid\) && !urlVersionParam && !urlGearSlug && uuid === urlConfigUuid;/.test(src),
+  'loadConfiguration computes mainGearDeepLink (uuid-scoped page, no ?version=, NO path slug, login uuid matches)');
+t(/const urlGearSlug = \(\(\) =>/.test(src), 'the Task 226-era path slug is parsed (Task 272)');
 t(/activated_version_id: null/.test(src), 'the in-memory restore strips the durable marker on the main gear');
-t(/pendingMarkerReactivateRef\.current = \(!urlVersionParam && !mainGearDeepLink && restoredMarker\) \? restoredMarker : null;/.test(src),
+t(/pendingMarkerReactivateRef\.current = \(!urlVersionParam && !urlGearSlug && !mainGearDeepLink && restoredMarker\) \? restoredMarker : null;/.test(src),
   'the Task 240 marker reactivation stays dormant on the main gear');
-t(/pendingHintActivateRef\.current = \(!urlVersionParam && !mainGearDeepLink\) \? Date\.now\(\) : null;/.test(src),
+t(/pendingHintActivateRef\.current = \(!urlVersionParam && !urlGearSlug && !mainGearDeepLink\) \? Date\.now\(\) : null;/.test(src),
   'the Task 241 add-gesture hint stays dormant on the main gear');
 t(/MAIN configuration is active/.test(src), 'the main-gear login note names the MAIN configuration');
 
