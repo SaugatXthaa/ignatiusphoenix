@@ -1,9 +1,9 @@
 // Task 270 probe 2: Jimaku deep-dive (title search variants, file shapes,
 // season/episode behavior) + SubDL download-key question.
 const KEYS = {
-  subdl: '9FGtT1tQMroz87mUBip1HxuvWIm18EpZ',
-  jimaku: 'AAAAAAAARJkuAS4aX7sn-xgD9Kja2a2QKIMw296OgYIdwrmSfloYVoNtdw',
-  subsource: 'sk_b88ab8364b74bb18b61ea0fa1dcbe0d74ae193ffaa9d88939becccfdc08e7f89',
+  subdl: process.env.T275_SUBDL_KEY || '',
+  jimaku: process.env.T275_JIMAKU_KEY || '',
+  subsource: process.env.T275_SUBSOURCE_KEY || '',
 };
 const UA = 'PhoeniX Stremio Addon (github.com/SaugatXthaa/ignatiusphoenix)';
 const j = async (label, url, headers, raw) => {

@@ -5,10 +5,10 @@
 // sync-store persistence round-trip, s-form subtitles serve.
 const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
 const KEYS = {
-  subsource: 'sk_b88ab8364b74bb18b61ea0fa1dcbe0d74ae193ffaa9d88939becccfdc08e7f89',
-  subdl: '9FGtT1tQMroz87mUBip1HxuvWIm18EpZ',
-  wyzie: 'wyzie-91alxzq7czo78qr86vqpcdbtw2ui4g3w',
-  jimaku: 'AAAAAAAARJkuAS4aX7sn-xgD9Kja2a2QKIMw296OgYIdwrmSfloYVoNtdw',
+  subsource: process.env.T275_SUBSOURCE_KEY || '',
+  subdl: process.env.T275_SUBDL_KEY || '',
+  wyzie: process.env.T275_WYZIE_KEY || '',
+  jimaku: process.env.T275_JIMAKU_KEY || '',
 };
 let pass = 0, fail = 0; const fails = [];
 const ok = (cond, name, extra) => { if (cond) { pass++; console.log(`PASS ${name}${extra ? ` :: ${extra}` : ''}`); } else { fail++; fails.push(name); console.error(`FAIL ${name}${extra ? ` :: ${extra}` : ''}`); } };

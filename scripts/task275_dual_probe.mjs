@@ -1,10 +1,10 @@
 // Task 275 dedicated dual-subtitles E2E: sub_dual=on → merged primary+secondary tracks
 const BASE = process.env.BASE || 'http://127.0.0.1:7000';
 const KEYS = {
-  subsource: 'sk_b88ab8364b74bb18b61ea0fa1dcbe0d74ae193ffaa9d88939becccfdc08e7f89',
-  subdl: '9FGtT1tQMroz87mUBip1HxuvWIm18EpZ',
-  wyzie: 'wyzie-91alxzq7czo78qr86vqpcdbtw2ui4g3w',
-  jimaku: 'AAAAAAAARJkuAS4aX7sn-xgD9Kja2a2QKIMw296OgYIdwrmSfloYVoNtdw',
+  subsource: process.env.T275_SUBSOURCE_KEY || '',
+  subdl: process.env.T275_SUBDL_KEY || '',
+  wyzie: process.env.T275_WYZIE_KEY || '',
+  jimaku: process.env.T275_JIMAKU_KEY || '',
 };
 const KEYQ = Object.entries(KEYS).map(([k, v]) => `${k}_api_key=${encodeURIComponent(v)}`).join('&');
 

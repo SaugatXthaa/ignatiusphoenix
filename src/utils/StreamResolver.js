@@ -2253,7 +2253,8 @@ export class StreamResolver {
     }
 
     // Download indicator for file-hosting sources
-    if (['fourkhdhubone', 'moviesdrivev2', 'katdrama'].includes(meta.sourceId)) {
+    // (toonworld4all joins Task 275 — same gdflix/hubcloud page-card class)
+    if (['fourkhdhubone', 'moviesdrivev2', 'katdrama', 'toonworld4all'].includes(meta.sourceId)) {
       parts.push('📥');
     }
 

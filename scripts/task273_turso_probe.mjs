@@ -7,7 +7,7 @@ import { createClient } from '@libsql/client';
 
 const URL_ = 'libsql://phoenix-ignatiusphoenix.aws-ap-south-1.turso.io';
 const TOKEN = process.argv[2] ||
-  'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJqdGkiOiItcl90ZHNlbkVmR1JxZkkwUVROYi1nIiwib3JnX2lkIjoxMDAwMjcyNjU1fQ.ihX1CVIGtPxmJZMygDxJfA5k2d7CZTyfGvfbn8NYEUPRpiTGVZzqEazynhctqTyc2lB6qmpkJ-yvr1LSazS3CQ';
+  '';
 
 const db = createClient({ url: URL_, authToken: TOKEN });
 const out = [];

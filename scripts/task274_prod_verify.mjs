@@ -9,7 +9,7 @@
 import { createClient } from '@libsql/client';
 
 const BASE = 'https://ignatiusphoenix.onrender.com';
-const TURSO_TOKEN = process.env.TURSO_AUTH_TOKEN || 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3OTE5ODc2NDgsImlkIjoiMDFhMTM5N2ItY2UwMS03M2U3LWFlOWItMWM2Nzc2OGVkM2ZiIiwia2lkIjoiaGRWOTY5enlma3g3U0Znb3lQX0FPOG50aWhFMnozakZNQVNuY0RONTIzayIsInJpZCI6ImZjNGMxZDFiLTFlY2QtNGE1Ny1hZjY3LTM4NmI0MDUzODBlNCJ9.DwSWmddDRBYm4gAGJ4gGTwD-xhah5uXZ2kcTsjQCdnodqdmjPWe0wNzCGTJjDSFbRpm7HBxns1RBHRYte1QJCg';
+const TURSO_TOKEN = process.env.TURSO_AUTH_TOKEN || '';
 const PASSWORD = 'phoenix-verify-274';
 const DRY_RUN = process.env.T274_SKIP_RESET === '1';
 

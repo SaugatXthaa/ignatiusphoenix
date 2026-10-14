@@ -5,7 +5,7 @@
 import { createClient } from '@libsql/client';
 const db = createClient({
   url: process.env.TURSO_DATABASE_URL || 'libsql://phoenix-ignatiusphoenix.aws-ap-south-1.turso.io',
-  authToken: process.env.TURSO_AUTH_TOKEN || 'eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJhIjoicnciLCJpYXQiOjE3OTE5ODc2NDgsImlkIjoiMDFhMTM5N2ItY2UwMS03M2U3LWFlOWItMWM2Nzc2OGVkM2ZiIiwia2lkIjoiaGRWOTY5enlma3g3U0Znb3lQX0FPOG50aWhFMnozakZNQVNuY0RONTIzayIsInJpZCI6ImZjNGMxZDFiLTFlY2QtNGE1Ny1hZjY3LTM4NmI0MDUzODBlNCJ9.DwSWmddDRBYm4gAGJ4gGTwD-xhah5uXZ2kcTsjQCdnodqdmjPWe0wNzCGTJjDSFbRpm7HBxns1RBHRYte1QJCg',
+  authToken: process.env.TURSO_AUTH_TOKEN || '',
 });
 for (const t of ['config_sync', 'users', 'meta']) {
   await db.execute(`DROP TABLE IF EXISTS ${t}`);

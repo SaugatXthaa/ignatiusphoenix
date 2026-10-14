@@ -362,13 +362,35 @@ function sanitizeFileSize(rawSize) {
   return match ? match[1].replace(/\s+/g, ' ').trim() : '';
 }
 
+// Task 275 security hardening: post/archive URLs come from THIRD-PARTY HTML
+// (the site's own search results and post pages). httpGet (got-scraping)
+// bypasses the Fetcher's egress guard, so an injected link must never send
+// this server at an internal target — both HTML fetches are host-pinned to
+// the two site domains before any request is issued.
+const SITE_HOST_RE = /(^|\.)toonworld4all\.me$/i;
+const ARCHIVE_HOST_RE = /(^|\.)toonworld4all\.me$/i;
+function assertSiteUrl(url, kind) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' || !(kind === 'archive' ? ARCHIVE_HOST_RE : SITE_HOST_RE).test(u.hostname)) {
+      return null;
+    }
+    return url;
+  } catch {
+    return null;
+  }
+}
+
 async function extractArchivePageStreams(archiveUrl, postTitle, deadline) {
   const cached = _cacheGet(_archiveCache, archiveUrl);
   if (cached) return cached;
 
+  const pinnedUrl = assertSiteUrl(archiveUrl, 'archive');
+  if (!pinnedUrl) return [];
+
   let html;
   try {
-    html = await httpGet(archiveUrl);
+    html = await httpGet(pinnedUrl);
   } catch {
     return [];
   }
@@ -455,8 +477,13 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     }
 
     let html;
+    const pinnedPost = assertSiteUrl(post.url, 'post');
+    if (!pinnedPost) {
+      console.log('[ToonWorld] post URL failed the site-host pin (injected link refused)');
+      return [];
+    }
     try {
-      html = await httpGet(post.url);
+      html = await httpGet(pinnedPost);
     } catch {
       return [];
     }
