@@ -1,0 +1,116 @@
+// Task 285 — unit probe of the enriched-metadata additions:
+//   enrichMeta: new tags / audio codecs / GiB sizes / dot-channels / new
+//   languages / duration / bitrate estimate
+//   metaProbe: parseHlsAudioGroups + audioCodecFromCodecsAttr + hlsAudioMeta
+//   buildTitle: bitrate-estimate render + Subs line
+// Run: node scripts/task285_meta_probe.mjs
+import { enrichMeta, StreamResolver } from '../src/utils/StreamResolver.js';
+
+let pass = 0, fail = 0;
+const ok = (c, n, d = '') => { if (c) { pass++; console.log(`PASS ${n}${d ? ' :: ' + d : ''}`); } else { fail++; console.log(`FAIL ${n}${d ? ' :: ' + d : ''}`); } };
+
+const enrich = (title, releaseName, base = {}) => {
+  const r = { meta: { title, ...(releaseName ? { releaseName } : {}), ...base }, url: new URL('https://example.com/file.mkv') };
+  enrichMeta(r);
+  return r.meta;
+};
+
+// ── enrichMeta additions ──
+{
+  const m = enrich('Movie.2024.2160p.HEVC ~FraMeSToR', null, { height: 2160 });
+  ok(m.releaseGroup === 'FraMeSToR', 'release group: tilde contract (unchanged)', m.releaseGroup);
+}
+{
+  const m = enrich('Movie.2024.2160p.BluRay.REMUX.HEVC.DTS-HD.MA.5.1.HDR10.GER-ENG', null, { height: 2160 });
+  ok(m.audioCodec === 'DTS-HD MA', 'audioCodec: DTS-HD MA parsed', m.audioCodec);
+  ok(m.audioChannels === '5.1', 'channels: dot-form 5.1 parsed', m.audioChannels);
+  ok(m.countryCodes?.includes('de') && m.countryCodes?.includes('en'), 'languages: GER-ENG parsed', JSON.stringify(m.countryCodes));
+  ok(m.hdr === 'HDR10', 'hdr: plain HDR10 parsed (was missed before)', m.hdr);
+}
+{
+  const m = enrich('Movie.1960.1080p.BW.CRITERION.DV.x264', null);
+  ok(m.specialTags?.includes('B&W'), 'tag: B&W (BW token)', m.specialTags);
+  ok(m.hdr === 'Dolby Vision', 'hdr: DV still parsed', m.hdr);
+}
+{
+  const m = enrich('Movie.2024.1080p.Black.and.White.EXTENDED.UNCENSORED.REMASTERED.PROPER', null);
+  ok(m.specialTags?.includes('B&W') && m.specialTags?.includes('EXTENDED') && m.specialTags?.includes('UNCENSORED') && m.specialTags?.includes('REMASTERED') && m.specialTags?.includes('PROPER'), 'tags: black-and-white (dot form) + edition set', m.specialTags);
+}
+{
+  const m = enrich('Movie.2024.2160p.Censored.REMIXED.UPSCALED.Open.Matte.60FPS.DUBBED', null);
+  ok(m.specialTags?.includes('CENSORED') && m.specialTags?.includes('REMIXED') && m.specialTags?.includes('UPSCALED') && m.specialTags?.includes('Open Matte') && m.specialTags?.includes('60FPS') && m.specialTags?.includes('DUBBED'), 'tags: censored/remixed/upscaled/open-matte/60fps/dubbed', m.specialTags);
+}
+{
+  const m = enrich('Movie.2024.1080p.Opus.2.0.FLAC', null);
+  ok(m.audioCodec === 'Opus' || m.audioCodec === 'FLAC', 'audioCodec: opus/flac ladder', m.audioCodec);
+}
+{
+  const m = enrich('Movie.2024.720p.DTS-X.7.1', null);
+  ok(m.audioCodec === 'DTS-X', 'audioCodec: DTS-X distinct', m.audioCodec);
+  ok(m.audioChannels === '7.1', 'channels: 7.1 dot-form', m.audioChannels);
+}
+{
+  const m = enrich('Movie.2024.1080p.WEB-DL', 'Movie.2024.1080p.WEB-DL.DDP5.1.H.264[16.62 GiB]-GROUP');
+  ok(m.bytes != null && Math.abs(m.bytes - 16.62 * 1024 ** 3) < 1024, 'size: GiB parsed from releaseName', `${(m.bytes / 1024 ** 3).toFixed(2)} GiB`);
+  ok(m.audioCodec === 'DD+', 'audioCodec: DDP5.1 from releaseName', m.audioCodec);
+  ok(m.audioChannels === '5.1', 'channels: DDP5.1 dot-form', m.audioChannels);
+}
+{
+  // bitrate estimate: real bytes + parsed runtime
+  const m = enrich('Movie.2024.1080p.WEB-DL.96min', null, { bytes: 6.7 * 1024 ** 3 });
+  ok(m.durationMinutes === 96, 'duration: 96 min parsed', String(m.durationMinutes));
+  const expect = Math.round((6.7 * 1024 ** 3 * 8) / (96 * 60));
+  ok(m.bitrateEstimate === expect, 'bitrateEstimate computed', `${(m.bitrateEstimate / 1e6).toFixed(2)} Mbps`);
+}
+{
+  // PAN-scan guards: no false punjabi
+  const m1 = enrich('Movie.2024.1080p.PAN.SCAN.DVDRip', null);
+  ok(!m1.countryCodes?.includes('pa'), 'languages: PAN.SCAN does not become Punjabi', JSON.stringify(m1.countryCodes));
+  const m2 = enrich('Movie.2024.PAN&SCAN.720p', null);
+  ok(!m2.countryCodes?.includes('pa'), 'languages: PAN&SCAN guard', JSON.stringify(m2.countryCodes));
+}
+
+// ── metaProbe additions ──
+{
+  const mod = await import('../src/utils/metaProbe.js');
+  const { parseHlsAudioGroups, audioCodecFromCodecsAttr, hlsAudioMeta, parseHlsVariants } = mod.__internals;
+  const manifest = [
+    '#EXTM3U',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud1",NAME="English",LANGUAGE="en",DEFAULT=YES,CHANNELS="2"',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud1",NAME="Hindi",LANGUAGE="hi",CHANNELS="6"',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud1",NAME="Commentary",CHANNELS="2/6"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=17600000,RESOLUTION=3840x2160,CODECS="hvc1.2.4.L153.B0,ec-3"',
+    'v1.m3u8',
+  ].join('\n');
+  const groups = parseHlsAudioGroups(manifest);
+  ok(groups.length === 3, 'audio groups: 3 parsed', JSON.stringify(groups));
+  ok(groups[0].lang === 'en' && groups[0].channels === '2.0' && groups[0].isDefault, 'group: en 2.0 default', JSON.stringify(groups[0]));
+  ok(groups[1].lang === 'hi' && groups[1].channels === '5.1', 'group: hi 5.1', JSON.stringify(groups[1]));
+  ok(groups[2].channels === '5.1', 'group: 2/6 RFC form → 5.1', JSON.stringify(groups[2]));
+  ok(parseHlsVariants(manifest).length === 1, 'variants parse unchanged', '1');
+  ok(audioCodecFromCodecsAttr('hvc1.2.4.L153.B0,ec-3') === 'DD+', 'audioCodec attr: ec-3 → DD+');
+  ok(audioCodecFromCodecsAttr('avc1.640028,mp4a.40.2') === 'AAC', 'audioCodec attr: mp4a.40.2 → AAC');
+  ok(audioCodecFromCodecsAttr('hvc1,opus') === 'Opus', 'audioCodec attr: opus');
+  ok(audioCodecFromCodecsAttr('hvc1') === null, 'audioCodec attr: video-only → null');
+  const audio = hlsAudioMeta(groups, 'hvc1.2.4.L153.B0,ec-3');
+  ok(audio.audioCodec === 'DD+', 'hlsAudioMeta: codec', JSON.stringify(audio));
+  ok(Array.isArray(audio.audioLangCodes) && audio.audioLangCodes.join(',') === 'en,hi', 'hlsAudioMeta: langs', JSON.stringify(audio.audioLangCodes));
+  ok(audio.audioChannels === '2.0', 'hlsAudioMeta: default-group channels win', audio.audioChannels);
+  ok(hlsAudioMeta([], null) === null, 'hlsAudioMeta: nothing → null');
+}
+
+// ── buildTitle additions ──
+{
+  const proto = StreamResolver.prototype;
+  const t1 = proto.buildTitle({ meta: { title: 'Movie (2024)', bytes: 6.7 * 1024 ** 3, durationMinutes: 96, bitrateEstimate: Math.round((6.7 * 1024 ** 3 * 8) / (96 * 60)) }, label: 'Src' });
+  ok(/~10\.0 Mbps/.test(t1), 'buildTitle: bitrate estimate renders', t1.replace(/\n/g, ' | ').slice(0, 120));
+  const t2 = proto.buildTitle({ meta: { title: 'Movie (2024)', subtitles: [{ lang: 'en' }, { lang: 'ar' }, { lang: 'hi' }, { lang: 'ko' }, { lang: 'ja' }] }, label: 'Src' });
+  ok(/Subs: /.test(t2) && /\+\d more/.test(t2), 'buildTitle: Subs line with +N more', (t2.split('\n').find((l) => l.startsWith('Subs:')) || '').slice(0, 80));
+  const t3 = proto.buildTitle({ meta: { title: 'Movie (2024)' }, label: 'Src' });
+  ok(!/Subs: /.test(t3), 'buildTitle: no Subs line without tracks');
+  const t4 = proto.buildTitle({ meta: { title: 'Movie (2024)', specialTags: 'EXTENDED, REMASTERED', streamingPlatform: 'Netflix' }, label: 'Src' });
+  ok(/📌/.test(t4) && /EXTENDED/.test(t4), 'buildTitle: specialTags still render', (t4.split('\n').find((l) => l.includes('📌')) || '').slice(0, 80));
+}
+
+console.log(`\nTASK285 META PROBE: ${pass} pass / ${fail} fail`);
+process.exit(fail > 0 ? 1 : 0);

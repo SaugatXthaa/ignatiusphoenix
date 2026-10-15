@@ -360,6 +360,13 @@ export function enrichMeta(urlResult) {
     else if (/atmos/i.test(title)) meta.audioCodec = 'Atmos';
     else if (/dd\+|ddp|eac3/i.test(title)) meta.audioCodec = 'DD+';
     else if (/\bdd\b|\bac3\b|dolby\s*digital\b/i.test(title)) meta.audioCodec = 'DD';
+    // Task 285 (user: "audios quality … not getting or showing") — the
+    // premium/newer codec families the old ladder collapsed into generic DTS:
+    else if (/dts[-.\s]?hd(?:[-.\s]?ma)?/i.test(title)) meta.audioCodec = 'DTS-HD MA';
+    else if (/dts[-.\s]?x(?![a-z0-9])/i.test(title)) meta.audioCodec = 'DTS-X';
+    else if (/\bopus\b/i.test(title)) meta.audioCodec = 'Opus';
+    else if (/\bflac\b/i.test(title)) meta.audioCodec = 'FLAC';
+    else if (/\bl?pcm\b/i.test(title)) meta.audioCodec = 'PCM';
     else if (/\bdts\b/i.test(title)) meta.audioCodec = 'DTS';
     else if (/\baac\b/i.test(title)) meta.audioCodec = 'AAC';
   }
@@ -368,6 +375,10 @@ export function enrichMeta(urlResult) {
   if (!meta.hdr) {
     if (/dolby\s*vision|\bdv\b/i.test(title)) meta.hdr = 'Dolby Vision';
     else if (/hdr10\+/i.test(title)) meta.hdr = 'HDR10+';
+    // Task 285: plain "HDR10" (the \bhdr\b guard never matched it — "1" is a
+    // word char) and HLG, the other broadcast HDR family.
+    else if (/hdr10/i.test(title)) meta.hdr = 'HDR10';
+    else if (/\bhlg\b/i.test(title)) meta.hdr = 'HLG';
     else if (/\bhdr\b/i.test(title)) meta.hdr = 'HDR';
   }
 
@@ -379,11 +390,13 @@ export function enrichMeta(urlResult) {
 
   // 7. Parse file size from title if not in meta
   if (!meta.bytes) {
-    // Match patterns like "6.7 GB", "900 MB", "1.2GB", "[410 MB]", "31.4GB"
-    const sizeMatch = title.match(/(\d+(?:\.\d+)?)\s*(GB|MB)/i);
+    // Match patterns like "6.7 GB", "900 MB", "1.2GB", "[410 MB]", "31.4GB",
+    // plus the KiB-style spellings release tools emit ("1.4 GiB", "800MiB").
+    const sizeMatch = title.match(/(\d+(?:\.\d+)?)\s*(Gi?B|Mi?B)\b/i);
     if (sizeMatch) {
       const val = parseFloat(sizeMatch[1]);
-      meta.bytes = sizeMatch[2].toUpperCase() === 'GB'
+      const unit = sizeMatch[2].toUpperCase();
+      meta.bytes = unit.startsWith('G')
         ? val * 1024 * 1024 * 1024
         : val * 1024 * 1024;
     }
@@ -406,7 +419,10 @@ export function enrichMeta(urlResult) {
   if (!meta.audioChannels) {
     const chMatch = title.match(/\b(\d(?:\.\d)?)\s*(?:ch|channels?)\b/i)
       || title.match(/\b(\d(?:\.\d)?)\b(?=\s*(?:ddp|dd|truehd|dts|atmos|eac3|ac3))/i)
-      || title.match(/(?:ddp|dd|truehd|dts|atmos|eac3|ac3)\s*(\d(?:\.\d)?)/i);
+      // Task 285: the dot-separated release forms — "DTS-HD.MA.5.1",
+      // "DDP5.1", "EAC3 7.1" — the old ladder only caught a space-separated
+      // codec followed by the channel number.
+      || title.match(/(?:ddp|dd|truehd|dts(?:[-.\s]?hd(?:[-.\s]?ma)?)?|dts[-.\s]?x|atmos|eac3|ac3|opus|flac)[\s.\-]*(\d(?:\.\d)?)\b/i);
     if (chMatch) meta.audioChannels = chMatch[1];
   }
 
@@ -444,6 +460,15 @@ export function enrichMeta(urlResult) {
     if (/\bSUBBED\b/i.test(title)) tags.push('SUBBED');
     if (/\bDUAL\b/i.test(title)) tags.push('DUAL');
     if (/\bMULTI\b/i.test(title)) tags.push('MULTI');
+    // Task 285 (user's explicit list): black-and-white, censored, remixed —
+    // plus the other edition/flags release names actually carry.
+    if (/black[.\s_-]*(?:and|&|n)[.\s_-]*white|\bb[&\/]w\b|\bbw\b/i.test(title)) tags.push('B&W');
+    if (/\bCENSORED\b/i.test(title)) tags.push('CENSORED');
+    if (/\bREMIX(?:ED)?\b/i.test(title)) tags.push('REMIXED');
+    if (/\bUPSCALE[D]?\b/i.test(title)) tags.push('UPSCALED');
+    if (/\bOPEN[.\s_-]?MATTE\b/i.test(title)) tags.push('Open Matte');
+    if (/\b60\s*FPS\b/i.test(title)) tags.push('60FPS');
+    if (/\bDUBBED\b|\bDUB\b/i.test(title)) tags.push('DUBBED');
     if (tags.length > 0) meta.specialTags = tags.join(', ');
   }
 
@@ -479,7 +504,61 @@ export function enrichMeta(urlResult) {
     if (/\bchinese\b|\bmandarin\b|\bchi\b/i.test(titleLower)) codes.add('zh');
     if (/\brussian\b|\brus\b/i.test(titleLower)) codes.add('ru');
     if (/\bgerman\b|\bger\b/i.test(titleLower)) codes.add('de');
+    // Task 285 (user: "multi languages metadata which they have but are not
+    // getting or showing") — release-name language tokens beyond the old
+    // 11. Tokens chosen to be word-boundary-safe (never "no" for Norwegian,
+    // "may" for Malay, "per" for Persian, "far" for Farsi).
+    if (/\bitalian\b|\bita\b/i.test(titleLower)) codes.add('it');
+    if (/\bportuguese\b|\bpor\b|\bbrazilian\b/i.test(titleLower)) codes.add('pt');
+    if (/\bdutch\b|\bnld\b|\bdut\b|\bflemish\b/i.test(titleLower)) codes.add('nl');
+    if (/\bpolish\b|\bpol\b/i.test(titleLower)) codes.add('pl');
+    if (/\bmalayalam\b|\bmal\b/i.test(titleLower)) codes.add('ml');
+    if (/\bkannada\b|\bkan\b/i.test(titleLower)) codes.add('kn');
+    if (/\bbengali\b|\bben\b|\bbangla\b/i.test(titleLower)) codes.add('bn');
+    if (/\bpunjabi\b|\bpan\b(?![.\s_&-]*scan)/i.test(titleLower)) codes.add('pa');
+    if (/\bmarathi\b|\bmar\b/i.test(titleLower)) codes.add('mr');
+    if (/\bnepali\b|\bnep\b/i.test(titleLower)) codes.add('ne');
+    if (/\burdu\b|\burd\b/i.test(titleLower)) codes.add('ur');
+    if (/\bthai\b|\btha\b/i.test(titleLower)) codes.add('th');
+    if (/\bvietnamese\b|\bvie\b/i.test(titleLower)) codes.add('vi');
+    if (/\bindonesian\b|\bbahasa\b/i.test(titleLower)) codes.add('id');
+    if (/\bmalay\b/i.test(titleLower)) codes.add('ms');
+    if (/\btagalog\b|\bfilipino\b|\bfil\b/i.test(titleLower)) codes.add('tl');
+    if (/\bturkish\b|\btur\b/i.test(titleLower)) codes.add('tr');
+    if (/\barabic\b|\bara\b/i.test(titleLower)) codes.add('ar');
+    if (/\bpersian\b|\bfarsi\b|\biranian\b/i.test(titleLower)) codes.add('fa');
+    if (/\bhebrew\b|\bheb\b/i.test(titleLower)) codes.add('he');
+    if (/\bukrainian\b|\bukr\b/i.test(titleLower)) codes.add('uk');
+    if (/\bczech\b|\bcze\b/i.test(titleLower)) codes.add('cs');
+    if (/\bhungarian\b|\bhun\b/i.test(titleLower)) codes.add('hu');
+    if (/\bgreek\b|\bell\b/i.test(titleLower)) codes.add('el');
+    if (/\bbulgarian\b|\bbul\b/i.test(titleLower)) codes.add('bg');
+    if (/\bromanian\b|\bron\b/i.test(titleLower)) codes.add('ro');
+    if (/\bswedish\b|\bswe\b/i.test(titleLower)) codes.add('sv');
+    if (/\bnorwegian\b|\bnor\b/i.test(titleLower)) codes.add('no');
+    if (/\bdanish\b|\bdan\b/i.test(titleLower)) codes.add('da');
+    if (/\bfinnish\b|\bfin\b/i.test(titleLower)) codes.add('fi');
+    if (/\blatino\b|\blatino\s*audio\b/i.test(titleLower)) codes.add('es');
     if (codes.size > 0) meta.countryCodes = [...codes];
+  }
+
+  // 10b. Task 285 — runtime (minutes) where the source stashes it (e.g.
+  // playimdb's "⏱️ 96 min" line). Enables the bitrate estimate below and
+  // {stream.duration} for custom templates when a source never set it.
+  if (!meta.duration && !meta.durationMinutes) {
+    const dur = title.match(/\b(\d{2,3})\s*min(?:s|utes)?\b/i);
+    if (dur) {
+      const m = parseInt(dur[1], 10);
+      if (m >= 40 && m <= 240) meta.durationMinutes = m;
+    }
+  }
+
+  // 10c. Task 285 — bitrate estimate for direct files: real bytes + real
+  // runtime → honest "~X Mbps" (same ~ convention the manifest-bandwidth
+  // render uses). NEVER fabricated: needs BOTH a probed/parsed size and a
+  // parsed runtime; otherwise the field stays absent.
+  if (!meta.bandwidth && meta.bitrateEstimate == null && meta.bytes && meta.durationMinutes) {
+    meta.bitrateEstimate = Math.round((meta.bytes * 8) / (meta.durationMinutes * 60));
   }
 
   // 11. Parse sub-source name from URL hostname
@@ -2320,6 +2399,11 @@ export class StreamResolver {
     if (meta.bandwidth) {
       const Mbps = (meta.bandwidth / 1000000).toFixed(1);
       specs.push(`~${Mbps} Mbps`);
+    } else if (meta.bitrateEstimate) {
+      // Task 285 — direct files: real bytes ÷ parsed runtime (enrichMeta §10c).
+      // Same "~" convention: an honest estimate, never a fabricated figure.
+      const Mbps = (meta.bitrateEstimate / 1000000).toFixed(1);
+      specs.push(`~${Mbps} Mbps`);
     }
 
     if (specs.length > 0) titleLines.push(specs.join(' · '));
@@ -2343,6 +2427,31 @@ export class StreamResolver {
         .filter(Boolean))];
       if (langs.length > 0) {
         titleLines.push(`Audio: ${langs.join(', ')}`);
+      }
+    }
+
+    // Line 4b: Task 285 — source-provided subtitle tracks (meta.subtitles:
+    // Dexter/NikaStream/AniSuge/atlantic-class sources ship them WITH the
+    // stream). The picker lists them per card already; the card now SAYS so.
+    // Rendered from the tracks' own lang codes — same table as the Audio
+    // line — capped so a 20-track source can't wallpaper the card.
+    if (Array.isArray(meta.subtitles) && meta.subtitles.length > 0) {
+      const codes = [];
+      const seen = new Set();
+      for (const t of meta.subtitles) {
+        const code = String(t?.lang || '').split('-')[0].toLowerCase();
+        if (!code || seen.has(code)) continue;
+        seen.add(code);
+        codes.push(code);
+      }
+      if (codes.length > 0) {
+        const shown = codes.slice(0, 4).map((code) => {
+          const lang = languageFromCountryCode(code);
+          const flag = flagFromCountryCode(code);
+          return flag ? `${flag} ${lang}` : lang;
+        });
+        const rest = codes.length - shown.length;
+        titleLines.push(`Subs: ${shown.join(', ')}${rest > 0 ? ` +${rest} more` : ''}`);
       }
     }
 

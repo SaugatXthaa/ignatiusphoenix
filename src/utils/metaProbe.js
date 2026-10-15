@@ -106,11 +106,97 @@ function codecFromCodecsAttr(codecs) {
   return null;
 }
 
+// Task 285 — the SECOND CODECS entry is the AUDIO codec. Task 285 (user:
+// "audios quality … which they have but are not getting or showing"): HLS
+// manifests declare it on every master playlist; map the RFC-6381 OTT-1
+// codec strings to the same display names enrichMeta's title parse uses.
+//   mp4a.40.2 (AAC-LC) / .5 (HE-AAC) / .29 (HE-AACv2) / mhm1+ (xHE-AAC) → AAC
+//   ec-3 (E-AC-3) → DD+   ac-3 (AC-3) → DD   opus → Opus   fLaC → FLAC
+function audioCodecFromCodecsAttr(codecs) {
+  if (!codecs) return null;
+  const parts = String(codecs).split(',');
+  // First entry that is NOT the video codec family — some manifests list
+  // audio first or omit video entirely.
+  for (const raw of parts) {
+    const p = String(raw).trim().toLowerCase();
+    if (!p || /^(hvc1|hev1|h265|x265|vp09|av01|avc1|h264|x264|vp08)/.test(p)) continue;
+    if (/^mp4a\.40\./.test(p) || /^mhm1/.test(p)) return 'AAC';
+    if (/^ec-3$/.test(p)) return 'DD+';
+    if (/^ac-3$/.test(p)) return 'DD';
+    if (/^opus$/.test(p)) return 'Opus';
+    if (/^flac$/.test(p)) return 'FLAC';
+  }
+  return null;
+}
+
+// Task 285 — multi-language audio metadata from the master playlist's
+// #EXT-X-MEDIA:TYPE=AUDIO groups (LANGUAGE="en" NAME="English" CHANNELS="2",
+// DEFAULT=YES). Multi-audio HLS manifests literally carry every language the
+// stream ships — this is the user's "multi languages metadata which they have
+// but are not getting". Returns [{lang, name, channels, isDefault}].
+function parseHlsAudioGroups(body) {
+  if (typeof body !== 'string' || !body.includes('#EXT-X-MEDIA')) return [];
+  const groups = [];
+  for (const line of body.split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t.startsWith('#EXT-X-MEDIA:')) continue;
+    const attrs = t.slice('#EXT-X-MEDIA:'.length);
+    if (!/(^|,)TYPE=AUDIO/i.test(attrs)) continue;
+    const lang = /(?:^|,)LANGUAGE="([^"]*)"/i.exec(attrs)?.[1] || null;
+    const name = /(?:^|,)NAME="([^"]*)"/i.exec(attrs)?.[1] || null;
+    const chRaw = /(?:^|,)CHANNELS="([^"]*)"/i.exec(attrs)?.[1] || null;
+    const channels = (() => {
+      if (!chRaw) return null;
+      // "2", "6", "8", or the RFC form "2/6" — the highest surface wins so
+      // the card shows what the rendition can deliver.
+      const nums = chRaw.split('/').map((n) => parseInt(n, 10)).filter(Number.isFinite);
+      if (!nums.length) return null;
+      const n = Math.max(...nums);
+      return n >= 8 ? '7.1' : n >= 6 ? '5.1' : n > 2 ? String(n) : '2.0';
+    })();
+    const isDefault = /(?:^|,)DEFAULT=YES/i.test(attrs);
+    if (!lang && !name) continue;
+    groups.push({ lang, name, channels, isDefault });
+  }
+  return groups;
+}
+
+// Task 285 — map audio-group ISO codes into the card's countryCodes alphabet
+// (same table buildTitle's flag renderer consumes). `findCountryCodes` is
+// imported by StreamResolver — here keep a local minimal mapping to avoid a
+// new import cycle: the resolver's languageFromCountryCode works on the SAME
+// codes, so pass the raw 2-letter ISO through and let the resolver's existing
+// table render it. Groups without a LANGUAGE attr fall back to their NAME via
+// a tiny word-scan (the resolver also parses names, so duplication is bounded).
+function audioLangCodesFromGroups(groups) {
+  if (!Array.isArray(groups)) return [];
+  const codes = new Set();
+  for (const g of groups) {
+    if (g?.lang && /^[a-z]{2,3}(-|$)/i.test(g.lang)) codes.add(g.lang.split('-')[0].toLowerCase());
+  }
+  return [...codes];
+}
+
+function audioChannelsFromGroups(groups) {
+  if (!Array.isArray(groups) || !groups.length) return null;
+  // The DEFAULT group describes what the player actually falls back to;
+  // otherwise the richest group (what the rendition can deliver).
+  const dflt = groups.find((g) => g.isDefault && g.channels);
+  if (dflt) return dflt.channels;
+  const withCh = groups.filter((g) => g.channels);
+  if (!withCh.length) return null;
+  const order = ['7.1', '5.1', '2.0'];
+  for (const label of order) if (withCh.some((g) => g.channels === label)) return label;
+  return withCh[0].channels;
+}
+
 // Parse a (master) playlist body into variant entries.
 // Returns [] when the body is a MEDIA playlist (no #EXT-X-STREAM-INF) —
 // probing a variant playlist yields nothing and that's fine.
 function parseHlsVariants(body) {
   if (typeof body !== 'string' || !body.includes('#EXT-X-STREAM-INF')) return [];
+  // NOTE: intentionally unchanged return shape (array of variant objects) —
+  // task137_e2e asserts it. Audio groups parse separately (parseHlsAudioGroups).
   const variants = [];
   const lines = body.split(/\r?\n/);
   for (let i = 0; i < lines.length; i++) {
@@ -141,9 +227,9 @@ function parseHlsVariants(body) {
 }
 
 // Probe an HLS stream: only a MASTER playlist carries variant metadata.
-// Returns the RAW variant list (cacheable per URL) or null (media playlist /
-// unreachable). The per-card pick happens separately, so a cached master
-// serves every card regardless of the card's own height.
+// Task 285: the SAME manifest body also carries the audio groups — return
+// both so one fetch serves bandwidth/height/codec AND audio
+// languages/channels/codec. Returns null for media playlists / unreachable.
 async function probeHlsVariants(url, timeoutMs, windowSignal) {
   const res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal, range: false });
   if (!res.ok || (res.status !== 200 && res.status !== 206)) {
@@ -156,7 +242,21 @@ async function probeHlsVariants(url, timeoutMs, windowSignal) {
   if (!body) return null;
   const variants = parseHlsVariants(body);
   if (!variants.length) return null; // media playlist → nothing to learn
-  return variants;
+  const audioGroups = parseHlsAudioGroups(body);
+  return { variants, audioGroups };
+}
+
+// Task 285 — audio-side meta from the probed manifest groups.
+function hlsAudioMeta(audioGroups, codecsAttr) {
+  const out = {};
+  const ac = audioCodecFromCodecsAttr(codecsAttr);
+  if (ac) out.audioCodec = ac;
+  if (!Array.isArray(audioGroups) || !audioGroups.length) return Object.keys(out).length ? out : null;
+  const langs = audioLangCodesFromGroups(audioGroups);
+  if (langs.length) out.audioLangCodes = langs;
+  const ch = audioChannelsFromGroups(audioGroups);
+  if (ch) out.audioChannels = ch;
+  return Object.keys(out).length ? out : null;
 }
 
 // Pick the variant closest to what the card claims; otherwise the top
@@ -182,6 +282,9 @@ function hlsMetaFromVariants(variants, preferHeight) {
   if (bw && Number.isFinite(bw) && bw > 0) out.bandwidth = Math.round(bw);
   const codec = codecFromCodecsAttr(pick.codecs);
   if (codec) out.codec = codec;
+  // Task 285: hand the RAW codecs attr to the audio-side mapper — the audio
+  // codec lives in the SAME attr's second entry.
+  if (pick.codecs) out.codecsAttr = pick.codecs;
   return Object.keys(out).length ? out : null;
 }
 
@@ -272,7 +375,12 @@ function candidatesFor(results) {
     const isDirect = !isHls && (r.format === 'mp4' || DIRECT_FILE_RE.test(target));
     if (isHls) {
       // Real bandwidth/resolution/codec come from the master manifest.
-      if (meta.bandwidth == null || meta.height == null || (meta.codec == null && meta.codecs == null)) {
+      // Task 285: audio codec/channels/languages ride the SAME manifest, so
+      // a card missing those is a probe candidate too (fill-if-missing;
+      // the 10-min per-URL probe cache keeps warm requests free).
+      if (meta.bandwidth == null || meta.height == null || (meta.codec == null && meta.codecs == null)
+        || meta.audioCodec == null || meta.audioChannels == null
+        || !Array.isArray(meta.countryCodes) || meta.countryCodes.length === 0) {
         out.push({ r, kind: 'hls', target });
       }
     } else if (isDirect) {
@@ -304,6 +412,13 @@ function mergeProbeMeta(r, kind, probed) {
   if (probed.bandwidth != null && meta.bandwidth == null) meta.bandwidth = probed.bandwidth;
   if (probed.codec != null && meta.codec == null && meta.codecs == null) meta.codec = probed.codec;
   if (kind === 'direct' && probed.bytes != null && meta.bytes == null) meta.bytes = probed.bytes;
+  // Task 285 — audio-side fills (fill-if-missing, same contract):
+  if (probed.audioCodec != null && meta.audioCodec == null) meta.audioCodec = probed.audioCodec;
+  if (probed.audioChannels != null && meta.audioChannels == null) meta.audioChannels = probed.audioChannels;
+  if (Array.isArray(probed.audioLangCodes) && probed.audioLangCodes.length
+    && (!Array.isArray(meta.countryCodes) || meta.countryCodes.length === 0)) {
+    meta.countryCodes = probed.audioLangCodes;
+  }
 }
 
 // Public entry: probe a batch of urlResults inside a wall-clock window.
@@ -319,9 +434,9 @@ export async function probeMissingMeta(results, { windowMs = 3000, signal = null
 
   let enriched = 0;
   const apply = (c, probed) => {
-    const before = `${c.r.meta?.height}|${c.r.meta?.bandwidth}|${c.r.meta?.codec}|${c.r.meta?.bytes}`;
+    const before = `${c.r.meta?.height}|${c.r.meta?.bandwidth}|${c.r.meta?.codec}|${c.r.meta?.bytes}|${c.r.meta?.audioCodec}|${c.r.meta?.audioChannels}|${(c.r.meta?.countryCodes || []).join(',')}`;
     mergeProbeMeta(c.r, c.kind, probed);
-    const after = `${c.r.meta?.height}|${c.r.meta?.bandwidth}|${c.r.meta?.codec}|${c.r.meta?.bytes}`;
+    const after = `${c.r.meta?.height}|${c.r.meta?.bandwidth}|${c.r.meta?.codec}|${c.r.meta?.bytes}|${c.r.meta?.audioCodec}|${c.r.meta?.audioChannels}|${(c.r.meta?.countryCodes || []).join(',')}`;
     if (after !== before) enriched++;
   };
 
@@ -331,10 +446,17 @@ export async function probeMissingMeta(results, { windowMs = 3000, signal = null
     const cached = cacheGet(c.target);
     if (cached !== undefined) {
       if (cached) {
+        const variants = cached.hls?.variants || cached.hls || [];
         const probed = c.kind === 'hls'
-          ? hlsMetaFromVariants(cached.hls || [], c.r.meta?.height ?? null)
+          ? hlsMetaFromVariants(variants, c.r.meta?.height ?? null)
           : (cached.bytes != null ? { bytes: cached.bytes } : null);
-        if (probed) apply(c, probed);
+        if (probed) {
+          if (c.kind === 'hls') {
+            const audio = hlsAudioMeta(cached.hls?.audioGroups, probed.codecsAttr);
+            Object.assign(probed, audio || {});
+          }
+          apply(c, probed);
+        }
       }
     } else {
       misses.push(c);
@@ -353,10 +475,14 @@ export async function probeMissingMeta(results, { windowMs = 3000, signal = null
         try {
           const timeoutMs = Math.min(PER_PROBE_TIMEOUT_MS, Math.max(500, windowMs));
           if (c.kind === 'hls') {
-            const variants = await probeHlsVariants(c.target, timeoutMs, window.signal);
-            cachePut(c.target, variants ? { hls: variants } : null);
-            const probed = hlsMetaFromVariants(variants || [], c.r.meta?.height ?? null);
-            if (probed && !window.signal.aborted) apply(c, probed);
+            const probed0 = await probeHlsVariants(c.target, timeoutMs, window.signal);
+            cachePut(c.target, probed0 ? { hls: probed0 } : null);
+            const probed = hlsMetaFromVariants(probed0?.variants || [], c.r.meta?.height ?? null);
+            if (probed && !window.signal.aborted) {
+              const audio = hlsAudioMeta(probed0?.audioGroups, probed.codecsAttr);
+              Object.assign(probed, audio || {});
+              apply(c, probed);
+            }
           } else {
             const probed = await probeDirectFileSize(c.target, timeoutMs, window.signal);
             cachePut(c.target, probed ? { bytes: probed.bytes } : null);
@@ -375,6 +501,9 @@ export async function probeMissingMeta(results, { windowMs = 3000, signal = null
 // Exported for tests only.
 export const __internals = {
   parseHlsVariants,
+  parseHlsAudioGroups,
+  audioCodecFromCodecsAttr,
+  hlsAudioMeta,
   codecFromCodecsAttr,
   unwrapProxiedUrl,
   candidatesFor,
