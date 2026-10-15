@@ -304,9 +304,18 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
 
   // Task 266: official subtitle provider settings. Language lists accept a
   // comma string (segment config) or an array (store payload); codes are
-  // validated ISO-639-1 shape here, and the engine's SUB_LANG_BY_CODE does
-  // the final known-language filter (keeps this CJS module self-contained).
-  const isLangCode = (s) => /^[a-z]{2}(-[a-z]{2})?$/.test(s);
+  // validated against a permissive shape here, and the engine's
+  // SUB_LANG_BY_CODE does the final known-language filter (keeps this CJS
+  // module self-contained).
+  // 2026-10-15 followup (bug hunt): the shape rejected the repo's es-419
+  // (Latin-American Spanish, shipped with the wyzie mapping) and any 3-letter
+  // form — selecting them in the configure UI silently lost them at save.
+  // The cap was the Task 267 table size (68) hardcoded — the Task 285 repo
+  // expansion grew the table to 81 entries, so the last 13 languages were
+  // silently dropped from every full-table selection ("all repo languages
+  // selectable" contract). Shape widened; cap raised above the table with
+  // headroom (the engine filter remains the real gate).
+  const isLangCode = (s) => /^[a-z]{2,3}(-[a-z0-9]{2,4})?$/.test(s);
   const langList = (v) => {
     const arr = Array.isArray(v) ? v : (typeof v === 'string' ? v.split(',') : []);
     const out = [];
@@ -314,8 +323,9 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
       const code = String(c || '').trim().toLowerCase();
       if (isLangCode(code) && !out.includes(code)) out.push(code);
       // Task 267: unlimited selection — the cap is the full language table
-      // (68 entries), not an arbitrary 24.
-      if (out.length >= 68) break;
+      // (81 entries at the 2026-10-15 repo-parity expansion) with headroom,
+      // not an arbitrary 24/68.
+      if (out.length >= 96) break;
     }
     return out;
   };

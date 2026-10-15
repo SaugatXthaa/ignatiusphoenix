@@ -25,7 +25,10 @@ const mk = (id, contentTypes = null) => ({ id, contentTypes });
 // longer classifies it anime-only and the scheduler CORRECTLY treats it as an
 // unclassified id (scheduled at wave 100). Keeping it here made 3 checks fail
 // on a code path that is working as designed.
-const ANIME = ['animo', 'anikage', 'hianime', 'animekai', 'anibd', 'anidoor', '2dhive', 'animeflix', 'anikoto', 'itachi', 'animotvslash', 'animesuge', 'animegg', 'reanime', 'allwish', 'animesdigital', 'anikototv'];
+// 2026-10-15 followup: 'reanime' removed for the same reason — REMOVED in
+// Task 264 with the /reanime-proxy route; the scheduler correctly treats the
+// id as unclassified now.
+const ANIME = ['animo', 'anikage', 'hianime', 'animekai', 'anibd', 'anidoor', '2dhive', 'animeflix', 'anikoto', 'itachi', 'animotvslash', 'animesuge', 'animegg', 'allwish', 'animesdigital', 'anikototv'];
 const GENERIC_MOVIE = ['uhdmovies', '4khdhub', 'cinewave', 'raflix', 'vidking', 'moviebox'];
 
 function registry() {

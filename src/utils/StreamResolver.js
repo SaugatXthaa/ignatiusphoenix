@@ -36,7 +36,7 @@ import { createRequire } from 'module';
 // tracks (NikaStream/AniSuge/atlantic — they come WITH the stream) keep
 // priority and the provider set now comes from the configure UI.
 const require_ = createRequire(import.meta.url);
-import { fetchProviderSubtitles, warmTracks } from './subtitleProviders.js';
+import { fetchProviderSubtitles, warmTracks, SUB_LANG_BY_CODE } from './subtitleProviders.js';
 const { toSubfixUrl } = require_('./subSanitize.cjs');
 
 // Task 266: config → engine options. One place so the resolve call stays
@@ -112,8 +112,36 @@ function mergeCardSubs(ownSubs, providerTracks, ctx) {
     seen.add(key);
     out.push(t.url === String(t.url) ? t : { ...t, url: String(t.url) });
   };
-  for (const t of own) push(t);
-  for (const t of provider) push({ id: t.id, url: t.url, lang: t.label || t.langName || t.lang });
+  // User report 2026-10-15 (img_5161): the picker showed a RAW base64
+  // /subtitle-file URL as a track name. stremio-web's SubtitleVariant
+  // renders `hasValidLabel(track.label) ? track.label : languages.label(
+  // track.lang)` and useSubtitles' withFallbackLabels sets label =
+  // track.label || track.url — entries WITHOUT a label fall back to the
+  // URL, and mobile/desktop shells fall all the way to the filename. Every
+  // card entry therefore ships BOTH: `label` = human text (never
+  // http-prefixed) and `lang` = the ISO-ish code (stremio-web groups and
+  // resolves names from it). Provider tracks: lang=code, label=display.
+  // Source-provided tracks pass through with the same fills applied.
+  const cardSub = (t, label, lang) => {
+    const human = [label, t.label, t.name, t.langName, lang]
+      .map((v) => (typeof v === 'string' ? v.trim() : ''))
+      .find((v) => v && !/^https?:/i.test(v)) || '';
+    const code = [lang, t.lang, t.langName, human]
+      .map((v) => (typeof v === 'string' ? v.trim() : ''))
+      .find(Boolean) || '';
+    // No human text anywhere → derive one from the canonical language map
+    // ('en' → 'English') so clients that render label-first never fall back
+    // to the URL filename (the img_5161 blob).
+    const derived = human || SUB_LANG_BY_CODE[code]?.name || '';
+    return {
+      ...t,
+      url: String(t.url),
+      lang: code,
+      ...(derived ? { label: derived } : {}),
+    };
+  };
+  for (const t of own) push(cardSub(t, null, null));
+  for (const t of provider) push(cardSub({ id: t.id, url: t.url }, t.label || t.langName || t.lang, t.lang));
   return wrapGatedSubs(out.slice(0, 48), ctx);
 }
 
@@ -2546,3 +2574,9 @@ export class StreamResolver {
     return titleLines.join('\n');
   }
 }
+
+// Test-only hook: mergeCardSubs is the smallest complete unit of the per-card
+// subtitle merge (own passthrough + provider label/lang fills + dedupe +
+// 48 cap). Exported so the unit suite can drive it directly (same precedent
+// as SourceMonitor.probeSource).
+export { mergeCardSubs };

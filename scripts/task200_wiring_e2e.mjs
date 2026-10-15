@@ -4,7 +4,7 @@
 // for Inception + Obsession (4KHDHub Task 199 fix intact: zero google-family
 // finals), pixeldrain bypass wrapper (Task 197 intact) with 206 + EBML magic
 // + deep seek, and the account sync chain sanity.
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com'; // (was the pre-Task-210 deploy hostname ignatiusphoenix-5zrn)
 import fs from 'node:fs';
 let pass = 0, fail = 0;
 const fails = [];
@@ -24,7 +24,7 @@ let manifestVersion = null;
   ok('manifest version matches src/index.js', m?.version === SRC_VERSION, `${m?.version} (src=${SRC_VERSION})`);
   manifestVersion = m?.version;
   ok('manifest id', m?.id === 'community.phoenix.addon');
-  ok('logo URL absolute', typeof m?.logo === 'string' && m.logo.startsWith('https://ignatiusphoenix-5zrn.onrender.com/public/logo.png'), m?.logo);
+  ok('logo URL absolute', typeof m?.logo === 'string' && m.logo.startsWith(BASE + '/public/logo.png'), m?.logo);
   ok('configURL generic /configure', m?.configURL === BASE + '/configure', m?.configURL);
   // resources[0] is the BARE STRING 'stream' (Stremio wire format), subtitles is the object form.
   ok('resources: stream + subtitles', m?.resources?.includes('stream') && m?.resources?.some((r) => r.name === 'subtitles'));
@@ -58,7 +58,9 @@ console.log('=== C. durable uploads (Neon-backed) ===');
 {
   // 1x1 png
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
-  const up = await fetch(BASE + '/api/upload', { method: 'POST', body: png, headers: { 'Content-Type': 'image/png' } });
+  // The Task 253 sameOriginApiGuard allows application/json + octet-stream on
+  // /api POSTs — the upload lane rides octet-stream (image/png is 415'd).
+  const up = await fetch(BASE + '/api/upload', { method: 'POST', body: png, headers: { 'Content-Type': 'application/octet-stream' } });
   const uj = await up.json().catch(() => ({}));
   ok('upload accepted durable', up.status === 200 && uj?.durable === true, JSON.stringify(uj).slice(0, 100));
   if (uj?.url) {

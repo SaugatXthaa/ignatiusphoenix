@@ -32,6 +32,10 @@
 // language keeps 2 variants so a bad-sync track has an alternate one tap away.
 
 import { gunzipSync } from 'node:zlib';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   parseCues, sanitizeCues, cuesToVtt, normalizeToVtt, decodeSubtitleText,
   extractSubtitleFromZip,
@@ -271,11 +275,63 @@ export function rememberSubKeys(syncId, rawConfig) {
     keyVault.delete(oldest);
   }
   keyVault.set(sid, keys);
+  rememberInstallToken(sid);
 }
 
 export function getSubKeysFor(syncId) {
   const sid = String(syncId || '').slice(0, 80);
   return sid ? (keyVault.get(sid) || null) : null;
+}
+
+// ─── Install capability tokens (user: "is there leakage then fix it") ────
+// BEFORE: subtitle track refs embedded k=<sync id> in the /subtitle-file URL.
+// The picker showed those URLs (entries carried no label → the client falls
+// back to the URL), and a sync id is a LIVE capability: /api/config/:sid
+// returns the whole stored config for raw segment sids and the config-
+// segment middleware serves the account's config through /<sid>/stream
+// with zero auth. Anyone who glanced at the subtitle picker (or a screen
+// share) harvested the install's identity; raw segment sids also unlocked
+// GET/POST /api/config/:sid (provider API keys + config overwrite).
+// NOW: refs carry k = HMAC-SHA256(persisted secret, sid) — an install-scoped
+// capability token that (a) cannot be reversed to the sid, (b) is useless
+// against /api/config/:sid and the config-segment middleware, and (c) still
+// resolves the vault/store keys server-side via the tok→sid map seeded by
+// every /stream + /subtitles request. Legacy refs that still embed the raw
+// sid keep materializing (resolveKeysForRef accepts both) so cards already
+// cached in players survive the upgrade.
+
+const TOK_SECRET_PATH = path.join(os.tmpdir(), 'phoenix-subtok-secret');
+let tokSecret = null;
+function getTokSecret() {
+  if (tokSecret) return tokSecret;
+  try { tokSecret = fs.readFileSync(TOK_SECRET_PATH, 'utf8').trim(); } catch { /* first boot */ }
+  if (!tokSecret || tokSecret.length < 32) {
+    tokSecret = crypto.randomBytes(32).toString('hex');
+    try { fs.writeFileSync(TOK_SECRET_PATH, tokSecret, { mode: 0o600 }); } catch { /* read-only fs → process-lifetime secret */ }
+  }
+  return tokSecret;
+}
+
+export function installTokenForSid(sid) {
+  const s = String(sid || '').trim();
+  if (!s) return '';
+  return crypto.createHmac('sha256', getTokSecret()).update(s).digest('base64url').replace(/[-_]/g, '').slice(0, 32);
+}
+
+const tokToSid = new Map();   // capability token → sync id (in-process)
+const TOK_MAP_MAX = 600;
+function rememberInstallToken(sid) {
+  const tok = installTokenForSid(sid);
+  if (!tok) return;
+  if (tokToSid.size >= TOK_MAP_MAX) {
+    const oldest = tokToSid.keys().next().value;
+    tokToSid.delete(oldest);
+  }
+  tokToSid.set(tok, String(sid).slice(0, 80));
+}
+
+function sidForToken(tok) {
+  return tokToSid.get(String(tok || '')) || null;
 }
 
 // ─── Caches (search + in-flight dedupe; same tiering as the old layer) ───
@@ -814,13 +870,16 @@ async function bytesToVtt(provider, bytes) {
   return norm ? norm.vtt : null;
 }
 
-// Resolve the API keys for a ref's sync id: vault first, store fallback.
+// Resolve the API keys for a ref's install token: vault first, store
+// fallback. ref.k is the HMAC capability token (new refs) or the raw sync
+// id (legacy refs already cached in players) — both resolve to the sid.
 export function resolveKeysForRef(ref, storeLookup) {
-  const keys = getSubKeysFor(ref?.k);
+  const sid = sidForToken(ref?.k) || String(ref?.k || '').slice(0, 80);
+  const keys = sid ? getSubKeysFor(sid) : null;
   if (keys && Object.keys(keys).length) return keys;
-  if (typeof storeLookup === 'function') {
+  if (typeof storeLookup === 'function' && sid) {
     try {
-      const raw = storeLookup(ref?.k);
+      const raw = storeLookup(sid);
       if (raw && typeof raw === 'object') {
         const out = {};
         for (const k of SUB_CONFIG_KEYS) {
@@ -835,8 +894,27 @@ export function resolveKeysForRef(ref, storeLookup) {
 }
 
 // Materialize one track ref → VTT text (cached, in-flight deduped).
-export async function materializeTrack(fetcher, ctx, ref, { storeLookup } = {}) {
+// opts.logger (optional) receives ONE warn line per failed materialization
+// with the concrete reason (provider HTTP status, empty payload, zero cues,
+// dual quality-gate miss) — the 2026-10-15 user report ("secondary selected
+// subtitles are not showing up") was a silent null → 404 chain that left
+// zero diagnostic trail on prod.
+// Last failure per ref (bounded) is exported so the /subtitle-file route can
+// surface the reason class on the 404 via X-Subtitle-Error — prod probes of
+// a failing track become diagnosable without server access.
+const failReasons = new Map();
+const FAIL_REASONS_MAX = 400;
+export const subtitleFailReasons = failReasons;
+export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger } = {}) {
   if (!ref || typeof ref !== 'object') return null;
+  const refDesc = `${ref.p || '?'}${ref.sid ? ` sid=${ref.sid}` : ''}${ref.l ? ` l=${ref.l}` : ''}${ref.u ? ` u=${String(ref.u).slice(0, 60)}` : ''}`;
+  const mlog = (msg) => {
+    try {
+      (logger || console).warn(`[subtitle-file] ${msg}`);
+      failReasons.set(encodeTrackRef(ref), String(msg));
+      if (failReasons.size > FAIL_REASONS_MAX) failReasons.delete(failReasons.keys().next().value);
+    } catch { /* logging never throws */ }
+  };
 
   // Dual refs: materialize both sides, run the vendored
   // stremio-dual-subtitles engine (auto-align via cross-correlation + drift
@@ -849,22 +927,26 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup } = {}) 
     // /subtitle-file races materialization against 12s — bound the extra
     // gate-retry downloads so a slow provider can't blow the response window.
     const deadline = Date.now() + 8_500;
+    let sideFail = null;
     for (const [a, b] of pairs) {
       if (attempted.length && Date.now() > deadline) break;
       const [aVtt, bVtt] = await Promise.all([
-        materializeTrack(fetcher, ctx, a, { storeLookup }),
-        materializeTrack(fetcher, ctx, b, { storeLookup }),
+        materializeTrack(fetcher, ctx, a, { storeLookup, logger }),
+        materializeTrack(fetcher, ctx, b, { storeLookup, logger }),
       ]);
-      if (!aVtt || !bVtt) continue;
+      if (!aVtt || !bVtt) { sideFail = `${!aVtt ? 'main' : 'secondary'} side materialized empty`; continue; }
       const aCues = sanitizeCues(parseCues(aVtt));
       const bCues = sanitizeCues(parseCues(bVtt));
-      if (!aCues.length || !bCues.length) continue;
+      if (!aCues.length || !bCues.length) { sideFail = `${!aCues.length ? 'main' : 'secondary'} side parsed to zero cues`; continue; }
       const { cues, matchRate } = mergePhoenixCues(aCues, bCues, { mainLang: ref.m || null, transLang: ref.t || null });
-      if (!cues.length) continue;
+      if (!cues.length) { sideFail = `pair merged to zero cues`; continue; }
       attempted.push({ cues, matchRate });
       if (matchRate >= QUALITY_GATE_THRESHOLD) break; // repo: passed quality gate, stopping
     }
-    if (!attempted.length) return null;
+    if (!attempted.length) {
+      mlog(`dual pair FAILED after ${pairs.length} pair attempt(s): ${sideFail || 'no pair produced cues'} (ref ${refDesc})`);
+      return null;
+    }
     attempted.sort((x, y) => y.matchRate - x.matchRate);
     return cuesToVtt(sanitizeCues(attempted[0].cues));
   }
@@ -877,36 +959,48 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup } = {}) 
   const job = (async () => {
     try {
       const keys = resolveKeysForRef(ref, storeLookup);
+      if (!keys.subsource_api_key && ref.p === 'subsource') {
+        // SubSource downloads are key-gated — an empty key is a guaranteed
+        // 401. Name the real cause instead of a generic HTTP failure.
+        mlog(`no ${ref.p} key resolved for install token (vault empty + store miss) — ref ${refDesc}`);
+        return null;
+      }
       let bytes = null;
       if (ref.p === 'wyzie') {
         const u = assertAllowedUrl('wyzie', ref.u);
-        if (!u) return null;
+        if (!u) { mlog(`wyzie url rejected by host allowlist: ${String(ref.u).slice(0, 80)} — ref ${refDesc}`); return null; }
         // The tok-URL already carries the key-encrypted token — fetch as-is.
         bytes = await downloadBytes(fetcher, ctx, 'wyzie', ref.u);
       } else if (ref.p === 'subdl') {
-        if (!ref.u) return null;
+        if (!ref.u) { mlog(`subdl ref has no download path — ref ${refDesc}`); return null; }
         const url = String(ref.u).startsWith('http') ? ref.u : `https://dl.subdl.com${ref.u.startsWith('/') ? '' : '/'}${ref.u}`;
         bytes = await downloadBytes(fetcher, ctx, 'subdl', url);
       } else if (ref.p === 'subsource') {
-        if (!ref.sid) return null;
+        if (!ref.sid) { mlog(`subsource ref has no sid — ref ${refDesc}`); return null; }
         const r = await fget(fetcher, ctx,
           `https://api.subsource.net/api/v1/subtitles/${encodeURIComponent(ref.sid)}/download`,
           { rawBuffer: true, timeoutMs: DOWNLOAD_TIMEOUT_MS, headers: { 'X-API-Key': keys.subsource_api_key || '', 'User-Agent': UA_PHOENIX } });
-        if (r.status !== 200) throw new Error(`subsource download HTTP ${r.status}`);
+        if (r.status !== 200) throw new Error(`subsource download HTTP ${r.status}${r.status === 401 ? ' (key rejected/expired)' : r.status === 404 ? ' (subtitle removed upstream)' : ''}`);
         bytes = Buffer.isBuffer(r.body) ? r.body : Buffer.from(String(r.body));
       } else if (ref.p === 'jimaku') {
         bytes = await downloadBytes(fetcher, ctx, 'jimaku', ref.u);
       } else {
+        mlog(`unknown provider '${ref.p}' — ref ${refDesc}`);
         return null;
       }
       const vtt = await bytesToVtt(ref.p, bytes);
-      if (vtt && vtt.length < 2 * 1024 * 1024) {
+      if (!vtt) {
+        mlog(`payload converted to zero VTT (${Buffer.isBuffer(bytes) ? bytes.length : '?'} bytes, starts ${Buffer.isBuffer(bytes) ? bytes.slice(0, 4).toString('hex') : '?'}) — ref ${refDesc}`);
+        return null;
+      }
+      if (vtt.length < 2 * 1024 * 1024) {
         fileCache.set(key, { ts: Date.now(), vtt, size: vtt.length });
         fileCacheBytes += vtt.length;
         fileCacheSweep();
       }
       return vtt;
-    } catch {
+    } catch (e) {
+      mlog(`materialize FAILED: ${e?.message || e} — ref ${refDesc}`);
       return null;
     } finally {
       fileInflight.delete(key);
@@ -1015,7 +1109,12 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       tracks.push({ id: `phoenix-${tracks.length + 1}`, url, lang, langName, label, dual });
     };
     const langLabel = (code) => SUB_LANG_BY_CODE[code]?.name || code;
-    const refOf = (cand) => ({ ...cand.ref, k: opts.syncId || '' });
+    // k = capability token, NOT the raw sync id — the token resolves keys
+    // server-side (tok→sid map + vault) while leaking nothing if the URL
+    // is exposed (subtitle picker URL fallback, copy-url, logs).
+    const installTok = installTokenForSid(opts.syncId);
+    if (installTok) rememberInstallToken(opts.syncId);
+    const refOf = (cand) => ({ ...cand.ref, k: installTok });
 
     // DUAL mode: ONE merged track per primary×secondary pair with candidates
     // (user order respected). Task 278 measured the old shape dropping pairs
@@ -1049,7 +1148,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
             }
           }
           push(
-            { p: 'dual', a: refOf(pCands[0]), b: refOf(sCands[0]), k: opts.syncId || '', m: osub3(pl), t: osub3(sl), alts },
+            { p: 'dual', a: refOf(pCands[0]), b: refOf(sCands[0]), k: installTok, m: osub3(pl), t: osub3(sl), alts },
             `${pl}+${sl}`,
             `${langLabel(pl)} + ${langLabel(sl)}`,
             // Repo's SubtitlesName format, verbatim: "Dual (ENG+TUR) - English + Turkish"

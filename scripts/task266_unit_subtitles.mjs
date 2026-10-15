@@ -106,11 +106,43 @@ t('normalizeToVtt round-trips mixed input + decodes UTF-16', () => {
 });
 
 t('extractSubtitleFromZip picks the best .srt entry', async () => {
-  const { zipSync, strToU8 } = await import('fflate');
+  // Minimal STORED-zip builder (no fflate — the fragile lockfile gains no
+  // test-only dependency; local file headers + central dir + EOCD + CRC32).
+  const CRC_TABLE = (() => {
+    const t2 = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1); t2[n] = c >>> 0; }
+    return t2;
+  })();
+  const crc32 = (buf) => { let c = 0xFFFFFFFF; for (const b of buf) c = CRC_TABLE[(c ^ b) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const dosTime = 0, dosDate = 0x5800; // fixed harmless timestamp
+  const buildZip = (files) => {
+    const locals = [], centrals = [];
+    let offset = 0;
+    for (const [name, content] of Object.entries(files)) {
+      const nb = Buffer.from(name, 'utf8'); const cb = Buffer.from(content, 'utf8'); const crc = crc32(cb);
+      const lh = Buffer.alloc(30);
+      lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(0, 6); lh.writeUInt16LE(0, 8);
+      lh.writeUInt16LE(dosTime, 10); lh.writeUInt16LE(dosDate, 12); lh.writeUInt32LE(crc, 14);
+      lh.writeUInt32LE(cb.length, 18); lh.writeUInt32LE(cb.length, 22); lh.writeUInt16LE(nb.length, 26); lh.writeUInt16LE(0, 28);
+      locals.push(lh, nb, cb);
+      const ch = Buffer.alloc(46);
+      ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6); ch.writeUInt16LE(0, 8); ch.writeUInt16LE(0, 10);
+      ch.writeUInt16LE(dosTime, 12); ch.writeUInt16LE(dosDate, 14); ch.writeUInt32LE(crc, 16);
+      ch.writeUInt32LE(cb.length, 20); ch.writeUInt32LE(cb.length, 24); ch.writeUInt16LE(nb.length, 28);
+      ch.writeUInt16LE(0, 30); ch.writeUInt16LE(0, 32); ch.writeUInt16LE(0, 34); ch.writeUInt16LE(0, 36); ch.writeUInt32LE(0, 38); ch.writeUInt32LE(offset, 42);
+      centrals.push(ch, nb);
+      offset += 30 + nb.length + cb.length;
+    }
+    const central = Buffer.concat(centrals);
+    const eocd = Buffer.alloc(22);
+    eocd.writeUInt32LE(0x06054b50, 0); eocd.writeUInt16LE(Object.keys(files).length, 8); eocd.writeUInt16LE(Object.keys(files).length, 10);
+    eocd.writeUInt32LE(central.length, 12); eocd.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, central, eocd]);
+  };
   // subs_big must genuinely be the largest .srt (the pre-267 runner never
   // executed this async test — its data was actually 1 byte smaller).
-  const zip = zipSync({ 'readme.txt': strToU8('ignore'), 'subs_eng.srt': strToU8('1\n00:00:01,000 --> 00:00:02,000\nFrom zip\n'), 'subs_big.srt': strToU8('1\n00:00:01,000 --> 00:00:03,000\nBigger — the largest payload wins inside the format class\n') });
-  const picked = await ST.extractSubtitleFromZip(Buffer.from(zip));
+  const zip = buildZip({ 'readme.txt': 'ignore', 'subs_eng.srt': '1\n00:00:01,000 --> 00:00:02,000\nFrom zip\n', 'subs_big.srt': '1\n00:00:01,000 --> 00:00:03,000\nBigger — the largest payload wins inside the format class\n' });
+  const picked = await ST.extractSubtitleFromZip(zip);
   const text = Buffer.from(picked).toString('utf8');
   assert.equal(text.includes('Bigger'), true);
 });
@@ -203,10 +235,15 @@ t('normalizeConfig keeps legacy subtitles_disabled semantics', () => {
   assert.equal(normalizeConfig({ sub_dual: 'off' }, {}).subDual, false);
 });
 
-t('normalizeConfig keeps the full language table (Task 267: cap 68, not 24)', () => {
+t('normalizeConfig keeps the full language table (Task 267: no 24-cap; Task 285 repo languages: 80 options)', () => {
   const many = SP.SUB_LANGUAGES.slice(0, 40).map((l) => l.code).join(',');
   const cfg = normalizeConfig({ sub_langs_primary: many }, {});
-  assert.equal(cfg.subPrimaryLangs.length, 40); // pre-267 this was capped to 24
+  // 40 codes in → ≥38 out (legacy alias codes like in/id dedupe to one); the
+  // assertion is the ANTI-cap contract: nothing clips the list to 24 or 68.
+  assert.equal(cfg.subPrimaryLangs.length >= 38, true, `got ${cfg.subPrimaryLangs.length}`);
+  const all = SP.SUB_LANGUAGES.map((l) => l.code).join(',');
+  const cfgAll = normalizeConfig({ sub_langs_primary: all }, {});
+  assert.equal(cfgAll.subPrimaryLangs.length >= 70, true, `full table survived: ${cfgAll.subPrimaryLangs.length}`);
 });
 
 // ─── subtitleProviders: refs, vault, scoring shape ──────────────────────
@@ -293,7 +330,9 @@ t('fetchProviderSubtitles: dual pairing builds a dual ref when both langs presen
   });
   assert.equal(r.tracks.length >= 3, true, `expected dual+2 singles, got ${r.tracks.length}`);
   const dual = r.tracks.find((t2) => t2.dual);
-  assert.equal(dual.label, 'English + Turkish (Dual)');
+  // Task 285 (stremio-dual-subtitles repo, same-to-same): the label adopted
+  // the repo's SubtitlesName format "Dual (ENG+TUR) - English + Turkish".
+  assert.equal(dual.label, 'Dual (ENG+TUR) - English + Turkish');
   const dualRef = SP.decodeTrackRef(dual.url.split('/subtitle-file/')[1].replace(/\.vtt$/, ''));
   assert.equal(dualRef.p, 'dual');
   assert.equal(dualRef.a.p, 'wyzie');

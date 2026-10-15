@@ -2,7 +2,7 @@
 // a canned fake fetcher (all providers are key-gated, so the transport is
 // stubbed, everything above it — search → ranking → dual ref build →
 // materialize → vendored repo merge — runs for real).
-import { fetchProviderSubtitles, materializeTrack, encodeTrackRef, decodeTrackRef } from '/home/z/my-project/phoenix-analysis/src/utils/subtitleProviders.js';
+import { fetchProviderSubtitles, materializeTrack, encodeTrackRef, decodeTrackRef, rememberSubKeys } from '/home/z/my-project/phoenix-analysis/src/utils/subtitleProviders.js';
 
 const EN_SRT = `1
 00:00:01,000 --> 00:00:03,000
@@ -129,6 +129,11 @@ const round = decodeTrackRef(encodeTrackRef(ref));
 check('encode/decode roundtrip preserves alts', JSON.stringify(round.alts) === JSON.stringify(ref.alts));
 
 console.log('── 3. materialize → vendored repo merge ──');
+// Seed the key vault for the test install (2026-10-15 followup: refs carry
+// the HMAC capability token now, and materializeTrack fails fast when no
+// subsource key resolves — seed via rememberSubKeys so the tok→sid→vault
+// resolution path is exercised exactly as in production).
+rememberSubKeys('test-sync', { subsource_api_key: 'test-key' });
 const vtt = await materializeTrack(fakeFetcher, ctx, ref, { storeLookup: () => null });
 check('VTT produced', typeof vtt === 'string' && vtt.startsWith('WEBVTT'));
 check('primary bold line', vtt.includes('<b>Hello, how are you today?</b>'));

@@ -62,7 +62,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 // anonymous OpenSubtitles XML-RPC). Four official APIs, user-pasted keys.
 import {
   fetchProviderSubtitles, materializeTrack, encodeTrackRef, decodeTrackRef,
-  testSubKey, rememberSubKeys, SUB_PROVIDERS, SUB_LANGUAGES,
+  testSubKey, rememberSubKeys, SUB_PROVIDERS, SUB_LANGUAGES, subtitleFailReasons,
 } from './utils/subtitleProviders.js';
 // (reanimeSegmentKey import REMOVED Task 264 with the /reanime-proxy route.)
 // Task 54: playback-priority gate — /proxy + /range-proxy raise it while
@@ -149,7 +149,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.30';
+const VERSION = '1.9.31';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -3535,9 +3535,10 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
       .map((s, i) => ({
         id: String(s?.id || `phoenix-${i}`),
         lang: String(s?.lang || 'Unknown'),
-        // Stremio renders the `label` in the subtitle picker when present —
-        // carries "English + Turkish (Dual)" pair labels and provider tags.
-        ...(s?.label ? { label: String(s.label) } : {}),
+        // Stremio renders `label` (when present and not http-prefixed) and
+        // falls back to languages.label(lang) then the URL filename — the
+        // img_5161 picker blob. langName is the human pair/name text.
+        ...((s?.label || s?.langName) ? { label: String(s.label || s.langName) } : {}),
         ...(s?.url ? { url: s.url } : {}),
       }))
       .filter(s => s.url);
@@ -3567,6 +3568,7 @@ app.get('/subtitle-file/:ref', async (req, res) => {
   try {
     const vtt = await Promise.race([
       materializeTrack(fetcher, { hostUrl: hostUrlFromReq(req) }, ref, {
+        logger,
         storeLookup: (k) => {
           try { return configSync.getConfig(configSync.normaliseSid(k)); } catch { return null; }
         },
@@ -3575,6 +3577,13 @@ app.get('/subtitle-file/:ref', async (req, res) => {
     ]);
     if (!vtt) {
       res.setHeader('Cache-Control', 'public, max-age=60');
+      // Diagnostic surface (no secrets — reason class only): materializeTrack
+      // logs the full detail; the header lets a prod probe of a failing track
+      // read WHY without server access (user report: tracks 404 with zero trail).
+      // Header values are latin-1 — strip everything outside printable ASCII
+      // (reason strings carry em dashes / typographic quotes).
+      const reason = subtitleFailReasons.get(encodeTrackRef(ref)) || 'materialization returned no content';
+      res.setHeader('X-Subtitle-Error', String(reason).replace(/[^\x20-\x7E]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'materialization failed');
       return res.status(404).send('subtitle unavailable');
     }
     res.setHeader('Content-Type', 'text/vtt; charset=utf-8');

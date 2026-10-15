@@ -47,8 +47,21 @@ import { ImdbId } from './id.js';
 import playbackGate from './playbackGate.cjs';
 
 const PROBE_TIMEOUT_MS = 35_000;   // same per-probe cap as /debug/source (Task 38)
-const GAP_BETWEEN_PROBES_MS = 25_000; // one source every ~25s → 67 sources ≈ 28min sweep
+const GAP_BETWEEN_PROBES_MS = 25_000; // per-worker gap — avg load stays ~one scrape/8s at the default pool
 const MAX_ERROR_LEN = 160;
+
+// User 2026-10-15: the live re-check sweep took 7-8 minutes on Render and
+// that rhythm is too slow to be useful. Probes are I/O-bound scrapes — a
+// small worker pool cuts the wall time proportionally without stacking
+// meaningful load (a real user resolve already scrapes dozens of sources
+// concurrently; the pool's average is still a fraction of one resolve).
+// Background: 3 workers × 25s per-worker gap. Forced re-check: 5 workers ×
+// 1.2s gap and a 15s per-probe cap (a source that cannot answer the live
+// check in 15s is failing it; the 35s background cap keeps its fuller
+// semantics). Both env-tunable, defaults measured safe on Render free tier.
+const BACKGROUND_SWEEP_CONCURRENCY = Math.max(1, Number(process.env.PHOENIX_SWEEP_CONCURRENCY) || 3);
+const FORCED_SWEEP_CONCURRENCY = Math.max(1, Number(process.env.PHOENIX_FORCED_SWEEP_CONCURRENCY) || 5);
+const FORCED_PROBE_TIMEOUT_MS = Math.max(5_000, Number(process.env.PHOENIX_FORCED_PROBE_TIMEOUT_MS) || 15_000);
 
 // ── Task 188: LONG-WINDOW FLUCTUATION TRACKING ──
 // The user asked for "longer tracking monitoring for the status fluctuation
@@ -92,8 +105,19 @@ const MOVIE_PROBES = [
 // Frieren — a catalog gap, not an outage). Both ids are delivery-proven:
 // 127532 = 17/19 anime-only sources delivered on the Task 98 boot sweep;
 // 209867 (Frieren S2E1) = Task 61/78 audit probe.
+// User 2026-10-15 ("Start gogoanime Frieren-S1"): gogoanime.by has PRUNED
+// all Frieren pages (S1 AND S2 — episode URLs 301-home or serve the generic
+// 142KB no-player shell; measured live), so the old rotation zeroed on gogo
+// every sweep and the healthy source read "down". Rebuilt the rotation from
+// measured prod deliveries (2026-10-15 /debug/source through the full chain):
+//   Sword S2E2 (134667:2:2) — gogoanime 1 card @8.0s, hianime 2, animekai 1
+//   Solo Leveling S1E1 (127532:1:1) — hianime 2, animekai 2, anipm 3 (label
+//     fixed: the id was mislabeled "JJK S1E1" since Task 98)
+//   Frieren S2E1 (209867:2:1) — animeflix/animesuge 2 cards; gogo pruned it,
+//     kept for source diversity (Task 174 fallback covers gogo)
 const ANIME_PROBES = [
-  { raw: 'tmdb:127532:1:1', label: 'JJK S1E1', type: 'series', tmdb: 127532 },
+  { raw: 'tmdb:134667:2:2', label: 'Sword S2E2', type: 'series', tmdb: 134667 },
+  { raw: 'tmdb:127532:1:1', label: 'Solo Leveling S1E1', type: 'series', tmdb: 127532 },
   { raw: 'tmdb:209867:2:1', label: 'Frieren S2E1', type: 'series', tmdb: 209867 },
 ];
 
@@ -129,7 +153,7 @@ function record(id, name) {
   return r;
 }
 
-async function probeSource(source, probe) {
+async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {}) {
   const t0 = Date.now();
   const rec = record(source.id, source.label || source.id);
   rec.lastMonitorAttempt = new Date().toISOString();
@@ -157,7 +181,7 @@ async function probeSource(source, probe) {
     };
     const results = await Promise.race([
       source.handleInternal(ctx, tested.type, parsedId),
-      new Promise(resolve => setTimeout(() => resolve({ __timeout: true }), PROBE_TIMEOUT_MS)),
+      new Promise(resolve => setTimeout(() => resolve({ __timeout: true }), timeoutMs)),
     ]);
     const dt = Date.now() - t0;
     tested.responseTimeMs = dt;
@@ -234,12 +258,31 @@ async function probeSource(source, probe) {
 // Before recording "down", retry ONCE with the next probe title in the same
 // rotation class. Bounded: at most 2 scrapes per source per sweep, and the
 // empty path is the fast path (dead sources fail in seconds, not at the cap).
-async function probeWithFallback(source, primary, secondary) {
-  const ok = await probeSource(source, primary);
+async function probeWithFallback(source, primary, secondary, opts = {}) {
+  const ok = await probeSource(source, primary, opts);
   if (ok || !started || !secondary) return ok;
   await waitWhilePlayback();
   if (!started) return false;
-  return probeSource(source, secondary);
+  return probeSource(source, secondary, opts);
+}
+
+// Bounded worker pool — runs worker(list[i], hasMore) over ALL indices with
+// at most `concurrency` live at once, preserving the sequential safety rule
+// (each worker still yields to playback between probes) while cutting sweep
+// wall time ~concurrency-fold. hasMore() tells the worker whether another
+// item remains (lets it skip the idle tail gap on its final probe). Errors
+// never kill a worker.
+async function runPool(list, concurrency, worker) {
+  let i = 0;
+  const n = Math.max(1, Math.min(concurrency, list.length));
+  const runners = Array.from({ length: n }, async () => {
+    while (started) {
+      const idx = i++;
+      if (idx >= list.length) return;
+      try { await worker(list[idx], () => i < list.length); } catch { /* recorded by probeSource */ }
+    }
+  });
+  await Promise.all(runners);
 }
 
 // Yield to playback: while a stream is actively serving through /proxy or
@@ -254,7 +297,7 @@ async function waitWhilePlayback(maxWaitMs = 60_000) {
 async function runSweep(sources, animeOnlyIds, isAborted = () => false) {
   sweepCount++;
   lastSweepStartedAt = new Date().toISOString();
-  for (const source of sources) {
+  await runPool(sources, BACKGROUND_SWEEP_CONCURRENCY, async (source, hasMore) => {
     if (!started || isAborted()) return; // shut down mid-sweep / yield to a forced sweep
     const isAnimeOnly = animeOnlyIds.has(source.id);
     let primary, secondary;
@@ -285,11 +328,12 @@ async function runSweep(sources, animeOnlyIds, isAborted = () => false) {
     } catch {
       // probeSource already records errors; a throw here must never kill the loop
     }
-    // gap between probes — keeps average load at ~one scrape per 25s
-    for (let waited = 0; started && !isAborted() && waited < GAP_BETWEEN_PROBES_MS; waited += 2_500) {
+    // per-worker gap between probes — keeps average load bounded (skipped on
+    // a worker's final item so the sweep tail never idles a full gap)
+    for (let waited = 0; started && !isAborted() && hasMore() && waited < GAP_BETWEEN_PROBES_MS; waited += 2_500) {
       await new Promise(r => setTimeout(r, 2_500));
     }
-  }
+  });
   lastSweepFinishedAt = new Date().toISOString();
 }
 
@@ -327,11 +371,12 @@ export function stopSourceMonitor() {
 // ── Task 130: user-forced sweep ──
 // The configure UI's refresh button must do a REAL live re-check of every
 // source, not just re-render cached telemetry. requestForcedSweep probes all
-// sources back-to-back with a short 1.2s gap (~69 sources ≈ 3-6 min instead
-// of the ~28 min background cadence), yielding to playback as always. The
-// background loop defers while a forced sweep runs (see startSourceMonitor),
-// preserving the monitor's strictly-sequential load rule. Statuses update
-// per-source as each probe lands; the UI polls /api/status meanwhile.
+// sources through a bounded worker pool (5 workers, 1.2s per-worker gap,
+// 15s per-probe cap — user 2026-10-15: the sequential rhythm took 7-8 min
+// on Render; the pool lands the same full sweep in ~1.5-2.5 min), yielding
+// to playback as always. The background loop defers while a forced sweep
+// runs (see startSourceMonitor), preserving the bounded-load rule. Statuses
+// update per-source as each probe lands; the UI polls /api/status meanwhile.
 let forcedRunning = false;
 let lastForcedSweepStartedAt = null;
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -346,19 +391,19 @@ export function requestForcedSweep(sources, animeOnlyIds) {
   (async () => {
     try {
       sweepCount++;
-      for (const source of list) {
-        if (!started) break;
+      await runPool(list, FORCED_SWEEP_CONCURRENCY, async (source, hasMore) => {
+        if (!started) return;
         const isAnimeOnly = set.has(source.id);
         const probes = isAnimeOnly ? ANIME_PROBES : MOVIE_PROBES;
         const primary = probes[sweepCount % probes.length];
         const secondary = probes[(sweepCount + 1) % probes.length];
         try {
           await waitWhilePlayback(10_000);
-          if (!started) break;
-          await probeWithFallback(source, primary, secondary);
+          if (!started) return;
+          await probeWithFallback(source, primary, secondary, { timeoutMs: FORCED_PROBE_TIMEOUT_MS });
         } catch { /* recorded by probeSource */ }
-        await sleep(1_200); // short inter-probe gap — forced sweeps should finish in minutes
-      }
+        if (hasMore()) await sleep(1_200); // short per-worker gap — forced sweeps should finish in minutes
+      });
       lastSweepFinishedAt = new Date().toISOString();
     } finally {
       forcedRunning = false;
@@ -408,6 +453,9 @@ export function getMonitorInfo() {
     tracked: state.size,
     probeTimeoutMs: PROBE_TIMEOUT_MS,
     gapMs: GAP_BETWEEN_PROBES_MS,
+    backgroundConcurrency: BACKGROUND_SWEEP_CONCURRENCY,
+    forcedConcurrency: FORCED_SWEEP_CONCURRENCY,
+    forcedProbeTimeoutMs: FORCED_PROBE_TIMEOUT_MS,
     historyMax: HISTORY_MAX,
   };
 }
