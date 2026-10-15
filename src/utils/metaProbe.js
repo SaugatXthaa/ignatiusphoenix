@@ -304,7 +304,16 @@ function looksLikeVideoContentType(res) {
 }
 
 async function probeDirectFileSize(url, timeoutMs, windowSignal) {
-  const res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal });
+  let res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal });
+  // Task 285b: some CDNs answer byte-range requests with 428 (Precondition
+  // Required) while serving plain GETs normally — vidlink's bcdn measured 428
+  // on EVERY request from datacenter egress, other hosts may range-gate only.
+  // Retry once WITHOUT the Range header and fall through to the 200+
+  // Content-Length path (body still cancelled immediately).
+  if (res.status === 428) {
+    try { await res.body?.cancel?.(); } catch { /* noop */ }
+    res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal, range: false });
+  }
   try {
     if (!looksLikeVideoContentType(res)) return null;
     if (res.status === 206) {
@@ -512,4 +521,5 @@ export const __internals = {
   cacheGet,
   cachePut,
   probeCache,
+  probeDirectFileSize,
 };

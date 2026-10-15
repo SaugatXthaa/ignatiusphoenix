@@ -30,7 +30,7 @@ for (const c of CASES) {
     if (/TrueHD|Atmos|DD\+|DD\b|DTS(-HD MA|-X)?|AAC|Opus|FLAC|PCM/.test(t)) b.audio++;
     if (/[257]\.\d\b/.test(t)) b.chan++;
     if (/Dolby Vision|HDR10\+|HDR10|HLG|\bHDR\b/.test(t)) b.hdr++;
-    if (/WebDL|BluRay|Remux|WebRip|HDRip|DVDRip|HLS/.test(t)) b.srcType++;
+    if (/WebDL|BluRay|Remux|WebRip|HDRip|DVDRip|BRRip|HLS/.test(t)) b.srcType++;
     if (/Audio: .+\S/.test(t)) b.langs++;
     if (/^Subs: /m.test(t)) b.subs++;
     if (/📌/.test(t)) b.tags++;

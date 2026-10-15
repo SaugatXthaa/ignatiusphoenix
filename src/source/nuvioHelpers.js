@@ -368,6 +368,11 @@ export function buildStreamResults({ streams, title, sourceId, sourceLabel, coun
       // and requires a Referer — the proxy will do a HEAD check to determine
       // if the response is HLS or a video file
       ...(referer && !skipReferer && !hls && !videoFile && { nuvioForceHls: true }),
+      // Task 285b: providers that mine a release filename from their upstream
+      // API (playimdb's api.php file_name) attach it as stream.releaseName —
+      // the parse-only channel enrichMeta reads for codec/sourceType/audio/
+      // group grammar (same field hub_extractor sets). Never displayed raw.
+      ...(typeof s.releaseName === 'string' && s.releaseName && { releaseName: s.releaseName }),
       // Pass through subtitles from raw stream objects. Many nuvio scrapers
       // (cineby, castle, 1embed, anikototv, animesalt, animesuge, animeworld,
       // anineko, etc.) return subtitle URLs in their stream objects but this

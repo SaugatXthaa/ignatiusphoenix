@@ -112,5 +112,63 @@ const enrich = (title, releaseName, base = {}) => {
   ok(/📌/.test(t4) && /EXTENDED/.test(t4), 'buildTitle: specialTags still render', (t4.split('\n').find((l) => l.includes('📌')) || '').slice(0, 80));
 }
 
+// ── Task 285b: per-source API mining grammar (playimdb file_name class) ──
+{
+  // Mutiny file_name — measured upstream payload 2026-10-15
+  const m = enrich('Mutiny (2026) — Server 1', 'Mutiny.2026.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4');
+  ok(m.audioCodec === 'AAC', '285b: AAC5.1 digit-adjacent codec parsed', m.audioCodec);
+  ok(m.audioChannels === '5.1', '285b: AAC5.1 channels parsed', m.audioChannels);
+  ok(m.sourceType === 'WebRip', '285b: WEBRip sourceType', m.sourceType);
+  ok(m.codec === 'AVC', '285b: x264 → AVC', m.codec);
+  ok(m.releaseGroup === 'YTS.GG - YTS.BZ', '285b: trailing bracket group', m.releaseGroup);
+  ok(m.height === 1080, '285b: height from releaseName', String(m.height));
+}
+{
+  // Inception file_name — measured upstream payload 2026-10-15
+  const m = enrich('Inception (2010) — Server 2', 'Inception.2010.1080p.BrRip.x264.YIFY.mp4');
+  ok(m.sourceType === 'BRRip', '285b: BrRip → BRRip sourceType (new class)', m.sourceType);
+  ok(m.codec === 'AVC', '285b: x264 → AVC (inception)', m.codec);
+  ok(m.releaseGroup == null, '285b: YIFY bare-at-end not group-guessed (bracket forms only)', m.releaseGroup);
+}
+{
+  // bracket guard: metadata brackets never surface as groups
+  const m1 = enrich('Movie.2024.1080p.WEB-DL', 'Movie.2024.1080p.WEB-DL.DDP5.1.[Hindi 5.1].mp4');
+  ok(m1.releaseGroup == null, '285b: [Hindi 5.1] denied as group', m1.releaseGroup);
+  const m2 = enrich('Movie.2024.1080p.WEB-DL', 'Movie.2024.1080p.WEBRip.[1080p].mp4');
+  ok(m2.releaseGroup == null, '285b: [1080p] denied as group', m2.releaseGroup);
+  const m3 = enrich('Movie.2024.1080p.WEB-DL', 'Movie.2024.1080p.WEB-DL.[EVO].mp4');
+  ok(m3.releaseGroup === 'EVO', '285b: [EVO] real group passes', m3.releaseGroup);
+}
+
+// ── Task 285b: probeDirectFileSize 428 → no-Range retry ──
+{
+  const mod = await import('../src/utils/metaProbe.js');
+  const { probeDirectFileSize } = mod.__internals;
+  const realFetch = globalThis.fetch;
+  try {
+    let calls = [];
+    globalThis.fetch = async (url, init = {}) => {
+      calls.push(String(init.headers?.Range || 'no-range'));
+      if (init.headers?.Range) {
+        return new Response('no', { status: 428, headers: { 'content-type': 'text/html' } });
+      }
+      return new Response(null, { status: 200, headers: { 'content-type': 'video/mp4', 'content-length': '123456789' } });
+    };
+    const got = await probeDirectFileSize('https://cdn.example/file.mp4', 4000, null);
+    ok(got && got.bytes === 123456789, '285b probe: 428 → no-Range retry → 200 CL size', JSON.stringify(got));
+    ok(calls.length === 2 && calls[0] !== 'no-range' && calls[1] === 'no-range', '285b probe: two calls, second without Range', JSON.stringify(calls));
+    // Range-honoring host: unchanged single-call 206 path
+    calls = [];
+    globalThis.fetch = async (url, init = {}) => {
+      calls.push('r');
+      return new Response(null, { status: 206, headers: { 'content-type': 'video/mp4', 'content-range': 'bytes 0-1/987654321' } });
+    };
+    const got2 = await probeDirectFileSize('https://cdn.example/file2.mp4', 4000, null);
+    ok(got2 && got2.bytes === 987654321 && calls.length === 1, '285b probe: 206 path unchanged (single call)', JSON.stringify(got2));
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
 console.log(`\nTASK285 META PROBE: ${pass} pass / ${fail} fail`);
 process.exit(fail > 0 ? 1 : 0);

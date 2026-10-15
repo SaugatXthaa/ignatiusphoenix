@@ -272,6 +272,18 @@ export const disableDirectDrops = (disableDirect, urlResult) => {
 //   - Size: 64.04GB, 17.5GB, etc.
 //   - Release Group: FraMeSToR, ROEN-Ionicboy (after ~ or -)
 // Exported for tests (test_audio_wiring.mjs) — additive, no behavior change.
+// Task 285b: guard for the trailing-bracket release-group parse — content that
+// is itself release metadata ([1080p], [DDP5.1], [Hindi], [Dual Audio], [ESub])
+// must never surface as a group name. Word-wise: a bracket counts as metadata
+// only when EVERY word it holds is a metadata token, so "YTS.GG - YTS.BZ"
+// (no word is a metadata token) passes while "[Hindi 5.1]" is denied.
+const RELEASE_TOKEN_RE = /^(?:\d{3,4}[pi]|4k|uhd|fhd|hd|hdr(?:10\+?)?|sdr|hlg|dv|dolby(?:\s?vision)?|web|dl|rip|bluray|blu|ray|bd(?:rip|remux)?|remux|hdrip|dvd(?:rip)?|br(?:rip)?|cam(?:rip)?|ts(?:rip)?|hevc|h\.?26[45]|x26[45]|av[1c]|aac(?:\d(?:\.\d)?)?|ac-?3(?:\d(?:\.\d)?)?|e-?ac-?3(?:\d(?:\.\d)?)?|dd(?:p|\+)?(?:\d(?:\.\d)?)?|dts(?:[-.\s]?(?:hd(?:[-.\s]?ma)?|x))?(?:\d(?:\.\d)?)?|truehd|atmos|opus|flac|pcm|mp3|\d(?:\.\d)?|10bit|8bit|60fps|multi|dual|audio|esubs?|subs?(?:bed)?|dub(?:bed)?|remastered|extended|uncut|uncensored|censored|proper|repack|imax|open|matte|hindi|english|tamil|telugu|malayalam|kannada|punjabi|bengali|marathi|gujarati|korean|japanese|chinese|mandarin|cantonese|spanish|french|german|italian|russian|arabic|turkish|org(?:inal)?|\d+(?:\.\d+)?\s?[gm]ib)$/i;
+function isReleaseMetadataText(s) {
+  const t = String(s || '').trim();
+  if (!t) return true;
+  return t.split(/\s+/).every((w) => RELEASE_TOKEN_RE.test(w));
+}
+
 export function enrichMeta(urlResult) {
   const meta = { ...urlResult.meta };
   // Task 118: parse BOTH the curated title and the raw release name —
@@ -321,6 +333,10 @@ export function enrichMeta(urlResult) {
   if (!meta.sourceType) {
     if (/bluRay\s*remux|remux/i.test(title)) meta.sourceType = 'BluRay Remux';
     else if (/bluRay|bluray|bdrip/i.test(title)) meta.sourceType = 'BluRay';
+    // Task 285b: BRRip is its own release class (BluRay re-encode; playimdb's
+    // api.php file_name carries it, e.g. "Inception.2010.1080p.BrRip.x264.YIFY")
+    // — not folded into BluRay, which would overstate the source.
+    else if (/br[-.\s]?rip/i.test(title)) meta.sourceType = 'BRRip';
     else if (/web\s*dl|web-dl|webdl/i.test(title)) meta.sourceType = 'WebDL';
     else if (/web\s*rip|webrip/i.test(title)) meta.sourceType = 'WebRip';
     else if (/hd\s*rip|hdrip/i.test(title)) meta.sourceType = 'HDRip';
@@ -368,7 +384,10 @@ export function enrichMeta(urlResult) {
     else if (/\bflac\b/i.test(title)) meta.audioCodec = 'FLAC';
     else if (/\bl?pcm\b/i.test(title)) meta.audioCodec = 'PCM';
     else if (/\bdts\b/i.test(title)) meta.audioCodec = 'DTS';
-    else if (/\baac\b/i.test(title)) meta.audioCodec = 'AAC';
+    // Task 285b: digit-adjacent form "AAC5.1" — the trailing \b never matched
+    // (C→5 is word-char→word-char, no boundary), so the release-grammar form
+    // lost BOTH codec and channels. (?![a-z]) still rejects words like aachen.
+    else if (/\baac(?![a-z])/i.test(title)) meta.audioCodec = 'AAC';
   }
 
   // 5. Parse HDR info from title
@@ -414,6 +433,16 @@ export function enrichMeta(urlResult) {
       if (parenMatch) meta.releaseGroup = parenMatch[1];
     }
   }
+  // 8e. Task 285b: trailing bracket group from release filenames —
+  // "…AAC5.1-[YTS.GG - YTS.BZ].mp4" or "…[EVO]". Only the LAST bracket
+  // before the extension counts, and only when its content is not metadata
+  // grammar ([1080p]/[DDP5.1]/[Hindi 5.1] are tags, not groups).
+  if (!meta.releaseGroup) {
+    const bracketMatch = title.match(/\[([^\[\]]{2,40})\]\s*(?:\.[a-z0-9]{2,4})?\s*$/i);
+    if (bracketMatch && !isReleaseMetadataText(bracketMatch[1])) {
+      meta.releaseGroup = bracketMatch[1].trim();
+    }
+  }
 
   // 8a. Parse audio channels (5.1, 7.1, 2.0, etc.)
   if (!meta.audioChannels) {
@@ -422,7 +451,9 @@ export function enrichMeta(urlResult) {
       // Task 285: the dot-separated release forms — "DTS-HD.MA.5.1",
       // "DDP5.1", "EAC3 7.1" — the old ladder only caught a space-separated
       // codec followed by the channel number.
-      || title.match(/(?:ddp|dd|truehd|dts(?:[-.\s]?hd(?:[-.\s]?ma)?)?|dts[-.\s]?x|atmos|eac3|ac3|opus|flac)[\s.\-]*(\d(?:\.\d)?)\b/i);
+      // Task 285b: aac joins the dot-form alternation — "AAC5.1" (YTS-class
+      // release names) now parses its channels.
+      || title.match(/(?:ddp|dd|truehd|dts(?:[-.\s]?hd(?:[-.\s]?ma)?)?|dts[-.\s]?x|atmos|eac3|aac|ac3|opus|flac)[\s.\-]*(\d(?:\.\d)?)\b/i);
     if (chMatch) meta.audioChannels = chMatch[1];
   }
 

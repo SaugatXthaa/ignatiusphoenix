@@ -20,6 +20,89 @@ import { buildStreamResults, callNuvioProvider } from './nuvioHelpers.js';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'playimdb.cjs');
 
+// ── Task 285b: per-source upstream API mining ──────────────────────────────
+// The shipping playimdb provider (obfuscated) only reads data.stream_urls +
+// data.file_name's DERIVED quality/audio tokens, discarding the release
+// filename itself. Measured payload (2026-10-15, Inception + Mutiny):
+//   { status_code: 200, data: { title, imdb_id,
+//       file_name: "Inception (2010) [1080p]/Inception.2010.1080p.BrRip.x264.YIFY.mp4"
+//                  "Mutiny (2026) [1080p] [WEBRip] [5.1] [YTS.GG - YTS.BZ]/…",
+//       stream_urls: [mirror, mirror, …] }, default_subs: [] }
+// The basename is a full release name — BrRip/WEBRip source class, x264 codec,
+// AAC5.1 audio+channels, YIFY/YTS bracket group. We re-fetch the SAME endpoint
+// (10-min cache mirrors the source TTL; fail-open to the unmined cards) and
+// attach the basename as stream.releaseName — the parse-only channel
+// enrichMeta reads. Zero hardcoded metadata: every value comes from upstream.
+const API_BASE = 'https://streamdata.vaplayer.ru/api.php';
+const API_HEADERS = {
+  Origin: 'https://nextgencloudfabric.com',
+  Referer: 'https://nextgencloudfabric.com/',
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+};
+const MINED_TTL_MS = 10 * 60 * 1000;
+const MINED_CACHE_MAX = 200;
+const minedCache = new Map(); // "tmdb:type:s:e" → { ts, payload }
+
+async function mineApiPayload(tmdb, mediaType, season, episode) {
+  const key = `${tmdb}:${mediaType}:${season || 0}:${episode || 0}`;
+  const hit = minedCache.get(key);
+  if (hit && Date.now() - hit.ts < MINED_TTL_MS) return hit.payload;
+  try {
+    let url = `${API_BASE}?tmdb=${encodeURIComponent(String(tmdb))}&type=${mediaType}`;
+    if (mediaType === 'tv') url += `&s=${encodeURIComponent(String(season || 1))}&e=${encodeURIComponent(String(episode || 1))}`;
+    const r = await fetch(url, { headers: API_HEADERS, signal: AbortSignal.timeout(9000) });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const j = await r.json();
+    // Same acceptance contract the provider uses — NOTE status_code arrives
+    // as a STRING ("200", measured); the obfuscated original compared loosely.
+    const data = j && (String(j.status_code || '') === '200' || j.status === 'success') && j.data ? j.data : null;
+    if (!data || !Array.isArray(data.stream_urls) || data.stream_urls.length === 0) throw new Error('no stream_urls');
+    // file_name is a pseudo-path "Dir/basename.ext" — the basename carries the
+    // release grammar. A per-mirror file_names[] variant is accepted defensively.
+    const base = (s) => String(s || '').split('/').pop().trim();
+    const fileNames = Array.isArray(data.file_names)
+      ? data.file_names.map(base)
+      : (data.file_name ? data.stream_urls.map(() => base(data.file_name)) : []);
+    const payload = {
+      streamUrls: data.stream_urls.map(String),
+      fileNames,
+      defaultSubs: Array.isArray(j.default_subs) ? j.default_subs : [],
+    };
+    if (minedCache.size >= MINED_CACHE_MAX) {
+      const oldest = minedCache.keys().next().value;
+      if (oldest) minedCache.delete(oldest);
+    }
+    minedCache.set(key, { ts: Date.now(), payload });
+    return payload;
+  } catch (e) {
+    console.log(`[playimdb] api-mine skipped (honest): ${String(e?.message || e).slice(0, 90)}`);
+    return null;
+  }
+}
+
+// Attach mined fields onto the provider's stream objects BEFORE
+// buildStreamResults maps them into card meta.
+// IMPORTANT: file_name + default_subs describe the MEDIA (one list for every
+// mirror in data.stream_urls — measured). Mirror hosts also ROTATE between
+// calls (scalablecontentengine ↔ onlinevisibilitysystem measured on the same
+// title), so URL-matching our fetch against the provider's fetch is
+// unreliable — attachment is at media level, not per-URL.
+function attachMined(streams, mined) {
+  const rel = mined.fileNames.find((f) => f && f.length >= 4 && /\.[a-z0-9]{2,4}$/i.test(f));
+  for (const s of streams) {
+    if (!s) continue;
+    if (rel) s.releaseName = rel;
+    // Subtitle fallback: the provider maps default_subs too, but only when the
+    // array is non-empty at its own fetch — keep ours as fill-if-missing.
+    if ((!Array.isArray(s.subtitles) || s.subtitles.length === 0) && mined.defaultSubs.length > 0) {
+      s.subtitles = mined.defaultSubs
+        .filter((d) => d && (d.url || d.file_url))
+        .map((d) => ({ id: String(d.code || d.lang || 'en').slice(0, 8), url: d.url || d.file_url, lang: String(d.lang || d.code || 'en') }));
+    }
+  }
+  return streams;
+}
+
 export class PlayImdb extends Source {
   constructor(fetcher) {
     super();
@@ -45,8 +128,16 @@ export class PlayImdb extends Source {
       episode: tmdbId.episode || null,
     });
 
+    // Task 285b: mine the upstream API's release filename + subtitle list —
+    // fail-open (null → cards ship exactly as before).
+    let mined = null;
+    try {
+      mined = await mineApiPayload(tmdbId.id, mediaType, tmdbId.season, tmdbId.episode);
+    } catch { /* fail-open */ }
+    const enrichedStreams = (mined && streams.length > 0) ? attachMined(streams, mined) : streams;
+
     return buildStreamResults({
-      streams,
+      streams: enrichedStreams,
       title,
       sourceId: this.id,
       sourceLabel: this.label,
