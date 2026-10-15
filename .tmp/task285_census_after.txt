@@ -1,0 +1,40 @@
+== Inception … 149 streams
+== Mutiny … 135 streams
+
+===== per-source VISIBLE metadata (total 284 cards) =====
+src                 n  size  mbs  aud  chn  hdr  typ  lng  sub  tag  grp
+stellar            36    10    0    6    0    4   36   36    0    2    0
+vidy               36     0    0    0    0    0   36   36   11    0    0
+hindmoviez         20     0    0    0    0    0    4   20    0    0    0
+hdhub4uv2          19    18    0    0    3    0   19   19    0    4    0
+peckle             18    18    0   10    0    0   18    0    0    0    0
+cinewave           18    18    0    3    4    0   17   17    0    4    0
+moviesdrivev2      12     0    0    0    0    0   12   12    0    8    0
+pantyflix          12    11    0    0    0    0   10   11    0   10    0
+fourkhdhubone      10    10    0   10   10    4   10   10    0    6    0
+anisnatch           8     0    0    0    0    0    8    8    3    0    0
+framextv            6     0    2    2    2    2    6    6    6    0    0
+dexter              6     0    0    0    0    0    6    6    6    0    0
+cinejoyaio          6     0    0    0    0    2    6    6    0    0    0
+videasy             6     0    0    0    0    0    6    6    0    0    0
+moviesmod           6     6    0    0    0    0    6    6    0    6    0
+imdbplay            6     0    6    6    3    0    6    6    0    0    0
+videasyto           6     0    0    0    0    0    6    6    0    0    0
+vidlink2            6     0    0    0    0    0    6    0    0    0    0
+playimdb            6     0    0    0    0    0    6    6    0    0    0
+hindmovie           6     0    0    0    0    0    6    6    0    0    0
+movieshuntv2        4     4    0    0    0    0    4    4    0    1    0
+bollyflix           4     4    0    0    0    0    4    4    0    4    0
+vegamovies2         4     4    0    0    0    0    4    4    0    4    0
+uhdmovies           3     3    0    3    3    2    3    3    0    3    0
+verhdlink           3     0    0    0    0    0    0    3    0    0    0
+desiflix            3     0    0    0    0    0    1    3    0    3    0
+castle              3     3    0    0    0    0    3    3    3    0    0
+vixsrc              2     0    0    0    0    0    2    0    0    0    2
+devideosrc          2     1    0    0    0    0    1    2    0    0    0
+atlantic            2     0    0    0    0    0    2    2    0    0    0
+movix               2     0    1    1    0    0    2    2    0    0    2
+cinebyrocks         1     0    1    0    0    0    1    1    0    0    0
+moviebox            1     0    0    0    0    0    0    0    0    0    1
+cineby              1     0    0    0    0    0    1    1    0    0    0
+TOTAL             284   39%   4%  14%   9%   5%  91%  90%  10%  19%   2%
