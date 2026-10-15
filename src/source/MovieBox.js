@@ -14,7 +14,16 @@
 //   - X-Client-Info: {timezone: "UTC"}
 //   - X-Request-Lang: en
 //
-// JWT token is anonymous (auto-issued), lasts 90 days, reusable across IPs.
+// JWT token chain (Task 285 measured, all live):
+//   - /subject/search-suggest mints a FRESH anonymous guest identity per call
+//     (x-user: {token, userId, userType:0, appType:3}; new random uid each mint,
+//     so two mints in the same second still differ) — HS256, payload
+//     {uid, atp:3, ext=iat+300, exp=iat+90d, iat}; lifetime measured EXACTLY 90d.
+//   - /subject/search VALIDATES the Bearer (400 "invalid token" with none/garbage).
+//   - /subject/play does NOT validate it (200 with none/garbage) and SELF-MINTS a
+//     fresh x-user identity on the response — adopt that as a rescue path.
+//   - CDN (hakunaymatata) gate is REFERER-based, not IP: plain GET → 429 HTML,
+//     GET + Referer movie-box.co → 206 video/mp4 ftypisom (same datacenter egress).
 // Stream URLs are time-limited (~1 hour) — don't cache them.
 
 import { CountryCode, Format } from '../types.js';
@@ -30,13 +39,44 @@ const normalize = (s) => (s || '').toLowerCase()
   .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   .replace(/[^a-z0-9\s]/g, '').replace(/\s+/g, ' ').trim();
 
-// JWT token cache (90 days, but refresh weekly for safety)
+// JWT token cache — TTL derived from the token's own exp claim (Task 285:
+// measured exp-iat = exactly 90d; the old fixed 1h TTL re-minted needlessly).
 let jwtToken = null;
 let jwtTokenTs = 0;
-const JWT_TTL = 60 * 60 * 1000; // 1 hour (was 7 days — token expires faster)
+let jwtTtlMs = 60 * 60 * 1000; // fallback 1h until first successful parse
+const JWT_TTL_MIN = 60 * 60 * 1000;        // floor 1h
+const JWT_TTL_CAP = 14 * 24 * 60 * 60 * 1000; // cap 14d (in-memory anyway)
+
+// Cache until exp − 1h safety margin, floored at 1h, capped at 14d.
+function computeJwtTtlMs(token) {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'));
+    if (typeof payload.exp === 'number' && payload.exp > Date.now() / 1000) {
+      const ms = (payload.exp - 3600) * 1000 - Date.now();
+      return Math.max(JWT_TTL_MIN, Math.min(ms, JWT_TTL_CAP));
+    }
+  } catch { /* malformed — keep fallback */ }
+  return JWT_TTL_MIN;
+}
+
+// Adopt a server-minted identity (x-user response header) — the play endpoint
+// self-mints when the presented Bearer is absent/invalid (Task 285 measured).
+function adoptXUser(headers) {
+  if (!headers || !headers['x-user']) return false;
+  try {
+    const data = JSON.parse(headers['x-user']);
+    if (data?.token && data.token !== jwtToken) {
+      jwtToken = data.token;
+      jwtTokenTs = Date.now();
+      jwtTtlMs = computeJwtTtlMs(jwtToken);
+      return true;
+    }
+  } catch { /* non-JSON x-user */ }
+  return false;
+}
 
 async function getJwt() {
-  if (jwtToken && Date.now() - jwtTokenTs < JWT_TTL) return jwtToken;
+  if (jwtToken && Date.now() - jwtTokenTs < jwtTtlMs) return jwtToken;
   const { gotScraping } = await import('got-scraping');
   const r = await gotScraping.post(`${API_BASE}/subject/search-suggest`, {
     headers: { 'User-Agent': UA, 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -46,8 +86,10 @@ async function getJwt() {
   if (r.statusCode !== 200 || !r.headers['x-user']) return null;
   try {
     const data = JSON.parse(r.headers['x-user']);
+    if (!data?.token) return null;
     jwtToken = data.token;
     jwtTokenTs = Date.now();
+    jwtTtlMs = computeJwtTtlMs(jwtToken);
     return jwtToken;
   } catch { return null; }
 }
@@ -122,21 +164,25 @@ export class MovieBox extends Source {
     // Note: The /subject/play endpoint requires a Referer header
     // We need to re-fetch with the correct Referer
     if (!playData?.data?.streams?.length) {
-      // Retry with Referer
+      // Retry with Referer. Task 285 measured: /subject/play accepts a missing
+      // or invalid Bearer (200 — the API self-mints a fresh x-user identity on
+      // the response), so never bail just because the token mint failed.
       const jwt = await getJwt();
-      if (!jwt) return [];
       const { gotScraping } = await import('got-scraping');
       const r = await gotScraping.get(
         `${API_BASE}/subject/play?subjectId=${item.subjectId}&se=${se}&ep=${ep}&detailPath=${item.detailPath}&streamSignType=1`,
         {
           headers: {
             'User-Agent': UA, 'Accept': 'application/json',
-            'Authorization': `Bearer ${jwt}`,
+            ...(jwt && { 'Authorization': `Bearer ${jwt}` }),
             'Referer': `${SITE_BASE}/movies/${item.detailPath}`,
           },
           timeout: { request: 15000 }, throwHttpErrors: false,
         }
       );
+      // Adopt the self-minted identity so the next /subject/search (which DOES
+      // validate: 400 "invalid token") starts with a live token.
+      if (!jwt) adoptXUser(r.headers);
       if (r.statusCode !== 200) return [];
       try {
         const data = JSON.parse(r.body);
