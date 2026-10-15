@@ -122,21 +122,41 @@ function mergeCardSubs(ownSubs, providerTracks, ctx) {
   // http-prefixed) and `lang` = the ISO-ish code (stremio-web groups and
   // resolves names from it). Provider tracks: lang=code, label=display.
   // Source-provided tracks pass through with the same fills applied.
+  // Bare ISO-ish code? (2-3 letters + optional region/pair segment — NOT
+  // free text like "Chinese - Hong-Kong", which some anime sources attach
+  // as `lang`.) The engine's dual pair code 'en+tr' rides '+' not '-'.
+  const BARE_CODE = /^[a-z]{2,3}([+-][a-z0-9]{2,4})?$/i;
+  // Source-attached codes the canonical table lacks (stremio CDN tracks:
+  // 'spn'/'zh-tw' measured live 2026-10-15) — bounded, display-only.
+  const SUB_CODE_FALLBACK = {
+    'zh-tw': 'Chinese (Taiwan)', 'zh-hk': 'Chinese (Hong Kong)', 'zh-cn': 'Chinese (Simplified)',
+    spn: 'Spanish', fre: 'French', ger: 'German', deu: 'German', fra: 'French', ita: 'Italian',
+    por: 'Portuguese', rus: 'Russian', jpn: 'Japanese', kor: 'Korean', ara: 'Arabic', nld: 'Dutch',
+    pol: 'Polish', tur: 'Turkish', swe: 'Swedish', dan: 'Danish', nor: 'Norwegian', fin: 'Finnish',
+    vie: 'Vietnamese', tha: 'Thai', ind: 'Indonesian', ces: 'Czech', ell: 'Greek', heb: 'Hebrew',
+    rum: 'Romanian', ukr: 'Ukrainian', hun: 'Hungarian', cze: 'Czech', may: 'Malay', hi: 'Hindi',
+  };
+  const humanOr = (v) => (typeof v === 'string' && v.trim() && !/^https?:/i.test(v.trim()) ? v.trim() : '');
   const cardSub = (t, label, lang) => {
-    const human = [label, t.label, t.name, t.langName, lang]
-      .map((v) => (typeof v === 'string' ? v.trim() : ''))
-      .find((v) => v && !/^https?:/i.test(v)) || '';
-    const code = [lang, t.lang, t.langName, human]
-      .map((v) => (typeof v === 'string' ? v.trim() : ''))
+    const human = [label, t.label, t.name, t.langName]
+      .map(humanOr)
+      .find(Boolean)
+      // Free-text lang IS a human label ("Chinese - Hong-Kong") — use it.
+      || humanOr(t.lang && !BARE_CODE.test(t.lang) ? t.lang : '')
+      || humanOr(lang && !BARE_CODE.test(lang) ? lang : '');
+    const code = [lang, t.lang]
+      .map((v) => (typeof v === 'string' && BARE_CODE.test(v.trim()) ? v.trim() : ''))
       .find(Boolean) || '';
-    // No human text anywhere → derive one from the canonical language map
-    // ('en' → 'English') so clients that render label-first never fall back
-    // to the URL filename (the img_5161 blob).
-    const derived = human || SUB_LANG_BY_CODE[code]?.name || '';
+    // No human text anywhere → derive one from the canonical language map,
+    // then the measured straggler codes, then a prettified code — a URL
+    // filename must never be the only name (the img_5161 blob).
+    const derived = human
+      || (code ? SUB_LANG_BY_CODE[code]?.name || SUB_CODE_FALLBACK[code.toLowerCase()] || '' : '')
+      || humanOr(code ? code.charAt(0).toUpperCase() + code.slice(1) : '');
     return {
       ...t,
       url: String(t.url),
-      lang: code,
+      lang: code || t.lang || '',
       ...(derived ? { label: derived } : {}),
     };
   };

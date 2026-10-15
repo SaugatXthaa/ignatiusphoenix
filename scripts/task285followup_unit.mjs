@@ -53,19 +53,23 @@ const provider = [
 const own = [
   { url: 'https://addon/proxy?u=cc.vtt', label: 'English [CC]', lang: 'en', default: true },
   { url: 'https://addon/proxy?u=dd.vtt' }, // no label/lang at all (worst case)
+  // anime-source free-text lang (measured on prod: "Chinese - Hong-Kong")
+  { url: 'https://addon/proxy?u=ee.vtt', id: 'hk-1', lang: 'Chinese - Hong-Kong' },
 ];
 const merged = mergeCardSubs(own, provider, ctx);
-check('all 4 entries shipped', merged.length === 4, `got ${merged.length}`);
+check('all 5 entries shipped', merged.length === 5, `got ${merged.length}`);
 const p1 = merged.find((t) => t.url.includes('AAA'));
 const p2 = merged.find((t) => t.url.includes('BBB'));
 const o1 = merged.find((t) => t.url.includes('cc.vtt'));
 const o2 = merged.find((t) => t.url.includes('dd.vtt'));
+const o3 = merged.find((t) => t.url.includes('ee.vtt'));
 check('provider single: label = human text', p1?.label === 'English · 720p web (SubSource)', JSON.stringify(p1));
 check('provider single: lang = code', p1?.lang === 'en');
 check('provider dual: label = repo format', p2?.label === 'Dual (ENG+TUR) - English + Turkish');
 check('provider dual: lang = pair code', p2?.lang === 'en+tr');
 check('own track: label preserved, extra fields kept (default:true)', o1?.label === 'English [CC]' && o1?.default === true, JSON.stringify(o1));
 check('worst-case own track: no http ever in label', o2 && (!o2.label || !/^https?:/i.test(o2.label)) && (!o2.lang || !/^https?:/i.test(o2.lang)), JSON.stringify(o2));
+check('free-text lang track: label derived from lang text', o3?.label === 'Chinese - Hong-Kong' && o3?.lang === 'Chinese - Hong-Kong', JSON.stringify(o3));
 check('no entry label is a URL (blob class impossible)', merged.every((t) => !t.label || !/^https?:/i.test(t.label)));
 check('every entry has a url string', merged.every((t) => typeof t.url === 'string' && t.url));
 // dedupe: same url twice → one
