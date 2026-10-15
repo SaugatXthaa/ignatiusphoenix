@@ -36,7 +36,7 @@ import { createRequire } from 'module';
 // tracks (NikaStream/AniSuge/atlantic — they come WITH the stream) keep
 // priority and the provider set now comes from the configure UI.
 const require_ = createRequire(import.meta.url);
-import { fetchProviderSubtitles, warmTracks, SUB_LANG_BY_CODE } from './subtitleProviders.js';
+import { fetchProviderSubtitles, warmTracks, SUB_LANG_BY_CODE, decodeTrackRef } from './subtitleProviders.js';
 const { toSubfixUrl } = require_('./subSanitize.cjs');
 
 // Task 266: config → engine options. One place so the resolve call stays
@@ -153,11 +153,41 @@ function mergeCardSubs(ownSubs, providerTracks, ctx) {
     const derived = human
       || (code ? SUB_LANG_BY_CODE[code]?.name || SUB_CODE_FALLBACK[code.toLowerCase()] || '' : '')
       || humanOr(code ? code.charAt(0).toUpperCase() + code.slice(1) : '');
+    // Task 285 r3 (user img_5162, 2026-10-16): a track can still arrive with
+    // NO metadata at all — url only — and every fill above needs SOMETHING to
+    // read. When the url is OUR OWN /subtitle-file/<ref>.vtt the ref payload
+    // itself carries the language (ref.l single, ref.a.l+ref.b.l dual), so
+    // decode it and derive BOTH lang and label from it. This closes the raw
+    // picker-blob class for every shape no other fill can catch — including
+    // old track objects still riding in client caches that re-enter through
+    // any future merge path. Decode is bounded and fail-open: any surprise
+    // just falls through to the previous no-label behavior.
+    let tokenLang = null;
+    let tokenLabel = null;
+    if (!derived && !code) {
+      const tok = /\/subtitle-file\/([A-Za-z0-9_-]+?)(?:\.vtt)?(?:[?#]|$)/i.exec(String(t.url));
+      if (tok) {
+        const ref = decodeTrackRef(tok[1]);
+        if (ref && ref.p === 'dual') {
+          const la = typeof ref.a?.l === 'string' ? ref.a.l : '';
+          const lb = typeof ref.b?.l === 'string' ? ref.b.l : '';
+          const na = la ? SUB_LANG_BY_CODE[la]?.name : '';
+          const nb = lb ? SUB_LANG_BY_CODE[lb]?.name : '';
+          if (na && nb) { tokenLang = `${la}+${lb}`; tokenLabel = `Dual (${na} + ${nb})`; }
+        } else if (ref && typeof ref.l === 'string' && ref.l) {
+          const nm = SUB_LANG_BY_CODE[ref.l]?.name
+            || SUB_CODE_FALLBACK[String(ref.l).toLowerCase()]
+            || ref.l.charAt(0).toUpperCase() + ref.l.slice(1);
+          tokenLang = ref.l;
+          tokenLabel = nm;
+        }
+      }
+    }
     return {
       ...t,
       url: String(t.url),
-      lang: code || t.lang || '',
-      ...(derived ? { label: derived } : {}),
+      lang: code || tokenLang || t.lang || '',
+      ...(derived || tokenLabel ? { label: derived || tokenLabel } : {}),
     };
   };
   for (const t of own) push(cardSub(t, null, null));

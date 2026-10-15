@@ -63,6 +63,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import {
   fetchProviderSubtitles, materializeTrack, encodeTrackRef, decodeTrackRef,
   testSubKey, rememberSubKeys, SUB_PROVIDERS, SUB_LANGUAGES, subtitleFailReasons,
+  SUB_LANG_BY_CODE,
 } from './utils/subtitleProviders.js';
 // (reanimeSegmentKey import REMOVED Task 264 with the /reanime-proxy route.)
 // Task 54: playback-priority gate — /proxy + /range-proxy raise it while
@@ -149,7 +150,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.32';
+const VERSION = '1.9.33';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -2301,6 +2302,37 @@ app.get('/range-proxy', async (req, res) => {
     return res.redirect(302, targetUrl.href);
   }
 
+  // Task 285 (user: 'cinewave pixeldrain streams stuck on loading screen'):
+  // the pixeldrain bypass mirror (cdn.pixeldrain.eu.cc — what the Task 197
+  // StreamResolver wrappers ship) 302s to rotating cdnNN nodes that IGNORE
+  // Range and INTERMITTENTLY stall the HEADER phase against datacenter egress
+  // — GET and HEAD both hang 0-byte (reproduced 4x live 2026-10-15), so the
+  // in-handler node re-roll below still burns 3×15s and the deep-seek origin
+  // fallback proxies multi-GB files through Render. The official API
+  // (pixeldrain.com/api/file/<id>) honors Range (206 + Content-Range +
+  // video/matroska measured at full speed from a residential IP) — the exact
+  // contract of the proven google-family 302 above. 302 the player straight
+  // to the official API: prefer the card's own &fallback= when it IS the
+  // official-API form (host+path pinned, no open-redirect surface); otherwise
+  // derive it from the alphanumeric file id in the path. The official API
+  // itself is never re-redirected (loop guard); non-id-shaped paths fall
+  // through to the proxy machinery.
+  if (/(^|\.)pixeldrain\.(com|dev|eu\.cc)$/i.test(targetUrl.hostname)
+    && !(/^pixeldrain\.com$/i.test(targetUrl.hostname) && /^\/api\/file\//.test(targetUrl.pathname))) {
+    const fbRaw = typeof req.query.fallback === 'string' ? req.query.fallback : '';
+    const fbOfficial = /^https?:\/\/pixeldrain\.com\/api\/file\/[A-Za-z0-9]{5,}\/?$/i.exec(fbRaw);
+    // Same path forms the Task 197 pdBypassTarget map handles: /<id>, /u/<id>,
+    // /d/<id>, /api/file/<id>. /l/<list> and /zip/<id> (album forms) do NOT
+    // match a file id here — they fall through to the proxy honestly.
+    const pdId = /^\/(?:u\/|d\/|api\/file\/)?([A-Za-z0-9]{5,})(?:\/|$)/.exec(targetUrl.pathname);
+    const pdOfficialHref = fbOfficial ? fbOfficial[0]
+      : (pdId ? `https://pixeldrain.com/api/file/${pdId[1]}` : null);
+    if (pdOfficialHref) {
+      logger.log(`[${ADDON_NAME}] range-proxy: pixeldrain-family target ${targetUrl.hostname} — 302 to official API (bypass-node header stalls)`);
+      return res.redirect(302, pdOfficialHref);
+    }
+  }
+
   try {
     const { gotScraping } = await import('got-scraping');
     const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -2484,6 +2516,24 @@ app.get('/range-proxy', async (req, res) => {
       logger.error(`[${ADDON_NAME}] range-proxy upstream ${upstreamResp.statusCode}`);
       upstreamStream.destroy();
       return res.status(upstreamResp.statusCode).send(`Upstream error: ${upstreamResp.statusCode}`);
+    }
+
+    // Task 285: HEAD short-circuit — Express routes HEAD onto this GET
+    // handler, and the old code piped the "body" until upstream EOF before
+    // Node's HEAD body-discard could finish the reply: any player/validator
+    // probing with HEAD waited out the whole transfer (measured: a 7GB file
+    // held HEAD open indefinitely). Mirror the header-phase facts and end
+    // immediately — never pipe for HEAD.
+    if (req.method === 'HEAD') {
+      const headCt = upstreamResp.headers['content-type'];
+      upstreamStream.destroy();
+      res.status(upstreamResp.statusCode);
+      if (headCt) res.setHeader('Content-Type', headCt);
+      res.setHeader('Accept-Ranges', 'bytes');
+      for (const h of ['content-length', 'content-range', 'content-disposition']) {
+        if (upstreamResp.headers[h]) res.setHeader(h, upstreamResp.headers[h]);
+      }
+      return res.end();
     }
 
     // Adopt size/type from the GET when HEAD failed (or disagreed).
@@ -3530,18 +3580,63 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
     // candidates bounded only by MAX_SINGLE_TRACKS (250) + MAX_DUAL_TRACKS
     // (24). The route slice must never be the thing that cuts a selected
     // language's tracks.
+    // Task 285 r3 (img_5162): belt-and-braces — an engine track that somehow
+    // lacks both label and langName still gets a name derived from its own
+    // /subtitle-file ref payload (decodeTrackRef), so no response shape can
+    // ever hand the player a bare token filename as the track name.
     const out = list
       .slice(0, 300)
-      .map((s, i) => ({
-        id: String(s?.id || `phoenix-${i}`),
-        lang: String(s?.lang || 'Unknown'),
-        // Stremio renders `label` (when present and not http-prefixed) and
-        // falls back to languages.label(lang) then the URL filename — the
-        // img_5161 picker blob. langName is the human pair/name text.
-        ...((s?.label || s?.langName) ? { label: String(s.label || s.langName) } : {}),
-        ...(s?.url ? { url: s.url } : {}),
-      }))
+      .map((s, i) => {
+        let label = String(s?.label || s?.langName || '');
+        let lang = String(s?.lang || '');
+        if ((!label || !lang) && s?.url) {
+          try {
+            const tok = /\/subtitle-file\/([A-Za-z0-9_-]+?)(?:\.vtt)?(?:[?#]|$)/i.exec(String(s.url));
+            const ref = tok ? decodeTrackRef(tok[1]) : null;
+            if (ref?.p === 'dual' && ref.a?.l && ref.b?.l) {
+              const na = SUB_LANG_BY_CODE[ref.a.l]?.name || ref.a.l;
+              const nb = SUB_LANG_BY_CODE[ref.b.l]?.name || ref.b.l;
+              if (!label) label = `Dual (${na} + ${nb})`;
+              if (!lang) lang = `${ref.a.l}+${ref.b.l}`;
+            } else if (ref?.l) {
+              if (!label) label = SUB_LANG_BY_CODE[ref.l]?.name || ref.l;
+              if (!lang) lang = String(ref.l);
+            }
+          } catch { /* fail-open: previous shape */ }
+        }
+        return {
+          id: String(s?.id || `phoenix-${i}`),
+          lang: lang || 'Unknown',
+          // Stremio renders `label` (when present and not http-prefixed) and
+          // falls back to languages.label(lang) then the URL filename — the
+          // img_5161 picker blob. langName is the human pair/name text.
+          ...(label ? { label } : {}),
+          ...(s?.url ? { url: s.url } : {}),
+        };
+      })
       .filter(s => s.url);
+    // Task 285 r3: SELF-DIAGNOSTICS for the "secondary/dual subtitles not
+    // showing" class — the failure is invisible from outside (empty picker =
+    // zero candidates, zero keys, config lost, or race timeout all render the
+    // same). This header makes the WHY readable from any probe without
+    // exposing a single secret (counts only; key PRESENCE, never values).
+    try {
+      const rawCfg = req.rawConfig || {};
+      const keyCount = ['subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key']
+        .filter((k) => typeof rawCfg[k] === 'string' && rawCfg[k].trim()).length;
+      const langsP = Array.isArray(ac.subPrimaryLangs) ? ac.subPrimaryLangs.length : 0;
+      const langsS = Array.isArray(ac.subSecondaryLangs) ? ac.subSecondaryLangs.length : 0;
+      const dualOn = Boolean(ac.subDual);
+      const raceTimedOut = engineResult ? 0 : 1;
+      const engineLogs = engineResult?.logs || [];
+      const lastLog = engineLogs.length ? engineLogs[engineLogs.length - 1] : '';
+      res.setHeader('X-Phoenix-Subs-Debug', [
+        `keys=${keyCount}`, `primary=${langsP}`, `secondary=${langsS}`, `dual=${dualOn ? 1 : 0}`,
+        `tracks=${out.length}`, `dualTracks=${out.filter((t) => String(t.lang || '').includes('+') || /dual/i.test(t.label || '')).length}`,
+        `raceTimeout=${raceTimedOut}`,
+        lastLog ? `last=${String(lastLog).replace(/[^\x20-\x7E]/g, ' ').slice(0, 100)}` : null,
+      ].filter(Boolean).join('; '));
+    } catch { /* diagnostics never break the response */ }
     // Never pin an empty/timeout answer — a short TTL lets the warmed cache
     // win the next request; rich sets stay cacheable 10min.
     res.setHeader('Cache-Control', `public, max-age=${out.length > 0 ? 600 : 30}`);

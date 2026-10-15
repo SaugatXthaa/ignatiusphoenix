@@ -5215,6 +5215,15 @@ function App() {
                   ),
                   subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — every primary×secondary pair you picked gets its own merged track when subtitles exist for the title, labeled like "Dual (ENG+NEP) - English + Nepali" in the player. Both languages also stay available as single tracks.`) : null,
                   !subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
+                  // Task 285 r3 (user: "dual subtitles still not showing") —
+                  // the silent-broken guard: the whole subtitle engine is
+                  // key-gated upstream, so dual/secondary settings without a
+                  // single provider key can NEVER produce tracks. Say so
+                  // BEFORE the save instead of leaving an empty picker.
+                  (subDual || subSecondaryLangs.length) && !SUB_PROVIDERS_UI.some((p) => (subKeys?.[p.id] || "").trim())
+                    ? h("p", { className: "sub-keys-warning", role: "alert", style: { margin: "10px 0 0", color: "#f59e0b", fontSize: "0.8rem", fontWeight: 600, lineHeight: 1.5 } },
+                        `Add at least one subtitle provider API key above (SubSource / SubDL / Wyzie / Jimaku) — without a key the addon cannot search any provider, so ${subDual ? "dual" : "secondary-language"} tracks will never appear no matter what is selected here. Press Test after pasting to verify it live.`)
+                    : null,
                   // Task 285 (user): the repo's landing-page live preview,
                   // shown ONLY while dual subtitles is on — the primary
                   // (bold) and secondary ('› ' italic muted) lines update

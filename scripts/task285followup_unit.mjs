@@ -79,6 +79,31 @@ check('dedupe by lang|url still holds', dup.length === 2, `got ${dup.length}`);
 const flood = Array.from({ length: 60 }, (_, i) => ({ id: `x${i}`, url: `https://addon/s${i}.vtt`, lang: 'en', langName: 'English', label: `E${i}` }));
 check('48 cap intact', mergeCardSubs([], flood, ctx).length === 48);
 
+console.log('── 2b. token-decode fallback (img_5162 r3 — url-only subtitle-file tracks) ──');
+// Real ref payloads, encoded exactly as the engine ships them.
+const singleRef = encodeTrackRef({ p: 'subsource', sid: '10252404504', l: 'en', k: 'tok' });
+const dualRef = encodeTrackRef({ p: 'dual', a: { p: 'subsource', l: 'en' }, b: { p: 'subsource', l: 'es' }, m: 'eng', t: 'spa' });
+const tokenMerged = mergeCardSubs([
+  { url: `https://addon/subtitle-file/${singleRef}.vtt` },          // url-only single
+  { url: `https://addon/subtitle-file/${dualRef}.vtt` },            // url-only dual
+  { url: 'https://cdn.example.org/subs/movie.en.srt' },             // foreign url-only (unchanged shape)
+  { url: `https://addon/subtitle-file/not-a-valid-ref.vtt` },       // undecodable token (fail-open)
+], [], ctx);
+const tSingle = tokenMerged[0];
+const tDual = tokenMerged[1];
+const tForeign = tokenMerged[2];
+const tBad = tokenMerged[3];
+check('url-only single: lang decoded from ref payload', tSingle?.lang === 'en', JSON.stringify(tSingle));
+check('url-only single: label = canonical language name', tSingle?.label === 'English', JSON.stringify(tSingle));
+check('url-only dual: lang = pair code', tDual?.lang === 'en+es', JSON.stringify(tDual));
+check('url-only dual: label = Dual (English + Spanish)', tDual?.label === 'Dual (English + Spanish)', JSON.stringify(tDual));
+check('foreign url-only track: unchanged (no invented label)', tForeign && !tForeign.label && !tForeign.lang, JSON.stringify(tForeign));
+check('undecodable token: fail-open (no label, no crash)', tBad && !tBad.label, JSON.stringify(tBad));
+check('no token-derived label is a URL', tokenMerged.every((t) => !t.label || !/^https?:/i.test(t.label)));
+// metadata-bearing tracks must keep their own label (token decode never overrides)
+const metaMerged = mergeCardSubs([{ url: `https://addon/subtitle-file/${singleRef}.vtt`, label: 'English · 720p (SubSource)', lang: 'en' }], [], ctx);
+check('metadata tracks keep their label (decode is fallback only)', metaMerged[0]?.label === 'English · 720p (SubSource)', JSON.stringify(metaMerged[0]));
+
 console.log('── 3. monitor probes & pool config ──');
 // probeSource with a fake source that hangs → the per-call timeout cap
 const hangSource = {
