@@ -1,0 +1,38 @@
+== Inception … 145 streams
+== Mutiny … 133 streams
+
+===== per-source VISIBLE metadata (total 278 cards) =====
+src                 n  size  mbs  aud  chn  hdr  typ  lng  sub  tag  grp
+stellar            36    10    0    6    0    4   36   36    0    2    0
+vidy               36     0    0    0    0    0   36   36   11    0    0
+hdhub4uv2          21    20    0    0    3    0   21   21    0    6    3
+hindmoviez         19     0    0    0    0    0   19   19    0    0    0
+peckle             18    18    0   10    0    0   18    0    0    0    0
+cinewave           18    18    0    3    4    0   17   17    0    4    0
+moviesdrivev2      12     0    0    0    0    0   12   12    0    8    6
+pantyflix          11    10    0    0    0    0    9   10    0    9    0
+fourkhdhubone      10    10    0   10   10    4   10   10    0    6    0
+movieshuntv2        8     8    0    0    0    0    8    8    0    1    0
+streamxtv           7     0    2    2    2    2    7    7    7    0    0
+framextv            7     0    2    2    2    2    7    7    7    0    0
+bollyflix           7     7    0    0    0    0    7    7    0    7    0
+dexter              6     0    0    0    0    0    6    6    6    0    0
+videasy             6     0    0    0    0    0    6    6    0    0    0
+moviesmod           6     6    0    0    0    0    6    6    0    6    0
+videasyto           6     0    0    0    0    0    6    6    0    0    0
+vidlink2            6     0    0    0    0    0    6    0    0    0    0
+hindmovie           6     0    0    0    0    0    6    6    0    0    6
+imdbplay            5     0    5    5    2    0    5    5    0    0    5
+vegamovies2         4     4    0    0    0    0    4    4    0    4    2
+verhdlink           3     1    0    0    0    0    0    3    0    0    0
+desiflix            3     0    0    0    0    0    1    3    0    3    2
+castle              3     3    0    0    0    0    3    3    3    0    0
+movix               3     0    2    2    0    0    3    3    0    0    3
+playimdb            3     0    0    3    3    0    3    3    0    0    3
+vixsrc              2     0    0    0    0    0    2    0    0    0    2
+atlantic            2     0    0    0    0    0    2    2    0    0    0
+cinebyrocks         1     0    0    0    0    0    1    1    0    0    0
+moviebox            1     0    0    0    0    0    0    0    0    0    1
+devideosrc          1     0    0    0    0    0    0    1    0    0    0
+cineby              1     0    0    0    0    0    1    1    0    0    0
+TOTAL             278   41%   4%  15%   9%   4%  96%  90%  12%  20%  12%

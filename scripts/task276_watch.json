@@ -295,6 +295,43 @@
         "routingOk": true,
         "note": "direct+proxyHeaders cards confirmed on prod (Task 276 fix live E2E)"
       }
+    },
+    {
+      "at": "2026-10-15T04:31:11.780Z",
+      "t4a": {
+        "verdict": "T4A_OK",
+        "bestCount": 6,
+        "bestId": "tmdb:51485",
+        "attempts": [
+          {
+            "id": "tmdb:51485",
+            "count": 6,
+            "ms": 2566,
+            "err": null
+          },
+          {
+            "id": "tmdb:45790:4:1",
+            "count": 6,
+            "ms": 2446,
+            "err": null
+          }
+        ]
+      },
+      "stellar": {
+        "verdict": "STELLAR_RECOVERED",
+        "count": 19,
+        "ms": 3754,
+        "timedOut": false,
+        "err": null,
+        "shape": {
+          "direct": 5,
+          "proxied": 0,
+          "withReferer": 5,
+          "tinyeagle": 0
+        },
+        "routingOk": true,
+        "note": "direct+proxyHeaders cards confirmed on prod (Task 276 fix live E2E)"
+      }
     }
   ],
   "firstRecoveryAt": "2026-10-14T21:56:28.690Z",
