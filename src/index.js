@@ -3417,8 +3417,14 @@ app.get('/status', (req, res) => {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
   // Task 253 run-2: frame-ancestors needs a response HEADER (ignored in meta
-  // policies) — the status page must not be framable; nosniff for good measure.
-  res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+  // policies); nosniff for good measure.
+  // Task 285 fix (user: status tab renders a full white page): 'none' also
+  // blocks the configure dashboard's OWN Status-tab embed
+  // (configure.js: <iframe src="/status">), so the tab showed an empty white
+  // box while "Open full page" worked. 'self' keeps the anti-framing posture
+  // against third-party/clickjacking sites while allowing the same-origin
+  // embed the dashboard ships with.
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.sendFile(join(__dirname, '..', 'public', 'status.html'));
 });
