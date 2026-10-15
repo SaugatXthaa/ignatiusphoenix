@@ -100,11 +100,15 @@
       }
 
       .brand img {
+        /* Task 285: phoenix close-up asset (logo-phoenix.png) — the full art
+           read as an empty dark box at 40px. object-fit guards the square. */
         width: 40px;
         height: 40px;
         border: 1px solid var(--line);
         border-radius: 10px;
         background: var(--surface-2);
+        object-fit: cover;
+        display: block;
       }
 
       .brand-mark {
@@ -497,11 +501,25 @@
   <body>
     <div id="root"></div>
     <script type="module">
-// Task 285: zero-dependency rewrite. The esm.sh React runtime was the white-
-// page root cause (any CDN block left the page empty). Same features, plain
-// DOM: 30s data poll, live re-check sweep with 4s poll while sweeping,
-// 2.5s/5min visibility-gated auto recheck, theme persistence, all/up/down
-// filters, stability badges. Everything same-origin.
+// Task 285 status-page rework (user: reload flickers, does nothing visible,
+// and the brand icon doesn't show). Same features, new rendering contract:
+//
+//   1. STATIC CHROME — topbar/metrics/section/filter bar are built ONCE;
+//      every poll updates text nodes and the provider grid IN PLACE. The old
+//      code rebuilt the entire DOM (including the 224KB logo <img>) on every
+//      4s sweep poll — that re-decode was the flicker, and with no intrinsic
+//      dimensions the layout shifted while it loaded.
+//   2. ICON — brand box uses the new phoenix close-up (public/logo-phoenix.png;
+//      the full art is a dark 1024px frame that reads as an empty box at 40px)
+//      with explicit width/height so nothing shifts.
+//   3. LIVE PROGRESS — during a sweep the section header counts checked
+//      sources live ("Live re-check running — N of M checked") and
+//      never-checked cards show "Checking…" instead of a frozen "Never
+//      checked", so the reload button's effect is VISIBLE while the
+//      server-side sweep (sequential, minutes on Render) walks the sources.
+//   Everything else (30s poll, live re-check with 4s polling, 2.5s/5min
+//   visibility-gated auto recheck, theme persistence, filters, stability
+//   chips) is unchanged.
 
 const ICONS = {
   signal: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 20h.01"/><path d="M7 20v-4"/><path d="M12 20v-8"/><path d="M17 20V8"/><path d="M22 4v16"/></svg>',
@@ -529,6 +547,7 @@ let refreshing = false;
 let sweeping = false;
 let sweepPollTimer = null;
 let lastRecheckAt = 0;
+let chrome = null; // static-node refs, set by buildChrome()
 
 function h(tag, attrs = {}, ...children) {
   const el = document.createElement(tag);
@@ -560,23 +579,12 @@ function formatRelativeTime(isoString) {
   return Math.floor(hours / 24) + "d ago";
 }
 
-function iconButton({ label, onClick, spinning, disabled, icon }) {
-  const b = h("button", {
-    class: "icon-button" + (spinning ? " is-spinning" : ""),
-    type: "button", "aria-label": label, title: label,
-    ...(disabled ? { disabled: "" } : {}),
-  });
-  b.innerHTML = icon;
-  b.addEventListener("click", onClick);
-  return b;
-}
-
 function statusPill(s) {
   const kind = s === "up" || s === "down" ? s : "unknown";
   return h("span", { class: "status-pill is-" + kind, text: kind === "unknown" ? "Unknown" : kind === "up" ? "Up" : "Down" });
 }
 
-function providerCard(p) {
+function providerCard(p, sweepActive) {
   const kind = p.status === "up" || p.status === "down" ? p.status : "unknown";
   const card = h("div", { class: "provider-card" });
 
@@ -611,108 +619,167 @@ function providerCard(p) {
       text: p.stability.uptimePct + "% up · " + p.stability.flips + " flip" + (p.stability.flips === 1 ? "" : "s"),
     }));
   }
-  const timing = [p.responseTimeMs ? p.responseTimeMs + "ms" : null, formatRelativeTime(p.lastCheck)].filter(Boolean).join(" · ");
+  // Task 285: while a sweep is walking the sources, a not-yet-probed card
+  // says "Checking…" (the probe will land) instead of the frozen-looking
+  // "Never checked".
+  const neverChecked = !p.lastCheck;
+  const timingLabel = neverChecked && sweepActive ? "Checking…" : formatRelativeTime(p.lastCheck);
+  const timing = [p.responseTimeMs ? p.responseTimeMs + "ms" : null, timingLabel].filter(Boolean).join(" · ");
   stats.append(h("span", { class: "provider-timing", text: timing }));
   card.append(stats);
   return card;
 }
 
-function render() {
-  document.documentElement.dataset.theme = theme;
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#101114" : "#f4f6fa");
-
-  root.replaceChildren();
-
-  // topbar
+// ── static chrome: built exactly once ──
+function buildChrome() {
   const brand = h("a", { class: "brand", href: "/" });
-  brand.append(h("img", { src: "public/logo.png", alt: "" }));
+  // phoenix close-up + intrinsic dimensions: the icon is visible and the
+  // box never shifts while loading (the old full-art img re-decoded every
+  // poll — that was the flicker).
+  brand.append(h("img", { src: "public/logo-phoenix.png", alt: "PhoeniX", width: "40", height: "40" }));
   const mark = h("span", { class: "brand-mark" });
   mark.append(h("span", { class: "brand-name", text: "PhoeniX" }));
   mark.append(h("span", { class: "brand-subtitle", text: "Source status" }));
   brand.append(mark);
 
+  const themeBtn = h("button", {
+    class: "icon-button", type: "button",
+    "aria-label": theme === "dark" ? "Use light mode" : "Use dark mode",
+    title: theme === "dark" ? "Use light mode" : "Use dark mode",
+  });
+  themeBtn.innerHTML = theme === "dark" ? ICONS.sun : ICONS.moon;
+  themeBtn.addEventListener("click", () => {
+    theme = theme === "dark" ? "light" : "dark";
+    localStorage.setItem("phoenix-theme", theme);
+    render(); // deliberate action — a full rebuild is fine here
+  });
+
+  const refreshBtn = h("button", {
+    class: "icon-button", type: "button",
+    "aria-label": sweeping ? "Live re-check running — probing every source…" : "Live re-check of every source",
+    title: sweeping ? "Live re-check running — probing every source…" : "Live re-check of every source",
+  });
+  refreshBtn.innerHTML = ICONS.refresh;
+  refreshBtn.addEventListener("click", liveRecheck);
+
   const actions = h("div", { class: "top-actions" });
-  actions.append(iconButton({
-    label: theme === "dark" ? "Use light mode" : "Use dark mode",
-    onClick: () => { theme = theme === "dark" ? "light" : "dark"; localStorage.setItem("phoenix-theme", theme); render(); },
-    icon: theme === "dark" ? ICONS.sun : ICONS.moon,
-  }));
-  actions.append(iconButton({
-    label: sweeping ? "Live re-check running — probing every source…" : "Live re-check of every source",
-    onClick: liveRecheck,
-    spinning: refreshing || sweeping,
-    disabled: sweeping,
-    icon: ICONS.refresh,
-  }));
+  actions.append(themeBtn, refreshBtn);
   actions.append(h("a", { class: "button", href: "/", text: "Configure" }));
 
   const topbar = h("header", { class: "topbar" });
   topbar.append(brand, actions);
 
-  // metrics
-  const providers = Object.values(status?.providers || {});
-  providers.sort((a, b) => displayName(a).localeCompare(displayName(b)));
-  const upCount = providers.filter((p) => p.status === "up").length;
-  const downCount = providers.filter((p) => p.status === "down").length;
-  const totalStreams = providers.reduce((s, p) => s + (p.totalStreamsFound || 0), 0);
-  const lastUpdated = status?.lastUpdated ? formatRelativeTime(status.lastUpdated) : "—";
-
   const metricRow = h("div", { class: "metric-row" });
+  const metricVals = [];
   const metrics = [
-    { icon: ICONS.signal, value: providers.length, label: "Sources", cls: "metric-value" },
-    { icon: ICONS.activity, value: upCount, label: "Up", cls: "metric-value is-up" },
-    { icon: ICONS.activity, value: downCount, label: "Down", cls: "metric-value is-down" },
-    { icon: ICONS.film, value: totalStreams, label: "Streams found", cls: "metric-value" },
+    { icon: ICONS.signal, label: "Sources" },
+    { icon: ICONS.activity, label: "Up", cls: "is-up" },
+    { icon: ICONS.activity, label: "Down", cls: "is-down" },
+    { icon: ICONS.film, label: "Streams found" },
   ];
   for (const m of metrics) {
     const box = h("div", { class: "metric" });
-    const val = h("span", { class: m.cls }); val.innerHTML = m.icon; val.append(document.createTextNode(String(m.value)));
+    const val = h("span", { class: "metric-value" + (m.cls ? " " + m.cls : "") });
+    val.innerHTML = m.icon;
+    const num = document.createTextNode("0");
+    val.append(num);
     box.append(val, h("span", { class: "metric-label", text: m.label }));
     metricRow.append(box);
+    metricVals.push(num);
   }
 
-  // section
   const headRow = h("div", { class: "section-header" });
   const title = h("h1", { class: "section-title" }); title.innerHTML = ICONS.clock; title.append(document.createTextNode("Provider status"));
   headRow.append(title);
-  headRow.append(h("span", { class: "section-meta", text: status?.sweeping ? "Live re-check running — probing every source…" : "Updated " + lastUpdated }));
+  const sectionMeta = h("span", { class: "section-meta", text: "Updated —" });
+  headRow.append(sectionMeta);
 
   const bar = h("div", { class: "preset-bar" });
+  const chipEls = {};
   for (const f of FILTERS) {
-    const chip = h("button", {
-      type: "button",
-      class: "preset-chip" + (filter === f.id ? " is-active" : ""),
-      text: f.label,
-    });
-    chip.addEventListener("click", () => { filter = f.id; render(); });
+    const chip = h("button", { type: "button", class: "preset-chip", text: f.label });
+    chip.addEventListener("click", () => { filter = f.id; updateData(); });
     bar.append(chip);
+    chipEls[f.id] = chip;
   }
 
   const grid = h("div", { class: "provider-grid" });
-  const filtered = providers.filter((p) => filter === "all" || p.status === filter);
-  if (filtered.length) {
-    for (const p of filtered) grid.append(providerCard(p));
-  } else {
-    grid.append(h("div", { class: "empty-state", text: 'No sources match "' + filter + '".' }));
-  }
 
   const section = h("section", { class: "section", "aria-label": "Provider status" });
   section.append(headRow, bar, grid);
 
   const shell = h("main", { class: "app-shell" });
   shell.append(topbar, metricRow, section, h("div", { class: "footer", text: "PhoeniX source monitor · data every 30s · live re-check every 5 min" }));
-  root.append(shell);
+  root.replaceChildren(shell);
+
+  chrome = { metricVals, sectionMeta, grid, refreshBtn, chipEls };
+}
+
+// ── data pass: update text/classes IN PLACE (no DOM rebuild, no flicker) ──
+function updateData() {
+  if (!chrome) return;
+  const providers = Object.values(status?.providers || {});
+  providers.sort((a, b) => displayName(a).localeCompare(displayName(b)));
+  const sweepActive = Boolean(status?.sweeping) || sweeping;
+
+  const upCount = providers.filter((p) => p.status === "up").length;
+  const downCount = providers.filter((p) => p.status === "down").length;
+  const totalStreams = providers.reduce((s, p) => s + (p.totalStreamsFound || 0), 0);
+  const lastUpdated = status?.lastUpdated ? formatRelativeTime(status.lastUpdated) : "—";
+
+  const nums = [providers.length, upCount, downCount, totalStreams];
+  for (let i = 0; i < chrome.metricVals.length; i++) {
+    if (chrome.metricVals[i].nodeValue !== String(nums[i])) chrome.metricVals[i].nodeValue = String(nums[i]);
+  }
+
+  // Live sweep progress: the header counts sources already probed this boot
+  // so the reload button's effect is visible while the sequential sweep runs.
+  if (sweepActive) {
+    const checked = providers.filter((p) => p.lastCheck).length;
+    chrome.sectionMeta.textContent = `Live re-check running — ${checked} of ${providers.length} checked`;
+  } else {
+    chrome.sectionMeta.textContent = "Updated " + lastUpdated;
+  }
+
+  // Refresh button state (spin + disabled while the sweep runs).
+  const spinning = refreshing || sweepActive;
+  chrome.refreshBtn.classList.toggle("is-spinning", spinning);
+  if (spinning) chrome.refreshBtn.setAttribute("disabled", "");
+  else chrome.refreshBtn.removeAttribute("disabled");
+  const rl = sweepActive ? "Live re-check running — probing every source…" : "Live re-check of every source";
+  if (chrome.refreshBtn.getAttribute("aria-label") !== rl) {
+    chrome.refreshBtn.setAttribute("aria-label", rl);
+    chrome.refreshBtn.setAttribute("title", rl);
+  }
+
+  for (const f of FILTERS) chrome.chipEls[f.id].className = "preset-chip" + (filter === f.id ? " is-active" : "");
+
+  const filtered = providers.filter((p) => filter === "all" || p.status === filter);
+  chrome.grid.replaceChildren();
+  if (filtered.length) {
+    for (const p of filtered) chrome.grid.append(providerCard(p, sweepActive));
+  } else {
+    chrome.grid.append(h("div", { class: "empty-state", text: 'No sources match "' + filter + '".' }));
+  }
+}
+
+// Full render = theme change or first boot (chrome is static otherwise).
+function render() {
+  document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#101114" : "#f4f6fa");
+  buildChrome();
+  updateData();
 }
 
 async function load() {
   refreshing = true;
-  render(); // keep spin state honest without re-fetching
+  updateData(); // keep spin state honest without re-fetching
   try {
     const response = await fetch("/api/status", { cache: "no-store" });
     status = await response.json();
   } catch { /* keep last known-good */ }
   refreshing = false;
-  render();
+  updateData();
 }
 
 // POST /api/status/refresh starts the server's forced sweep; poll every 4s
@@ -721,9 +788,15 @@ async function liveRecheck() {
   if (sweeping) return;
   lastRecheckAt = Date.now();
   sweeping = true;
-  render();
+  updateData();
   try {
-    const r = await fetch("/api/status/refresh", { method: "POST" });
+    // Task 285 fix (user: reload does nothing): the Task 253 sameOriginApiGuard
+    // requires Content-Type application/json on every /api POST — the bodyless
+    // fetch here 415'd since that middleware landed, so the live re-check
+    // silently fell back to a plain reload every time. Send the guard's
+    // required content-type (empty JSON document, same as every other
+    // dashboard fetch).
+    const r = await fetch("/api/status/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     const body = await r.json().catch(() => ({}));
     if (body && body.ok) {
       if (sweepPollTimer) window.clearInterval(sweepPollTimer);
@@ -731,12 +804,12 @@ async function liveRecheck() {
         try {
           const s = await fetch("/api/status", { cache: "no-store" });
           status = await s.json();
-          render();
+          updateData();
           if (!status.sweeping) {
             window.clearInterval(sweepPollTimer);
             sweepPollTimer = null;
             sweeping = false;
-            render();
+            updateData();
           }
         } catch { /* transient blip — keep polling */ }
       }, 4_000);
@@ -747,6 +820,7 @@ async function liveRecheck() {
   await load();
 }
 
+render(); // build static chrome + initial data pass — load() only updates in place
 load();
 window.setInterval(load, 30_000);
 
@@ -764,6 +838,7 @@ window.setInterval(() => {
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - lastRecheckAt >= AUTO_RECHECK_MS) autoRecheck();
 });
+
 </script>
   </body>
 </html>

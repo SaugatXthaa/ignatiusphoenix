@@ -1958,6 +1958,40 @@
         grid-template-columns: 1fr 1fr;
         gap: 10px;
       }
+
+      /* Task 285: dual-subtitles live preview — the stremio-dual-subtitles
+         repo's landing-page preview-box, same-to-same (bg panel, uppercase
+         label, bold primary line, '› ' italic muted secondary line), shown
+         only while the Dual subtitles toggle is on. */
+      .dual-preview-box {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 20px;
+        margin: 14px 0 0;
+        text-align: center;
+      }
+      .dual-preview-label {
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 1px;
+        color: var(--subtle);
+        margin-bottom: 12px;
+      }
+      .dual-preview-primary {
+        font-size: 16px;
+        font-weight: 700;
+        margin-bottom: 4px;
+        color: var(--text);
+      }
+      .dual-preview-secondary {
+        font-size: 14px;
+        font-style: italic;
+        color: var(--subtle);
+      }
+      .dual-preview-secondary::before {
+        content: '› ';
+      }
       .sub-type-card {
         display: flex;
         align-items: center;

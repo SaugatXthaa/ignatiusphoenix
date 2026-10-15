@@ -36,7 +36,13 @@ import {
   parseCues, sanitizeCues, cuesToVtt, normalizeToVtt, decodeSubtitleText,
   extractSubtitleFromZip,
 } from './subtitleText.js';
-import { buildDualCues } from './subtitleMerge.js';
+// Task 285 (user): dual-subtitle engine swapped to the stremio-dual-subtitles
+// repo's engine, vendored VERBATIM under src/vendor/dualsub/ — syncEngine
+// (cross-correlation offset + affine drift + bipartite assignment), the
+// repo's mergeSubtitles (primary <b> line, '› <i><font>' secondary line) and
+// its pair policy (QUALITY_GATE_THRESHOLD 0.85, MAX_PAIR_ATTEMPTS 3).
+import dualMerge from '../vendor/dualsub/dualMerge.cjs';
+const { mergePhoenixCues, QUALITY_GATE_THRESHOLD, MAX_PAIR_ATTEMPTS } = dualMerge;
 
 // ─── Provider metadata (drives the configure UI + manifest config) ───────
 
@@ -160,11 +166,45 @@ export const SUB_LANGUAGES = Object.freeze([
   { code: 'af', name: 'Afrikaans', native: 'Afrikaans' },
   { code: 'sw', name: 'Swahili', native: 'Kiswahili' },
   { code: 'am', name: 'Amharic', native: 'አማርኛ' },
+  // Task 285: the 12 repo languages this table lacked (same-to-same with
+  // stremio-dual-subtitles languages.js — full country list parity).
+  { code: 'be', name: 'Belarusian', native: 'Беларуская' },
+  { code: 'br', name: 'Breton', native: 'Brezhoneg' },
+  { code: 'eo', name: 'Esperanto', native: 'Esperanto' },
+  { code: 'ht', name: 'Haitian Creole', native: 'Kreyòl Ayisyen' },
+  { code: 'ga', name: 'Irish', native: 'Gaeilge' },
+  { code: 'ku', name: 'Kurdish', native: 'Kurdî' },
+  { code: 'lb', name: 'Luxembourgish', native: 'Lëtzebuergesch' },
+  { code: 'mt', name: 'Maltese', native: 'Malti' },
+  { code: 'mn', name: 'Mongolian', native: 'Монгол' },
+  { code: 'so', name: 'Somali', native: 'Soomaali' },
+  { code: 'cy', name: 'Welsh', native: 'Cymraeg' },
+  { code: 'zt', name: 'Chinese (Traditional)', native: '繁體中文' },
 ]);
 
 export const SUB_LANG_BY_CODE = Object.freeze(
   Object.fromEntries(SUB_LANGUAGES.map((l) => [l.code, l])),
 );
+
+// Task 285: the repo's language surface is ISO 639-3 (OpenSubtitles codes) —
+// map this addon's 2-letter codes to the repo's 3-letter codes for the dual
+// track title format ("Dual (ENG+TUR) - English + Turkish") and the repo
+// engine's CJK-aware line joining (zh/ja/ko/zt join without spaces).
+export const PHOENIX_LANG_TO_OSUB3 = Object.freeze({
+  en: 'eng', es: 'spa', fr: 'fre', de: 'ger', it: 'ita', pt: 'por', 'pt-br': 'pob',
+  ru: 'rus', ja: 'jpn', ko: 'kor', zh: 'chi', zt: 'zht', ar: 'ara', hi: 'hin',
+  tr: 'tur', nl: 'dut', pl: 'pol', sv: 'swe', no: 'nor', da: 'dan', fi: 'fin',
+  cs: 'cze', el: 'ell', he: 'heb', hu: 'hun', id: 'ind', sr: 'scc', sk: 'slo',
+  sl: 'slv', th: 'tha', uk: 'ukr', vi: 'vie', ro: 'rum', bg: 'bul', hr: 'hrv',
+  fa: 'per', bn: 'ben', ta: 'tam', te: 'tel', ml: 'mal', kn: 'kan', mr: 'mar',
+  gu: 'guj', pa: 'pan', ur: 'urd', ne: 'nep', si: 'sin', ms: 'may', tl: 'tgl',
+  km: 'khm', my: 'bur', ka: 'geo', hy: 'arm', az: 'aze', kk: 'kaz', uz: 'uzb',
+  et: 'est', lv: 'lav', lt: 'lit', is: 'ice', mk: 'mac', sq: 'alb', bs: 'bos',
+  ca: 'cat', eu: 'baq', gl: 'glg', af: 'afr', sw: 'swa', am: 'amh',
+  be: 'bel', br: 'bre', eo: 'epo', ht: 'hat', ga: 'gle', ku: 'kur', lb: 'ltz',
+  mt: 'mlt', mn: 'mon', so: 'som', cy: 'wel',
+});
+const osub3 = (code) => PHOENIX_LANG_TO_OSUB3[code] || code;
 
 // Provider language request formats.
 function subsourceLangName(code) {
@@ -787,18 +827,35 @@ export function resolveKeysForRef(ref, storeLookup) {
 export async function materializeTrack(fetcher, ctx, ref, { storeLookup } = {}) {
   if (!ref || typeof ref !== 'object') return null;
 
-  // Dual refs: materialize both sides, auto-align, merge.
+  // Dual refs: materialize both sides, run the vendored
+  // stremio-dual-subtitles engine (auto-align via cross-correlation + drift
+  // correction, repo merge format), applying the repo's pair policy: try up
+  // to MAX_PAIR_ATTEMPTS ranked pairs; first matchRate >= 0.85 wins, else
+  // the best matchRate seen ships.
   if (ref.p === 'dual') {
-    const [aVtt, bVtt] = await Promise.all([
-      materializeTrack(fetcher, ctx, ref.a, { storeLookup }),
-      materializeTrack(fetcher, ctx, ref.b, { storeLookup }),
-    ]);
-    if (!aVtt || !bVtt) return null;
-    const aCues = sanitizeCues(parseCues(aVtt));
-    const bCues = sanitizeCues(parseCues(bVtt));
-    const merged = buildDualCues(aCues, bCues);
-    if (!merged) return null;
-    return cuesToVtt(sanitizeCues(merged));
+    const pairs = [[ref.a, ref.b], ...(Array.isArray(ref.alts) ? ref.alts : [])].slice(0, MAX_PAIR_ATTEMPTS);
+    const attempted = [];
+    // /subtitle-file races materialization against 12s — bound the extra
+    // gate-retry downloads so a slow provider can't blow the response window.
+    const deadline = Date.now() + 8_500;
+    for (const [a, b] of pairs) {
+      if (attempted.length && Date.now() > deadline) break;
+      const [aVtt, bVtt] = await Promise.all([
+        materializeTrack(fetcher, ctx, a, { storeLookup }),
+        materializeTrack(fetcher, ctx, b, { storeLookup }),
+      ]);
+      if (!aVtt || !bVtt) continue;
+      const aCues = sanitizeCues(parseCues(aVtt));
+      const bCues = sanitizeCues(parseCues(bVtt));
+      if (!aCues.length || !bCues.length) continue;
+      const { cues, matchRate } = mergePhoenixCues(aCues, bCues, { mainLang: ref.m || null, transLang: ref.t || null });
+      if (!cues.length) continue;
+      attempted.push({ cues, matchRate });
+      if (matchRate >= QUALITY_GATE_THRESHOLD) break; // repo: passed quality gate, stopping
+    }
+    if (!attempted.length) return null;
+    attempted.sort((x, y) => y.matchRate - x.matchRate);
+    return cuesToVtt(sanitizeCues(attempted[0].cues));
   }
 
   const key = encodeTrackRef(ref);
@@ -961,17 +1018,31 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     if (opts.dual && primary.length && secondary.length) {
       dualLoop:
       for (const pl of primary) {
-        const pBest = byLang.get(pl)?.[0];
-        if (!pBest) { log(`dual: no candidates for primary ${pl}`); continue; }
+        const pCands = byLang.get(pl) || [];
+        if (!pCands.length) { log(`dual: no candidates for primary ${pl}`); continue; }
         for (const sl of secondary) {
           if (pl === sl) continue; // same-language dual is meaningless (strelingo guard) — skip, don't stop
-          const sBest = byLang.get(sl)?.[0];
-          if (!sBest) continue;
+          const sCands = byLang.get(sl) || [];
+          if (!sCands.length) continue;
+          // Task 285 (repo same-to-same): the dual ref carries up to
+          // MAX_PAIR_ATTEMPTS ranked (main, trans) pairs. Materialization
+          // merges the first pair whose matchRate clears the repo's 0.85
+          // QUALITY_GATE_THRESHOLD, else serves the best pair seen — the
+          // repo's selectAndMergeBestPair policy applied to our providers'
+          // ranked candidate lists.
+          const alts = [];
+          for (let i = 0; i < pCands.length && alts.length < MAX_PAIR_ATTEMPTS - 1; i++) {
+            for (let j = 0; j < sCands.length && alts.length < MAX_PAIR_ATTEMPTS - 1; j++) {
+              if (i === 0 && j === 0) continue;
+              alts.push([refOf(pCands[i]), refOf(sCands[j])]);
+            }
+          }
           push(
-            { p: 'dual', a: refOf(pBest), b: refOf(sBest), k: opts.syncId || '' },
+            { p: 'dual', a: refOf(pCands[0]), b: refOf(sCands[0]), k: opts.syncId || '', m: osub3(pl), t: osub3(sl), alts },
             `${pl}+${sl}`,
             `${langLabel(pl)} + ${langLabel(sl)}`,
-            `${langLabel(pl)} + ${langLabel(sl)} (Dual)`,
+            // Repo's SubtitlesName format, verbatim: "Dual (ENG+TUR) - English + Turkish"
+            `Dual (${osub3(pl).toUpperCase()}+${osub3(sl).toUpperCase()}) - ${langLabel(pl)} + ${langLabel(sl)}`,
             true,
           );
           if (tracks.filter((t) => t.dual).length >= MAX_DUAL_TRACKS) {

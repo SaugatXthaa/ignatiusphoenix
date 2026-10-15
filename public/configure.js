@@ -552,10 +552,70 @@ const SUB_LANG_TABLE = [
   { code: "af", name: "Afrikaans", native: "Afrikaans" },
   { code: "sw", name: "Swahili", native: "Kiswahili" },
   { code: "am", name: "Amharic", native: "አማርኛ" },
+  // Task 285: the 12 repo languages this table lacked (same-to-same with
+  // stremio-dual-subtitles languages.js — full country list parity; mirrors
+  // the server's SUB_LANGUAGES in src/utils/subtitleProviders.js).
+  { code: "be", name: "Belarusian", native: "Беларуская" },
+  { code: "br", name: "Breton", native: "Brezhoneg" },
+  { code: "eo", name: "Esperanto", native: "Esperanto" },
+  { code: "ht", name: "Haitian Creole", native: "Kreyòl Ayisyen" },
+  { code: "ga", name: "Irish", native: "Gaeilge" },
+  { code: "ku", name: "Kurdish", native: "Kurdî" },
+  { code: "lb", name: "Luxembourgish", native: "Lëtzebuergesch" },
+  { code: "mt", name: "Maltese", native: "Malti" },
+  { code: "mn", name: "Mongolian", native: "Монгол" },
+  { code: "so", name: "Somali", native: "Soomaali" },
+  { code: "cy", name: "Welsh", native: "Cymraeg" },
+  { code: "zt", name: "Chinese (Traditional)", native: "繁體中文" },
 ];
 const subLangLabel = (code) => {
   const l = SUB_LANG_TABLE.find((x) => x.code === code);
   return l ? l.name : code;
+};
+// Task 285: dual-subtitles live preview texts, vendored same-to-same from
+// stremio-dual-subtitles landingTemplate.js previewTexts (the repo keys by
+// "Name [code]" with a few interpolation-typo keys; we key by the SAME table's
+// code so every language resolves — texts themselves verbatim). Languages
+// without a repo sample fall back to the repo's default line.
+const DUAL_PREVIEW_DEFAULT = "Hello, how are you today?";
+const DUAL_PREVIEW_TEXTS = {
+  en: "Hello, how are you today?", tr: "Merhaba, bugün nasılsın?",
+  es: "¿Hola, cómo estás hoy?", fr: "Bonjour, comment allez-vous?",
+  de: "Hallo, wie geht es dir heute?", it: "Ciao, come stai oggi?",
+  pt: "Olá, como você está hoje?", "pt-br": "Olá, como você está hoje?",
+  ru: "Привет, как дела сегодня?", ja: "こんにちは、今日の調子はどう？",
+  ko: "안녕하세요, 오늘 기분이 어때요?", zh: "你好，今天怎么样？",
+  zt: "你好，今天怎麼樣？", ar: "مرحبا، كيف حالك اليوم؟",
+  hi: "नमस्ते, आज आप कैसे हैं?", pl: "Cześć, jak się dziś masz?",
+  nl: "Hallo, hoe gaat het vandaag?", sv: "Hej, hur mår du idag?",
+  no: "Hei, hvordan har du det i dag?", da: "Hej, hvordan har du det i dag?",
+  fi: "Hei, mitä kuuluu tänään?", el: "Γεια σου, πώς είσαι σήμερα;",
+  cs: "Ahoj, jak se dnes máš?", hu: "Szia, hogy vagy ma?",
+  ro: "Bună, ce mai faci azi?", bg: "Здравей, как си днес?",
+  uk: "Привіт, як справи сьогодні?", th: "สวัสดี วันนี้เป็นอย่างไรบ้าง?",
+  vi: "Xin chào, hôm nay bạn thế nào?", id: "Halo, apa kabar hari ini?",
+  ms: "Hai, apa khabar hari ini?", fa: "سلام، امروز حالت چطوره؟",
+  hr: "Bok, kako si danas?", sr: "Здраво, како си данас?",
+  sk: "Ahoj, ako sa máš dnes?", sl: "Živjo, kako si danes?",
+  et: "Tere, kuidas sul täna läheb?", lv: "Sveiki, kā tev šodien klājas?",
+  lt: "Sveiki, kaip sekasi šiandien?", ca: "Hola, com estàs avui?",
+  eu: "Kaixo, zer moduz zaude gaur?", is: "Halló, hvernig hefur þú það í dag?",
+  af: "Hallo, hoe gaan dit vandag?", sq: "Përshëndetje, si jeni sot?",
+  hy: "Բարև, ինչպես եք այսօր?", az: "Salam, bu gün necəsiniz?",
+  be: "Прывітанне, як справы сёння?", bn: "হ্যালো, আজ কেমন আছেন?",
+  bs: "Zdravo, kako si danas?", br: "Demat, penaos emaan ar bed hiziv?",
+  my: "မင်္ဂလာပါ, ဒီနေ့ကျန်းမာပါသလား?", eo: "Saluton, kiel vi fartas hodiau?",
+  ka: "გამარჯობა, როგორ ხარ დღეს?", ga: "Dia duit, conas atá tú inniu?",
+  kn: "ಹಲೋ, ಇಂದು ನೀವು ಹೇಗಿದ್ದೀರಿ?", kk: "Сәлем, бүгін қалдарыңыз?",
+  km: "សួស្តី តើអ្នកសុខសប្បាយទេថ្ងៃនេះ?", ku: "Silav, îro tu çawa yî?",
+  lb: "Moien, wéi geet et Iech haut?", mk: "Здраво, како сте денес?",
+  ml: "ഹലോ, ഇന്ന് സുഖമാണോ?", mt: "Bongu, kif int illum?",
+  mr: "नमस्कार, आज तुम्ही कसे आहात?", mn: "Сайн уу, өнөөдөр ямар байна?",
+  ne: "नमस्ते, आज तपाईंलाई कस्तो छ?", si: "හෙලෝ, අද ඔබට කොහොමද?",
+  so: "Salaan, sidee tahay maanta?", sw: "Habari, hali yako leo?",
+  tl: "Kumusta, kamusta ka ngayon?", ta: "வணக்கம், இன்று எப்படி இருக்கிறீர்கள்?",
+  te: "హలో, మీరు ఈ రోజు ఎలా ఉన్నారు?", ur: "ہیلو، آج آپ کیسے ہیں؟",
+  uz: "Salom, bugun qandaysiz?", cy: "Helo, sut ydych chi heddiw?",
 };
 // Task 267: the dropdown lists every country language ALPHABETICALLY.
 const SUB_LANGS_ALPHA = [...SUB_LANG_TABLE].sort((a, b) => a.name.localeCompare(b.name));
@@ -1913,7 +1973,10 @@ function App() {
     if (sweepRunning) return;
     setSweepRunning(true);
     try {
-      const r = await fetch("/api/status/refresh", { method: "POST" });
+      // Task 285 fix (user: reload does nothing): sameOriginApiGuard requires
+      // Content-Type application/json on /api POSTs — the bodyless fetch here
+      // 415'd, so the ⚡ live re-check silently degraded to a plain refresh.
+      const r = await fetch("/api/status/refresh", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
       const body = await r.json().catch(() => ({}));
       if (body && body.ok) {
         if (statusPollRef.current) window.clearInterval(statusPollRef.current);
@@ -1944,6 +2007,24 @@ function App() {
     const interval = window.setInterval(loadStatus, 30_000);
     return () => window.clearInterval(interval);
   }, [loadStatus]);
+
+  // Task 285 (user: "fix exact fitting box with page for this status section"):
+  // measure the embed box's top offset on the Status tab and size it to fill
+  // the remaining viewport EXACTLY — no 72vh guesswork, no cut-off metrics
+  // row, no double scroll on phones. Re-fits on resize (orientation flips).
+  useEffect(() => {
+    if (activeTab !== "status") return;
+    const fit = () => {
+      const el = document.querySelector(".status-embed-box");
+      if (!el) return;
+      const top = el.getBoundingClientRect().top;
+      const h = Math.max(420, Math.round(window.innerHeight - top - 20));
+      el.style.height = h + "px";
+    };
+    const t = window.setTimeout(fit, 0);
+    window.addEventListener("resize", fit);
+    return () => { window.clearTimeout(t); window.removeEventListener("resize", fit); };
+  }, [activeTab]);
 
   // ── theme ──
   useEffect(() => {
@@ -5129,8 +5210,17 @@ function App() {
                     h("span", { className: "option-label" }, "Dual subtitles", h("span", { className: "help-icon", "data-tooltip": "Merges your primary and secondary languages into one track: primary bold on top, secondary italic beneath ('> line'). The secondary is auto-aligned to the primary's timeline first (constant offsets, fps drift and cut shifts), so both lines follow the same speech. Off = both languages still return as separate tracks you can switch between." }, "?")),
                     h("button", { type: "button", role: "switch", "aria-checked": subDual, "aria-label": "Dual subtitles on/off", className: `switch${subDual ? " is-on" : ""}`, onClick: () => setSubDual((v) => !v) }),
                   ),
-                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — every primary×secondary pair you picked gets its own merged track when subtitles exist for the title, labeled like "English + Nepali (Dual)" in the player. Both languages also stay available as single tracks.`) : null,
+                  subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — every primary×secondary pair you picked gets its own merged track when subtitles exist for the title, labeled like "Dual (ENG+NEP) - English + Nepali" in the player. Both languages also stay available as single tracks.`) : null,
                   !subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
+                  // Task 285 (user): the repo's landing-page live preview,
+                  // shown ONLY while dual subtitles is on — the primary
+                  // (bold) and secondary ('› ' italic muted) lines update
+                  // the moment either language selection changes.
+                  subDual ? h("div", { className: "dual-preview-box", role: "status", "aria-label": "Dual subtitles live preview" },
+                    h("div", { className: "dual-preview-label" }, "Live Preview"),
+                    h("div", { className: "dual-preview-primary" }, DUAL_PREVIEW_TEXTS[subPrimaryLangs[0]] || DUAL_PREVIEW_DEFAULT),
+                    subSecondaryLangs.length ? h("div", { className: "dual-preview-secondary" }, DUAL_PREVIEW_TEXTS[subSecondaryLangs[0]] || DUAL_PREVIEW_DEFAULT) : null,
+                  ) : null,
                 ),
                 // ── Subtitle Type (subsource same-to-same: Translated /
                 // Retail / Machine AI / Forced pill checkboxes, all on by
@@ -5210,8 +5300,12 @@ function App() {
             h("div", null, h("h2", null, "Status"), h("p", { style: { whiteSpace: "nowrap" } }, "Live provider health and uptime.")),
             h("div", { className: "tab-actions" }, h("a", { className: "button ghost", href: "/status", target: "_blank", rel: "noopener noreferrer" }, "Open full page")),
           ),
-          h("div", { style: { borderRadius: "12px", overflow: "hidden", border: "1px solid var(--line)", background: "var(--surface)" } },
-            h("iframe", { src: "/status", title: "PhoeniX status", style: { width: "100%", height: "72vh", minHeight: "480px", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
+          // Task 285 (user: "fix exact fitting box with page"): the embed
+          // box is height-measured to fill the viewport EXACTLY below the
+          // tab header (statusEmbedFit effect), so the status page fills the
+          // tab without a double scroll or a cut-off metrics row.
+          h("div", { className: "status-embed-box", style: { borderRadius: "12px", overflow: "hidden", border: "1px solid var(--line)", background: "var(--surface)", height: "72vh" } },
+            h("iframe", { src: "/status", title: "PhoeniX status", style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
           ),
         ) : null,
 
