@@ -209,6 +209,22 @@ function scoreArticle(slug, title, baseNorm, seasonNum, seasonToken) {
   return { score, guarded };
 }
 
+// Task 285 RE (measured live on the new gogoanime.by): when the TV seasons
+// are absent the site canonical-redirects the BARE franchise slug into a
+// film-compilation series — /series/jujutsu-kaisen/ →
+// /series/jujutsu-kaisen-shimetsu-kaiyuu-zenpen-watch/ whose "episodes" are
+// the movie split into parts (search for the franchise returns ONLY that
+// film; every TV slug 301-homes). Episode-page existence can't catch this —
+// the film's episode-1 page EXISTS (measured 4 player rows) — so a JJK S1E1
+// request shipped MOVIE streams (malId 57658 = the film, not TV 40748).
+// Reject resolved slugs carrying film-part markers; romaji arc-season slugs
+// never carry these tokens, so the guard cannot over-reject seasons.
+const FILM_PART_TOKENS = ['zenpen', 'kouhen', 'kanketsu', 'gekijouban', 'movie'];
+function resolvedSlugIsFilmPart(slug) {
+  const n = normalize(slug);
+  return FILM_PART_TOKENS.some((tok) => n.includes(tok));
+}
+
 function extractSearchArticles(html) {
   const out = [];
   for (const m of html.matchAll(/<article class="bs"[\s\S]*?<\/article>/g)) {
@@ -743,6 +759,10 @@ export class Gogo extends Source {
       const { slug, episode: legEp } = legs[candIdx];
       const series = await seriesBySlug(slug);
       if (!series) continue;
+      if (resolvedSlugIsFilmPart(series.slug)) {
+        console.log(`[gogoanime] candidate ${slug} → resolved "${series.slug}" is a film-part/compilation series — wrong ship, next candidate`);
+        continue;
+      }
       const subUrl = `${BASE}/${series.prefix}-episode-${legEp}-english-subbed/`
       const subFetch = await fetchTextFollow(subUrl, { Referer: `${BASE}/` });
       const subPage = subFetch ? subFetch.body : null;
