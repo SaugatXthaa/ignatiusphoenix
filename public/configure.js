@@ -486,6 +486,9 @@ const SUB_SAVE_GATE_MSG = "Couldn't save the configuration. The configured API k
 const SUB_LANG_TABLE = [
   { code: "en", name: "English", native: "English" },
   { code: "es", name: "Spanish", native: "Español" },
+  // Task 285 bug-hunt: the repo's 'spl' language — full repo language-list
+  // parity (every stremio-dual-subtitles language selectable).
+  { code: "es-419", name: "Spanish (Latin America)", native: "Español latino" },
   { code: "fr", name: "French", native: "Français" },
   { code: "de", name: "German", native: "Deutsch" },
   { code: "it", name: "Italian", native: "Italiano" },
@@ -580,7 +583,7 @@ const subLangLabel = (code) => {
 const DUAL_PREVIEW_DEFAULT = "Hello, how are you today?";
 const DUAL_PREVIEW_TEXTS = {
   en: "Hello, how are you today?", tr: "Merhaba, bugün nasılsın?",
-  es: "¿Hola, cómo estás hoy?", fr: "Bonjour, comment allez-vous?",
+  es: "¿Hola, cómo estás hoy?", "es-419": "¿Qué onda, cómo estás hoy?", fr: "Bonjour, comment allez-vous?",
   de: "Hallo, wie geht es dir heute?", it: "Ciao, come stai oggi?",
   pt: "Olá, como você está hoje?", "pt-br": "Olá, como você está hoje?",
   ru: "Привет, как дела сегодня?", ja: "こんにちは、今日の調子はどう？",

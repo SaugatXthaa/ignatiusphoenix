@@ -100,6 +100,10 @@ export const SUBTITLE_FILE_PATH = '/subtitle-file';
 export const SUB_LANGUAGES = Object.freeze([
   { code: 'en', name: 'English', native: 'English' },
   { code: 'es', name: 'Spanish', native: 'Español' },
+  // Task 285 bug-hunt: the repo's languageMap carries 'spl' = Spanish (Latin
+  // America) — the one repo language this table lacked (user contract: every
+  // language the stremio-dual-subtitles repo supports must be selectable).
+  { code: 'es-419', name: 'Spanish (Latin America)', native: 'Español latino' },
   { code: 'fr', name: 'French', native: 'Français' },
   { code: 'de', name: 'German', native: 'Deutsch' },
   { code: 'it', name: 'Italian', native: 'Italiano' },
@@ -191,7 +195,7 @@ export const SUB_LANG_BY_CODE = Object.freeze(
 // track title format ("Dual (ENG+TUR) - English + Turkish") and the repo
 // engine's CJK-aware line joining (zh/ja/ko/zt join without spaces).
 export const PHOENIX_LANG_TO_OSUB3 = Object.freeze({
-  en: 'eng', es: 'spa', fr: 'fre', de: 'ger', it: 'ita', pt: 'por', 'pt-br': 'pob',
+  en: 'eng', es: 'spa', 'es-419': 'spl', fr: 'fre', de: 'ger', it: 'ita', pt: 'por', 'pt-br': 'pob',
   ru: 'rus', ja: 'jpn', ko: 'kor', zh: 'chi', zt: 'zht', ar: 'ara', hi: 'hin',
   tr: 'tur', nl: 'dut', pl: 'pol', sv: 'swe', no: 'nor', da: 'dan', fi: 'fin',
   cs: 'cze', el: 'ell', he: 'heb', hu: 'hun', id: 'ind', sr: 'scc', sk: 'slo',
@@ -226,8 +230,14 @@ function subsourceNameToCode(name) {
     // live censuses (RRR farsi×3, Inception farsi×3 + chinese_bg_code×5) and
     // returned code null → candidates discarded before the cap ever saw them.
     'farsi_persian': 'fa', 'chinese_bg_code': 'zh', 'brazillian portuguese': 'pt-br',
-    'chinese (simplified)': 'zh', 'chinese (traditional)': 'zh-tw',
-    'chinese simplified': 'zh', 'chinese traditional': 'zh-tw',
+    'chinese (simplified)': 'zh', 'chinese (traditional)': 'zt',
+    'chinese simplified': 'zh', 'chinese traditional': 'zt',
+    // Task 285 bug-hunt: both spellings above previously mapped to 'zh-tw',
+    // a code that exists NOWHERE in SUB_LANGUAGES (the table's Traditional
+    // Chinese code is 'zt') — so every provider row named "Chinese
+    // (Traditional)" was silently dropped for Traditional-Chinese users.
+    // Also the repo's 'spl' language (Spanish Latin America):
+    'spanish (latin america)': 'es-419', 'latin american spanish': 'es-419', 'latin spanish': 'es-419',
     farsi: 'fa', persian: 'fa', tagalog: 'tl', filipino: 'tl',
     'norwegian bokmål': 'no', bokmål: 'no', 'bokmal': 'no',
     'greek (modern)': 'el', ukrainian: 'uk',
@@ -540,7 +550,8 @@ async function searchWyzie(fetcher, ctx, q, log) {
       if (!row?.url) continue;
       const code = String(row.language || '').toLowerCase();
       const full = q.langSet.has(code) ? code
-        : (code === 'pt' && q.langSet.has('pt-br') ? 'pt-br' : null);
+        : (code === 'pt' && q.langSet.has('pt-br') ? 'pt-br' : null)
+        || (code === 'es' && q.langSet.has('es-419') ? 'es-419' : null);
       if (!full) continue;
       const releaseMatch = q.releaseName
         && String(row.release || row.matchedRelease || '').toLowerCase().includes(String(q.releaseName).toLowerCase().slice(0, 12));

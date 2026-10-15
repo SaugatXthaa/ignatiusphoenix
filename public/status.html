@@ -547,6 +547,13 @@ let refreshing = false;
 let sweeping = false;
 let sweepPollTimer = null;
 let lastRecheckAt = 0;
+// Task 285 bug-hunt fix: per-sweep progress baseline — id → lastCheck captured
+// the moment a re-check starts. The old header counter counted "providers with
+// ANY lastCheck this boot", so every sweep AFTER the first one snapped straight
+// to "74 of 74 checked" and never moved (no visible progress = looks stuck).
+// Counting lastCheck CHANGES against the snapshot is clock-skew-immune and
+// shows 0 → N within each individual sweep.
+let sweepBaseline = null;
 let chrome = null; // static-node refs, set by buildChrome()
 
 function h(tag, attrs = {}, ...children) {
@@ -732,10 +739,15 @@ function updateData() {
     if (chrome.metricVals[i].nodeValue !== String(nums[i])) chrome.metricVals[i].nodeValue = String(nums[i]);
   }
 
-  // Live sweep progress: the header counts sources already probed this boot
-  // so the reload button's effect is visible while the sequential sweep runs.
+  // Live sweep progress: count sources re-probed SINCE THIS SWEEP started
+  // (baseline diff) so the reload button's effect stays visible on every
+  // sweep, not just the first one after a boot. If no client-side baseline
+  // exists (sweep started by another tab/visitor), fall back to the boot
+  // count — still honest, just coarser.
   if (sweepActive) {
-    const checked = providers.filter((p) => p.lastCheck).length;
+    const checked = sweepBaseline
+      ? providers.filter((p) => p.lastCheck && sweepBaseline.get(p.id) !== p.lastCheck).length
+      : providers.filter((p) => p.lastCheck).length;
     chrome.sectionMeta.textContent = `Live re-check running — ${checked} of ${providers.length} checked`;
   } else {
     chrome.sectionMeta.textContent = "Updated " + lastUpdated;
@@ -788,6 +800,9 @@ async function liveRecheck() {
   if (sweeping) return;
   lastRecheckAt = Date.now();
   sweeping = true;
+  // Snapshot each source's lastCheck NOW (pre-sweep) — updateData() counts a
+  // source as re-checked only when its lastCheck differs from this snapshot.
+  sweepBaseline = new Map(Object.values(status?.providers || {}).map((p) => [p.id, p.lastCheck]));
   updateData();
   try {
     // Task 285 fix (user: reload does nothing): the Task 253 sameOriginApiGuard
@@ -809,6 +824,7 @@ async function liveRecheck() {
             window.clearInterval(sweepPollTimer);
             sweepPollTimer = null;
             sweeping = false;
+            sweepBaseline = null;
             updateData();
           }
         } catch { /* transient blip — keep polling */ }
@@ -817,6 +833,7 @@ async function liveRecheck() {
     }
   } catch { /* fall through */ }
   sweeping = false;
+  sweepBaseline = null;
   await load();
 }
 
