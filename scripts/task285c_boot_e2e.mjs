@@ -33,8 +33,9 @@ async function getStream(type, id) {
       ok(hasSpecs, 'playimdb series: spec line present', joined.split('\n')[1] || '');
       const subsLine = (pm[0].title || '').split('\n').find((l) => l.startsWith('Subs:'));
       ok(Boolean(subsLine), 'playimdb series: Subs line from default_subs', subsLine || 'none');
-      const allMeta = JSON.stringify(pm.map((s) => s.meta || {}));
-      ok(/HONE|YIFY|Ralphy|CARBoN/.test(allMeta), 'playimdb series: releaseGroup mined from episode file_name', (allMeta.match(/"releaseGroup":"[^"]*"/) || ['none'])[0]);
+      // final /stream cards carry no internal meta — the release-group line
+      // (🏷️) IS the render; grep the card titles.
+      ok(/🏷️/.test(joined) && /HONE|YIFY|Ralphy|CARBoN/.test(joined), 'playimdb series: releaseGroup 🏷️ line from episode file_name', (joined.split('\n').find((l) => l.startsWith('🏷️')) || 'none'));
       ok(m.audioCodec === 'AAC' || /AAC/.test(joined), 'playimdb series: audioCodec AAC', m.audioCodec || '');
     } else {
       ok(false, 'playimdb series card present (honest zero this round)', 'upstream flap — re-run');
