@@ -436,6 +436,24 @@ export class IMDBPlay extends Source {
             audioLabel: language,
             isMultiAudio: /multi|dual/i.test(language),
             ...(isAnime && { isMultiAudio: true }),
+            // Task 285c: the api.php payload's raw release filename (same
+            // family as playimdb's streamdata.vaplayer.ru — measured 403
+            // tokenless but the live token chain HAS apiData in hand). The
+            // four derived fields above only cover height/codec/source/lang;
+            // releaseName feeds enrichMeta's full grammar (audio channels,
+            // groups, tags) — parse-only, never displayed raw.
+            ...(fileName && { releaseName: fileName }),
+            // Same api.php family ships default_subs (playimdb measured);
+            // fill-if-missing — only when the stream carries none itself.
+            ...(Array.isArray(apiData.default_subs) && apiData.default_subs.length > 0 && {
+              subtitles: apiData.default_subs
+                .filter((d) => d && (d.url || d.file_url))
+                .map((d) => ({
+                  id: String(d.code || d.lang || 'en').slice(0, 8),
+                  url: d.url || d.file_url,
+                  lang: String(d.lang || d.code || 'en'),
+                })),
+            }),
           },
         });
 

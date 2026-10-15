@@ -375,7 +375,9 @@ export function enrichMeta(urlResult) {
     if (/truehd/i.test(title)) meta.audioCodec = 'TrueHD';
     else if (/atmos/i.test(title)) meta.audioCodec = 'Atmos';
     else if (/dd\+|ddp|eac3/i.test(title)) meta.audioCodec = 'DD+';
-    else if (/\bdd\b|\bac3\b|dolby\s*digital\b/i.test(title)) meta.audioCodec = 'DD';
+    // Task 285c: "DD5.1" — the digit-adjacent DD form (Breaking Bad measured
+    // "WEB.DL.DD5.1.H.264"); \bdd\b alone never matched (D→5 no boundary).
+    else if (/\bdd\b|\bdd\d|\bac3\b|dolby\s*digital\b/i.test(title)) meta.audioCodec = 'DD';
     // Task 285 (user: "audios quality … not getting or showing") — the
     // premium/newer codec families the old ladder collapsed into generic DTS:
     else if (/dts[-.\s]?hd(?:[-.\s]?ma)?/i.test(title)) meta.audioCodec = 'DTS-HD MA';
@@ -443,6 +445,21 @@ export function enrichMeta(urlResult) {
       meta.releaseGroup = bracketMatch[1].trim();
     }
   }
+  // 8f. Task 285c: trailing dot/hyphen/paren-tail group from SPACE-form
+  // release basenames — the playimdb TV sweep measured all three shapes:
+  //   "…x264.YIFY.mp4" (dot form)         → YIFY
+  //   "…X265-Ralphy.mkv" (hyphen form)    → Ralphy
+  //   "…English - HONE).mkv" (last token  → HONE
+  //    inside a trailing metadata paren)
+  // Guards: letter start (rejects "H.264" → digit) and isReleaseMetadataText
+  // (rejects x264/WEB-DL/SDR/AAC trailing grammar so only real group names
+  // surface; 'dl'/'x264'/'sdr' are all RELEASE_TOKEN_RE tokens).
+  if (!meta.releaseGroup) {
+    const tailMatch = title.match(/[-.\s(]([A-Za-z][A-Za-z0-9]{1,24})\)?\s*\.[a-z0-9]{2,4}\s*$/i);
+    if (tailMatch && !isReleaseMetadataText(tailMatch[1])) {
+      meta.releaseGroup = tailMatch[1].trim();
+    }
+  }
 
   // 8a. Parse audio channels (5.1, 7.1, 2.0, etc.)
   if (!meta.audioChannels) {
@@ -453,7 +470,7 @@ export function enrichMeta(urlResult) {
       // codec followed by the channel number.
       // Task 285b: aac joins the dot-form alternation — "AAC5.1" (YTS-class
       // release names) now parses its channels.
-      || title.match(/(?:ddp|dd|truehd|dts(?:[-.\s]?hd(?:[-.\s]?ma)?)?|dts[-.\s]?x|atmos|eac3|aac|ac3|opus|flac)[\s.\-]*(\d(?:\.\d)?)\b/i);
+      || title.match(/(?:ddp|dd|truehd|dts(?:[-.\s]?hd(?:[-.\s]?ma)?)?|dts[-.\s]?x|atmos|eac3|aac|ac3|opus|flac)[\s.\-+]*(\d(?:\.\d)?)\b/i);
     if (chMatch) meta.audioChannels = chMatch[1];
   }
 
@@ -540,7 +557,9 @@ export function enrichMeta(urlResult) {
     // 11. Tokens chosen to be word-boundary-safe (never "no" for Norwegian,
     // "may" for Malay, "per" for Persian, "far" for Farsi).
     if (/\bitalian\b|\bita\b/i.test(titleLower)) codes.add('it');
-    if (/\bportuguese\b|\bpor\b|\bbrazilian\b/i.test(titleLower)) codes.add('pt');
+    // Task 285c: "PT-BR" (AnimesDigital measured "[PT-BR DUB]" titles) —
+    // the \bpor\b form never matches the abbreviated country pair.
+    if (/\bportuguese\b|\bpor\b|\bbrazilian\b|\bpt[.\s_-]?br\b/i.test(titleLower)) codes.add('pt');
     if (/\bdutch\b|\bnld\b|\bdut\b|\bflemish\b/i.test(titleLower)) codes.add('nl');
     if (/\bpolish\b|\bpol\b/i.test(titleLower)) codes.add('pl');
     if (/\bmalayalam\b|\bmal\b/i.test(titleLower)) codes.add('ml');
@@ -590,6 +609,19 @@ export function enrichMeta(urlResult) {
   // parsed runtime; otherwise the field stays absent.
   if (!meta.bandwidth && meta.bitrateEstimate == null && meta.bytes && meta.durationMinutes) {
     meta.bitrateEstimate = Math.round((meta.bytes * 8) / (meta.durationMinutes * 60));
+  }
+
+  // 10d. Task 285c — EXPLICIT bitrate token in the stream's own title
+  // ("~1117kbps" — RiveStream PrimeVids cards, measured). Declared beats
+  // derived: set BEFORE the estimate so an upstream-declared figure wins
+  // over bytes÷runtime, and wins over nothing else. Range-guarded so
+  // audio-only bitrates (<100 kbps) and junk (≥100000) never surface.
+  if (!meta.bandwidth && meta.bitrateEstimate == null) {
+    const kbps = title.match(/~?\b(\d{3,5})\s*kbps\b/i);
+    if (kbps) {
+      const n = parseInt(kbps[1], 10);
+      if (n >= 100 && n <= 99999) meta.bitrateEstimate = n * 1000;
+    }
   }
 
   // 11. Parse sub-source name from URL hostname

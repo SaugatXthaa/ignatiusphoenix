@@ -1,0 +1,301 @@
+{
+ "ts": "2026-10-15T04:52:39.101Z",
+ "probes": {
+  "animesuge_onepiece_s1e1": {
+   "tag": "animesuge_onepiece_s1e1",
+   "count": 0,
+   "ms": 2691
+  },
+  "animotvslash_onepiece_s1e1": {
+   "tag": "animotvslash_onepiece_s1e1",
+   "count": 2,
+   "keyset": {
+    "name": 2,
+    "title": 2,
+    "url": 2,
+    "quality": 2,
+    "headers": 2,
+    "subtitles": 2,
+    "behaviorHints": 2,
+    "meta": 2,
+    "audioTracks": 2
+   },
+   "discardedKeys": [
+    "behaviorHints",
+    "meta"
+   ],
+   "sample": [
+    {
+     "name": "AniMoTV\nSOFTSUB 1080p HD4",
+     "title": "One Piece - Episode 1 (SOFTSUB · HD4)",
+     "url": "https://fetch.nexabloom.top/anime/f899139df5e1059396431415e770c6dd/61b",
+     "quality": "1080p",
+     "headers": {
+      "Referer": "https://megaplay.buzz/"
+     },
+     "subtitles": {
+      "n": 1,
+      "first": {
+       "lang": "English",
+       "url": "https://6a8y6.broforgotsave.online/anime/f899139df"
+      }
+     },
+     "behaviorHints": {
+      "notWebReady": "false",
+      "headers": {
+       "Referer": "https://megaplay.buzz/"
+      }
+     },
+     "meta": {
+      "provider": "AniMoTVSlash",
+      "source": "animotvslash.org",
+      "server": "HD4",
+      "type": "hls",
+      "quality": "1080p",
+      "audio": "japanese",
+      "language": {
+       "__arrayLen": 1,
+       "__entryKeys": "string",
+       "__first": "ja"
+      },
+      "category": "soft_sub",
+      "title": "One Piece",
+      "episode": "1",
+      "directStream": "true"
+     },
+     "audioTracks": {
+      "__arrayLen": 1,
+      "__entryKeys": "string",
+      "__first": "Japanese"
+     }
+    },
+    {
+     "name": "AniMoTV\nDUB 1080p HD4",
+     "title": "One Piece - Episode 1 (DUB · HD4)",
+     "url": "https://fetch.nexabloom.top/anime/f899139df5e1059396431415e770c6dd/b23",
+     "quality": "1080p",
+     "headers": {
+      "Referer": "https://megaplay.buzz/"
+     },
+     "subtitles": {
+      "n": 1,
+      "first": {
+       "lang": "English",
+       "url": "https://6a8y6.broforgotsave.online/anime/f899139df"
+      }
+     },
+     "behaviorHints": {
+      "notWebReady": "false",
+      "headers": {
+       "Referer": "https://megaplay.buzz/"
+      }
+     },
+     "meta": {
+      "provider": "AniMoTVSlash",
+      "source": "animotvslash.org",
+      "server": "HD4",
+      "type": "hls",
+      "quality": "1080p",
+      "audio": "english",
+      "language": {
+       "__arrayLen": 1,
+       "__entryKeys": "string",
+       "__first": "en"
+      },
+      "category": "dub",
+      "title": "One Piece",
+      "episode": "1",
+      "directStream": "true"
+     },
+     "audioTracks": {
+      "__arrayLen": 1,
+      "__entryKeys": "string",
+      "__first": "English"
+     }
+    }
+   ],
+   "ms": 1343
+  },
+  "animecube_onepiece_s1e1": {
+   "tag": "animecube_onepiece_s1e1",
+   "count": 0,
+   "ms": 472
+  },
+  "animesdigital_onepiece_s1e1": {
+   "tag": "animesdigital_onepiece_s1e1",
+   "count": 2,
+   "keyset": {
+    "name": 2,
+    "title": 2,
+    "quality": 2,
+    "url": 2,
+    "type": 2,
+    "behaviorHints": 2,
+    "headers": 2,
+    "provider": 2
+   },
+   "discardedKeys": [
+    "type",
+    "behaviorHints",
+    "provider"
+   ],
+   "sample": [
+    {
+     "name": "AnimesDigital · HLS",
+     "title": "One Piece (1999) · EP1 [PT-BR DUB]",
+     "quality": "Auto",
+     "url": "https://cdn-s01.mywallpaper-4k-image.net/stream/sv/o/one-piece-dublado",
+     "type": "hls",
+     "behaviorHints": {
+      "notWebReady": "true",
+      "bingeGroup": "animesdigital-one-piece-dublado"
+     },
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.3",
+      "Referer": "https://animesdigital.org/",
+      "Origin": "https://animesdigital.org",
+      "Accept": "application/vnd.apple.mpegurl,application/x-mpegURL,*/*"
+     },
+     "provider": "animesdigital"
+    },
+    {
+     "name": "AnimesDigital · HLS",
+     "title": "One Piece (1999) · EP1 [PT-BR LEG]",
+     "quality": "Auto",
+     "url": "https://cdn-s01.mywallpaper-4k-image.net/stream/sv/o/one-piece/01.mp4/",
+     "type": "hls",
+     "behaviorHints": {
+      "notWebReady": "true",
+      "bingeGroup": "animesdigital-one-piece"
+     },
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.3",
+      "Referer": "https://animesdigital.org/",
+      "Origin": "https://animesdigital.org",
+      "Accept": "application/vnd.apple.mpegurl,application/x-mpegURL,*/*"
+     },
+     "provider": "animesdigital"
+    }
+   ],
+   "ms": 10188
+  },
+  "toonworld4all_onepiece_s1e1": {
+   "tag": "toonworld4all_onepiece_s1e1",
+   "count": 0,
+   "ms": 3349
+  },
+  "anisnatch_onepiece_s1e1": {
+   "tag": "anisnatch_onepiece_s1e1",
+   "count": 21,
+   "keyset": {
+    "name": 21,
+    "title": 21,
+    "url": 21,
+    "quality": 21,
+    "type": 21,
+    "size": 21,
+    "headers": 21,
+    "_height": 21,
+    "_server": 21,
+    "_lang": 21,
+    "_isDub": 21,
+    "_isMulti": 21,
+    "_anisnatch": 21,
+    "subtitles": 6
+   },
+   "discardedKeys": [
+    "type",
+    "_height",
+    "_server",
+    "_lang",
+    "_isDub",
+    "_isMulti",
+    "_anisnatch"
+   ],
+   "sample": [
+    {
+     "name": "PhoeniX · 1080p · AniSnatch · Pika - [SUB]",
+     "title": "One Piece (1999) — SUB · Pika",
+     "url": "https://v1.z0r0.top/i3_oFEsF9AtR7fgqMSZsEm03AaeqRdOpej4vDabD-zhegwmTBW",
+     "quality": "1080p",
+     "type": "application/vnd.apple.mpegurl",
+     "size": "",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3",
+      "Referer": "https://anisnatch.top/home"
+     },
+     "_height": "1080",
+     "_server": "Pika - [SUB]",
+     "_lang": "japanese",
+     "_isDub": "false",
+     "_isMulti": "false",
+     "_anisnatch": {
+      "cat": "sub",
+      "priority": "73",
+      "score": "53"
+     }
+    },
+    {
+     "name": "PhoeniX · 1080p · AniSnatch · Pika - [DUB]",
+     "title": "One Piece (1999) — DUB · Pika",
+     "url": "https://v1.z0r0.top/FVOGnXXL1_XNAyQdQ6njBzFHtNBL_esSeSp7SLW9uQyjJ3330P",
+     "quality": "1080p",
+     "type": "application/vnd.apple.mpegurl",
+     "size": "",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3",
+      "Referer": "https://anisnatch.top/home"
+     },
+     "_height": "1080",
+     "_server": "Pika - [DUB]",
+     "_lang": "english",
+     "_isDub": "true",
+     "_isMulti": "false",
+     "_anisnatch": {
+      "cat": "dub",
+      "priority": "73",
+      "score": "53"
+     }
+    },
+    {
+     "name": "PhoeniX · 1080p · AniSnatch · OtakuVid - [SUB]",
+     "title": "One Piece (1999) — SUB · OtakuVid",
+     "url": "https://m5QqjwpATPzb.communitysupportnet.sbs/qQ6JyG3sGYV8/hls3/01/0680",
+     "quality": "1080p",
+     "type": "application/vnd.apple.mpegurl",
+     "size": "",
+     "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.3",
+      "Referer": "https://otakuhg.p1y.top/"
+     },
+     "_height": "1080",
+     "_server": "OtakuVid - [SUB]",
+     "_lang": "japanese",
+     "_isDub": "false",
+     "_isMulti": "false",
+     "_anisnatch": {
+      "cat": "sub",
+      "priority": "30",
+      "score": "37"
+     }
+    }
+   ],
+   "ms": 6900
+  },
+  "anikototv_onepiece_s1e1": {
+   "tag": "anikototv_onepiece_s1e1",
+   "count": 0,
+   "ms": 1821
+  },
+  "animesuge_spirited_movie": {
+   "tag": "animesuge_spirited_movie",
+   "count": 0,
+   "ms": 2586
+  },
+  "anikototv_spirited_movie": {
+   "tag": "anikototv_spirited_movie",
+   "count": 0,
+   "ms": 1549
+  }
+ }
+}

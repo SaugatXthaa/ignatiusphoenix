@@ -192,6 +192,18 @@ export class AniSnatch extends Source {
       // referer param — the same path that played at Task 120).
       ...(s.headers && Object.keys(s.headers).length > 0 && { headers: s.headers }),
       ...(Array.isArray(s.subtitles) && s.subtitles.length > 0 && { subtitles: s.subtitles }),
+      // Task 285c: the scraper's per-card audio language (_lang measured
+      // 'japanese' | 'english' | comma lists) — feed the audioTracks channel
+      // so buildStreamResults derives PER-CARD countryCodes (the "Audio: 🇯🇵
+      // Japanese" line) instead of every card inheriting the source-level
+      // [multi, ja, en] defaults. The post-loop meta.audioLang below stays
+      // for custom templates (StreamResolver never rendered it directly).
+      ...(s._lang && {
+        audioTracks: String(s._lang)
+          .split(',')
+          .map((t) => t.trim().replace(/(^|\s)\w/g, (c) => c.toUpperCase()))
+          .filter(Boolean),
+      }),
       directPreferred: true,
       _height: s._height,
       _lang: s._lang,

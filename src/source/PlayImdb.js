@@ -50,7 +50,12 @@ async function mineApiPayload(tmdb, mediaType, season, episode) {
   try {
     let url = `${API_BASE}?tmdb=${encodeURIComponent(String(tmdb))}&type=${mediaType}`;
     if (mediaType === 'tv') url += `&s=${encodeURIComponent(String(season || 1))}&e=${encodeURIComponent(String(episode || 1))}`;
-    const r = await fetch(url, { headers: API_HEADERS, signal: AbortSignal.timeout(9000) });
+    // Task 285c: 9s → 14s — the API measured >9s on slow rounds (the
+    // provider's own fetch of the SAME endpoint succeeds at 2-8s, so a slow
+    // round is upstream queueing, not a dead host); the mine now runs
+    // CONCURRENTLY with the provider call (see handleInternal) so the
+    // combined latency still fits the 35s per-source budget.
+    const r = await fetch(url, { headers: API_HEADERS, signal: AbortSignal.timeout(14000) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = await r.json();
     // Same acceptance contract the provider uses — NOTE status_code arrives
@@ -121,19 +126,23 @@ export class PlayImdb extends Source {
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
 
     const mediaType = tmdbId.season ? 'tv' : 'movie';
-    const streams = await callNuvioProvider(PROVIDER_PATH, {
-      tmdbId: tmdbId.id,
-      mediaType,
-      season: tmdbId.season || null,
-      episode: tmdbId.episode || null,
-    });
+
+    // Task 285c: the mine fetch runs CONCURRENTLY with the provider call —
+    // the measured >9s API rounds (upstream queueing; the provider's own
+    // call succeeds) made sequential mining skip honest every slow round.
+    // Parallel: provider ≈ mine ≈ max(individual) instead of the sum.
+    const [streams, mined] = await Promise.all([
+      callNuvioProvider(PROVIDER_PATH, {
+        tmdbId: tmdbId.id,
+        mediaType,
+        season: tmdbId.season || null,
+        episode: tmdbId.episode || null,
+      }),
+      mineApiPayload(tmdbId.id, mediaType, tmdbId.season, tmdbId.episode).catch(() => null),
+    ]);
 
     // Task 285b: mine the upstream API's release filename + subtitle list —
     // fail-open (null → cards ship exactly as before).
-    let mined = null;
-    try {
-      mined = await mineApiPayload(tmdbId.id, mediaType, tmdbId.season, tmdbId.episode);
-    } catch { /* fail-open */ }
     const enrichedStreams = (mined && streams.length > 0) ? attachMined(streams, mined) : streams;
 
     return buildStreamResults({

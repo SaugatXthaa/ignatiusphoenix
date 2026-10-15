@@ -128,7 +128,10 @@ const enrich = (title, releaseName, base = {}) => {
   const m = enrich('Inception (2010) — Server 2', 'Inception.2010.1080p.BrRip.x264.YIFY.mp4');
   ok(m.sourceType === 'BRRip', '285b: BrRip → BRRip sourceType (new class)', m.sourceType);
   ok(m.codec === 'AVC', '285b: x264 → AVC (inception)', m.codec);
-  ok(m.releaseGroup == null, '285b: YIFY bare-at-end not group-guessed (bracket forms only)', m.releaseGroup);
+  // Task 285c CONTRACT CHANGE: dot-form trailing groups now parse — the
+  // playimdb movie sweep measured "…x264.YIFY.mp4" (YIFY ships dot-form,
+  // YTS ships bracket-form; both are real groups).
+  ok(m.releaseGroup === 'YIFY', '285b→c: YIFY dot-form IS a group now (285c sweep)', m.releaseGroup);
 }
 {
   // bracket guard: metadata brackets never surface as groups
@@ -168,6 +171,73 @@ const enrich = (title, releaseName, base = {}) => {
   } finally {
     globalThis.fetch = realFetch;
   }
+}
+
+// ── Task 285c: series sweep grammar (SPACE-form episode file_names) ──
+{
+  // One Piece S01E01 — measured playimdb tv payload 2026-10-15
+  const op = enrich('One Piece — S01 E01', 'One Piece (1999) S01E01 (1080p HULU WEB-DL H264 SDR AAC 2.0 English - HONE).mkv');
+  ok(op.audioCodec === 'AAC', '285c series: AAC codec (space form)', op.audioCodec);
+  ok(op.audioChannels === '2.0', '285c series: "AAC 2.0" channels', op.audioChannels);
+  ok(op.sourceType === 'WebDL', '285c series: WEB-DL sourceType', op.sourceType);
+  ok(op.streamingPlatform === 'Hulu', '285c series: HULU platform', op.streamingPlatform);
+  ok(op.releaseGroup === 'HONE', '285c series: paren-tail group HONE', op.releaseGroup);
+  ok(op.countryCodes?.includes('en'), '285c series: English audio lang', JSON.stringify(op.countryCodes));
+  // Attack on Titan S01E01 — measured
+  const aot = enrich('AoT — S01 E01', 'Attack.on.Titan.S01E01.To.You,.After.2,000.Years.1080p.BluRay.Dual-Audio.DD+.2.0.X265-Ralphy.mkv');
+  ok(aot.audioCodec === 'DD+', '285c series: DD+ codec', aot.audioCodec);
+  ok(aot.audioChannels === '2.0', '285c series: DD+.2.0 channels', aot.audioChannels);
+  ok(aot.sourceType === 'BluRay', '285c series: BluRay sourceType', aot.sourceType);
+  ok(/DUAL/.test(aot.specialTags || ''), '285c series: Dual-Audio → DUAL tag', aot.specialTags);
+  ok(aot.releaseGroup === 'Ralphy', '285c series: hyphen-tail group Ralphy', aot.releaseGroup);
+  // Breaking Bad S01E01 — measured: DD5.1 digit-adjacent + trailing digit token
+  const bb = enrich('Breaking Bad — S01 E01', 'Breaking.Bad.S01E01.Pilot.1080p.WEB.DL.DD5.1.H.264.mkv');
+  ok(bb.audioCodec === 'DD', '285c series: DD5.1 → DD codec (was missed)', bb.audioCodec);
+  ok(bb.audioChannels === '5.1', '285c series: DD5.1 → 5.1 channels', bb.audioChannels);
+  ok(bb.releaseGroup == null, '285c series: trailing "H.264" denied as group (digit)', bb.releaseGroup);
+  // Dot-form group + negatives
+  const yify = enrich('Inception.2010.1080p.BrRip.x264.YIFY.mp4', null);
+  ok(yify.releaseGroup === 'YIFY', '285c series: dot-form group YIFY', yify.releaseGroup);
+  const n1 = enrich('Movie.2024.1080p.WEB-DL.mp4', null);
+  ok(n1.releaseGroup == null, '285c series: WEB-DL tail denied as group', n1.releaseGroup);
+  const n2 = enrich('Movie.2024.1080p.x264.mp4', null);
+  ok(n2.releaseGroup == null, '285c series: x264 tail denied as group', n2.releaseGroup);
+  const n3 = enrich('Movie.2024.1080p.PROPER.mkv', null);
+  ok(n3.releaseGroup == null, '285c series: PROPER tail denied as group', n3.releaseGroup);
+}
+
+// ── Task 285c: explicit kbps token (RiveStream PrimeVids measured) ──
+{
+  const m = enrich('Inception (2010) [Rive primevids 1280x536 720p 23.974fps ~1117kbps multi]', null);
+  ok(m.bitrateEstimate === 1117000, '285c kbps: explicit token parsed', String(m.bitrateEstimate));
+  const t = StreamResolver.prototype.buildTitle({ meta: { title: 'Movie', bitrateEstimate: 1117000 }, label: 'Src' });
+  ok(/~1\.1 Mbps/.test(t), '285c kbps: renders ~1.1 Mbps', (t.split('\n').find((l) => l.includes('Mbps')) || '').slice(0, 60));
+  const m2 = enrich('Movie 64kbps audio', null);
+  ok(m2.bitrateEstimate == null, '285c kbps: sub-100 audio bitrate denied', String(m2.bitrateEstimate));
+  // PT-BR token (AnimesDigital measured)
+  const m3 = enrich('One Piece (1999) · EP1 [PT-BR DUB]', null);
+  ok(m3.countryCodes?.includes('pt'), '285c lang: PT-BR → pt', JSON.stringify(m3.countryCodes));
+}
+
+// ── Task 285c: AniSnatch per-card audioTracks → countryCodes override ──
+{
+  const { buildStreamResults } = await import('../src/source/nuvioHelpers.js');
+  // Mirrors AniSnatch.js's Task-285c mapping (the live wiring is E2E-checked
+  // by the boot probe; here we verify the buildStreamResults override path).
+  const mapAudio = (lang) => String(lang).split(',').map((t) => t.trim().replace(/(^|\s)\w/g, (c) => c.toUpperCase())).filter(Boolean);
+  const mk = (url, lang) => ({
+    url, quality: '1080p', title: 'One Piece (1999) — card', name: 'PhoeniX · 1080p · AniSnatch · Pika',
+    headers: { Referer: 'https://anisnatch.top/home' },
+    ...(lang && { audioTracks: mapAudio(lang) }),
+  });
+  const rs = buildStreamResults({
+    streams: [mk('https://v1.z0r0.top/sub.m3u8', 'japanese'), mk('https://v1.z0r0.top/dub.m3u8', 'english')],
+    title: 'One Piece (1999)', sourceId: 'anisnatch', sourceLabel: 'AniSnatch', countryCodes: ['multi', 'ja', 'en'], ctx: {},
+  });
+  const subCard = rs.find((r) => r.url.href.includes('sub.m3u8'));
+  const dubCard = rs.find((r) => r.url.href.includes('dub.m3u8'));
+  ok(subCard?.meta?.countryCodes?.includes('ja') && !subCard.meta.countryCodes.includes('en'), '285c anisnatch: SUB card per-card audio (ja only)', JSON.stringify(subCard?.meta?.countryCodes));
+  ok(dubCard?.meta?.countryCodes?.includes('en') && !dubCard.meta.countryCodes.includes('ja'), '285c anisnatch: DUB card per-card audio (en only)', JSON.stringify(dubCard?.meta?.countryCodes));
 }
 
 console.log(`\nTASK285 META PROBE: ${pass} pass / ${fail} fail`);
