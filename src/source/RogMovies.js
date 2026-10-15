@@ -14,7 +14,8 @@
 //   - bytes: from [12.7GB]-style size tags
 //   - countryCodes: [multi, hi, en] (Hindi-English dual audio content)
 //   - audioTracks: [Hindi, English] on dual-audio rows (sub+dub in-file)
-// Subtitles: MKV-embedded + the addon's OpenSubtitles fallback by IMDb id.
+// Subtitles: MKV-embedded + the universal subtitle engine's
+// (src/utils/subtitleProviders.js) per-language tracks.
 
 import { createRequire } from 'module';
 import path from 'path';

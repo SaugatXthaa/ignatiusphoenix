@@ -6,10 +6,11 @@
 //               TV, Nova muxed up to 1080p anime/TV) — no signing
 //   Aphrodite — cdn.maybeoneday.ch/content/... (curated single-4K-variant
 //               masters) — aphrodite.a.v1 HMAC/AES-GCM gate (port in scraper)
-// Subtitles: the source no longer fetches its own (Task 55) — StreamResolver's
-// unified stack (src/utils/siteSubtitles.cjs) runs the SAME granite+natsuki
-// providers ONCE per title and merges the set into EVERY source's cards,
-// Atlantic's included. One provider set for movies/series/kdramas/animes.
+// Subtitles: the source no longer fetches its own (Task 55) — the addon's
+// universal subtitle engine (src/utils/subtitleProviders.js: subsource /
+// SubDL / wyzie / Jimaku official APIs) runs ONCE per title and merges the
+// set into EVERY source's cards, Atlantic's included. One provider set for
+// movies/series/kdramas/animes.
 //
 // Audio metadata: Orbit multi-audio masters carry unnamed audio groups
 // ("Audio 1"/"Audio 2", no LANGUAGE attribute upstream) — the card title says

@@ -41,8 +41,9 @@
 //     (the upload returned stale pixeldrain URLs that 404'd)
 //   - Skips verifyPlayable() — would fail on googleusercontent URLs because
 //     they need /range-proxy for Range support
-//   - Adds subtitles from OpenSubtitles (via StreamResolver fallback) +
-//     in-file subtitle detection (ESub markers in filenames)
+//   - Adds subtitles from the universal subtitle engine
+//     (src/utils/subtitleProviders.js) + in-file subtitle detection (ESub
+//     markers in filenames)
 
 'use strict';
 

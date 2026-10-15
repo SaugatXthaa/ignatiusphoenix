@@ -149,7 +149,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.26';
+const VERSION = '1.9.27';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -2210,8 +2210,9 @@ app.get('/proxy', async (req, res) => {
 // all sports livestream…" into EVERY language of EVERY title — the direct
 // cause of the user's "subtitles show random words" report) and empty cue
 // blocks are fetched once, stripped, cached 6h and served clean. Text-only:
-// tiny payloads, aggressively cacheable. siteSubtitles.cjs rewrites granite /
-// natsuki / subtitlecat track URLs through this route.
+// tiny payloads, aggressively cacheable. Callers today: sources that pre-wrap
+// their own subtitle URLs (Gogo, CineLite — CDN Referer needed) route their
+// tracks through this endpoint.
 app.get('/subfix', async (req, res) => {
   const rawUrl = req.query.url;
   if (!rawUrl) return res.status(400).send('Missing url parameter');
@@ -3487,8 +3488,7 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
     const ac = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
     const syncId = String(req.configSyncId || rawAddonConfig.sync_id || '');
 
-    const { tracks } = await Promise.race([
-      fetchProviderSubtitles(fetcher, { hostUrl: hostUrlFromReq(req) }, {
+    const enginePromise = fetchProviderSubtitles(fetcher, { hostUrl: hostUrlFromReq(req) }, {
         imdbId,
         tmdbId,
         type,
@@ -3506,11 +3506,18 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         storeLookup: (k) => {
           try { return configSync.getConfig(configSync.normaliseSid(k)); } catch { return null; }
         },
-      }),
-      // Bounded race — the shared search cache (in-flight deduped) warms for
-      // the next picker open; never hold the response past 5.5s.
+      });
+    // Bounded race — the shared search cache (in-flight deduped) warms for
+    // the next picker open; never hold the response past 5.5s.
+    const engineResult = await Promise.race([
+      enginePromise,
       new Promise(resolve => setTimeout(() => resolve(null), 5_500)),
     ]);
+    // Task 282: the old shape destructured the race result directly — the
+    // 5.5s-timeout branch resolves null and `const { tracks } = null` threw a
+    // TypeError into the catch (same empty JSON, plus a scary error log on
+    // every expired race). Degrade to the honest empty explicitly instead.
+    const tracks = engineResult ? engineResult.tracks : null;
     const list = Array.isArray(tracks) ? tracks : [];
     // Task 278: 64 → 300 — per-language caps are GONE (user-ordered
     // "unlimited for any selected language"); the engine ships ALL ranked

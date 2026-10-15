@@ -32,8 +32,8 @@
 // SUBTITLES:
 //   - Source-provided: file typically has "ESub" marker (English subtitles
 //     embedded in MKV) — these are detected but not extracted (MKV internal)
-//   - OpenSubtitles fallback: StreamResolver fetches multi-language subs
-//     by IMDB ID for streams without source subtitles
+//   - Universal subtitle engine (src/utils/subtitleProviders.js) attaches
+//     multi-language tracks for streams without source subtitles
 
 import path from 'path';
 import { fileURLToPath } from 'url';

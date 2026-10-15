@@ -15,7 +15,8 @@
 //   - height: 480/720/1080/2160, bytes from [3.2GB]-style tags
 //   - countryCodes: [multi, hi, en]; audioTracks [Hindi, English] on
 //     Dual Audio rows (anime sub+dub plays in-file)
-// Subtitles: MKV-embedded (ESub) + the addon's OpenSubtitles fallback.
+// Subtitles: MKV-embedded (ESub) + the universal subtitle engine's
+// (src/utils/subtitleProviders.js) per-language tracks.
 
 import { createRequire } from 'module';
 import path from 'path';

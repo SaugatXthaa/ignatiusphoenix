@@ -613,10 +613,10 @@ async function searchJimaku(fetcher, ctx, q, log) {
 
   // Ladder rungs 2+3 (only when tmdb missed — measured the common case for
   // anime): resolve the title's AniList media and query Jimaku by anilist_id;
-  // if that still misses, fall back to direct title queries. Names come from
-  // the shared TMDB helper (cached, in-flight deduped) — name = english,
-  // original = japanese/romaji for anime. Romaji itself needs AniList, which
-  // rung 2 supplies via its own title match.
+  // if that still misses, fall back to direct title queries over EVERY name
+  // TMDB gives us PLUS every name AniList matched (Task 282). name = english,
+  // original = japanese/romaji for anime; rung 2's picked media adds its own
+  // romaji/english/native spellings to the title-query rung.
   if (!entry) {
     const names = [];
     try {
@@ -625,10 +625,22 @@ async function searchJimaku(fetcher, ctx, q, log) {
       for (const n of [original, name]) if (n && !names.includes(n)) names.push(n);
     } catch { /* name resolution optional — ladder degrades */ }
 
+    // Task 282: names AniList teaches us during rung 2 (romaji / english /
+    // native). Some Jimaku entries are keyed by TITLE only — when the
+    // anilist_id rung misses, rung 3 now queries these too instead of only
+    // TMDB's original+english pair (TMDB's original_name is often the kanji
+    // native title, whose romaji spelling only AniList carries).
+    const anilistNames = [];
+    const pushAnilistName = (n) => {
+      const s = String(n || '').trim();
+      if (s && !names.includes(s) && !anilistNames.includes(s)) anilistNames.push(s);
+    };
+
     for (const n of names) {
       const media = await anilistSearchMedia(fetcher, ctx, n, log);
       const picked = pickAnilistEntry(media, n, q.season);
       if (!picked?.id) continue;
+      for (const t of [picked.title?.romaji, picked.title?.english, picked.title?.native]) pushAnilistName(t);
       try {
         const r = await fget(fetcher, ctx, `https://jimaku.cc/api/entries/search?anilist_id=${encodeURIComponent(picked.id)}`, { headers });
         if (r.status !== 200) continue;
@@ -639,7 +651,7 @@ async function searchJimaku(fetcher, ctx, q, log) {
     }
 
     if (!entry) {
-      for (const n of names) {
+      for (const n of [...names, ...anilistNames]) {
         try {
           const r = await fget(fetcher, ctx, `https://jimaku.cc/api/entries/search?query=${encodeURIComponent(n)}&anime=${wantMovie ? 'false' : 'true'}`, { headers });
           if (r.status !== 200) continue;

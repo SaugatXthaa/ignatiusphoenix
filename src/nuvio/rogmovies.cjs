@@ -31,8 +31,9 @@
 //
 // Cards: one DIRECT stream per (quality × resolved mirror server); 2160p 4K
 // HEVC verified end-to-end (Dhamaal 4 post → 12.7GB 2160p file on gofile).
-// Subtitles: MKV-embedded (ESub); the addon's OpenSubtitles fallback attaches
-// multi-language subs by IMDb/TMDB id at the wrapper level.
+// Subtitles: MKV-embedded (ESub); the universal subtitle engine
+// (src/utils/subtitleProviders.js) attaches multi-language tracks at the
+// wrapper level.
 
 'use strict';
 

@@ -26,8 +26,9 @@
 //
 // SUBTITLES:
 //   - Posts marked "English With Subtitles" / "ESub" carry embedded English
-//     subs inside the MKV; the plugin's OpenSubtitles fallback attaches
-//     multi-language subs by IMDB ID.
+//     subs inside the MKV; the universal subtitle engine
+//     (src/utils/subtitleProviders.js) attaches multi-language tracks for
+//     every card.
 //
 // MIRROR LIMITATION (documented, Task 24):
 //   - nexdrive pages embed several mirrors; ONLY fastdl.zip is resolvable

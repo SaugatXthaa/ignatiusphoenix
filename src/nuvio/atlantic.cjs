@@ -82,9 +82,9 @@
 //   through /proxy with referer= + origin= (+ forceHls=1, URLs are ambiguous)
 //   and the proxy propagates both onto the whole rewritten m3u8 tree.
 //
-//   SUBTITLES (Task 55 change): REMOVED from this scraper. The addon's unified
-//   subtitle stack (src/utils/siteSubtitles.cjs — the SAME granite+natsuki
-//   providers, Fetcher-backed) runs once per title in StreamResolver and is
+//   SUBTITLES (Task 55 change): REMOVED from this scraper. The addon's
+//   universal subtitle engine (src/utils/subtitleProviders.js — subsource /
+//   SubDL / wyzie / Jimaku official APIs) runs once per title and is
 //   merged into EVERY source's cards. Keeping a second inline copy here only
 //   duplicated upstream load inside Atlantic's critical path — production
 //   evidence (Task 55): the inline natsuki stage burned 2×5s in bare-fetch DNS

@@ -23,7 +23,7 @@
 //   4. Cards: per h4 quality row (4K→480p order), DIRECT url per resolved
 //      server. Dual Audio rows carry audioTracks [Hindi, English] (sub+dub
 //      play in-file for anime titles; ESub burned/embedded subs otherwise —
-//      the addon's OpenSubtitles fallback attaches multi-language subs).
+//      the universal subtitle engine attaches multi-language tracks).
 
 'use strict';
 

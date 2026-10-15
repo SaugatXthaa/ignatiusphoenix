@@ -23,7 +23,8 @@
  *               the plugin's /range-proxy for seek support).
  *
  * SUBTITLES: files marked "ESub" carry embedded English subs (MKV internal);
- * the plugin's OpenSubtitles fallback attaches multi-language subs by IMDB ID.
+ * the universal subtitle engine (src/utils/subtitleProviders.js) attaches
+ * multi-language tracks for every card.
  */
 
 'use strict';
