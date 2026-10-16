@@ -14,7 +14,8 @@ has() { echo "$1" | grep -qF "$2"; }
 
 echo "── A. deployment identity ──"
 H=$(curl -s -m 15 "$BASE/health")
-ck "/health version 1.9.51" "$([ "$(echo "$H" | python3 -c 'import json,sys;print(json.load(sys.stdin).get("version",""))' 2>/dev/null)" = "1.9.51" ] && echo 1 || echo 0)"
+# r20: version-agnostic (r12 rule) — the pin went stale the moment 1.9.52 deployed.
+ck "/health version >= 1.9.51" "$([ "$(echo "$H" | python3 -c 'import json,sys;v=str(json.load(sys.stdin).get("version",""));print(1 if tuple(int(x) for x in v.split("."))>=tuple(int(x) for x in "1.9.51".split(".")) else 0)' 2>/dev/null)" = "1" ] && echo 1 || echo 0)"
 
 JS=$(curl -s -m 20 "$BASE/public/configure.js?v=227")
 ck "served js v=227 resolves (non-empty, 200-class)" "$([ ${#JS} -gt 100000 ] && echo 1 || echo 0)"
@@ -24,7 +25,8 @@ ck "served js: keyless note present, stale blocker gone" "$([ "$(echo "$JS" | gr
 ck "served js: keysDisabled wiring present" "$(has "$JS" 'Built-in keyless layers are ALWAYS on' && echo 1 || echo 0)"
 
 HTML=$(curl -s -m 15 "$BASE/public/configure.html")
-ck "served html: buster v=227" "$(has "$HTML" 'configure.js?v=227' && echo 1 || echo 0)"
+# r20: buster-agnostic — any configure.js?v=<n> at or above 227.
+ck "served html: buster >= v=227" "$(echo "$HTML" | python3 -c 'import sys,re; m=re.search(r"configure.js\?v=(\d+)",sys.stdin.read()); print(1 if m and int(m.group(1))>=227 else 0)' )"
 ck "served html: watchdog covers empty-root crash" "$(has "$HTML" 'childElementCount === 0' && echo 1 || echo 0)"
 
 HOMEH=$(curl -s -m 15 -D - -o /dev/null "$BASE/")
