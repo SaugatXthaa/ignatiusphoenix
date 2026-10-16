@@ -24,10 +24,11 @@ code() { curl -s -o /dev/null -w '%{http_code}' --max-time 90 "$@"; }
 
 echo "══ A. deployment identity ══"
 H=$(curl -s --max-time 90 "$BASE/health")
-ck "health: version 1.9.45 (r15 release live)" "$(has "$H" '"version":"1.9.45"')"
+REPO_VERSION=$(grep -oP "const VERSION = '\K[0-9.]+" src/index.js 2>/dev/null || grep -oE "const VERSION = '[0-9.]+'" src/index.js | grep -oE "[0-9.]+" | head -1)
+ck "health: version == repo constant ($REPO_VERSION — version-agnostic per rule 72h)" "$(has "$H" "\"version\":\"$REPO_VERSION\"")"
 
 M=$(curl -s --max-time 90 "$BASE/manifest.json")
-ck "manifest: 1.9.45" "$(has "$M" '1\.9\.45')"
+ck "manifest: version == repo constant" "$(has "$M" "$REPO_VERSION")"
 
 HTML=$(curl -s --max-time 90 "$BASE/configure")
 ck "configure html: js buster v=227" "$(has "$HTML" 'configure\.js\?v=227')"
