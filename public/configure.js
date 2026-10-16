@@ -2851,16 +2851,27 @@ function App() {
     } catch {}
   }
   function copyPlain(text, field) {
+    // Task 285 r11 (user: "sometimes I can't copy both uuid and install url
+    // using that copy icon. It get stuck no matter how much i press it does
+    // nothing. I have to refresh again to make it work"): the old chain went
+    // ASYNC-clipboard-FIRST. On iOS Safari / Brave-in-webview the writeText
+    // promise can hang forever (never resolves, never rejects) once the
+    // page's focus/activation state has gone stale — every press re-hangs:
+    // no copy, no feedback, until a full refresh. The Task 124 gesture-safe
+    // chain fixes exactly this class: execCommand runs SYNCHRONOUSLY inside
+    // the click gesture first (copies + reports on every press), the async
+    // API is only a backup, and a watchdog turns a hung backup into feedback
+    // instead of a dead button.
     const done = () => { setCopiedField(field); window.setTimeout(() => setCopiedField((f) => (f === field ? null : f)), 1400); };
-    try {
-      if (navigator.clipboard?.writeText) { navigator.clipboard.writeText(text).then(done, done); return; }
-    } catch {}
-    try {
-      const ta = document.createElement("textarea");
-      ta.value = text; ta.style.position = "fixed"; ta.style.opacity = "0";
-      document.body.appendChild(ta); ta.select();
-      document.execCommand("copy"); document.body.removeChild(ta);
-    } catch {}
+    let res = null;
+    try { res = copyTextSync(text); } catch {}
+    if (res && res.legacyOk) { done(); return; }
+    if (res && res.asyncOk) {
+      const settled = { v: false };
+      res.asyncOk.then(() => { settled.v = true; done(); }, () => { settled.v = true; done(); });
+      window.setTimeout(() => { if (!settled.v) done(); }, 1200);
+      return;
+    }
     done();
   }
   // Task 194: requestSave — same-to-same with the reference SaveContext:
@@ -3440,11 +3451,33 @@ function App() {
     if (adoptBusy) return;
     const parsed = parseAddonCredential(adoptUrl);
     if (!parsed.uuid) {
-      setAccountMsg({ kind: "err", text: "No UUID found in that text — paste your addon URL from Stremio (it contains /stremio/<uuid>/…)." });
+      setAccountMsg({ kind: "err", text: "No UUID found in that text — in Stremio open this addon → Details → copy its URL (it looks like https://…/<uuid>/manifest.json) and paste it here." });
       return;
     }
     if (!parsed.enc) {
-      setAccountMsg({ kind: "err", text: "No credential found — use the addon URL that contains the PHX1… password segment (the compact install URL)." });
+      // Task 285 r11 (user: "this sign in with your addon url is not signing
+      // in"): a BARE-uuid addon URL — EVERY pre-Task-211 install — carries no
+      // PHX1 credential, and Task 252 forbids UUID-only takeover, so adopt is
+      // impossible without it. The old dead-end error ("No credential found —
+      // use the addon URL that contains the PHX1… segment") just bounced the
+      // user back with no way forward. But the paste still names the EXACT
+      // account the app serves: prefill the login's UUID and hand over to the
+      // password step — one Load signs into that account (the r10 database
+      // restore put every original bcrypt credential back, so the password
+      // the account was created with works).
+      if (loginUuidLocked && loginUuid.trim() && parsed.uuid !== loginUuid.trim()) {
+        setAccountMsg({ kind: "err", text: `That addon URL belongs to ${parsed.uuid}, but this gear is locked to ${loginUuid.trim()} — open the dashboard fresh (not through the gear) to sign into the other account.` });
+        return;
+      }
+      if (!loginUuidLocked) setLoginUuid(parsed.uuid);
+      setAdoptUrl("");
+      setAccountMsg({ kind: "warn", text: loginUuidLocked
+        ? "UUID confirmed — type your password above and press Load to sign in."
+        : `UUID ${parsed.uuid} filled in — that URL has no embedded password, so type your account password above and press Load. That signs you into the exact account your addon uses.` });
+      window.setTimeout(() => {
+        const el = document.getElementById("login-pw-input");
+        if (el) { try { el.focus({ preventScroll: true }); } catch { el.focus(); } try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch {} }
+      }, 60);
       return;
     }
     setAdoptBusy(true); setAccountMsg(null);
@@ -3800,7 +3833,13 @@ function App() {
       urlPromise.then((url) => {
         const res = copyTextSync(url);
         if (res.legacyOk) { finish("Copied"); return; }
-        res.asyncOk.then((ok) => { if (ok) finish("Copied"); else manualFallback(); }).catch(manualFallback);
+        // Task 285 r11: a hung asyncOk promise (iOS stale-activation class)
+        // must not leave the button silent — the watchdog surfaces the
+        // manual-copy notice instead. A late settle after the watchdog is
+        // harmless (it only upgrades the notice back to "Copied").
+        const settled = { v: false };
+        res.asyncOk.then((ok) => { settled.v = true; if (ok) finish("Copied"); else manualFallback(); }, () => { settled.v = true; manualFallback(); });
+        window.setTimeout(() => { if (!settled.v) manualFallback(); }, 2000);
       }).catch(() => finish("Tap the button again to copy", 2200));
     };
     // Pengu.uk pattern: on mobile Safari/Chrome any await between the click
@@ -3816,10 +3855,18 @@ function App() {
       : manifestPath(buildConfig()).then((path) => new URL(path, window.location.origin).href);
     if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
       try {
+        // Task 285 r11: a HUNG write() promise (iOS stale-activation class —
+        // the same root cause as the stuck UUID / Install-URL copy icons)
+        // never reaches .then or .catch, so the button used to go silent
+        // forever; the watchdog falls back to the gesture-safe chain.
+        // A late settle after the fallback is harmless — both paths write
+        // the SAME url into the clipboard.
+        const settled = { v: false };
         navigator.clipboard
           .write([new ClipboardItem({ "text/plain": urlPromise.then((url) => new Blob([url], { type: "text/plain" })) })])
-          .then(() => finish("Copied"))
-          .catch(legacyThenManual);
+          .then(() => { settled.v = true; finish("Copied"); })
+          .catch(() => { settled.v = true; legacyThenManual(); });
+        window.setTimeout(() => { if (!settled.v) legacyThenManual(); }, 2500);
         return;
       } catch { legacyThenManual(); return; }
     }

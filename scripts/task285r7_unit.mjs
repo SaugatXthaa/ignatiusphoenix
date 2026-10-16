@@ -104,7 +104,7 @@ check(clientSrc.includes('Or sign in with your addon URL'), 'client: login dialo
 check(clientSrc.includes('accountApplyAuth(j.userUUID || parsed.uuid, j.password)'), 'client: adopt signs in with the returned password');
 
 // version + busters
-check(indexSrc.includes("const VERSION = '1.9.36'"), 'index: version bumped to 1.9.36');
-check(htmlSrc.includes('configure.js?v=220') && htmlSrc.includes('configure.css?v=175'), 'html: busters v=220/v=175');
+check(indexSrc.includes("const VERSION = '1.9.40'"), 'index: version on 1.9.40 (r11 fix release over verbatim d79653f)');
+check(htmlSrc.includes('configure.js?v=221') && htmlSrc.includes('configure.css?v=176'), 'html: busters v=221/v=176');
 
 process.exit(failures ? 1 : 0);
