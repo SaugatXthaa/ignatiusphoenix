@@ -150,7 +150,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.33';
+const VERSION = '1.9.34';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -4258,6 +4258,27 @@ function accountStoreUnavailable(res) {
   return res.status(503).json({ error: 'User accounts are unavailable (database not configured).' });
 }
 
+// Task 285 r4: the save/update responses echo what the PERSISTED config
+// carries for subtitles (key COUNT + langs + dual — never key values). The
+// dashboard compares this echo against what it just sent and refuses to say
+// "saved" silently when the two disagree, and enumerates the landed state in
+// the success message — the user's img_5164/5165 report was exactly a save
+// that never landed (screen: 4 valid keys + dual ON; account row: all zero),
+// which the old bare success message could never surface.
+function subtitleStateOf(cfg) {
+  const keyFields = ['subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key'];
+  const landed = (Array.isArray(cfg?.local_versions) ? { ...cfg, local_versions: undefined } : cfg) || {};
+  const keys = keyFields.filter((k) => typeof landed[k] === 'string' && landed[k].trim());
+  const csv = (v) => String(v || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+  return {
+    keys: keys.length,
+    providers: keys.map((k) => k.replace(/_api_key$/, '')),
+    primary: csv(landed.sub_langs_primary),
+    secondary: csv(landed.sub_langs_secondary),
+    dual: landed.sub_dual === 'on' || landed.sub_dual === true,
+  };
+}
+
 app.post('/api/config/save', async (req, res) => {
   try {
     if (!req.body || typeof req.body !== 'object') {
@@ -4319,6 +4340,7 @@ app.post('/api/config/save', async (req, res) => {
       userUUID,
       installUrl: accountInstallUrl(req, userUUID),
       configVersion: persistedConfig?.configVersion ?? configWithTimestamp.configVersion,
+      subtitleState: subtitleStateOf(persistedConfig || configWithTimestamp),
       message: existingUUID ? 'Configuration updated successfully' : 'Configuration saved successfully',
     });
   } catch (error) {
@@ -4435,6 +4457,7 @@ app.put('/api/config/update/:userUUID', async (req, res) => {
       userUUID,
       installUrl: accountInstallUrl(req, userUUID),
       configVersion: persistedConfig?.configVersion ?? configWithTimestamp.configVersion,
+      subtitleState: subtitleStateOf(persistedConfig || configWithTimestamp),
       message: 'Configuration updated successfully',
     });
   } catch (error) {

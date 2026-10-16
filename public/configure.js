@@ -479,6 +479,59 @@ const SUB_KEY_IDS = SUB_PROVIDERS_UI.map((p) => p.id);
 // warning text in the app may change).
 const SUB_SAVE_GATE_MSG = "Couldn't save the configuration. The configured API key was rejected, either API key may be invalid or incorrect. Please add at least one valid API key in the Subtitles tab, or disable subtitles in the Subtitles section.";
 
+// Task 285 r4 (user img_5164/5165 + "login uuid showed 502 first, retried and
+// it logged in"): Render's free tier spins the service down after idle time —
+// the FIRST request after a wake can die with a 502/503/504 from Render's
+// router while the container boots, and a booting service can also just HANG
+// (no response at all). Both dashboard-critical account calls (login, save)
+// previously fired ONE bare fetch: a cold-start 502 surfaced as "Load failed
+// (502)" / "Save failed (502)" and needed a manual retry — and a failed SAVE
+// is the silent killer: the user's typed subtitle settings never reached the
+// account row, so the addon kept serving keys=0/primary=0/secondary=0/dual=0
+// no matter what the screen showed. Every dashboard account call now rides
+// this helper: 25s per-attempt timeout + up to 3 attempts with short backoff,
+// retrying ONLY the cold-start classes (502/503/504 + network/abort errors).
+// Real validation failures (400/401/403) and the stale-save 409 are NEVER
+// retried — they return exactly as before. onRetry(attempt, status) lets the
+// dialogs show "Server waking up — retrying" instead of a dead error.
+const WAKE_RETRY_STATUS = new Set([502, 503, 504]);
+async function fetchResilient(url, opts = {}, { attempts = 3, timeoutMs = 25000, onRetry } = {}) {
+  for (let i = 1; ; i++) {
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const res = await fetch(url, { ...opts, ...(ctrl ? { signal: ctrl.signal } : {}) });
+      if (WAKE_RETRY_STATUS.has(res.status) && i < attempts) {
+        if (onRetry) onRetry(i, res.status);
+        await new Promise((r) => setTimeout(r, 1500 * i));
+        continue;
+      }
+      return res;
+    } catch (e) {
+      if (i >= attempts) throw e;
+      if (onRetry) onRetry(i, 0);
+      await new Promise((r) => setTimeout(r, 1500 * i));
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+}
+// Task 285 r4: the canonical "what does this config say about subtitles"
+// summary shared by the server-echo compare (save) and the unsaved-changes
+// banner. keys = provider key COUNT (never values), langs = lowercase code
+// lists, dual = the toggle. The login path feeds it the RAW server config
+// map, the save path feeds it the config the client just built — same shape.
+function subStateFromConfigMap(config) {
+  const keys = SUB_CONFIG_KEYS.filter((k) => typeof config?.[k] === "string" && config[k].trim()).length;
+  const csv = (v) => (Array.isArray(v) ? v : String(v || "").split(",")).map((c) => String(c || "").trim().toLowerCase()).filter(Boolean);
+  return { keys, primary: csv(config?.sub_langs_primary), secondary: csv(config?.sub_langs_secondary), dual: config?.sub_dual === "on" || config?.sub_dual === true };
+}
+function subStatesEqual(a, b) {
+  return !!a && !!b && a.keys === b.keys && a.dual === b.dual
+    && JSON.stringify(a.primary || []) === JSON.stringify(b.primary || [])
+    && JSON.stringify(a.secondary || []) === JSON.stringify(b.secondary || []);
+}
+
 // Language table (canonical server copy: SUB_LANGUAGES in
 // src/utils/subtitleProviders.js). Primary = the languages the addon fetches
 // first and pairs as the dual track's main line; Secondary = dual-subtitle
@@ -1417,6 +1470,14 @@ function App() {
   const subAutoTimersRef = useRef({});
   const subAutoSeqRef = useRef({});
   const subTestedSigsRef = useRef({});
+  // Task 285 r4: the subtitle state of the last config that came from (or
+  // landed on) the SERVER — set at login restore (opts.libraries), after a
+  // successful save, and after account creation. The Subtitle section reads
+  // it every render to fire the unmissable "changed — press Save" banner
+  // when the on-screen subtitle settings differ from what the addon's stored
+  // copy actually carries (the exact keys-typed-but-never-saved class from
+  // img_5164/5165: screen showed 4 valid keys, the account row had zero).
+  const serverSubStateRef = useRef(null);
   const [saveGateMsg, setSaveGateMsg] = useState(null);
   const [subDdOpen, setSubDdOpen] = useState({ p: false, s: false });
   const [disableDirect, setDisableDirect] = useState(false);
@@ -2734,7 +2795,7 @@ function App() {
     return JSON.stringify(SUB_KEY_IDS.map((id) => (subKeys?.[id] || "").trim()));
   }
   async function runLiveKeyTest() {
-    const r = await fetch("/api/subtitles/test-keys", {
+    const r = await fetchResilient("/api/subtitles/test-keys", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, subKeys?.[id] || ""]))),
@@ -2754,7 +2815,7 @@ function App() {
     subAutoSeqRef.current[id] = seq;
     setSubTestingId(id);
     try {
-      const r = await fetch("/api/subtitles/test-keys", {
+      const r = await fetchResilient("/api/subtitles/test-keys", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ [id]: value }),
@@ -2928,10 +2989,12 @@ function App() {
         return;
       }
       const config = applyLiveFormatterPair(buildConfig());
-      const res = await fetch(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
+      // Task 285 r4: cold-start resilient — a 502/503/504 or a hanging booting
+      // service retries with a visible "waking" note instead of a dead error.
+      const res = await fetchResilient(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ config, password: account.password, baseVersion: accountBaseRef.current || undefined }),
-      });
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
       const j = await res.json().catch(() => ({}));
       if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setChipNote({ kind: "err", text: "Changed elsewhere — load it first" }); setSavingCfg(false); return; }
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setChipNote({ kind: "err", text: "Save failed" }); setSavingCfg(false); return; }
@@ -2943,7 +3006,25 @@ function App() {
       // Task 240: keep the Deactivate restore point fresh — the next
       // activation must return to the JUST-SAVED main bytes.
       mainDraftBeforeActivationRef.current = config;
-      setAccountMsg({ kind: "ok", text: "Configuration saved — every device using this UUID is up to date." });
+      // Task 285 r4 (img_5164/5165): VERIFY what actually landed. The server
+      // echoes the persisted config's subtitle summary; if it disagrees with
+      // what this client just sent, the save is NOT silent-good — say so and
+      // ask for another save. Otherwise enumerate what the account now
+      // carries, so "saved" can never again mean "the screen had 4 valid keys
+      // while the row stored zero".
+      const sent = subStateFromConfigMap(config);
+      const landed = j.subtitleState || null;
+      serverSubStateRef.current = sent;
+      if (landed && !subStatesEqual(landed, sent)) {
+        setAccountMsg({ kind: "err", text: `Saved, but your subtitle settings did NOT fully reach the server (server has: ${landed.keys} keys · ${landed.primary.join(", ") || "none"} · ${landed.secondary.join(", ") || "no secondary"} · dual ${landed.dual ? "on" : "off"}). Press Save again.` });
+        setChipNote({ kind: "err", text: "Subtitle settings missing — save again" });
+        setSavingCfg(false);
+        return;
+      }
+      const subSummary = sent.keys || sent.primary.length || sent.secondary.length || sent.dual
+        ? ` Subtitles: ${sent.keys} provider key${sent.keys === 1 ? "" : "s"} · primary ${sent.primary.join(", ") || "none"} · secondary ${sent.secondary.join(", ") || "none"} · dual ${sent.dual ? "ON" : "off"}.`
+        : "";
+      setAccountMsg({ kind: "ok", text: `Configuration saved — every device using this UUID is up to date.${subSummary}` });
       setChipNote({ kind: "ok", text: "Saved ✓" });
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); setChipNote({ kind: "err", text: "Save failed" }); }
     setSavingCfg(false);
@@ -2957,10 +3038,11 @@ function App() {
       // hold local versions; the created account must carry the healed copy).
       const follow = draftSnapshotForActivatedVersion();
       const config = withFollowedLibrary(applyLiveFormatterPair(buildConfig()), follow);
-      const res = await fetch("/api/config/save", {
+      // Task 285 r4: cold-start resilient (same contract as saveToAccount).
+      const res = await fetchResilient("/api/config/save", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ config, password: pw1, addonPassword: accountAddonPassword || undefined }),
-      });
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
       accountBaseRef.current = Number(j.configVersion) || null;
@@ -2971,6 +3053,9 @@ function App() {
       // what actually landed on the server.
       accountApplyAuth(j.userUUID, pw1);
       setSavedBaseline(stableConfigJson(config));
+      // Task 285 r4: the freshly created account's server copy is exactly
+      // this payload — baseline the banner compare against it too.
+      serverSubStateRef.current = subStateFromConfigMap(config);
       if (follow) applyVersionFollow(follow);
       setPwDialogOpen(false); setPw1(""); setPw2("");
       setAccountMsg({ kind: "ok", text: "Configuration saved to the server under a fresh UUID. Store the UUID and password somewhere safe — you need both to get back in." });
@@ -2987,10 +3072,13 @@ function App() {
     if (loadingCfg || !uuid || !loginPw) return;
     setLoadingCfg(true); setAccountMsg(null);
     try {
-      const res = await fetch(`/api/config/load/${encodeURIComponent(uuid)}`, {
+      // Task 285 r4: cold-start resilient login — the user-reported "first
+      // attempt 502, second attempt logged in" flow now self-heals with a
+      // visible waking note instead of dying on attempt one.
+      const res = await fetchResilient(`/api/config/load/${encodeURIComponent(uuid)}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: loginPw, addonPassword: accountAddonPassword || undefined }),
-      });
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Load failed (${res.status}).` }); setLoadingCfg(false); return; }
       // Task 240: capture the login-time bytes BEFORE the restore — the MAIN
@@ -3482,7 +3570,7 @@ function App() {
   // save after any library write).
   async function publishVersionFollow(follow, { keepalive } = {}) {
     try {
-      await fetch(`/api/config/${follow.version.id}`, {
+      await fetchResilient(`/api/config/${follow.version.id}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...follow.snapshot, ...versionStoreAuthFields() }), keepalive: !!keepalive,
       });
@@ -3490,7 +3578,7 @@ function App() {
     const uuid = accountRef.current?.uuid;
     if (!uuid) return false;
     try {
-      const res = await fetch(`/api/config/library/${encodeURIComponent(uuid)}`, {
+      const res = await fetchResilient(`/api/config/library/${encodeURIComponent(uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           local_versions: follow.nextList.slice(-LIB_VERSION_CAP).map((v) => ({ id: v.id, label: v.label || "", createdAt: v.createdAt, config: stripLibraries(v.config || {}) })),
@@ -3557,7 +3645,7 @@ function App() {
       activated_version_id: activatedId || null,
     };
     try {
-      const res = await fetch(`/api/config/library/${encodeURIComponent(uuid)}`, {
+      const res = await fetchResilient(`/api/config/library/${encodeURIComponent(uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, password: account.password }),
       });
@@ -3812,7 +3900,10 @@ function App() {
     if (!uuid || deletingAccount) return;
     setDeletingAccount(true);
     try {
-      const res = await fetch(`/api/config/delete-user/${encodeURIComponent(uuid)}`, {
+      // Task 285 r4: cold-start resilient like every other account call — a
+      // render-router 502 means the request never executed, so the retry is
+      // safe for this destructive op too.
+      const res = await fetchResilient(`/api/config/delete-user/${encodeURIComponent(uuid)}`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: deletePw, addonPassword: deleteAddonPw || undefined }),
@@ -4278,6 +4369,11 @@ function App() {
     setSubPlatform(String(config.sub_platform || "") === "webapp" ? "webapp" : "app");
     setSubTest(null); // stale verdicts never survive a restore
     setSubTestSig("");
+    // Task 285 r4: login restores are the one place the SERVER's own bytes
+    // enter the screen — snapshot their subtitle summary so the banner
+    // compares the live UI against what the account actually carries (version
+    // activations without opts.libraries deliberately don't touch this).
+    if (opts.libraries) serverSubStateRef.current = subStateFromConfigMap(config);
     setDisableDirect(config.disable_direct === "on" || config.disable_direct === true);
     setGroupBy(config.group_by || "none");
     setSortBy(config.sort_by || "quality");
@@ -4438,7 +4534,7 @@ function App() {
               h("span", { className: "account-avatar", style: { background: "var(--surface-3)", color: "var(--success)" } }, h(AccountIcon, { size: 16 })),
               h("div", { className: "account-meta" },
                 h("span", { className: "account-name" }, armedVersion ? `Saving into "${armedVersion.label}"` : "Saved configuration"),
-                h("span", { className: "account-sub", style: !savingCfg && chipNote ? { color: chipNote.kind === "err" ? "var(--danger, #ef4444)" : chipNote.kind === "ok" ? "var(--success)" : "var(--subtle)" } : undefined },
+                h("span", { className: "account-sub", style: !savingCfg && chipNote ? { color: chipNote.kind === "err" ? "var(--danger, #ef4444)" : chipNote.kind === "warn" ? "var(--warn, #d97706)" : chipNote.kind === "ok" ? "var(--success)" : "var(--subtle)" } : undefined },
                   savingCfg ? "Saving…" : chipNote ? chipNote.text : armedVersion ? `Tap to save this version — main config untouched` : `${String(accountRef.current.uuid).slice(0, 8)}… · Stored on server · tap to save`),
               ),
             )
@@ -4530,7 +4626,7 @@ function App() {
                       : subGateChecking
                         ? "Checking subtitle keys…"
                         : h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px" } }, h(SaveIcon, { size: 17 }), armedVersion ? `Save into "${armedVersion.label}"` : "Save Configuration")),
-                  accountMsg ? h("p", { style: { margin: 0, fontSize: "0.86rem", color: accountMsg.kind === "err" ? "var(--danger)" : "var(--success)" } }, accountMsg.text) : null,
+                  accountMsg ? h("p", { style: { margin: 0, fontSize: "0.86rem", color: accountMsg.kind === "err" ? "var(--danger)" : accountMsg.kind === "warn" ? "var(--warn, #d97706)" : "var(--success)" } }, accountMsg.text) : null,
                 ),
               ),
               // ── Task 194: Your Configuration (appears after save or load) ──
@@ -5095,6 +5191,24 @@ function App() {
           // Task 267 save gate — the exact reason a Save was refused shows
           // here (the Overview save area shows the same text via accountMsg).
           saveGateMsg ? h("div", { className: "auth-error", role: "alert", style: { marginBottom: "12px" } }, saveGateMsg) : null,
+          // Task 285 r4 (img_5164/5165 — "i already configured … still not
+          // showing"): the unmissable unsaved-changes banner. The addon
+          // serves the SAVED server copy — this screen's toggles are drafts
+          // until Save Configuration runs. When the on-screen subtitle state
+          // (keys / primary / secondary / dual) differs from the last config
+          // the server actually delivered (login) or accepted (save), this
+          // fires at the very top of the tab where the user cannot miss it —
+          // the account that produced the screenshots carried keys=0 /
+          // dual=0 while the screen showed 4 valid keys and dual ON.
+          (() => {
+            if (subtitlesDisabled) return null;
+            const server = serverSubStateRef.current;
+            if (!server) return null;
+            const ui = { keys: SUB_KEY_IDS.filter((id) => String(subKeys?.[id] || "").trim()).length, primary: (subPrimaryLangs || []).map((c) => String(c).toLowerCase()), secondary: (subSecondaryLangs || []).map((c) => String(c).toLowerCase()), dual: !!subDual };
+            if (subStatesEqual(server, ui)) return null;
+            return h("div", { className: "auth-error", role: "status", style: { marginBottom: "12px" } },
+              "Subtitle settings changed — NOT saved yet. Your app can only see the saved copy (currently: " + `${server.keys} key${server.keys === 1 ? "" : "s"} · primary ${server.primary.join(", ") || "none"} · secondary ${server.secondary.join(", ") || "none"} · dual ${server.dual ? "on" : "off"}). Press Save Configuration to publish these settings to your addon.`);
+          })(),
           h("div", { className: !subtitlesDisabled ? "subtitles-enabled" : "subtitles-disabled", "aria-disabled": subtitlesDisabled },
             // Single stack in the user's exact Task 268 order: the five
             // provider key boxes (+ Test API key) → Languages (Primary
@@ -5157,7 +5271,7 @@ function App() {
                         if (subTesting) return;
                         setSubTesting(true);
                         try {
-                          const r = await fetch("/api/subtitles/test-keys", {
+                          const r = await fetchResilient("/api/subtitles/test-keys", {
                             method: "POST",
                             headers: { "Content-Type": "application/json" },
                             body: JSON.stringify(Object.fromEntries(SUB_KEY_IDS.map((id) => [id, subKeys?.[id] || ""]))),
@@ -5744,7 +5858,12 @@ function App() {
                   h("input", { id: "login-addon-input", type: "password", value: accountAddonPassword, onChange: (e) => setAccountAddonPassword(e.target.value), placeholder: "Enter the addon password", "aria-label": "Addon Password", style: inputModalStyle }),
                   h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Required by the addon administrator."),
                 ) : null,
-                accountMsg && accountMsg.kind === "err" ? h("p", { style: { margin: "8px 0 0", color: "var(--danger)", fontSize: "0.8rem" } }, accountMsg.text) : null,
+                // Task 285 r4: the waking/retrying note MUST be visible in the
+                // login dialog — the user's reported flow ("first attempt 502,
+                // tried again, logged in") happens right here, and a warn that
+                // only rendered on the Overview would leave this dialog silent
+                // during the auto-retry.
+                accountMsg && (accountMsg.kind === "err" || accountMsg.kind === "warn") ? h("p", { style: { margin: "8px 0 0", color: accountMsg.kind === "err" ? "var(--danger)" : "var(--warn, #d97706)", fontSize: "0.8rem" } }, accountMsg.text) : null,
               ),
             ),
             h("div", { className: "install-modal-actions" },
