@@ -150,7 +150,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.34';
+const VERSION = '1.9.35';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -850,11 +850,15 @@ async function versionInstallMiddleware(req, res, next) {
         // unverified copy — usable only when it already MATCHES the library
         // embed (key-for-key; the content compare avoids a store write on
         // every hot stream request for the common aligned case).
-        storeUsable = versionEmbedKey(existing.config) === versionEmbedKey(version.config);
+        // Task 285 r5: BOTH sides of the compare inherit account subtitle
+        // settings for pre-subtitle-era embeds — otherwise an inherited store
+        // entry (written by the bridge) would mismatch the raw embed on every
+        // hit and rewrite the store per stream request.
+        storeUsable = versionEmbedKey(existing.config) === versionEmbedKey(withInheritedSubtitleSettings(version.config, account));
       }
     }
     if (!storeUsable) {
-      configSync.setConfig(versionSid, { ...version.config, sync_id: versionSid }, { verified: false });
+      configSync.setConfig(versionSid, { ...withInheritedSubtitleSettings(version.config, account), sync_id: versionSid }, { verified: false });
     }
   }
   req.accountUUID = uuid;
@@ -4213,6 +4217,15 @@ function accountNewerThanBase(req, stored) {
 // anonymous copy gestures) is UNVERIFIED and re-aligns to the library embed
 // on every durable write and every version-URL hit. keepAllVerified (the
 // login/read path) never touches verified entries at all.
+// ── Task 285 r5: ACCOUNT-LEVEL SUBTITLE SETTINGS INHERIT FOR VERSION SNAPSHOTS ──
+// Implemented in src/utils/subtitleInherit.cjs (unit-testable seam) — see the
+// module header for the full two-eras contract. Every version-store write
+// path (bridgeVersionsIntoStore below, the version-install seed/align above)
+// wraps the snapshot with the account row's subtitle settings, so "all config
+// versions" serve the account's subtitle configuration exactly like the main
+// install does.
+const { withInheritedSubtitleSettings } = createRequire(import.meta.url)('./utils/subtitleInherit.cjs');
+
 function bridgeVersionsIntoStore(config, { keepAllVerified = false, accountWrittenAt = 0, ownerUuid = null } = {}) {
   try {
     const versions = Array.isArray(config?.local_versions) ? config.local_versions : [];
@@ -4243,7 +4256,10 @@ function bridgeVersionsIntoStore(config, { keepAllVerified = false, accountWritt
           if (Number(entry.updatedAt) > Number(accountWrittenAt || 0)) continue;
         }
       }
-      configSync.setConfig(sid, { ...v.config, sync_id: sid }, { verified: true });
+      // Task 285 r5: pre-subtitle-era snapshots inherit the ACCOUNT row's
+      // subtitle settings at the store-write path — a version addon can never
+      // again serve a subtitle-less config while the account holds keys/langs.
+      configSync.setConfig(sid, { ...withInheritedSubtitleSettings(v.config, config), sync_id: sid }, { verified: true });
     }
   } catch { /* best-effort consistency — never blocks the response */ }
 }
@@ -4400,6 +4416,12 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
       userUUID,
       installUrl: accountInstallUrl(req, userUUID),
       config,
+      // Task 285 r5: the login response carries the server row's authoritative
+      // subtitle summary — the dashboard's rescue card compares the DEVICE's
+      // pre-login subtitle state against THIS (never a client-side
+      // reconstruction), so a row that silently lost its subtitle settings
+      // (the img_5164/5165 class) is detectable the moment the user signs in.
+      subtitleState: subtitleStateOf(config),
     });
   } catch (error) {
     logger.error('Load config error:', error);

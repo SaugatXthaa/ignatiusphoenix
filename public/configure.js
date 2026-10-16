@@ -99,6 +99,11 @@ const LS = {
   // Task 194: local registry of every configuration this browser saved or
   // loaded (durable copies live in the Neon database under their own UUIDs).
   savedAccounts: "phoenix-saved-accounts",
+  // Task 285 r5: pending-save recovery slot — a Save whose UPDATE died to a
+  // cold-start 5xx / dead network AFTER the user did everything right lands
+  // here and auto-flushes on the next signed-in page open, so "typed settings
+  // never reached the account row" (img_5164/5165) can never recur silently.
+  pendingSave: "phoenix-pending-account-save",
 };
 
 // ── Task 196 (Task 198: strictened) — the browser is NO LONGER a
@@ -1448,6 +1453,37 @@ function App() {
   const [subPrimaryLangs, setSubPrimaryLangs] = useState(["en"]);
   const [subSecondaryLangs, setSubSecondaryLangs] = useState([]);
   const [subDual, setSubDual] = useState(false);
+  // Task 285 r5: login-time subtitle rescue — when the SERVER row resolves
+  // all-empty (keys=0/primary=0/secondary=0/dual=0, the img_5164/5165 state)
+  // but this device held a configured subtitle draft, the dashboard offers a
+  // one-click restore+save instead of silently overwriting the device draft
+  // with the empty server copy.
+  const [subRescue, setSubRescue] = useState(null);
+  const subRescueSaveRef = useRef(false);
+  // Task 285 r5: client mirror of the server's account-level subtitle
+  // inheritance — a pre-subtitle-era version snapshot (no sub_* fields, no
+  // sub_era marker) keeps the CURRENT dashboard subtitle state so the editor
+  // is WYSIWYG with what the addon will serve (the server bridge writes the
+  // same inherited bytes into the version's store entry).
+  function withInheritedSubsClient(cfg) {
+    if (!cfg || typeof cfg !== "object") return cfg;
+    if (cfg.sub_era === "account2") return cfg;
+    const hasOwn = SUB_PROVIDERS_UI.some((p) => cfg[p.configKey] !== undefined)
+      || cfg.sub_langs_primary !== undefined || cfg.sub_langs_secondary !== undefined
+      || cfg.sub_dual !== undefined || cfg.sub_types !== undefined || cfg.sub_hi !== undefined
+      || cfg.sub_platform !== undefined || cfg.subtitles_disabled !== undefined;
+    if (hasOwn) return cfg;
+    const live = {};
+    for (const p of SUB_PROVIDERS_UI) {
+      if (String(subKeys?.[p.id] || "").trim()) live[p.configKey] = subKeys[p.id];
+    }
+    if (Array.isArray(subPrimaryLangs) && subPrimaryLangs.length) live.sub_langs_primary = subPrimaryLangs.join(",");
+    if (Array.isArray(subSecondaryLangs) && subSecondaryLangs.length) live.sub_langs_secondary = subSecondaryLangs.join(",");
+    if (subDual) live.sub_dual = "on";
+    if (subtitlesDisabled) live.subtitles_disabled = "on";
+    if (!Object.keys(live).length) return cfg;
+    return { ...cfg, ...live };
+  }
   const [subLangQueryP, setSubLangQueryP] = useState("");
   const [subLangQueryS, setSubLangQueryS] = useState("");
   // Task 267: subsource-reference preference trio + save-gate state.
@@ -2675,6 +2711,10 @@ function App() {
     if (Array.isArray(subPrimaryLangs) && subPrimaryLangs.length) config.sub_langs_primary = subPrimaryLangs.join(",");
     if (Array.isArray(subSecondaryLangs) && subSecondaryLangs.length) config.sub_langs_secondary = subSecondaryLangs.join(",");
     if (subDual) config.sub_dual = "on";
+    // Task 285 r5: era marker — from this save onward, ABSENT subtitle fields
+    // mean a deliberate cleared state; the server never inherits account
+    // subtitle settings into a snapshot carrying this marker.
+    config.sub_era = "account2";
     // Task 267: subsource-reference preference trio rides the saved config —
     // types as a csv subset (empty = all, the subsource type:0 semantics),
     // HI mode and Platform always (they have fixed defaults).
@@ -2747,6 +2787,10 @@ function App() {
     // is open; on sign-out the device id returns untouched.
     rememberSavedAccount(uuid);
     setAccountTick((t) => t + 1);
+    // Task 285 r5: a save that died to a cold-start 5xx / dead network in an
+    // earlier session flushes here — the freshly signed-in session replays it
+    // through the same verified update path before anything else can drift.
+    if (password) void flushPendingAccountSave(uuid, password);
   }
   // Task 194: local record of every configuration this browser saved or
   // loaded — the durable copies live in the Neon database under their own
@@ -2940,6 +2984,81 @@ function App() {
     setSaveGateMsg(null);
     setSubDdOpen({ p: false, s: false });
   }
+  // Task 285 r5: PENDING-SAVE RECOVERY. A Save whose PUT died to a cold-start
+  // 5xx or a dead network AFTER the payload was built is stashed here and
+  // auto-flushed on the next signed-in session open — the "I typed 4 keys and
+  // toggled dual, the row still resolves zeros" incident can then never leave
+  // data stranded on the device with no trace and no recovery path.
+  function stashPendingAccountSave(config) {
+    try {
+      const uuid = accountRef.current?.uuid;
+      if (!uuid || !config) return;
+      localStorage.setItem(LS.pendingSave, JSON.stringify({ uuid, config, baseVersion: accountBaseRef.current || null, at: Date.now() }));
+    } catch {}
+  }
+  function clearPendingAccountSave() {
+    try { localStorage.removeItem(LS.pendingSave); } catch {}
+  }
+  async function flushPendingAccountSave(uuid, password) {
+    let entry = null;
+    try { entry = JSON.parse(localStorage.getItem(LS.pendingSave) || "null"); } catch {}
+    if (!entry || typeof entry !== "object") return;
+    if (entry.uuid !== uuid || !entry.config || typeof entry.config !== "object") { clearPendingAccountSave(); return; }
+    try {
+      const res = await fetchResilient(`/api/config/update/${encodeURIComponent(uuid)}`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ config: entry.config, password, baseVersion: entry.baseVersion || undefined }),
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — recovering your last save (retry ${n + 1}/3)…` }) });
+      if (res.ok) {
+        const j = await res.json().catch(() => ({}));
+        if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
+        clearPendingAccountSave();
+        const landed = j.subtitleState || null;
+        if (landed) serverSubStateRef.current = landed;
+        setSavedBaseline(stableConfigJson(entry.config));
+        setAccountMsg({ kind: "ok", text: "Recovered the configuration change that failed to save earlier — it is now on the server and every device using this UUID is up to date." + (landed ? ` Subtitles: ${landed.keys} key(s) · primary ${landed.primary.join(", ") || "none"} · secondary ${landed.secondary.join(", ") || "none"} · dual ${landed.dual ? "on" : "off"}.` : "") });
+      } else {
+        // 401/403/409: stale base or wrong password — the stash can never
+        // land as-is; drop it and let the user's next explicit Save (which
+        // sees the fresh on-screen state) do the durable write.
+        clearPendingAccountSave();
+        if (res.status === 409) setAccountMsg({ kind: "warn", text: "A change from an earlier session could not be recovered (the account changed elsewhere meanwhile) — press Save Configuration to store the current settings." });
+      }
+    } catch { /* keep the stash — the next signed-in open flushes it */ }
+  }
+  // Task 285 r5: the login-time rescue card's action — put the device's
+  // subtitle settings back into the editor and immediately run the normal
+  // Save flow (requestSave → live key test gate → update-in-place), so the
+  // account row is repaired through the exact same verified path as a manual
+  // save. State setters batch → the effect watching subRescue fires once on
+  // the fresh render and presses Save with the restored values.
+  function restoreSubRescue() {
+    if (!subRescue) return;
+    setSubKeys({ subsource: "", subdl: "", wyzie: "", jimaku: "", ...(subRescue.keys || {}) });
+    setSubPrimaryLangs(Array.isArray(subRescue.primary) && subRescue.primary.length ? subRescue.primary : ["en"]);
+    setSubSecondaryLangs(Array.isArray(subRescue.secondary) ? subRescue.secondary : []);
+    setSubDual(!!subRescue.dual);
+    setSubtitlesDisabled(!!subRescue.disabled);
+    subRescueSaveRef.current = true;
+    setSubRescue(null);
+    setAccountMsg({ kind: "warn", text: "Restoring your subtitle settings to the account…" });
+  }
+  useEffect(() => {
+    if (!subRescueSaveRef.current) return;
+    subRescueSaveRef.current = false;
+    void requestSave();
+  }, [subRescue]);
+  // The card itself — rendered at the top of the Overview save area and the
+  // Subtitles tab so it is unmissable right after the login that found it.
+  const subRescueCard = () => !subRescue ? null : h("div", { className: "auth-error", role: "status", style: { marginBottom: "12px", borderColor: "var(--warn, #d97706)" } },
+    h("div", { style: { display: "grid", gap: "10px" } },
+      h("span", { style: { display: "block", lineHeight: 1.55 } },
+        `Your account has NO subtitle settings saved on the server (0 keys · no languages · dual off), but this device still holds your settings: ${subRescue.keys ? Object.values(subRescue.keys).filter((v) => String(v || "").trim()).length : 0} API key(s) · primary ${(subRescue.primary || []).join(", ") || "none"} · secondary ${(subRescue.secondary || []).join(", ") || "none"} · dual ${subRescue.dual ? "on" : "off"}. They were never saved — restore them to your account so your addon picks them up.`),
+      h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
+        h("button", { type: "button", className: "button primary", style: { padding: "8px 14px" }, onClick: restoreSubRescue }, "Restore subtitle settings to account"),
+        h("button", { type: "button", className: "button", style: { padding: "8px 14px" }, onClick: () => setSubRescue(null) }, "Dismiss"),
+      ),
+    ));
   async function requestSave() {
     if (!canGenerate || savingCfg || subGateChecking) return;
     setAccountMsg(null);
@@ -2958,6 +3077,7 @@ function App() {
   }
   async function saveToAccount() {
     setSavingCfg(true); setAccountMsg(null);
+    let builtConfig = null;
     try {
       // Task 240 (user: "Make only show and get configured as per the config
       // version … all the config version are just using main configured
@@ -2989,15 +3109,26 @@ function App() {
         return;
       }
       const config = applyLiveFormatterPair(buildConfig());
-      // Task 285 r4: cold-start resilient — a 502/503/504 or a hanging booting
-      // service retries with a visible "waking" note instead of a dead error.
+      builtConfig = config;
       const res = await fetchResilient(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ config, password: account.password, baseVersion: accountBaseRef.current || undefined }),
       }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
       const j = await res.json().catch(() => ({}));
       if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setChipNote({ kind: "err", text: "Changed elsewhere — load it first" }); setSavingCfg(false); return; }
-      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setChipNote({ kind: "err", text: "Save failed" }); setSavingCfg(false); return; }
+      if (!res.ok) {
+        // Task 285 r5: a cold-start 5xx that exhausted every retry must not
+        // swallow the payload — stash it so the next signed-in open auto-
+        // recovers, and say so instead of a bare "Save failed".
+        if (res.status >= 500) {
+          stashPendingAccountSave(config);
+          setAccountMsg({ kind: "err", text: (j?.error || `Save failed (${res.status}).`) + " Your change is kept on this device and will be saved to the server automatically the next time you open the dashboard signed in." });
+        } else {
+          setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` });
+        }
+        setChipNote({ kind: "err", text: "Save failed" }); setSavingCfg(false); return;
+      }
+      clearPendingAccountSave();
       accountBaseRef.current = Number(j.configVersion) || accountBaseRef.current;
       // Task 196: the server bridged the saved config into the live store
       // (configSync.setConfig inside the update route) — no client POST.
@@ -3026,7 +3157,13 @@ function App() {
         : "";
       setAccountMsg({ kind: "ok", text: `Configuration saved — every device using this UUID is up to date.${subSummary}` });
       setChipNote({ kind: "ok", text: "Saved ✓" });
-    } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); setChipNote({ kind: "err", text: "Save failed" }); }
+    } catch (e) {
+      // Task 285 r5: network-class death after retries — the payload was
+      // fully built; stash it for the next-session auto-recovery.
+      if (builtConfig) stashPendingAccountSave(builtConfig);
+      setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) + (builtConfig ? " Your change is kept on this device and will be saved to the server automatically the next time you open the dashboard signed in." : "") });
+      setChipNote({ kind: "err", text: "Save failed" });
+    }
     setSavingCfg(false);
   }
   async function createConfiguration() {
@@ -3116,6 +3253,24 @@ function App() {
       const restoreConfig = mainGearDeepLink && j.config && typeof j.config === "object"
         ? { ...j.config, activated_version_id: null }
         : (j.config || null);
+      // Task 285 r5: capture the DEVICE's subtitle state BEFORE the server
+      // restore overwrites it. If the server row resolves all-empty while
+      // this device held a configured draft (the img_5164/5165 data-loss
+      // class), the login offers a one-click restore+save instead of
+      // silently clobbering the device's settings with the empty copy.
+      const preLoginSubRescue = {
+        keys: { ...(subKeys || {}) },
+        primary: [...(subPrimaryLangs || [])],
+        secondary: [...(subSecondaryLangs || [])],
+        dual: !!subDual,
+        disabled: !!subtitlesDisabled,
+      };
+      const serverSubState = j.subtitleState || subStateFromConfigMap(restoreConfig || {});
+      const deviceHasSubs = Object.values(preLoginSubRescue.keys || {}).some((v) => String(v || "").trim())
+        || preLoginSubRescue.primary.length > 0 || preLoginSubRescue.secondary.length > 0 || preLoginSubRescue.dual;
+      const serverHasSubs = (serverSubState.keys || 0) > 0 || (serverSubState.primary || []).length > 0
+        || (serverSubState.secondary || []).length > 0 || !!serverSubState.dual;
+      setSubRescue(deviceHasSubs && !serverHasSubs ? preLoginSubRescue : null);
       pendingMarkerReactivateRef.current = (!urlVersionParam && !urlGearSlug && !mainGearDeepLink && restoredMarker) ? restoredMarker : null;
       // Task 241: a plain login (no gear deep link) defers to the ADD-gesture
       // hint — the version whose manifest the app just fetched activates once
@@ -4192,6 +4347,12 @@ function App() {
         storeReadOk = true;
       }
     } catch { /* library fallback */ }
+    // Task 285 r5: WYSIWYG subtitle inheritance — a pre-subtitle-era snapshot
+    // (no sub_* fields, no sub_era marker) keeps the dashboard's current
+    // subtitle settings, exactly mirroring what the server bridge writes into
+    // the version's store entry. The editor therefore shows what the addon
+    // will serve instead of an empty Subtitles tab over a serving addon.
+    appliedConfig = withInheritedSubsClient(appliedConfig);
     // Task 242 ACTIVATION HEAL: when the store read failed, 404'd (wiped by a
     // deploy/spin-down) or carried a mismatched sync_id, the bytes the addon
     // would serve are NOT the bytes being applied — publish the applied bytes
@@ -4627,6 +4788,10 @@ function App() {
                         ? "Checking subtitle keys…"
                         : h("span", { style: { display: "inline-flex", alignItems: "center", gap: "8px" } }, h(SaveIcon, { size: 17 }), armedVersion ? `Save into "${armedVersion.label}"` : "Save Configuration")),
                   accountMsg ? h("p", { style: { margin: 0, fontSize: "0.86rem", color: accountMsg.kind === "err" ? "var(--danger)" : accountMsg.kind === "warn" ? "var(--warn, #d97706)" : "var(--success)" } }, accountMsg.text) : null,
+                  // Task 285 r5: the login found an all-empty server row while
+                  // this device held configured subtitle settings — offer the
+                  // one-click restore+save instead of silent data loss.
+                  subRescueCard(),
                 ),
               ),
               // ── Task 194: Your Configuration (appears after save or load) ──
@@ -5209,6 +5374,9 @@ function App() {
             return h("div", { className: "auth-error", role: "status", style: { marginBottom: "12px" } },
               "Subtitle settings changed — NOT saved yet. Your app can only see the saved copy (currently: " + `${server.keys} key${server.keys === 1 ? "" : "s"} · primary ${server.primary.join(", ") || "none"} · secondary ${server.secondary.join(", ") || "none"} · dual ${server.dual ? "on" : "off"}). Press Save Configuration to publish these settings to your addon.`);
           })(),
+          // Task 285 r5: the same rescue card, in the tab where the user will
+          // look first when subtitles are the reason they came here.
+          subRescueCard(),
           h("div", { className: !subtitlesDisabled ? "subtitles-enabled" : "subtitles-disabled", "aria-disabled": subtitlesDisabled },
             // Single stack in the user's exact Task 268 order: the five
             // provider key boxes (+ Test API key) → Languages (Primary
