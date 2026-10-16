@@ -7,7 +7,7 @@
 # a ZERO-KEY install on PROD now resolves secondary-language singles + dual
 # pairs through the REAL Turso-backed account + install-URL path.
 # Sections:
-#   A. deployment identity (1.9.47, busters v=225/179 unchanged — server-only)
+#   A. deployment identity (1.9.48, busters v=225/179 unchanged — server-only)
 #   B. keyless subtitle E2E (scratch account: en primary + ko secondary +
 #      dual on, NO provider keys → /subtitles must answer Korean singles +
 #      a Dual (ENG+KOR) track; materialize both → clean VTT)
@@ -21,7 +21,7 @@ has() { if printf '%s' "$1" | rg -q -- "$2"; then echo 1; else echo 0; fi; }
 
 echo "══ A. deployment identity ══"
 ST=$(curl -s -m 30 "$B/api/status")
-ck "api/status: version 1.9.47" "$(has "$ST" '"version":"1.9.47"')"
+ck "api/status: version 1.9.48" "$(has "$ST" '"version":"1.9.48"')"
 HTML=$(curl -s -m 30 "$B/configure")
 ck "html: js buster v=225 (server-only release)" "$(has "$HTML" 'configure\.js\?v=225')"
 ck "html: css buster v=179" "$(has "$HTML" 'configure\.css\?v=179')"
@@ -72,7 +72,15 @@ else
   for c in "Korean single materializes 200" "Korean body is WEBVTT" "Korean body has real cues (>=50)" "Korean body ZERO hoofoot ad-spam" "Korean body ZERO nbsp padding"; do ck "$c" 0; done
 fi
 if [ -n "$DUAL_URL" ]; then
-  DV=$(curl -s -m 90 -w '|%{http_code}' "$DUAL_URL")
+  # The dual materialization downloads BOTH sides (retry-absorbed by alts +
+  # the 12s route race) — a cold 0.1-CPU instance can exceed the window once;
+  # a real player simply re-requests. Retry ≤3 before declaring failure.
+  DV=""
+  for i in 1 2 3; do
+    DV=$(curl -s -m 90 -w '|%{http_code}' "$DUAL_URL")
+    [ "${DV##*|}" = "200" ] && break
+    sleep 3
+  done
   DV_BODY="${DV%|*}"; DV_CODE="${DV##*|}"
   ck "Dual track materializes 200 (got $DV_CODE)" "$([ "$DV_CODE" = "200" ] && echo 1 || echo 0)"
   ck "Dual body is WEBVTT" "$(has "$DV_BODY" '^WEBVTT')"

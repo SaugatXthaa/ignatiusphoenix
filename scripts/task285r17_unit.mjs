@@ -47,6 +47,19 @@ const GRANITE_JSON = JSON.stringify([
   { label: 'Klingon', file: 'https://cache.vdrk.site/v1/vtt/movie/27205/Klingon.vtt' },
 ]);
 
+// Healthy file body served by the fakes for the r17.1 dead-file probe (the
+// searcher probes leading candidates once per search; a probe fetch without
+// a route would drop every candidate).
+const PROBE_VTT = ['WEBVTT', '', ...Array.from({ length: 30 }, (_, i) =>
+  [`00:0${String(i % 10)}:${String((i * 7) % 60).padStart(2, '0')}.000 --> 00:0${String(i % 10)}:${String((i * 7) % 60 + 3).padStart(2, '0')}.000`, `cue line ${i + 1} padpadpadpadpadpadpadpad`, ''].join('\n'))].join('\n');
+// Route every granite file fetch (search-time probes AND materializations)
+// to a healthy body; individual tests override specific URLs (dead stubs,
+// spam payloads) with more-specific handlers FIRST in the routes list.
+const graniteFileRoutes = (overrides = []) => [
+  ...overrides,
+  ['https://cache.vdrk.site/v1/vtt/movie/27205/', () => ({ status: 200, headers: {}, data: PROBE_VTT })],
+];
+
 // ─── 1. graniteLabelParts matrix ─────────────────────────────────────────
 await t('graniteLabelParts: language mapping matrix', () => {
   assert.deepEqual(SP.graniteLabelParts('Korean'), { code: 'ko', hi: false, variant: '', base: 'Korean' });
@@ -66,9 +79,9 @@ await t('graniteLabelParts: language mapping matrix', () => {
 
 // ─── 2. searchGranite shaping (through the engine, no keys) ──────────────
 await t('fetchProviderSubtitles no keys: granite candidates shape singles for the secondary language', async () => {
-  const routes = [
+  const routes = graniteFileRoutes([
     ['https://sub.vdrk.site/v1/movie/27205', () => ({ status: 200, headers: {}, data: GRANITE_JSON })],
-  ];
+  ]);
   const r = await SP.fetchProviderSubtitles(fakeFetcher(routes), { hostUrl: 'https://addon.test' }, {
     imdbId: 'tt1375666', tmdbId: 27205, type: 'movie', hostUrl: 'https://addon.test',
     syncId: 'r17-unit-a',
@@ -91,9 +104,9 @@ await t('fetchProviderSubtitles no keys: granite candidates shape singles for th
 });
 
 await t('granite drops files on non-allowlisted hosts + unmapped labels', async () => {
-  const routes = [
+  const routes = graniteFileRoutes([
     ['https://sub.vdrk.site/v1/movie/27205', () => ({ status: 200, headers: {}, data: GRANITE_JSON })],
-  ];
+  ]);
   const r = await SP.fetchProviderSubtitles(fakeFetcher(routes), { hostUrl: 'https://addon.test' }, {
     imdbId: 'tt1375666', tmdbId: 27205, type: 'movie', hostUrl: 'https://addon.test',
     syncId: 'r17-unit-b',
@@ -109,9 +122,9 @@ await t('granite drops files on non-allowlisted hosts + unmapped labels', async 
 
 await t('granite TV path: season/episode URL shape', async () => {
   let seen = '';
-  const routes = [
+  const routes = graniteFileRoutes([
     ['https://sub.vdrk.site/v1/tv/209867/1/1', (href) => { seen = href; return { status: 200, headers: {}, data: GRANITE_JSON }; }],
-  ];
+  ]);
   await SP.fetchProviderSubtitles(fakeFetcher(routes), { hostUrl: 'https://addon.test' }, {
     imdbId: null, tmdbId: 209867, type: 'tv', season: 1, episode: 1, hostUrl: 'https://addon.test',
     syncId: 'r17-unit-c',
@@ -139,9 +152,9 @@ await t('granite honest-empty: HTTP 500 / bad JSON / no tmdb → no candidates, 
 
 // ─── 3. DUAL pairs build from keyless candidates alone ───────────────────
 await t('no keys + dual on: Dual (ENG+KOR) pair ships from granite-only candidates', async () => {
-  const routes = [
+  const routes = graniteFileRoutes([
     ['https://sub.vdrk.site/v1/movie/27205', () => ({ status: 200, headers: {}, data: GRANITE_JSON })],
-  ];
+  ]);
   const r = await SP.fetchProviderSubtitles(fakeFetcher(routes), { hostUrl: 'https://addon.test' }, {
     imdbId: 'tt1375666', tmdbId: 27205, type: 'movie', hostUrl: 'https://addon.test',
     syncId: 'r17-unit-f',
@@ -255,10 +268,10 @@ await t('engine: granite runs even when the caller has keys (extra candidates, k
       { url: 'https://sub.wyzie.io/c/1?format=srt&tok=a', language: 'en', display: 'English', release: 'BluRay.1080p.x264', isHearingImpaired: false },
     ],
   });
-  const routes = [
+  const routes = graniteFileRoutes([
     ['https://sub.wyzie.io/search', () => ({ status: 200, headers: {}, data: wyzieResp })],
     ['https://sub.vdrk.site/v1/movie/27205', () => ({ status: 200, headers: {}, data: GRANITE_JSON })],
-  ];
+  ]);
   const r = await SP.fetchProviderSubtitles(fakeFetcher(routes), { hostUrl: 'https://addon.test' }, {
     imdbId: 'tt1375666', tmdbId: 27205, type: 'movie', hostUrl: 'https://addon.test',
     syncId: 'r17-unit-g',
@@ -272,6 +285,50 @@ await t('engine: granite runs even when the caller has keys (extra candidates, k
   const tok = /\/subtitle-file\/([A-Za-z0-9_-]+?)\.vtt/.exec(firstEn.url);
   const ref = SP.decodeTrackRef(tok[1]);
   assert.equal(ref.p, 'wyzie', 'release-matched keyed candidate should lead en ranking');
+});
+
+// ─── 6b. r17.1 dead-file probe ───────────────────────────────────────────
+await t('dead-file probe: a stubbed leading candidate is dropped, next variant leads', async () => {
+  // The measured upstream class: Inception "English.vtt" = 111-byte stub.
+  const STUB = 'WEBVTT\n\n'; // ≪512 bytes, no cues
+  const routes = graniteFileRoutes([
+    ['https://cache.vdrk.site/v1/vtt/movie/27205/English.vtt', () => ({ status: 200, headers: {}, data: STUB })],
+    ['https://sub.vdrk.site/v1/movie/27205', () => ({ status: 200, headers: {}, data: GRANITE_JSON })],
+  ]);
+  const r = await SP.fetchProviderSubtitles(fakeFetcher(routes), { hostUrl: 'https://addon.test' }, {
+    imdbId: 'tt1375666', tmdbId: 27205, type: 'movie', hostUrl: 'https://addon.test',
+    syncId: 'r17-unit-h',
+    primaryLangs: ['en'], secondaryLangs: ['ko'], dual: true, keys: {},
+  });
+  assert.ok(r.tracks.some((t2) => t2.lang === 'ko'), 'healthy ko track missing after probe');
+  assert.ok(r.tracks.some((t2) => t2.lang === 'en'), 'en tracks missing after probe');
+  // The dead file must not back ANY shipped track (single or dual side/alts).
+  for (const t2 of r.tracks) {
+    const tok = /\/subtitle-file\/([A-Za-z0-9_-]+?)\.vtt/.exec(t2.url);
+    const ref = SP.decodeTrackRef(tok[1]);
+    const urls = [];
+    const collect = (x) => { if (!x) return; if (x.u) urls.push(x.u); if (Array.isArray(x.alts)) for (const [p, q2] of x.alts) { collect(p); collect(q2); } };
+    collect(ref);
+    for (const u of urls) assert.ok(!u.endsWith('/English.vtt'), `dead file leaked into a track: ${u}`);
+  }
+  // The NEXT variant leads the en singles now.
+  const firstEn = r.tracks.find((t2) => t2.lang === 'en' && !t2.dual);
+  const tok = /\/subtitle-file\/([A-Za-z0-9_-]+?)\.vtt/.exec(firstEn.url);
+  const ref = SP.decodeTrackRef(tok[1]);
+  assert.ok(ref.u.endsWith('English3.vtt') || ref.u.endsWith('English2.vtt'), `expected the next variant to lead, got ${ref.u}`);
+});
+
+await t('dead-file probe: all-unhealthy → honest empty (no dead tracks can ship)', async () => {
+  const routes = [
+    ['https://cache.vdrk.site/v1/vtt/movie/27205/', () => ({ status: 200, headers: {}, data: 'WEBVTT\n' })],
+    ['https://sub.vdrk.site/v1/movie/27205', () => ({ status: 200, headers: {}, data: GRANITE_JSON })],
+  ];
+  const r = await SP.fetchProviderSubtitles(fakeFetcher(routes), { hostUrl: 'https://addon.test' }, {
+    imdbId: 'tt1375666', tmdbId: 27205, type: 'movie', hostUrl: 'https://addon.test',
+    syncId: 'r17-unit-i',
+    primaryLangs: ['en'], secondaryLangs: ['ko'], dual: false, keys: {},
+  });
+  assert.deepEqual(r.tracks, []);
 });
 
 // ─── 7. StreamResolver /stream-side gate removed (source pin, r14 style) ──
@@ -293,7 +350,7 @@ await t('StreamResolver: subtitleEngineOpts no longer returns null on zero keys 
     assert.ok(prov.includes(marker), `provider marker missing: ${marker}`);
   }
   const idx = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
-  assert.ok(idx.includes("const VERSION = '1.9.47';"), 'version not bumped to 1.9.47');
+  assert.ok(idx.includes("const VERSION = '1.9.48';"), 'version not bumped to 1.9.48');
 });
 
 console.log(`\ntask285r17_unit: ${pass} pass / ${fail} fail`);

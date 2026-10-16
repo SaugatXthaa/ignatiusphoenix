@@ -853,6 +853,27 @@ export function graniteLabelParts(label) {
   return { code, hi, variant, base };
 }
 
+// r17.1 dead-file probe bounds: the first 4 candidates per selected language
+// (overall cap 10) are fetched once in PARALLEL (3s each) — wall-clock cost
+// ≈ one file round-trip on top of the search, and the verdicts ride the
+// search cache (6h rich / 10min poor) so probes never repeat per request.
+const GRANITE_PROBE_MAX = 10;
+const GRANITE_PROBE_TIMEOUT_MS = 3000;
+async function graniteFileHealthy(fetcher, ctx, url) {
+  try {
+    const r = await fetcher.fetchWithTimeout(ctx, new URL(url), {
+      timeout: GRANITE_PROBE_TIMEOUT_MS,
+      headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,*/*' },
+    });
+    if (r.status !== 200 && r.status !== 206) return false;
+    const buf = Buffer.isBuffer(r.data) ? r.data : Buffer.from(String(r.data || ''), 'utf8');
+    // The measured dead class: 111-byte stubs with a bare WEBVTT header and
+    // zero cues. Real files are ≥ tens of KB with cue timings near the top.
+    if (buf.length < 512) return false;
+    return /-->/.test(buf.slice(0, 8192).toString('utf8'));
+  } catch { return false; }
+}
+
 async function searchGranite(fetcher, ctx, q, log) {
   const tmdbId = Number(q.tmdbId);
   if (!Number.isFinite(tmdbId) || tmdbId <= 0) return []; // granite is tmdb-keyed
@@ -893,7 +914,30 @@ async function searchGranite(fetcher, ctx, q, log) {
         ref: { p: 'granite', u: String(item.file), l: parts.code },
       });
     }
-    log(`granite: ${out.length} candidate(s) for ${[...q.langSet].join(',')} (${j.length} rows)`);
+    if (!out.length) { log('granite: 0 candidates for selected languages'); return []; }
+    // r17.1: DEAD-FILE PROBE — the upstream serves occasional stub files
+    // (measured live 2026-10-17: Inception "English.vtt" = 111 bytes, zero
+    // cues) which otherwise LEAD the per-language ranking (granite has no
+    // release data, so site order wins): the user's primary-language pick
+    // and the dual pair's main side would 404 before the Task-278 alternates
+    // absorb the failure. Probe the leading candidates ONCE per search (per
+    // language, parallel, bounded) and drop unhealthy files so every track
+    // that reaches the picker materializes. Results ride the search cache.
+    const perLangCount = {};
+    const toProbe = [];
+    for (const c of out) {
+      perLangCount[c.langCode] = (perLangCount[c.langCode] || 0) + 1;
+      if (perLangCount[c.langCode] <= 4 && toProbe.length < GRANITE_PROBE_MAX) toProbe.push(c);
+    }
+    if (toProbe.length) {
+      const verdicts = await Promise.all(toProbe.map(async (c) => [c, await graniteFileHealthy(fetcher, ctx, c.ref.u)]));
+      const healthy = new Set(verdicts.filter(([, ok]) => ok).map(([c]) => c));
+      if (!healthy.size) { log(`granite: all ${toProbe.length} probed file(s) unhealthy — honest empty`); return []; }
+      const filtered = out.filter((c) => healthy.has(c) || !toProbe.includes(c));
+      const dropped = out.length - filtered.length;
+      if (dropped) log(`granite: dropped ${dropped} dead file(s) after probe`);
+      return filtered;
+    }
     return out;
   } catch (e) { log(`granite fail: ${e?.message || e}`); return []; }
 }
