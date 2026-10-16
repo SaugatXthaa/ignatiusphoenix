@@ -29,7 +29,8 @@ ck "configure html: css buster v=178" "$(has "$HTML" 'configure\.css\?v=178')"
 JS=$(curl -s --max-time 90 "$BASE/public/configure.js?v=223")
 ck "served js: OPTIONAL email box live" "$(has "$JS" 'Email Address \(optional\)')"
 ck "served js: skip-warning live" "$(has "$JS" 'it cannot be reset')"
-ck "served js: two-stage reset live (verify → set)" "$(has "$JS" 'reset-email-input')$(has "$JS" 'reset-pw2-input')"
+ck "served js: reset stage-1 email input live" "$(has "$JS" 'reset-email-input')"
+ck "served js: reset stage-2 confirm password live" "$(has "$JS" 'reset-pw2-input')"
 ck "served js: old Reset Key input GONE" "$(not_has "$JS" 'reset-key-input')"
 ck "served js: adopt removal still holds (r12)" "$(not_has "$JS" 'Or sign in with your addon URL')"
 ck "served js: Forgot password? link live" "$(has "$JS" 'Forgot password\?')"
@@ -84,14 +85,15 @@ L3=$(curl -s --max-time 90 -X POST "$BASE/api/config/load/$UUID" -H 'Content-Typ
 ck "new password signs in" "$(has "$L3" '"config"')"
 ck "config preserved across the reset (langs + dual intact)" "$(printf '%s' "$L3" | rg -q 'sub_langs_primary.{0,4}en,ja' && printf '%s' "$L3" | rg -q 'sub_dual')"
 
-# 9. The fresh enc credential authenticates the gate.
-NEW_ENC=$(printf '%s' "$RESET" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("encryptedPassword",""))' 2>/dev/null)
-if [ -n "$NEW_ENC" ]; then
-  ENC_Q=$(python3 -c "import urllib.parse,sys; print(urllib.parse.quote(sys.argv[1], safe=''))" "$NEW_ENC")
-  GATE=$(code "$BASE/stremio/$UUID/$ENC_Q/manifest.json")
-  ck "fresh PHX1 credential: enc-URL manifest gate 200 (got $GATE)" "$([ "$GATE" = "200" ] && echo 1 || echo 0)"
+# 9. The install URL the reset just handed out SERVES the manifest (the
+# dashboard-created account is v2-only → the bare form; /api/user accounts
+# would also accept the enc form — the returned URL is the honest contract).
+INSTALL_URL=$(printf '%s' "$RESET" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("installUrl",""))' 2>/dev/null)
+if [ -n "$INSTALL_URL" ]; then
+  GATE=$(code "$INSTALL_URL")
+  ck "fresh install URL serves the manifest 200 (got $GATE)" "$([ "$GATE" = "200" ] && echo 1 || echo 0)"
 else
-  ck "fresh PHX1 credential: enc-URL manifest gate 200" 0
+  ck "fresh install URL serves the manifest 200" 0
 fi
 
 # 10. Factor validation on the reset route.

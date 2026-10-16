@@ -124,6 +124,11 @@ check(storeSrc.includes('let emailColumnsOk = false;'), 'store: emailColumnsOk g
     check(/app\.post\('\/api\/user'[\s\S]*?userStore\.createUserAccount\(password, config, securityEmailNorm\)/.test(indexSrc), 'server: /api/user persists securityEmailNorm');
     check((indexSrc.match(/Invalid security email format/g) || []).length >= 2, 'server: both creation routes 400 invalid emails');
 
+    // v2-only accounts (dashboard /api/config/save creation) MUST be resettable:
+    // the r12 shape 404'd them (requireCompactRow bug, measured live on prod).
+    check(storeSrc.includes('if (!compact && !v2Row) return null;'), 'store: resetAccountPassword accepts compact-OR-v2 existence (v2-only dashboard accounts)');
+    check(/if \(compact\) \{\s*\n\s*await runQuery\('UPDATE users SET password_hash/.test(storeSrc), 'store: compact re-mint is conditional (v2-only accounts have no compact row)');
+
     // ── 3. CLIENT markers ──
     check(clientSrc.includes('"Email Address (optional)"'), 'client: email box labeled OPTIONAL (user order: not required)');
     check(clientSrc.includes('id: "pw-email-input"'), 'client: email input shipped below Confirm Password');

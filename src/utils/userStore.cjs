@@ -987,25 +987,36 @@ async function resetAccountPassword(userUUID, newPassword) {
   if (!aesKey()) throw new Error('SECRET_KEY is not set');
   if (!isUuid(userUUID)) return null;
   const pw = String(newPassword);
+  // Task 285 r13 (prod-battery finding): the DASHBOARD creation path
+  // (/api/config/save) writes ONLY the v2 row — a compact users row exists
+  // solely for /api/user-created accounts. Requiring the compact row 404'd
+  // every dashboard-created account's reset (measured live). EITHER row
+  // proves the account exists; only rows that exist get re-minted.
   const compact = await getCompactRow(userUUID);
-  if (!compact) return null; // unknown account — the route maps this to 404
+  let v2Row = null;
+  try {
+    v2Row = await getQuery('SELECT config_data FROM user_configs WHERE user_uuid = $1', [userUUID]);
+  } catch { v2Row = null; }
+  if (!compact && !v2Row) return null; // unknown account — the route maps this to 404
   // Canonical config bytes: v2 row first (the dashboard writes there), the
   // compact copy as fallback. Both unreadable → {} (never fail the reset).
   let config = null;
-  try {
-    const v2Row = await getQuery('SELECT config_data FROM user_configs WHERE user_uuid = $1', [userUUID]);
-    if (v2Row) config = JSON.parse(decodeConfigBlob(v2Row.config_data));
-  } catch { config = null; }
-  if (!config || typeof config !== 'object') config = decodeCompactConfig(compact);
+  if (v2Row) {
+    try { config = JSON.parse(decodeConfigBlob(v2Row.config_data)); } catch { config = null; }
+  }
+  if (!config || typeof config !== 'object') config = compact ? decodeCompactConfig(compact) : null;
   if (!config || typeof config !== 'object') config = {};
   const configJson = JSON.stringify(config);
   const bcryptHash = bcrypt.hashSync(pw, 10); // enc-URL gate credential
   const v2Hash = hashPassword(pw);            // dashboard login credential
-  // 1) compact row — new bcrypt + the SAME config re-encrypted under this
-  //    deployment's own SECRET_KEY (salt column untouched).
-  await runQuery('UPDATE users SET password_hash = $1, config = $2 WHERE uuid = $3', [bcryptHash, encryptText(configJson), userUUID]);
-  // 2) v2 row — new 49B hash + the same config (upsert: a compact-only
-  //    account gains its canonical v2 row here, an existing one is updated).
+  // 1) compact row (ONLY when one exists) — new bcrypt + the SAME config
+  //    re-encrypted under this deployment's own SECRET_KEY (salt untouched).
+  if (compact) {
+    await runQuery('UPDATE users SET password_hash = $1, config = $2 WHERE uuid = $3', [bcryptHash, encryptText(configJson), userUUID]);
+  }
+  // 2) v2 row — new 49B hash + the same config (upsert: always the canonical
+  //    credential for dashboard logins; creates the row for compact-only
+  //    accounts, updates the row for dashboard-created ones).
   await runQuery(
     `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at) VALUES ($1, $2, $3, $4)
      ON CONFLICT (user_uuid) DO UPDATE SET password_hash = $2, config_data = $3, updated_at = $4`,
