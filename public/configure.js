@@ -1514,6 +1514,20 @@ function App() {
   // copy actually carries (the exact keys-typed-but-never-saved class from
   // img_5164/5165: screen showed 4 valid keys, the account row had zero).
   const serverSubStateRef = useRef(null);
+  // Task 285 r6 (user: "after saving also its showing this warning … remove
+  // this warning, if not uptodate and not yet saved then only show. For all
+  // main version and config versions"): the banner above used ONE baseline —
+  // the MAIN account's saved subtitle state — even while a config VERSION was
+  // the active edit target. Activating a version restored the version's
+  // snapshot to the screen but kept comparing against the main row, so a
+  // version whose subtitles differ from main showed "NOT saved yet"
+  // forever — INCLUDING right after "Saved into <version>". This map holds
+  // each version's last-known SAVED subtitle state (keyed by version id),
+  // scoped at activation and refreshed by every path that publishes into a
+  // version (Save Configuration follow, Save-this-change). The banner reads
+  // the ACTIVE TARGET's baseline via activeSubBaseline(); main mode is
+  // unchanged (serverSubStateRef).
+  const versionSubBaselineRef = useRef({});
   const [saveGateMsg, setSaveGateMsg] = useState(null);
   const [subDdOpen, setSubDdOpen] = useState({ p: false, s: false });
   const [disableDirect, setDisableDirect] = useState(false);
@@ -2930,7 +2944,12 @@ function App() {
   // country languages, opening an alphabetical list with accent-colored tick
   // marks beside the selected rows (tick sits in a reserved slot so it never
   // covers the label). Unlimited multi-select; both language lists use it.
-  function subLangDropdown({ selected, onToggle, open, setOpen, query, setQuery, label }) {
+  // Task 285 r6 (user, img_5167): a "Clear all" button now sits BESIDE the
+  // filter input inside the open panel — one tap wipes every selected
+  // language of THIS picker (primary or secondary) and the filter text, with
+  // the panel staying open so the user can immediately re-select from the
+  // full alphabetical list. Draft-only until Save, exactly like every edit.
+  function subLangDropdown({ selected, onToggle, onClear, open, setOpen, query, setQuery, label }) {
     const chosen = selected.map(subLangLabel).join(", ");
     const rows = SUB_LANGS_ALPHA.filter((l) => !query || `${l.name} ${l.native} ${l.code}`.toLowerCase().includes(query.toLowerCase()));
     return h("div", { style: { position: "relative" } },
@@ -2947,7 +2966,17 @@ function App() {
       ),
       open ? h("div", { className: "sub-dd-backdrop", onClick: () => setOpen(false) }) : null,
       open ? h("div", { className: "sub-dd-panel", role: "listbox", "aria-multiselectable": "true", "aria-label": label },
-        h("input", { type: "text", value: query, placeholder: "Filter languages…", "aria-label": `Filter ${label}`, className: "sub-dd-filter", autoFocus: true, onChange: (e) => setQuery(e.target.value) }),
+        h("div", { className: "sub-dd-filterrow" },
+          h("input", { type: "text", value: query, placeholder: "Filter languages…", "aria-label": `Filter ${label}`, className: "sub-dd-filter", autoFocus: true, onChange: (e) => setQuery(e.target.value) }),
+          h("button", {
+            type: "button",
+            className: "sub-dd-clear",
+            disabled: !selected.length,
+            title: "Remove every selected language in this list — then pick again from scratch",
+            "aria-label": `Clear all selected ${label}`,
+            onClick: () => { if (onClear) onClear(); setQuery(""); },
+          }, selected.length ? `Clear all (${selected.length})` : "Clear all"),
+        ),
         rows.length ? rows.map((l) => {
           const active = selected.includes(l.code);
           return h("div", {
@@ -3063,6 +3092,19 @@ function App() {
         h("button", { type: "button", className: "button", style: { padding: "8px 14px" }, onClick: () => setSubRescue(null) }, "Dismiss"),
       ),
     ));
+  // Task 285 r6: the banner's baseline is TARGET-AWARE. While a version is
+  // the armed edit target, compare the screen against THAT version's last
+  // known saved subtitle state; otherwise compare against the main account's
+  // server copy exactly as before. A missing version entry (never activated
+  // this session) falls back to the main state — conservative, and the
+  // activation path below always fills it before the screen can diverge.
+  function activeSubBaseline() {
+    if (versionFollowArmed && activatedVersionId) {
+      const v = versionSubBaselineRef.current[activatedVersionId];
+      if (v) return v;
+    }
+    return serverSubStateRef.current;
+  }
   async function requestSave() {
     if (!canGenerate || savingCfg || subGateChecking) return;
     setAccountMsg(null);
@@ -3095,6 +3137,14 @@ function App() {
         const version = localVersions.find((v) => v.id === activatedVersionId);
         const follow = draftSnapshotForActivatedVersion();
         if (!version || !follow) {
+          // Task 285 r6: "already up to date" means the screen IS the saved
+          // copy — re-scope this version's unsaved-banner baseline from the
+          // live draft so a stale baseline (e.g. the version was edited on
+          // another device and re-synced) can never keep the banner up after
+          // an honest press of Save.
+          if (version) {
+            versionSubBaselineRef.current = { ...versionSubBaselineRef.current, [version.id]: subStateFromConfigMap(applyLiveFormatterPair(buildConfig())) };
+          }
           setAccountMsg({ kind: "ok", text: `"${version?.label || "This version"}" is already up to date — its addon serves exactly these settings.` });
           setChipNote({ kind: "ok", text: "Version up to date ✓" });
           setSavingCfg(false);
@@ -3728,14 +3778,20 @@ function App() {
   // baseVersion never goes stale (a missed rebase would 409 every later
   // save after any library write).
   async function publishVersionFollow(follow, { keepalive } = {}) {
+    // Task 285 r6: the store write is no longer fire-and-forget — the unsaved
+    // banner baselines the version from THIS write landing, so "Saved into X"
+    // with a dead store POST must keep the banner honestly showing. Retried
+    // through fetchResilient like every account call (cold-start 5xx class).
+    let storeOk = false;
     try {
-      await fetchResilient(`/api/config/${follow.version.id}`, {
+      const r = await fetchResilient(`/api/config/${follow.version.id}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...follow.snapshot, ...versionStoreAuthFields() }), keepalive: !!keepalive,
       });
-    } catch {}
+      storeOk = !!r && r.ok;
+    } catch { storeOk = false; }
     const uuid = accountRef.current?.uuid;
-    if (!uuid) return false;
+    if (!uuid) return { storeOk, libOk: false };
     try {
       const res = await fetchResilient(`/api/config/library/${encodeURIComponent(uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
@@ -3749,17 +3805,26 @@ function App() {
       if (res.ok) {
         const j = await res.json().catch(() => ({}));
         if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
-        return true;
+        return { storeOk, libOk: true };
       }
-      return false;
-    } catch { return false; }
+      return { storeOk, libOk: false };
+    } catch { return { storeOk, libOk: false }; }
   }
   // Task 240: returns the durable half's result so the armed Save can tell
   // "saved everywhere" from "store-only" honestly.
+  // Task 285 r6: a landed store write also re-scopes THIS version's unsaved-
+  // banner baseline to the snapshot just published — "Saved into <label>" now
+  // clears the Subtitles tab banner for that version (the user's "after
+  // saving also its showing this warning" report). A failed store write
+  // leaves the stale baseline in place, so the banner keeps truthfully
+  // saying the version's addon copy does not match the screen.
   async function applyVersionFollow(follow) {
     if (!follow) return false;
     persistVersions(follow.nextList);
-    const ok = await publishVersionFollow(follow);
+    const { storeOk, libOk } = await publishVersionFollow(follow);
+    if (storeOk) {
+      versionSubBaselineRef.current = { ...versionSubBaselineRef.current, [follow.version.id]: subStateFromConfigMap(follow.snapshot) };
+    }
     // The embed-URL changed with the config — drop the stale cached link
     // (same refresh as saveChangesToVersion).
     versionUrlsRef.current.delete(follow.version.id);
@@ -3769,7 +3834,7 @@ function App() {
     setSavedVersionFlash(follow.version.id);
     window.setTimeout(() => setSavedVersionFlash((c) => (c === follow.version.id ? null : c)), 2400);
     setVersionNote({ text: `"${follow.version.label || "Version"}" now follows the saved configuration — its addon serves these settings.`, at: Date.now() });
-    return ok;
+    return libOk;
   }
   // The save payload with the followed version's healed snapshot in place
   // of the stale library copy (buildConfig() closed over the old state).
@@ -4381,6 +4446,11 @@ function App() {
     // bytes. Switching versions keeps the ORIGINAL main snapshot.
     if (!versionFollowArmed) mainDraftBeforeActivationRef.current = buildConfig();
     applyServerConfig(appliedConfig);
+    // Task 285 r6: the version's own snapshot is now BOTH the screen and the
+    // unsaved-banner baseline — activating a version whose subtitles differ
+    // from main no longer shows a false "NOT saved yet" (the banner compares
+    // the ACTIVE target, and this target is exactly in sync right here).
+    versionSubBaselineRef.current = { ...versionSubBaselineRef.current, [version.id]: subStateFromConfigMap(appliedConfig) };
     setVersionFollowArmed(true); // Task 236: a real activation gesture arms the draft-follow
     setActivatedVersionId(version.id);
     if (fromDeepLink) setVersionNote({ text: `Opened from the "${version.label}" addon — its saved settings are now the active draft.`, at: Date.now() });
@@ -4437,6 +4507,10 @@ function App() {
     // Task 198: snapshots never carry the library fields (no recursive
     // nesting — see confirmVersionSaveDialog).
     const updated = { ...version, config: { ...stripLibraries(config), sync_id: version.id } };
+    // Task 285 r6: the card's flash says "Saved ✓" — the unsaved banner must
+    // agree with it. Baseline this version's subtitle state from the exact
+    // snapshot that was just written.
+    versionSubBaselineRef.current = { ...versionSubBaselineRef.current, [id]: subStateFromConfigMap(updated.config) };
     const nextList = localVersions.map((v) => (v.id === id ? updated : v));
     persistVersions(nextList);
     try {
@@ -5368,19 +5442,31 @@ function App() {
           // showing"): the unmissable unsaved-changes banner. The addon
           // serves the SAVED server copy — this screen's toggles are drafts
           // until Save Configuration runs. When the on-screen subtitle state
-          // (keys / primary / secondary / dual) differs from the last config
-          // the server actually delivered (login) or accepted (save), this
-          // fires at the very top of the tab where the user cannot miss it —
-          // the account that produced the screenshots carried keys=0 /
-          // dual=0 while the screen showed 4 valid keys and dual ON.
+          // (keys / primary / secondary / dual) differs from the saved copy
+          // of the ACTIVE edit target, this fires at the very top of the tab
+          // where the user cannot miss it — the account that produced the
+          // screenshots carried keys=0 / dual=0 while the screen showed 4
+          // valid keys and dual ON.
+          // Task 285 r6 (user: "after saving also its showing this warning …
+          // if not uptodate and not yet saved then only show. For all main
+          // version and config versions"): the compare baseline is now the
+          // ACTIVE TARGET's saved copy — the main account row in main mode,
+          // the armed version's own saved snapshot in version mode. Activating
+          // or saving into a version re-scopes it, so the banner disappears
+          // the moment the target is genuinely up to date (and only then).
           (() => {
             if (subtitlesDisabled) return null;
-            const server = serverSubStateRef.current;
+            const server = activeSubBaseline();
             if (!server) return null;
             const ui = { keys: SUB_KEY_IDS.filter((id) => String(subKeys?.[id] || "").trim()).length, primary: (subPrimaryLangs || []).map((c) => String(c).toLowerCase()), secondary: (subSecondaryLangs || []).map((c) => String(c).toLowerCase()), dual: !!subDual };
             if (subStatesEqual(server, ui)) return null;
+            const armed = !!(versionFollowArmed && activatedVersionId);
+            const vlabel = armed ? ((localVersions.find((v) => v.id === activatedVersionId) || {}).label || "version") : null;
+            const copyNow = `${server.keys} key${server.keys === 1 ? "" : "s"} · primary ${server.primary.join(", ") || "none"} · secondary ${server.secondary.join(", ") || "none"} · dual ${server.dual ? "on" : "off"}`;
             return h("div", { className: "auth-error", role: "status", style: { marginBottom: "12px" } },
-              "Subtitle settings changed — NOT saved yet. Your app can only see the saved copy (currently: " + `${server.keys} key${server.keys === 1 ? "" : "s"} · primary ${server.primary.join(", ") || "none"} · secondary ${server.secondary.join(", ") || "none"} · dual ${server.dual ? "on" : "off"}). Press Save Configuration to publish these settings to your addon.`);
+              armed
+                ? `Subtitle settings changed — "${vlabel}" still serves its saved copy (currently: ${copyNow}). Press Save Configuration to publish these settings into "${vlabel}".`
+                : "Subtitle settings changed — NOT saved yet. Your app can only see the saved copy (currently: " + copyNow + "). Press Save Configuration to publish these settings to your addon.");
           })(),
           // Task 285 r5: the same rescue card, in the tab where the user will
           // look first when subtitles are the reason they came here.
@@ -5480,6 +5566,9 @@ function App() {
                     subLangDropdown({
                       selected: subPrimaryLangs,
                       onToggle: (code) => setSubPrimaryLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
+                      // Task 285 r6 (img_5167): one tap beside the filter wipes
+                      // the whole primary list — the user re-selects from scratch.
+                      onClear: () => setSubPrimaryLangs([]),
                       open: subDdOpen.p,
                       setOpen: (v) => setSubDdOpen((s) => ({ ...s, p: v })),
                       query: subLangQueryP,
@@ -5492,6 +5581,10 @@ function App() {
                     subLangDropdown({
                       selected: subSecondaryLangs,
                       onToggle: (code) => setSubSecondaryLangs((prev) => prev.includes(code) ? prev.filter((c) => c !== code) : [...prev, code]),
+                      // Task 285 r6 (img_5167): same one-tap wipe for the
+                      // secondary list (Korean, Nepali → empty, panel stays
+                      // open for re-selection).
+                      onClear: () => setSubSecondaryLangs([]),
                       open: subDdOpen.s,
                       setOpen: (v) => setSubDdOpen((s) => ({ ...s, s: v })),
                       query: subLangQueryS,

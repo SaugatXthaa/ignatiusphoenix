@@ -1897,6 +1897,48 @@
         box-shadow: var(--shadow);
         overscroll-behavior: contain;
       }
+      .sub-dd-filterrow {
+        /* Task 285 r6 (img_5167): the filter input and the Clear-all button
+           share ONE sticky row — the row (not the input) sticks to the panel
+           top while the language list scrolls under it. */
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--surface-2);
+        border-bottom: 1px solid var(--line);
+        border-radius: 10px 10px 0 0;
+        padding-right: 8px;
+      }
+      .sub-dd-filterrow .sub-dd-filter {
+        position: static;
+        flex: 1;
+        min-width: 0;
+        border-bottom: none;
+        background: transparent;
+      }
+      .sub-dd-clear {
+        flex: none;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text);
+        font-size: 0.74rem;
+        font-weight: 600;
+        padding: 6px 10px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .sub-dd-clear:hover:not(:disabled) {
+        border-color: var(--line-strong);
+        color: var(--accent);
+      }
+      .sub-dd-clear:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
       .sub-dd-filter {
         position: sticky;
         top: 0;
