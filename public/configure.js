@@ -3046,6 +3046,10 @@ function App() {
   useEffect(() => {
     if (!subRescueSaveRef.current) return;
     subRescueSaveRef.current = false;
+    if (!canGenerate) {
+      setAccountMsg({ kind: "warn", text: "Subtitle settings restored into this draft — select at least one source and one quality, then press Save Configuration to publish them to your account." });
+      return;
+    }
     void requestSave();
   }, [subRescue]);
   // The card itself — rendered at the top of the Overview save area and the
@@ -4035,6 +4039,10 @@ function App() {
     setInstallHints(null);
     setSavedBaseline(null);
     importedApiKeysRef.current = null;
+    // Task 285 r5: a deliberate reset discards the draft — a pending-save
+    // stash (r5 recovery slot) must never re-publish the discarded config on
+    // the next signed-in open.
+    clearPendingAccountSave();
     setAccountTick((t) => t + 1);
     setImpexMsg({ ok: true, text: "Configuration reset to defaults. Press Save Configuration to publish the reset to your saved configuration on the server — or Load your saved configuration to get everything back." });
   }
