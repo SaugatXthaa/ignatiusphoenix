@@ -27,15 +27,15 @@ done
 ck "boot 1: server up" "$UP"
 
 H=$(curl -s "http://127.0.0.1:$PORT/health")
-ck "health: version 1.9.50" "$(has "$H" '"version":"1.9.50"')"
+ck "health: version 1.9.51" "$(has "$H" '"version":"1.9.51"')"
 M=$(curl -s "http://127.0.0.1:$PORT/manifest.json")
-ck "manifest: 1.9.50" "$(has "$M" '1\.9\.50')"
+ck "manifest: 1.9.51" "$(has "$M" '1\.9\.51')"
 
 HTML=$(curl -s "http://127.0.0.1:$PORT/configure")
-ck "configure html: js buster v=226" "$(has "$HTML" 'configure\.js\?v=226')"
+ck "configure html: js buster v=227" "$(has "$HTML" 'configure\.js\?v=227')"
 ck "configure html: css buster v=180" "$(has "$HTML" 'configure\.css\?v=180')"
 
-JS=$(curl -s "http://127.0.0.1:$PORT/public/configure.js?v=226")
+JS=$(curl -s "http://127.0.0.1:$PORT/public/configure.js?v=227")
 ck "served js: OPTIONAL email box live" "$(has "$JS" 'Email Address \(optional\)')"
 ck "served js: skip-warning live (user order)" "$(has "$JS" 'it cannot be reset')"
 ck "served js: two-stage reset (email input)" "$(has "$JS" 'reset-email-input')"

@@ -220,6 +220,9 @@ export class HubCloud extends Extractor {
     const redirectHtml = await this.fetcher.text(ctx, url, { headers });
     const rawRedirectUrl = this.extractRedirectUrl(redirectHtml);
     if (!rawRedirectUrl) {
+      // r19 audit fix: silent [] → diagnosable warn (the page shape changed
+      // upstream class used to be invisible).
+      this.logger?.warn?.(`ubcloud] no redirect URL found in page ${url.href.slice(0, 90)} — returning []`);
       return [];
     }
 
@@ -251,6 +254,8 @@ export class HubCloud extends Extractor {
       }
 
       if (!this.hasValidDownloadContent($)) {
+        // r19 audit fix: silent [] → diagnosable warn.
+        this.logger?.warn?.(`ubcloud] invalid content after retry for ${url.href.slice(0, 90)} — returning []`);
         return [];
       }
     }
@@ -355,6 +360,9 @@ export class HubCloud extends Extractor {
         try {
           await this.fetcher.head(ctx, job.apiUrl, { headers: { Referer: job.referer } });
         } catch {
+          // r19 audit fix: silent card drop → diagnosable warn (the 10Gbps
+          // path already logs; this was the blind one).
+          this.logger?.warn?.(`ubcloud] PixelServer HEAD failed — dropping card ${String(job.apiUrl).slice(0, 90)}`);
           return null; // PixelServer link is dead — skip it
         }
         return {
@@ -480,13 +488,20 @@ export class HubCloud extends Extractor {
   // Task 123: Range-capability probe for statically non-seekable classes.
   // bytes=0-0 must answer 206 (or 200 with Accept-Ranges: bytes). Cached per
   // host for 10 min — the verdict is a host property, not a URL property.
+  // r19 audit fix: the map is TTL-on-read but never evicted — rotating
+  // workers.dev/gamerxyt hosts grew it unboundedly over process life. FIFO
+  // cap on set (the Task-189 doctrine).
   static _seekProbeCache = new Map(); // host → { verdict, at }
+  static _SEEK_PROBE_CACHE_MAX = 200;
   async probeSeekSupport(urlStr, referer) {
     let host = '';
     try { host = new URL(urlStr).host; } catch { return false; }
     const cache = HubCloud._seekProbeCache;
     const hit = cache.get(host);
     if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.verdict;
+    while (cache.size >= HubCloud._SEEK_PROBE_CACHE_MAX) {
+      cache.delete(cache.keys().next().value);
+    }
     let verdict = false;
     try {
       const res = await fetch(urlStr, {

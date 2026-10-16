@@ -111,7 +111,7 @@ check('secondary picker passes onClear → setSubSecondaryLangs([])', src.includ
 check('CSS: sticky .sub-dd-filterrow defined', css.includes('.sub-dd-filterrow') && /position: sticky/.test(css.slice(css.indexOf('.sub-dd-filterrow'), css.indexOf('.sub-dd-filterrow') + 500)));
 check('CSS: .sub-dd-clear styled incl. disabled state', css.includes('.sub-dd-clear:hover:not(:disabled)') && css.includes('.sub-dd-clear:disabled'));
 check('CSS: legacy .sub-dd-filter kept (other refs safe)', css.includes('.sub-dd-filter {'));
-check('buster: configure.js v=226 (r15 pin)', html.includes('/public/configure.js?v=226'));
+check('buster: configure.js v=227 (r15 pin)', html.includes('/public/configure.js?v=227'));
 check('buster: configure.css v=180 (r14 pin)', html.includes('/public/configure.css?v=180'));
 console.log('── 4. Login rescue fires only on a WORTHWHILE device state (r6) ──');
 check('bare-default primary no longer counts as configured', /primaryIsBareDefault = preLoginSubRescue\.primary\.length === 1 && preLoginSubRescue\.primary\[0\] === "en";/.test(src));

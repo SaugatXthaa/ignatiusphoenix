@@ -87,6 +87,13 @@ export class Fetcher {
     let sem = this.semaphores.get(url.host);
     if (!sem) {
       sem = withTimeout(new Semaphore(queueLimit), queueTimeout);
+      // r19 audit fix: host-keyed maps grew unboundedly with CDN host churn —
+      // FIFO cap on set (a busy CDN rotation can mint thousands of hosts).
+      if (this.semaphores.size >= 600) {
+        const oldest = this.semaphores.keys().next().value;
+        try { this.semaphores.get(oldest)?.destroy?.(); } catch { /* best effort */ }
+        this.semaphores.delete(oldest);
+      }
       this.semaphores.set(url.host, sem);
     }
     const [, release] = await sem.acquire();
@@ -143,6 +150,10 @@ export class Fetcher {
       if (Date.now() - lastProbe < this.CF_PROBE_INTERVAL) {
         throw new BlockedError(url, BlockedReason.cloudflare_challenge, {});
       }
+      // r19 audit fix: host-keyed maps grew unboundedly with CDN host churn —
+      // cap on set (FIFO 600, the Task-189 doctrine; cfProbeRecent is the
+      // unconditional writer).
+      if (this.cfProbeRecent.size >= 600) this.cfProbeRecent.delete(this.cfProbeRecent.keys().next().value);
       this.cfProbeRecent.set(url.hostname, Date.now());
     } else if (cfDetectedAt) {
       this.cfProtectedDomains.delete(url.hostname);
@@ -246,8 +257,11 @@ export class Fetcher {
                 const rec = this.cfChallengeRecent.get(url.hostname);
                 const count = rec && now - rec.firstAt < this.CF_CHALLENGE_WINDOW ? rec.count + 1 : 1;
                 const firstAt = rec && now - rec.firstAt < this.CF_CHALLENGE_WINDOW ? rec.firstAt : now;
+                // r19 audit fix: FIFO caps on the evidence maps (host churn).
+                if (this.cfChallengeRecent.size >= 600) this.cfChallengeRecent.delete(this.cfChallengeRecent.keys().next().value);
                 this.cfChallengeRecent.set(url.hostname, { count, firstAt });
                 if (count >= this.CF_CHALLENGE_THRESHOLD) {
+                  if (this.cfProtectedDomains.size >= 600) this.cfProtectedDomains.delete(this.cfProtectedDomains.keys().next().value);
                   this.logger.log(`[fetcher] ${url.hostname}: ${count} fallback-confirmed CF challenges in window — caching host for ${this.CF_DOMAIN_CACHE_TTL / 60000}min`.slice(0, 180));
                   this.cfProtectedDomains.set(url.hostname, now);
                 }

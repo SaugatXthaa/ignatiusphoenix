@@ -335,7 +335,9 @@ const SPAM_LINE_RE = new RegExp([
   'stream\\s+(movies|sports|anime)\\s+(for\\s+)?free',
   'become\\s+open\\s?subtitles',
   'open\\s?subtitles(\\.org)?\\s+vip',
-  '\\bvis(it|ta)\\s+\\S+\\s+(to|for)\\s+',
+  // r19 audit fix: the middle token must be DOMAIN-shaped — the old
+  // catch-all dropped legit dialogue ("went to visit relatives for…").
+  '\\bvis(it|ta)\\s+[a-z0-9.-]+\\.(com|net|org|ru|su|xyz|to|me|cc|tv|info|site|online|club|link|vip|pro|icu|top|biz|store|website|space|fun|live|click|buzz|cfd|sbs|cyou|io|co)\\S*\\s+(to|for)\\s+',
   '\\bvis(it|ta)\\s+\\S*\\.(com|net|org|ru|xyz|me|tv|cc|site|online|store|top|website|buzz|cfd|sbs|cyou|info|io)\\b',
   '\\b(free|full)\\s+(movies?|streams?|series|anime|hd)\\b[^.!?]{0,40}\\b(vis(it|ta)|click|watch|download|stream)\\b',
   '\\b(subscribe|follow\\s+us|join\\s+us)\\b.{0,30}\\b(for\\s+more|channel|telegram|site)\\b',
@@ -439,7 +441,14 @@ export function normalizeToVtt(bufOrText) {
 export async function extractSubtitleFromZip(zipBuf) {
   const { unzipSync } = await import('fflate');
   let entries;
-  try { entries = unzipSync(new Uint8Array(zipBuf)); } catch { return null; }
+  try {
+    // r19 audit fix: bounded decompression — a zip bomb must yield null (→
+    // honest empty), not OOM the 512MB tier. fflate's filter receives the
+    // UNCOMPRESSED size per entry; anything over 8MB is skipped outright.
+    entries = unzipSync(new Uint8Array(zipBuf), {
+      filter: (f) => (f.originalSize == null || f.originalSize <= 8 * 1024 * 1024),
+    });
+  } catch { return null; }
   const files = Object.entries(entries)
     .filter(([name, data]) => !name.endsWith('/') && data && data.length > 0)
     .map(([name, data]) => ({ name, data, lower: name.toLowerCase() }));

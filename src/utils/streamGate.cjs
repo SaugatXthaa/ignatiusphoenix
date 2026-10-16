@@ -697,7 +697,12 @@ function record(host, state) {
     circ.deaths = 0;
     circ.openUntil = 0;
   }
-  if (circuits.size > 512) circuits.clear();
+  if (circuits.size > 512) {
+    // r19 audit fix: oldest-evict instead of whole-map clear() — a wipe
+    // re-probed every gated card simultaneously through the 6-slot probe
+    // queue (thundering herd class).
+    while (circuits.size > 512) circuits.delete(circuits.keys().next().value);
+  }
   circuits.set(host, circ);
   return state;
 }
@@ -750,7 +755,11 @@ function kick(url) {
   // sources get dropped in the SAME request that opens the circuit).
   const circ = circuits.get(gateHostOf(url));
   if (circ && circ.openUntil > Date.now()) {
-    if (verdicts.size > 2048) verdicts.clear();
+    if (verdicts.size > 2048) {
+      // r19 audit fix: oldest-evict (see circuits note) — clear() invalidated
+      // every cached verdict at once and re-probed the world.
+      while (verdicts.size > 2048) verdicts.delete(verdicts.keys().next().value);
+    }
     verdicts.set(url, { state: 'dead', at: Date.now() });
     return;
   }
@@ -759,7 +768,11 @@ function kick(url) {
     .then(state => {
       inFlight.delete(url);
       if (state === 'unknown') return; // no verdict — leave uncached, retry next kick
-      if (verdicts.size > 2048) verdicts.clear();
+      if (verdicts.size > 2048) {
+      // r19 audit fix: oldest-evict (see circuits note) — clear() invalidated
+      // every cached verdict at once and re-probed the world.
+      while (verdicts.size > 2048) verdicts.delete(verdicts.keys().next().value);
+    }
       verdicts.set(url, { state, at: Date.now() });
       // Task 256r2: file-level verdicts also cache under the object alias
       // (origin + pathname) so re-minted URLs of the same object — the

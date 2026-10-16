@@ -145,6 +145,8 @@ async function fetchTextFollow(url, headers) {
 const SLUG_CACHE_TTL_HIT = 24 * 60 * 60 * 1000;
 const SLUG_CACHE_TTL_MISS = 10 * 60 * 1000;
 const slugCache = new Map(); // `${name}|${season}` → { hit, candidates, ts }
+// r19 audit fix: TTL-on-read but never evicted — cap on set (Task-189 doctrine).
+const SLUG_CACHE_MAX = 600;
 
 const normalize = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '');
 const dashed = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
@@ -299,6 +301,7 @@ async function seriesBySlug(slug, episodeForCheck = null) {
 const SEARCH_CACHE_TTL_HIT = 30 * 60 * 1000;
 const SEARCH_CACHE_TTL_MISS = 2 * 60 * 1000;
 const searchCache = new Map(); // normalized query → { hit, articles, ts }
+const SEARCH_CACHE_MAX = 600;
 
 async function searchArticlesCached(q) {
   const key = normalize(q);
@@ -309,6 +312,7 @@ async function searchArticlesCached(q) {
   }
   const r = await fetchText(`${BASE}/?s=${encodeURIComponent(q)}`, { Referer: `${BASE}/` });
   const articles = r && r.body ? extractSearchArticles(r.body) : null;
+  while (searchCache.size >= SEARCH_CACHE_MAX) searchCache.delete(searchCache.keys().next().value);
   searchCache.set(key, { articles: articles || [], ts: Date.now() });
   return articles;
 }
@@ -425,6 +429,7 @@ async function resolveSeries(names, season, seasonName, allowBare, aliasSuffix =
   const clean = [...new Set(names.map((n) => String(n || '').replace(/\s*\((?:\d{4}|Anime|TV).*\)\s*$/i, '').trim()).filter(Boolean))];
   const res = await resolveSeriesUncached(clean, seasonNum, seasonName, allowBare);
   const payload = { slugs: res.slugs, searchYielded: res.searchYielded };
+  while (slugCache.size >= SLUG_CACHE_MAX) slugCache.delete(slugCache.keys().next().value);
   slugCache.set(cacheKey, { hit: true, candidates: payload.slugs, searchYielded: payload.searchYielded, ts: Date.now() });
   return payload.slugs.length ? payload : null;
 }

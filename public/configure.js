@@ -2184,6 +2184,14 @@ function App() {
     return () => window.clearInterval(interval);
   }, [loadStatus]);
 
+  // r19 audit fix: the SWEEP poll interval (started in loadStatus's refresh
+  // branch) was cleared only when the sweep ended — a navigation away mid-
+  // sweep left a 4s /api/status poll running on a dead component forever.
+  // Clear it on unmount.
+  useEffect(() => () => {
+    if (statusPollRef.current) { window.clearInterval(statusPollRef.current); statusPollRef.current = null; }
+  }, []);
+
   // Task 285 (user: "fix exact fitting box with page for this status section"):
   // measure the embed box's top offset on the Status tab and size it to fill
   // the remaining viewport EXACTLY — no 72vh guesswork, no cut-off metrics
@@ -3373,7 +3381,12 @@ function App() {
   function openLogin(prefillUuid) {
     setLoginUuid(prefillUuid || ""); setLoginPw(""); setLoginPwShow(false); setAccountMsg(null);
     setLoginUuidLocked(false);
-    setResumeLogin(false);
+    // r19 P0 fix: the leftover setResumeLogin call here referenced a state
+    // REMOVED with the r18 session-resume teardown — openLogin threw a
+    // ReferenceError on EVERY login path (gear deep link effect, topbar
+    // Log-in, Overview Load Configuration). The gear effect crash unmounted
+    // the whole tree (permanent blank page); button paths never opened the
+    // dialog. Line deleted; behavior = plain login dialog only.
     setLoginOpen(true);
   }
   async function loadConfiguration() {
@@ -4172,12 +4185,25 @@ function App() {
         id: v.id, label: v.label || "", createdAt: v.createdAt, config: stripLibraries(v.config || {}),
       })),
       activated_version_id: activatedId || null,
+      // r19 audit fix: stale-write guard — the library PUT was last-write-wins,
+      // so two tabs/devices renaming or deleting versions silently clobbered
+      // each other. The server now 409s when its stored configVersion is newer
+      // than the base this tab signed in / last saved against.
+      baseVersion: accountBaseRef.current || undefined,
     };
     try {
       const res = await fetchResilient(`/api/config/library/${encodeURIComponent(uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...payload, password: account.password }),
       });
+      if (res.status === 409) {
+        // The library changed elsewhere (another tab/device saved first).
+        // Refuse THIS write (the other tab's versions survive) and tell the
+        // user honestly — their settings draft is untouched and a full Save
+        // Configuration still publishes everything once they reload.
+        setAccountMsg({ kind: "warn", text: "Version library changed in another tab or device — reload the page to pick up the latest versions, then press Save Configuration to apply your changes." });
+        return false;
+      }
       if (!res.ok) return false;
       const j = await res.json().catch(() => ({}));
       if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
@@ -5233,7 +5259,7 @@ function App() {
                 h("div", { style: { display: "grid", gap: "8px", fontSize: "0.88rem", color: "var(--muted)" } },
                   h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Grouping"), h("strong", { style: { color: "var(--text)" } }, groupBy === "none" ? "Off" : groupBy)),
                   h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Timeout"), h("strong", { style: { color: "var(--text)" } }, `${maxTimeout}s`)),
-                  h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Subtitles"), h("strong", { style: { color: "var(--text)" } }, subtitlesDisabled ? "Hidden" : "Shown")),
+                  h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Subtitles"), h("strong", { style: { color: "var(--text)" } }, subtitlesDisabled ? "Built-in (keyless)" : "Built-in + API keys")),
                   h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "Non-seekable Files"), h("strong", { style: { color: "var(--text)" } }, disableDirect ? "Filtered" : "Allowed")),
                   h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, "File size"), h("strong", { style: { color: "var(--text)" } }, fileSizeLabel)),
                 ),
@@ -5740,9 +5766,9 @@ function App() {
             h("div", { style: { flex: 1, minWidth: 0 } },
               h("div", { style: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" } },
                 h("h2", null, "Subtitles"),
-                h("button", { type: "button", role: "switch", "aria-checked": !subtitlesDisabled, "aria-label": "Subtitles on/off", title: "Subtitles on/off", className: `switch${!subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
+                h("button", { type: "button", role: "switch", "aria-checked": !subtitlesDisabled, "aria-label": "API-key providers on/off", title: "API-key providers on/off — built-in keyless layers are always on", className: `switch${!subtitlesDisabled ? " is-on" : ""}`, onClick: () => setSubtitlesDisabled((v) => !v) }),
               ),
-              h("p", { style: { whiteSpace: "nowrap" } }, "Official subtitle providers, languages and dual subtitles."),
+              h("p", { style: { whiteSpace: "normal" } }, "Built-in keyless layers are ALWAYS on — this switch controls only the four API-key providers (SubSource · SubDL · Wyzie · Jimaku). Languages and dual subtitles below apply to both."),
             ),
           ),
           // Task 267 save gate — the exact reason a Save was refused shows
@@ -5781,14 +5807,19 @@ function App() {
           // Task 285 r5: the same rescue card, in the tab where the user will
           // look first when subtitles are the reason they came here.
           subRescueCard(),
-          h("div", { className: !subtitlesDisabled ? "subtitles-enabled" : "subtitles-disabled", "aria-disabled": subtitlesDisabled },
+          // r19 (user): the subtitles toggle gates ONLY the four API-key
+          // providers — the wrapper is ALWAYS enabled now, and the grey-out
+          // moved onto the Providers section itself. Languages / dual / type
+          // / HI stay active when the toggle is off: the always-on keyless
+          // layers honor them on every install.
+          h("div", { className: "subtitles-enabled" },
             // Single stack in the user's exact Task 268 order: the five
             // provider key boxes (+ Test API key) → Languages (Primary
             // language → Secondary language → Dual subtitle on/off, kept
             // together) → Subtitle Type → Hearing Impairment → Platform.
             h("div", { className: "stack" },
                 // ── Providers: five official integrations, one key box each ──
-                h("section", { className: "section" },
+                h("section", { className: subtitlesDisabled ? "section subtitles-disabled" : "section subtitles-enabled", "aria-disabled": subtitlesDisabled },
                   h("div", { className: "section-header" },
                     h("h3", { className: "section-title" }, h(CaptionsIcon, { size: 14 }), "Providers"),
                     h("span", { className: "section-meta" }, `${SUB_KEY_IDS.filter((id) => subKeys?.[id]).length}/${SUB_PROVIDERS_UI.length} keys set`),
@@ -5890,7 +5921,7 @@ function App() {
                       setOpen: (v) => setSubDdOpen((s) => ({ ...s, p: v })),
                       query: subLangQueryP,
                       setQuery: setSubLangQueryP,
-                      label: "Select languages you like",
+                      label: "Select primary languages",
                     }),
                   ),
                   h("div", { className: "option-block", style: { marginTop: "14px" } },
@@ -5915,14 +5946,14 @@ function App() {
                   ),
                   subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, `Dual mode is on — every primary×secondary pair you picked gets its own merged track when subtitles exist for the title, labeled like "Dual (ENG+NEP) - English + Nepali" in the player. Both languages also stay available as single tracks.`) : null,
                   !subDual ? h("p", { style: { margin: "8px 0 0", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Dual mode is off — both of your selected language lists still return as normal separate tracks.") : null,
-                  // Task 285 r3 (user: "dual subtitles still not showing") —
-                  // the silent-broken guard: the whole subtitle engine is
-                  // key-gated upstream, so dual/secondary settings without a
-                  // single provider key can NEVER produce tracks. Say so
-                  // BEFORE the save instead of leaving an empty picker.
+                  // r19 (user): the toggle is the API-key-providers switch —
+                  // a zero-key configuration is VALID either way. With no
+                  // keys the built-in keyless layers still serve every
+                  // selected language (including dual), so this is an
+                  // informational note, never a blocker.
                   (subDual || subSecondaryLangs.length) && !SUB_PROVIDERS_UI.some((p) => (subKeys?.[p.id] || "").trim())
-                    ? h("p", { className: "sub-keys-warning", role: "alert", style: { margin: "10px 0 0", color: "#f59e0b", fontSize: "0.8rem", fontWeight: 600, lineHeight: 1.5 } },
-                        `Add at least one subtitle provider API key above (SubSource / SubDL / Wyzie / Jimaku) — without a key the addon cannot search any provider, so ${subDual ? "dual" : "secondary-language"} tracks will never appear no matter what is selected here. Press Test after pasting to verify it live.`)
+                    ? h("p", { className: "sub-keys-note", role: "status", style: { margin: "10px 0 0", color: "var(--accent, #60a5fa)", fontSize: "0.8rem", fontWeight: 600, lineHeight: 1.5 } },
+                        `No API keys set — the built-in keyless layers (Granite · Natsuki · SubtitleCat · OpenSubtitles) still serve every selected language, including ${subDual ? "dual tracks" : "secondary-language tracks"}. A free SubDL or Wyzie key deepens coverage and pairing quality.`)
                     : null,
                   // Task 285 (user): the repo's landing-page live preview,
                   // shown ONLY while dual subtitles is on — the primary
@@ -6240,7 +6271,7 @@ function App() {
                 h("input", { id: "security-email-input", type: "email", inputMode: "email", value: securityEmailDraft, onChange: (e) => { setSecurityEmailDraft(e.target.value); setSecurityEmailMsg(null); }, placeholder: securityEmail ? securityEmail : "you@example.com", autoComplete: "email", spellCheck: false, autoCapitalize: "none", "aria-label": "Security email address", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); void saveSecurityEmail(); } }, style: { width: "100%" } }),
                 h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Used to verify who you are in the Forgot Password dialog — reset asks for this exact address, no password. Leave empty and press Save to remove it (a removed email cannot reset the password by email)."),
                 h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
-                  h("button", { className: "button", type: "button", disabled: securityEmailBusy || securityEmailDraft.trim() === securityEmail, onClick: () => void saveSecurityEmail() }, securityEmailBusy ? "Saving…" : securityEmailDraft.trim() ? (securityEmailDraft.trim() === securityEmail ? "Saved" : "Save email") : "Remove email"),
+                  h("button", { className: "button", type: "button", disabled: securityEmailBusy || securityEmailDraft.trim().toLowerCase() === String(securityEmail || "").toLowerCase(), onClick: () => void saveSecurityEmail() }, securityEmailBusy ? "Saving…" : securityEmailDraft.trim().toLowerCase() === String(securityEmail || "").toLowerCase() ? "Saved" : (securityEmailDraft.trim() ? "Save email" : "Remove email")),
                 ),
                 securityEmailMsg ? h("p", { role: "status", style: { margin: 0, color: securityEmailMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", lineHeight: 1.5 } }, securityEmailMsg.text) : null,
               ),
@@ -6414,13 +6445,13 @@ function App() {
               h("div", { style: { display: "grid", gap: "4px" } },
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw1-input" }, "Password"),
                 h("div", { style: { position: "relative" } },
-                  h("input", { id: "pw1-input", autoFocus: true, type: pw1Show ? "text" : "password", value: pw1, onChange: (e) => setPw1(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "Enter your password", "aria-label": "Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("input", { id: "pw1-input", autoFocus: true, type: pw1Show ? "text" : "password", value: pw1, onChange: (e) => setPw1(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "Enter your password", "aria-label": "Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
                   h("button", { type: "button", "aria-label": pw1Show ? "Hide password" : "Show password", onClick: () => setPw1Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, pw1Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
                 ),
                 h("p", { style: { margin: "0 0 10px", color: "var(--muted)", fontSize: "0.78rem" } }, "Password must be at least 6 characters long."),
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw2-input" }, "Confirm Password"),
                 h("div", { style: { position: "relative" } },
-                  h("input", { id: "pw2-input", type: pw2Show ? "text" : "password", value: pw2, onChange: (e) => setPw2(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "Confirm your password", "aria-label": "Confirm Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("input", { id: "pw2-input", type: pw2Show ? "text" : "password", value: pw2, onChange: (e) => setPw2(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "Confirm your password", "aria-label": "Confirm Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
                   h("button", { type: "button", "aria-label": pw2Show ? "Hide password" : "Show password", onClick: () => setPw2Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, pw2Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
                 ),
                 h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Must match the password above and be at least 6 characters."),
@@ -6431,7 +6462,7 @@ function App() {
                 // box is skippable, and the amber warning shows whenever it
                 // is left empty (it disappears the moment an email is typed).
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "pw-email-input" }, "Email Address (optional)"),
-                h("input", { id: "pw-email-input", type: "email", value: pwEmail, onChange: (e) => setPwEmail(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "you@example.com", "aria-label": "Email Address (optional)", spellCheck: false, autoCapitalize: "none", style: inputModalStyle }),
+                h("input", { id: "pw-email-input", type: "email", value: pwEmail, onChange: (e) => setPwEmail(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "you@example.com", "aria-label": "Email Address (optional)", autoComplete: "email", spellCheck: false, autoCapitalize: "none", style: inputModalStyle }),
                 pwEmail.trim()
                   ? h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Used only to verify a password reset — never for anything else.")
                   : h("p", { style: { margin: 0, color: "var(--warn, #d97706)", fontSize: "0.78rem" } }, "Warning: if you skip this and later forget your password, it cannot be reset — you would lose access to this configuration."),
@@ -6476,10 +6507,10 @@ function App() {
                 // Task 195: when opened from an installed addon's Configure deep
                 // link the UUID is the install's own — locked (grayed) exactly
                 // like the reference dialog; focus goes to the password field.
-                h("input", { id: "login-uuid-input", autoFocus: !loginUuidLocked, readOnly: loginUuidLocked, type: "text", value: loginUuid, onChange: (e) => setLoginUuid(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your UUID", "aria-label": "UUID", spellCheck: false, style: { ...inputModalStyle, ...(loginUuidLocked ? { background: "var(--surface-3)", color: "var(--muted)", cursor: "not-allowed" } : null) } }),
+                h("input", { id: "login-uuid-input", autoFocus: !loginUuidLocked, readOnly: loginUuidLocked, type: "text", value: loginUuid, onChange: (e) => setLoginUuid(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your UUID", "aria-label": "UUID", autoComplete: "off", spellCheck: false, style: { ...inputModalStyle, ...(loginUuidLocked ? { background: "var(--surface-3)", color: "var(--muted)", cursor: "not-allowed" } : null) } }),
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "login-pw-input" }, "Password"),
                 h("div", { style: { position: "relative" } },
-                  h("input", { id: "login-pw-input", autoFocus: loginUuidLocked, type: loginPwShow ? "text" : "password", value: loginPw, onChange: (e) => setLoginPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your password", "aria-label": "Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("input", { id: "login-pw-input", autoFocus: loginUuidLocked, type: loginPwShow ? "text" : "password", value: loginPw, onChange: (e) => setLoginPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); loadConfiguration(); } if (e.key === "Escape") setLoginOpen(false); }, placeholder: "Your password", "aria-label": "Password", autoComplete: "current-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
                   h("button", { type: "button", "aria-label": loginPwShow ? "Hide password" : "Show password", onClick: () => setLoginPwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, loginPwShow ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
                 ),
                 requiresAddonPassword ? h("div", { style: { display: "grid", gap: "4px", marginTop: "10px" } },
@@ -6564,12 +6595,12 @@ function App() {
               h("div", { style: { display: "grid", gap: "4px" } },
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "reset-pw-input" }, "New Password"),
                 h("div", { style: { position: "relative" } },
-                  h("input", { id: "reset-pw-input", autoFocus: true, type: resetPwShow ? "text" : "password", value: resetPw, onChange: (e) => setResetPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "At least 6 characters", "aria-label": "New Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("input", { id: "reset-pw-input", autoFocus: true, type: resetPwShow ? "text" : "password", value: resetPw, onChange: (e) => setResetPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "At least 6 characters", "aria-label": "New Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
                   h("button", { type: "button", "aria-label": resetPwShow ? "Hide password" : "Show password", onClick: () => setResetPwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, resetPwShow ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
                 ),
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-pw2-input" }, "Confirm Password"),
                 h("div", { style: { position: "relative" } },
-                  h("input", { id: "reset-pw2-input", type: resetPw2Show ? "text" : "password", value: resetPw2, onChange: (e) => setResetPw2(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "Repeat the new password", "aria-label": "Confirm Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("input", { id: "reset-pw2-input", type: resetPw2Show ? "text" : "password", value: resetPw2, onChange: (e) => setResetPw2(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "Repeat the new password", "aria-label": "Confirm Password", autoComplete: "new-password", style: { ...inputModalStyle, paddingRight: "40px" } }),
                   h("button", { type: "button", "aria-label": resetPw2Show ? "Hide password" : "Show password", onClick: () => setResetPw2Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, resetPw2Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
                 ),
                 h("p", { style: { margin: "4px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, `Verifying as ${resetEmail.trim() || "verified email"} — the server checks it again when the reset is applied.`),

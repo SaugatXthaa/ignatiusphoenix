@@ -59,6 +59,8 @@ const SERVERS = [
 const ANILIST_CACHE_TTL_HIT = 24 * 60 * 60 * 1000;
 const ANILIST_CACHE_TTL_MISS = 10 * 60 * 1000;
 const anilistCache = new Map(); // `${name}|${season}` → { hit, id, ts }
+// r19 audit fix: TTL-on-read but never evicted — cap on set (Task-189 doctrine).
+const anilistCache_MAX = 400;
 
 async function apiGet(path) {
   const { gotScraping } = await import('got-scraping');
@@ -107,12 +109,14 @@ async function resolveAniListId(name, season) {
       const media = JSON.parse(String(r.body))?.data?.Page?.media || [];
       const hit = media.find((m) => m.format === 'TV') || media[0];
       if (hit?.id) {
-        anilistCache.set(cacheKey, { hit: true, id: hit.id, ts: Date.now() });
+        while (anilistCache.size >= anilistCache_MAX) anilistCache.delete(anilistCache.keys().next().value);
+      anilistCache.set(cacheKey, { hit: true, id: hit.id, ts: Date.now() });
         return { id: hit.id };
       }
     } catch { /* next candidate */ }
   }
-  anilistCache.set(cacheKey, { hit: false, ts: Date.now() });
+  while (anilistCache.size >= anilistCache_MAX) anilistCache.delete(anilistCache.keys().next().value);
+      anilistCache.set(cacheKey, { hit: false, ts: Date.now() });
   return null;
 }
 

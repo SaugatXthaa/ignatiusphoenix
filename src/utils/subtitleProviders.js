@@ -1272,9 +1272,13 @@ const ALLOWED_HOSTS = {
   subtitlecat: /^(www\.)?subtitlecat\.com$/,
 };
 
-// r18: cue-level sanitize runs on every keyless provider's payload (the
+// r18: cue-level sanitize ran on every keyless provider's payload (the
 // granite spam class measured on Task 143/201b generalizes).
+// r19: hygiene is UNIVERSAL now (every materialized track is cue-sanitized
+// + OS-watermark-stripped), so this set is retired — kept as a doc marker
+// only. (No runtime reads remain.)
 const KEYLESS_SANITIZE_PROVIDERS = new Set(['granite', 'natsuki', 'subtitlecat', 'osub']);
+void KEYLESS_SANITIZE_PROVIDERS;
 
 // ─── Task 285 r18 (user: "adding a free SubDL/Wyzie key in the Subtitles
 // tab layers on top of this"): the OWNER's free keys ride as SERVER-SIDE env
@@ -1344,9 +1348,12 @@ async function downloadBytes(fetcher, ctx, provider, url, extraHeaders = {}) {
   if (r.status !== 200) throw new Error(`download HTTP ${r.status}`);
   const buf = Buffer.isBuffer(r.body) ? r.body : Buffer.from(String(r.body));
   // gzip payload (some provider downloads serve gzipped subtitles — the
-  // measured Task 201 class).
+  // measured Task 201 class). r19 audit fix: maxOutputLength bounds the
+  // decompression — a gzip bomb from a keyless third-party upstream must
+  // throw (→ honest null) instead of OOM-ing the 512MB tier (the same
+  // Task-252/253 bound subSanitize.cjs already carries).
   if (buf.length > 2 && buf[0] === 0x1f && buf[1] === 0x8b) {
-    try { return gunzipSync(buf); } catch { /* fall through */ }
+    try { return gunzipSync(buf, { maxOutputLength: 8 * 1024 * 1024 }); } catch { /* fall through */ }
   }
   return buf;
 }
@@ -1411,41 +1418,13 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
     } catch { /* logging never throws */ }
   };
 
-  // Dual refs: materialize both sides, run the vendored
-  // stremio-dual-subtitles engine (auto-align via cross-correlation + drift
-  // correction, repo merge format), applying the repo's pair policy: try up
-  // to MAX_PAIR_ATTEMPTS ranked pairs; first matchRate >= 0.85 wins, else
-  // the best matchRate seen ships.
-  if (ref.p === 'dual') {
-    const pairs = [[ref.a, ref.b], ...(Array.isArray(ref.alts) ? ref.alts : [])].slice(0, MAX_PAIR_ATTEMPTS);
-    const attempted = [];
-    // /subtitle-file races materialization against 12s — bound the extra
-    // gate-retry downloads so a slow provider can't blow the response window.
-    const deadline = Date.now() + 8_500;
-    let sideFail = null;
-    for (const [a, b] of pairs) {
-      if (attempted.length && Date.now() > deadline) break;
-      const [aVtt, bVtt] = await Promise.all([
-        materializeTrack(fetcher, ctx, a, { storeLookup, logger }),
-        materializeTrack(fetcher, ctx, b, { storeLookup, logger }),
-      ]);
-      if (!aVtt || !bVtt) { sideFail = `${!aVtt ? 'main' : 'secondary'} side materialized empty`; continue; }
-      const aCues = sanitizeCues(parseCues(aVtt));
-      const bCues = sanitizeCues(parseCues(bVtt));
-      if (!aCues.length || !bCues.length) { sideFail = `${!aCues.length ? 'main' : 'secondary'} side parsed to zero cues`; continue; }
-      const { cues, matchRate } = mergePhoenixCues(aCues, bCues, { mainLang: ref.m || null, transLang: ref.t || null });
-      if (!cues.length) { sideFail = `pair merged to zero cues`; continue; }
-      attempted.push({ cues, matchRate });
-      if (matchRate >= QUALITY_GATE_THRESHOLD) break; // repo: passed quality gate, stopping
-    }
-    if (!attempted.length) {
-      mlog(`dual pair FAILED after ${pairs.length} pair attempt(s): ${sideFail || 'no pair produced cues'} (ref ${refDesc})`);
-      return null;
-    }
-    attempted.sort((x, y) => y.matchRate - x.matchRate);
-    return cuesToVtt(sanitizeCues(attempted[0].cues));
-  }
-
+  // r19 audit fix: the dual ref now rides the SAME fileCache + fileInflight
+  // machinery as singles. Before, every cache-miss player fetch of a dual
+  // track re-downloaded BOTH 100KB+ sides and re-ran the CPU-heavy
+  // cross-correlation merge (up to 6000×6000 pair enumeration) with ZERO
+  // dedupe under concurrent fetches — the exact hot-path class the single
+  // cache was built for. The encoded dual ref carries a+b+alts verbatim, so
+  // the cache key is as specific as the pair list itself.
   const key = encodeTrackRef(ref);
   const cached = fileCache.get(key);
   if (cached) return cached.vtt;
@@ -1453,6 +1432,50 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
 
   const job = (async () => {
     try {
+      // Dual refs: materialize both sides, run the vendored
+      // stremio-dual-subtitles engine (auto-align via cross-correlation + drift
+      // correction, repo merge format), applying the repo's pair policy: try up
+      // to MAX_PAIR_ATTEMPTS ranked pairs; first matchRate >= 0.85 wins, else
+      // the best matchRate seen ships.
+      if (ref.p === 'dual') {
+        const pairs = [[ref.a, ref.b], ...(Array.isArray(ref.alts) ? ref.alts : [])].slice(0, MAX_PAIR_ATTEMPTS);
+        const attempted = [];
+        // /subtitle-file races materialization against 12s — bound the extra
+        // gate-retry downloads so a slow provider can't blow the response window.
+        const deadline = Date.now() + 8_500;
+        let sideFail = null;
+        for (const [a, b] of pairs) {
+          if (attempted.length && Date.now() > deadline) break;
+          const [aVtt, bVtt] = await Promise.all([
+            materializeTrack(fetcher, ctx, a, { storeLookup, logger }),
+            materializeTrack(fetcher, ctx, b, { storeLookup, logger }),
+          ]);
+          if (!aVtt || !bVtt) { sideFail = `${!aVtt ? 'main' : 'secondary'} side materialized empty`; continue; }
+          const aCues = sanitizeCues(parseCues(aVtt));
+          const bCues = sanitizeCues(parseCues(bVtt));
+          if (!aCues.length || !bCues.length) { sideFail = `${!aCues.length ? 'main' : 'secondary'} side parsed to zero cues`; continue; }
+          const { cues, matchRate } = mergePhoenixCues(aCues, bCues, { mainLang: ref.m || null, transLang: ref.t || null });
+          if (!cues.length) { sideFail = `pair merged to zero cues`; continue; }
+          attempted.push({ cues, matchRate });
+          if (matchRate >= QUALITY_GATE_THRESHOLD) break; // repo: passed quality gate, stopping
+        }
+        if (!attempted.length) {
+          mlog(`dual pair FAILED after ${pairs.length} pair attempt(s): ${sideFail || 'no pair produced cues'} (ref ${refDesc})`);
+          return null;
+        }
+        attempted.sort((x, y) => y.matchRate - x.matchRate);
+        const dualVtt = cuesToVtt(sanitizeCues(attempted[0].cues));
+        // r19: cache the merged dual payload under the same 64MB budget
+        // (measured 72-177KB per dual file — hundreds fit).
+        if (dualVtt.length < 2 * 1024 * 1024) {
+          const dualBytes = Buffer.byteLength(dualVtt, 'utf8');
+          fileCache.set(key, { ts: Date.now(), vtt: dualVtt, size: dualBytes });
+          fileCacheBytes += dualBytes;
+          fileCacheSweep();
+        }
+        return dualVtt;
+      }
+
       const keys = resolveKeysForRef(ref, storeLookup);
       if (!keys.subsource_api_key && ref.p === 'subsource') {
         // SubSource downloads are key-gated — an empty key is a guaranteed
@@ -1517,11 +1540,16 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
       // (natsuki/subtitlecat) plus the OpenSubtitles ad-line classes the
       // reference repo filters in parseSrt ('OpenSubtitles.org', 'osdb.link',
       // 'Advertise your') — a poisoned upstream must never reach the player.
+      // r19 audit fix: the cue-level hygiene now runs on EVERY provider
+      // (keyed too — subsource/subdl/wyzie/jimaku files carrying the same
+      // watermark/spam classes used to pass through untouched), and the
+      // cache byte accounting uses Buffer.byteLength (a .length char count
+      // undercounted CJK payloads up to ~3× against the 64MB budget).
       let shipVtt = vtt;
-      if (KEYLESS_SANITIZE_PROVIDERS.has(ref.p)) {
+      {
         const parsed = parseCues(vtt);
         let cues = sanitizeCues(parsed);
-        if (ref.p === 'osub') cues = cues.filter((c) => !osub.OS_AD_RE.test(c.text || ''));
+        cues = cues.filter((c) => !osub.OS_AD_RE.test(c.text || ''));
         if (!cues.length) {
           mlog(`${ref.p} payload sanitized to zero cues (${Buffer.isBuffer(bytes) ? bytes.length : '?'} bytes) — ref ${refDesc}`);
           return null;
@@ -1529,8 +1557,9 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
         shipVtt = cuesToVtt(cues);
       }
       if (shipVtt.length < 2 * 1024 * 1024) {
-        fileCache.set(key, { ts: Date.now(), vtt: shipVtt, size: shipVtt.length });
-        fileCacheBytes += shipVtt.length;
+        const shipBytes = Buffer.byteLength(shipVtt, 'utf8');
+        fileCache.set(key, { ts: Date.now(), vtt: shipVtt, size: shipBytes });
+        fileCacheBytes += shipBytes;
         fileCacheSweep();
       }
       return shipVtt;
@@ -1581,7 +1610,12 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
   // a zero-key install still searches SubDL/Wyzie/SubSource/Jimaku when the
   // owner armed their free keys on the server (search-side of the same
   // fallback resolveKeysForRef applies at materialization).
-  const keys = { ...envProviderKeys(), ...(opts.keys || {}) };
+  // r19 (user): the Subtitles toggle is the API-key-providers switch ONLY.
+  // keysDisabled=true zeroes BOTH layers (pasted + env) so the four keyed
+  // providers contribute nothing, while KEYLESS_SEARCHERS below always run —
+  // granite/natsuki/subtitlecat/anonymous OpenSubtitles answer on every
+  // install regardless of the toggle.
+  const keys = opts.keysDisabled ? {} : { ...envProviderKeys(), ...(opts.keys || {}) };
   const primary = (Array.isArray(opts.primaryLangs) ? opts.primaryLangs : []).filter((c) => SUB_LANG_BY_CODE[c]);
   const secondary = (Array.isArray(opts.secondaryLangs) ? opts.secondaryLangs : []).filter((c) => SUB_LANG_BY_CODE[c]);
   const wanted = [...new Set([...primary, ...secondary])];
@@ -1597,6 +1631,12 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
   const fp = [opts.imdbId || opts.tmdbId || '', opts.type || 'movie', opts.season || 0, opts.episode || 0,
     wanted.join(','), opts.dual ? 'd1' : 'd0', subPrefs.hi, [...subPrefs.typeSet].sort().join('+'),
     Object.keys(keys).sort().map((k) => `${k[0]}:${keys[k].length}`).join('|'),
+    // r19: the toggle (keyed on/off) and the serving HOST now namespace the
+    // fingerprint too — the toggle changes the provider set (audit finding),
+    // and track URLs are absolute (trackUrlFor), so an install reached via
+    // two hosts must not be handed the other host's /subtitle-file URLs.
+    opts.keysDisabled ? 'kd1' : 'kd0',
+    (() => { try { return new URL(opts.hostUrl || '').origin; } catch { return ''; } })(),
     // Task 275: refs embed ref.k = syncId (materialization resolves keys from
     // the vault/store BY sid). Two installs sharing a title+langs fingerprint
     // must NOT share cached refs — a keyless install's cached tracks carried
@@ -1639,11 +1679,24 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       if (s.status === 'fulfilled' && Array.isArray(s.value)) candidates.push(...s.value);
       else if (s.status === 'rejected') log(`provider rejected: ${s.reason?.message || s.reason}`);
     }
+    // r19 audit fix: search-time host validation (the granite doctrine, now
+    // everywhere) — a candidate whose download URL points outside its own
+    // provider's allowlist can only die at materialization (assertAllowedUrl
+    // 404s it AFTER the picker already offered it). Drop it here instead:
+    // dead UX never reaches the player. Path-shaped refs (subdl's
+    // '/subtitle/…' → dl.subdl.com) have no host at search time — they pass.
+    const hostValid = (c) => {
+      const u = c?.ref?.u;
+      if (typeof u !== 'string' || !/^https?:\/\//i.test(u)) return true;
+      try { return !!assertAllowedUrl(c.ref.p, u); } catch { return false; }
+    };
+    const hostChecked = candidates.filter((c) => hostValid(c));
+    if (hostChecked.length !== candidates.length) log(`hosts: ${candidates.length} → ${hostChecked.length} after search-time allowlist`);
     // Task 267: preference filter runs BEFORE per-language best-picking so a
     // filtered-out candidate can never consume one of the per-lang slots.
-    const filtered = filterBySubPrefs(candidates, subPrefs);
+    const filtered = filterBySubPrefs(hostChecked, subPrefs);
     const byLang = bestCandidatesPerLang(filtered);
-    if (filtered.length !== candidates.length) log(`prefs: ${candidates.length} → ${filtered.length} after type/HI filter`);
+    if (filtered.length !== hostChecked.length) log(`prefs: ${hostChecked.length} → ${filtered.length} after type/HI filter`);
 
     const tracks = [];
     const push = (ref, lang, langName, label, dual = false) => {

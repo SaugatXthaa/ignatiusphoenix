@@ -141,7 +141,9 @@ export class ExtractorRegistry {
               break;
             }
           } catch (e) {
-            // Continue to next extractor
+            // Continue to next extractor — r19 audit fix: log the reason so a
+            // dead fallback extractor stops being invisible in diagnosis.
+            this.logger?.warn?.(`fallback extractor ${extractor?.id || '?'} failed on ${url.href.slice(0, 80)}: ${e?.message || e}`);
           }
         }
       }

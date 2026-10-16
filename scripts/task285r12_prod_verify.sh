@@ -30,7 +30,7 @@ M=$(curl -s --max-time 90 "$BASE/manifest.json")
 ck "manifest: 1.9.45" "$(has "$M" '1\.9\.45')"
 
 HTML=$(curl -s --max-time 90 "$BASE/configure")
-ck "configure html: js buster v=226" "$(has "$HTML" 'configure\.js\?v=226')"
+ck "configure html: js buster v=227" "$(has "$HTML" 'configure\.js\?v=227')"
 ck "configure html: css buster v=180" "$(has "$HTML" 'configure\.css\?v=180')"
 
 JS=$(curl -s --max-time 90 "$BASE/public/configure.js?v=222")

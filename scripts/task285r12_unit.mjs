@@ -73,7 +73,7 @@ function runReset({
   const state = { lastError: null };
   const scope = {
     initialize: async () => initOk,
-    bcrypt: bcryptOk ? { hashSync: (pw, cost) => `BCRYPT(${cost})(${pw})` } : null,
+    bcrypt: bcryptOk ? { hashSync: (pw, cost) => `BCRYPT(${cost})(${pw})`, hash: async (pw, cost) => `BCRYPT(${cost})(${pw})` } : null,
     aesKey: keyOk ? () => Buffer.alloc(32, 7) : () => null,
     isUuid,
     getCompactRow: async () => compactRow,
@@ -207,18 +207,18 @@ check(!clientSrc.includes('placeholder: "https://…/stremio/<uuid>/PHX1.…/man
 
 // ── 5. Busters + VERSION ──
 check(htmlSrc.includes('/public/configure.css?v=180'), 'busters: css v=180 (r14 pin)');
-check(htmlSrc.includes('/public/configure.js?v=226'), 'busters: js v=226 (r15 pin)');
-check(/const VERSION = '1\.9\.50';/.test(indexSrc), 'version: 1.9.50 (r17 pin)');
+check(htmlSrc.includes('/public/configure.js?v=227'), 'busters: js v=227 (r15 pin)');
+check(/const VERSION = '1\.9\.51';/.test(indexSrc), 'version: 1.9.51 (r17 pin)');
 
 // ── 6. Diff scope vs d79653f ──
 const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' })
   .trim().split('\n').filter(Boolean).sort();
 // APP code that ships to Render must be EXACTLY these four files; suite
 // scripts under scripts/ are allowed to change (they never deploy).
-const appDiff = diffStat.filter((f) => !f.startsWith('scripts/'));
+const appDiff = diffStat.filter((f) => !f.startsWith('scripts/') && fs.existsSync(new URL('../' + f, import.meta.url).pathname)); // r19: dead-code deletions leave the shipped scope
 // r14 adds: status.html (status-area UI), HubCloud.js (parallel hub extraction),
 // streamGate.cjs (file-level alive TTL).
-check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'public/logo.png', 'public/status.html', 'src/extractor/HubCloud.js', 'src/index.js', 'src/utils/StreamResolver.js', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs']),
+check(JSON.stringify(appDiff) === JSON.stringify(['memory.md', 'package-lock.json', 'package.json', 'public/configure.html', 'public/configure.js', 'public/logo.png', 'public/status.html', 'rules.md', 'src/extractor/ExtractorRegistry.js', 'src/extractor/HubCloud.js', 'src/extractor/HubExtractor.js', 'src/index.js', 'src/nuvio/4khdhub_one.cjs', 'src/source/AnimeLover.js', 'src/source/CineLite.js', 'src/source/CineWave.js', 'src/source/Gogo.js', 'src/source/NikaStream.js', 'src/utils/Fetcher.js', 'src/utils/StreamResolver.js', 'src/utils/addonConfig.cjs', 'src/utils/metaProbe.js', 'src/utils/opensubtitlesXmlRpc.cjs', 'src/utils/sourceRegistry.cjs', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subSanitize.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs']),
   `app diff scope: r14+r17 files vs d79653f (got: ${appDiff.join(', ')})`);
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);

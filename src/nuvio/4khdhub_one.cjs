@@ -207,8 +207,14 @@ async function findBestMatch(results, tmdbTitle, tmdbYear, isMovie, fetcher, ctx
   // For movies with a known year, pre-fetch each candidate's page title
   // to extract the year. This lets us hard-filter by year.
   // TV shows don't typically have year conflicts (slugs include season info).
+  // r19 audit fix: this used to fetch EVERY search candidate's full page in
+  // parallel (no cap) — a burst of full-page GETs per cold movie resolve.
+  // The year hard-filter only needs the TOP candidates: cap at 6 (ranked
+  // order); the tail keeps pageYear=null and rides the score fallback.
   if (isMovie && yearNum) {
-    const withPageYear = await Promise.all(filtered.map(async (r) => {
+    const YEAR_PROBE_CAP = 6;
+    const withPageYear = await Promise.all(filtered.map(async (r, i) => {
+      if (i >= YEAR_PROBE_CAP) return { ...r, pageYear: null, _html: null };
       try {
         const html = await fetchText(r.url, { timeout: 8000, fetcher, ctx });
         // Extract year from <title> or <h1>
@@ -598,7 +604,10 @@ async function resolveBlocks(blocks, limit, fetcher, ctx) {
       // Quality diversity: at most 3 editions per quality tier
       const qKey = (batch[k].block.quality || 'na').toLowerCase();
       const qCount = out.filter(o => (o.quality || 'na').toLowerCase() === qKey).length;
-      if (qCount >= 3 && out.length >= 2) continue;
+      // r19 audit fix: the `&& out.length >= 2` clause DISABLED the cap for
+      // the first two accepted cards — intent unclear, and the comment says
+      // "at most 3 editions per tier". Enforce the cap uniformly.
+      if (qCount >= 3) continue;
       seenUrls.add(val.url);
       out.push({ url: val.url, quality: batch[k].block.quality, size: batch[k].block.size, title: batch[k].block.title });
     }

@@ -50,14 +50,41 @@
       </div>
     </div>
     <script>
+      // r19 audit fix (config-UI #6): the watchdog previously fired ONLY
+      // while #root still CONTAINED the splash — a React tree that mounted
+      // and THEN crashed in an effect (unmounting itself, e.g. the r18
+      // setResumeLogin ReferenceError class) detached the splash and left a
+      // silent eternal black page the watchdog could not see. Fire on an
+      // EMPTY #root too. A legitimately slow boot keeps the splash (label
+      // visible) and is never killed — this only ever DISPLAYS an error.
       window.setTimeout(function () {
+        var root = document.getElementById('root');
         var s = document.getElementById('boot-splash');
-        if (s && document.getElementById('root').contains(s)) {
-          document.getElementById('boot-label').style.display = 'none';
-          document.getElementById('boot-err').style.display = 'block';
+        var splashVisible = s && root && root.contains(s);
+        var emptyRoot = root && root.childElementCount === 0;
+        if (splashVisible || emptyRoot) {
+          var lbl = document.getElementById('boot-label');
+          var err = document.getElementById('boot-err');
+          if (lbl) lbl.style.display = 'none';
+          if (err) {
+            err.style.display = 'block';
+            if (emptyRoot && !splashVisible) {
+              // Splash gone + empty root = the app mounted then crashed.
+              // Re-parent the message so it is actually visible.
+              err.style.position = 'fixed';
+              err.style.inset = '0';
+              err.style.display = 'flex';
+              err.style.flexDirection = 'column';
+              err.style.alignItems = 'center';
+              err.style.justifyContent = 'center';
+              err.style.background = '#101114';
+              err.style.zIndex = '9';
+              document.body.appendChild(err);
+            }
+          }
         }
       }, 20000);
     </script>
-    <script type="module" src="/public/configure.js?v=226"></script>
+    <script type="module" src="/public/configure.js?v=227"></script>
   </body>
 </html>

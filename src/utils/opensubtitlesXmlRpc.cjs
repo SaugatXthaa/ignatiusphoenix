@@ -365,9 +365,15 @@ async function searchOpenSubtitles(fetcher, ctx, q, log) {
 // ─── Download (materialization): DownloadSubtitles → base64 → gunzip ─────
 
 const { gunzipSync } = require('node:zlib');
-const dlCache = new Map(); // idFile → { ts, text }
+const dlCache = new Map(); // idFile → { ts, text, size }
 const DL_TTL = 6 * 60 * 60 * 1000;
 const DL_CACHE_MAX = 400;
+// r19 audit fix: the cache stores DECOMPRESSED SRT text — 400 entries with
+// no byte budget is the exact class Task 253 measured at ~1GB on the 512MB
+// tier (subSanitize's file cache got a 64MB budget there; this module was
+// missed). Same budget + byte-aware eviction now.
+const DL_CACHE_BYTES = 64 * 1024 * 1024;
+let dlCacheBytes = 0;
 const dlInflight = new Map();
 
 async function downloadOpenSubtitles(fetcher, ctx, idFile, log) {
@@ -386,7 +392,9 @@ async function downloadOpenSubtitles(fetcher, ctx, idFile, log) {
       const raw = Buffer.from(b64, 'base64');
       let text;
       if (raw.length > 2 && raw[0] === 0x1f && raw[1] === 0x8b) {
-        text = gunzipSync(raw).toString('utf8');
+        // r19 audit fix: bounded decompression (the same 8MB ceiling the
+        // engine's downloadBytes carries) — a bomb must throw, not OOM.
+        text = gunzipSync(raw, { maxOutputLength: 8 * 1024 * 1024 }).toString('utf8');
       } else {
         text = raw.toString('utf8');
       }
@@ -398,11 +406,18 @@ async function downloadOpenSubtitles(fetcher, ctx, idFile, log) {
         err.code = 'OSUB_ADWALL';
         throw err;
       }
-      if (dlCache.size >= DL_CACHE_MAX) {
-        const oldest = dlCache.keys().next().value;
-        dlCache.delete(oldest);
+      // r19: byte-aware admission + eviction (oldest first, budget 64MB).
+      const size = Buffer.byteLength(text, 'utf8');
+      if (size <= DL_CACHE_BYTES) {
+        dlCache.set(key, { ts: Date.now(), text, size });
+        dlCacheBytes += size;
+        while (dlCache.size > DL_CACHE_MAX || dlCacheBytes > DL_CACHE_BYTES) {
+          const oldest = dlCache.keys().next().value;
+          if (oldest === undefined) break;
+          dlCacheBytes -= dlCache.get(oldest).size || 0;
+          dlCache.delete(oldest);
+        }
       }
-      dlCache.set(key, { ts: Date.now(), text });
       return text;
     } finally {
       // removed by the outer awaiter

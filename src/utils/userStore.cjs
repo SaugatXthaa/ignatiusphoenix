@@ -273,17 +273,48 @@ async function getQuery(query, params = []) {
 // Format: BYTEA(49) = [version u8 = 1][salt 16B random][sha256(salt||password)
 // 32B]. Hash ≈ 0.05ms, compare ≈ 0.05ms (vs bcrypt-10's 60-100ms on the free
 // tier) — the login path is now pure network RTT + one sha256.
-const PW_VERSION = 1;
+// r19 audit fix (F5): PW_VERSION 2 = PEPPERED hash. digest =
+// sha256(salt || HMAC-SHA256(PEPPER, password)) — a DB-ONLY leak (SQL
+// injection, backup, provider compromise) can no longer be cracked
+// offline: the pepper derives from SECRET_KEY, which lives in the
+// environment, never in the database. Same 49B layout, same ~0.05ms
+// verify (the Task-202 free-tier latency contract is unchanged —
+// bcrypt-10's 60-100ms per login was explicitly rejected for the 0.1-CPU
+// tier; the pepper adds zero cost). Rotating SECRET_KEY already
+// invalidates every AES blob (encryptedPassword, compact configs), so
+// deriving the pepper from it adds NO new failure mode. v1 rows
+// (salted sha256) still verify and transparently upgrade on next login.
+const PW_VERSION = 2;
+
+function hashPepper() {
+  const key = aesKey();
+  if (!key) return null;
+  // Domain-separated from the AES key (HKDF-style single-step derive).
+  return crypto.createHash('sha256').update(Buffer.concat([key, Buffer.from('phoenix-pw-pepper-v2', 'utf8')])).digest();
+}
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16);
-  const digest = crypto.createHash('sha256').update(Buffer.concat([salt, Buffer.from(String(password ?? ''), 'utf8')])).digest();
+  const pepper = hashPepper();
+  if (!pepper) throw new Error('SECRET_KEY is not set');
+  const mac = crypto.createHmac('sha256', pepper).update(Buffer.from(String(password ?? ''), 'utf8')).digest();
+  const digest = crypto.createHash('sha256').update(Buffer.concat([salt, mac])).digest();
   return Buffer.concat([Buffer.from([PW_VERSION]), salt, digest]); // 49B
 }
 
 function verifyPasswordHash(password, storedHash) {
-  // v2 bytea fast path (pg returns BYTEA as Buffer)
-  if (Buffer.isBuffer(storedHash) && storedHash.length === 49 && storedHash[0] === PW_VERSION) {
+  // v2 (peppered) bytea fast path (pg returns BYTEA as Buffer)
+  if (Buffer.isBuffer(storedHash) && storedHash.length === 49 && storedHash[0] === 2) {
+    const pepper = hashPepper();
+    if (!pepper) return false; // store disabled — SECRET_KEY missing
+    const salt = storedHash.subarray(1, 17);
+    const expect = storedHash.subarray(17, 49);
+    const mac = crypto.createHmac('sha256', pepper).update(Buffer.from(String(password ?? ''), 'utf8')).digest();
+    const got = crypto.createHash('sha256').update(Buffer.concat([salt, mac])).digest();
+    return crypto.timingSafeEqual(expect, got);
+  }
+  // v1 (salted sha256, pre-r19 rows) — verify, caller upgrades on success.
+  if (Buffer.isBuffer(storedHash) && storedHash.length === 49 && storedHash[0] === 1) {
     const salt = storedHash.subarray(1, 17);
     const expect = storedHash.subarray(17, 49);
     const got = crypto.createHash('sha256').update(Buffer.concat([salt, Buffer.from(String(password ?? ''), 'utf8')])).digest();
@@ -760,7 +791,10 @@ async function createUserAccount(password, config, securityEmail) {
   if (!aesKey()) throw new Error('SECRET_KEY is not set');
   const uuid = crypto.randomUUID(); // UUID v4 per spec
   const salt = crypto.randomBytes(16).toString('hex'); // 16 random bytes, hex
-  const passwordHash = bcrypt.hashSync(String(password), 10); // bcrypt, cost 10
+  // r19 audit fix (F6): hashSync BLOCKED the event loop ~60-100ms per call —
+  // a burst of creations stalled ALL playback on the 0.1-CPU tier. The async
+  // form keeps the identical bcrypt(10) credential off the hot loop.
+  const passwordHash = await bcrypt.hash(String(password), 10); // bcrypt, cost 10
   const configJson = JSON.stringify(config && typeof config === 'object' ? config : {});
   // Task 285 r13: optional security email (user order — OPTIONAL at signup).
   // Normalized once (trim + lowercase), stored in BOTH tables so the verify
@@ -1037,8 +1071,10 @@ async function resetAccountPassword(userUUID, newPassword) {
   if (!config || typeof config !== 'object') config = compact ? decodeCompactConfig(compact) : null;
   if (!config || typeof config !== 'object') config = {};
   const configJson = JSON.stringify(config);
-  const bcryptHash = bcrypt.hashSync(pw, 10); // enc-URL gate credential
-  const v2Hash = hashPassword(pw);            // dashboard login credential
+  // r19 audit fix (F6): async bcrypt here too (the reset path is a rare
+  // interactive call, but the sync form still stalls the loop).
+  const bcryptHash = await bcrypt.hash(pw, 10); // enc-URL gate credential
+  const v2Hash = hashPassword(pw);            // dashboard login credential (v2 peppered)
   // 1) compact row (ONLY when one exists) — new bcrypt + the SAME config
   //    re-encrypted under this deployment's own SECRET_KEY (salt untouched).
   if (compact) {

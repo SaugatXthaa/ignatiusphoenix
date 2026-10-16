@@ -53,6 +53,8 @@ function getScraperModule() {
 const ANILIST_TTL_HIT = 24 * 60 * 60 * 1000;
 const ANILIST_TTL_MISS = 10 * 60 * 1000;
 const _anilistCache = new Map(); // `${name}|${season}` → { hit, id, ts }
+// r19 audit fix: TTL-on-read but never evicted — cap on set (Task-189 doctrine).
+const _anilistCache_MAX = 400;
 
 async function resolveAniListId(name, season) {
   const baseName = String(name || '').replace(/\s*\((?:\d{4}|Anime|TV).*\)\s*$/i, '').trim();
@@ -79,12 +81,14 @@ async function resolveAniListId(name, season) {
       const media = JSON.parse(String(r.body))?.data?.Page?.media || [];
       const hit = media.find((m) => m.format === 'TV') || media[0];
       if (hit?.id) {
-        _anilistCache.set(cacheKey, { hit: true, id: hit.id, ts: Date.now() });
+        while (_anilistCache.size >= _anilistCache_MAX) _anilistCache.delete(_anilistCache.keys().next().value);
+      _anilistCache.set(cacheKey, { hit: true, id: hit.id, ts: Date.now() });
         return hit.id;
       }
     }
   } catch { /* fall through to miss cache */ }
-  _anilistCache.set(cacheKey, { hit: false, ts: Date.now() });
+  while (_anilistCache.size >= _anilistCache_MAX) _anilistCache.delete(_anilistCache.keys().next().value);
+      _anilistCache.set(cacheKey, { hit: false, ts: Date.now() });
   return null;
 }
 

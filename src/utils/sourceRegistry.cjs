@@ -35,10 +35,14 @@
 // ── Sources whose cards route through NuvioExtractor (meta.nuvioProvider) ──
 // Seed = the previous NUVIO_SOURCE_IDS set (src/extractor/NuvioExtractor.js).
 const NUVIO_ROUTED_SOURCE_IDS = new Set([
-  'cineby', 'hindmoviez', 'movies4u', 'playimdb',
-  'videasy', 'anikototv', 'animesalt', 'animesdigital',
-  'anichan', 'zinkmovies', 'oneembed',
-  'uhdmovies', 'moviesdrive', 'framextv', 'cinejoyaio',
+  // r19 dead-seed sweep: the old seed carried 'movies4u', 'animesalt',
+  // 'zinkmovies', 'oneembed', 'moviesdrive' — ids matching NO registered
+  // source (grep: zero this.id hits). Harmless but defeated the registry's
+  // audit purpose; pruned.
+  'cineby', 'hindmoviez', 'playimdb',
+  'videasy', 'anikototv', 'animesdigital',
+  'anichan',
+  'uhdmovies', 'framextv', 'cinejoyaio',
   'nikastream', 'animesuge', 'streamxtv', 'atlantic', 'cinebyrocks', 'stellar',
   // ('raflix' family REMOVED Task 148 — Vercel DEPLOYMENT_DISABLED)
   'desiflix',
@@ -58,7 +62,20 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   // HLS masters that need the /proxy referer wrap.
   'katdrama', 'animecube',
   'vixsrc', 'persianstremio', 'videasyto', 'imdbplay', 'animotvslash',
+  // r19 audit fix (P0 — the Task-167 registration trap, THREE more victims):
+  // movieblast / moviesmod / rogmovies / vegamovies2 all emit
+  // meta.nuvioProvider cards via buildStreamResults but were NOT in this
+  // set — NuvioExtractor.supports() matched nothing and the finals were
+  // silently dropped at the extractor stage (runtime-proven: movieblast
+  // matched extractors [] end-to-end; moviesmod's cdn.video-gen.xyz and
+  // vegamovies2's fastdl.beer legs went DROPPED []). Registration restores
+  // the Referer/UA routing AND the dropped legs. (movieblast died in the
+  // Task-19 deletion and was re-added Task 66 without its registry line.)
+  'movieblast', 'moviesmod', 'rogmovies', 'vegamovies2',
   // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip removed)
+  // r19 dead-seed sweep: 'movies4u', 'animesalt', 'zinkmovies', 'oneembed',
+  // 'moviesdrive' matched NO registered source (grep: zero this.id hits) —
+  // harmless but defeated the registry's audit purpose. Pruned.
 ]);
 
 // ── Anime-only sources (skipped on movie requests — Task 69) ────────────────

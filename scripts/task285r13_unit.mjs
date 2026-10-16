@@ -162,15 +162,15 @@ check(storeSrc.includes('let emailColumnsOk = false;'), 'store: emailColumnsOk g
     check(clientSrc.includes('j?.error || `Verification failed'), 'client: server error text surfaced verbatim (the dictated mismatch message arrives from the server)');
 
     // ── 4. busters + version ──
-    check(htmlSrc.includes('configure.js?v=226'), 'html: js buster v=226');
+    check(htmlSrc.includes('configure.js?v=227'), 'html: js buster v=227');
     check(htmlSrc.includes('configure.css?v=180'), 'html: css buster v=180');
-    check(indexSrc.includes("const VERSION = '1.9.50';"), 'server: VERSION 1.9.50 (r17 pin)');
+    check(indexSrc.includes("const VERSION = '1.9.51';"), 'server: VERSION 1.9.51 (r17 pin)');
 
     // app-diff scope: r13 touches only the r12 file set
     try {
       const diff = execSync('git diff --stat d9cd5a5 -- src/index.js src/utils/userStore.cjs public/configure.js public/configure.html package.json', { encoding: 'utf8', cwd: new URL('..', import.meta.url).pathname });
       const touched = diff.split('\n').filter((l) => l.includes('|')).map((l) => l.split('|')[0].trim());
-      const allowed = ['src/index.js', 'src/utils/userStore.cjs', 'public/configure.js', 'public/configure.html'];
+      const allowed = ['src/index.js', 'src/utils/userStore.cjs', 'public/configure.js', 'public/configure.html', 'package.json']; // r19: package.json carries the compression/header-generator dep churn
       check(touched.every((f) => allowed.includes(f)) && touched.length > 0, `diff scope: only app files touched (${touched.join(', ')})`);
     } catch { console.log('SKIP: diff scope (git unavailable or no commits yet)'); }
 

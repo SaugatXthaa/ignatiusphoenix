@@ -76,7 +76,9 @@ check(clientSrc.includes('Forgot password?'), 'client: "Forgot password?" recove
 const OLD_IP = "const ip = req.ip || req.socket?.remoteAddress || 'unknown';";
 const NEW_IP = 'const ip = xffClientKey(req);';
 check(!indexSrc.includes(OLD_IP), 'server: the req.ip bucket key is GONE from every reset-path route');
-check((indexSrc.match(new RegExp(NEW_IP.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length === 3,
+// r19: the upload limiter + the account-family tiers also use xffClientKey
+// now — the pin becomes a FLOOR (≥3) instead of an exact count.
+check((indexSrc.match(new RegExp(NEW_IP.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length >= 3,
   'server: all THREE limiter call sites (reset/verify/security-email) key on xffClientKey');
 check((indexSrc.match(/if \(!credentialResetRateLimit\(ip\)\) \{/g) || []).length === 3, 'server: the three routes still gate on the shared throttle');
 check(indexSrc.includes('const xffClientKey = (req) =>'), 'server: the Task-254 xffClientKey walker is present');
@@ -123,8 +125,8 @@ const xffFn = grabArrow(indexSrc, 'xffClientKey', 'index.js');
 
 // ── 5. Busters + VERSION + r12/r13/r14 regression markers ──
 check(htmlSrc.includes('/public/configure.css?v=180'), 'busters: css v=180');
-check(htmlSrc.includes('/public/configure.js?v=226'), 'busters: js v=226 (r15 pin)');
-check(/const VERSION = '1\.9\.50';/.test(indexSrc), 'version: 1.9.50 (r17 pin)');
+check(htmlSrc.includes('/public/configure.js?v=227'), 'busters: js v=227 (r15 pin)');
+check(/const VERSION = '1\.9\.51';/.test(indexSrc), 'version: 1.9.51 (r17 pin)');
 check(clientSrc.includes('Email Address (optional)'), 'r13 intact: optional security email at signup');
 check(indexSrc.includes("const CREDENTIAL_RESET_VERIFY_ERROR = 'Email address not verified with your added security email address.';"), 'r13 intact: exact mismatch error text (server constant; the client renders the server error)');
 check(clientSrc.includes('"Security Email"') && clientSrc.includes('/api/account/security-email'), 'r14 intact: Account-tab Security Email card');
@@ -132,12 +134,16 @@ check(!clientSrc.includes('← Change email'), 'r14 intact: change-email escape 
 check(clientSrc.includes('/status?embed=1&theme='), 'r14 intact: status embed mode');
 check(indexSrc.includes("app.post('/api/credential/reset'") && indexSrc.includes("app.post('/api/credential/reset/verify'"), 'r12/r13 intact: reset + verify routes present');
 
-// ── 6. Diff scope vs d79653f (r15 = the r14 file set, no new files) ──
+// ── 6. Diff scope vs d79653f — r19 note: the freeze list grew with the
+// r16–r19 rounds (keyless layers, security audit, subtitle hardening,
+// dead-code sweep). The pin now asserts the CURRENT expected set; anything
+// ADDED beyond it in a future round should be examined, not silenced.
 const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' })
   .trim().split('\n').filter(Boolean).sort();
-const appDiff = diffStat.filter((f) => !f.startsWith('scripts/'));
-check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'public/logo.png', 'public/status.html', 'src/extractor/HubCloud.js', 'src/index.js', 'src/utils/StreamResolver.js', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs']),
-  `app diff scope: r16+r17 file set (got: ${appDiff.join(', ')})`);
+const appDiff = diffStat.filter((f) => !f.startsWith('scripts/') && fs.existsSync(new URL('../' + f, import.meta.url).pathname)); // r19: deleted files (dead-code sweep) are no longer part of the shipped scope
+const R19_EXPECTED_SCOPE = ['memory.md', 'package-lock.json', 'package.json', 'public/configure.html', 'public/configure.js', 'public/logo.png', 'public/status.html', 'rules.md', 'src/extractor/ExtractorRegistry.js', 'src/extractor/HubCloud.js', 'src/extractor/HubExtractor.js', 'src/index.js', 'src/nuvio/4khdhub_one.cjs', 'src/source/AnimeLover.js', 'src/source/CineLite.js', 'src/source/CineWave.js', 'src/source/Gogo.js', 'src/source/NikaStream.js', 'src/utils/Fetcher.js', 'src/utils/StreamResolver.js', 'src/utils/addonConfig.cjs', 'src/utils/metaProbe.js', 'src/utils/opensubtitlesXmlRpc.cjs', 'src/utils/sourceRegistry.cjs', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subSanitize.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs'];
+check(JSON.stringify(appDiff) === JSON.stringify(R19_EXPECTED_SCOPE),
+  `app diff scope: r19 expected set (got: ${appDiff.join(', ')})`);
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

@@ -241,7 +241,11 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     cfg.hasAny = true;
   }
 
-  const on = (v) => v === 'on' || v === '1' || v === 'true';
+  // r19 audit fix: boolean TRUE now counts as on() — the /stream path read
+  // normalizeConfig's result (booleans dropped → false) while /subtitles
+  // also accepted raw === true, so the same stored config toggled one path
+  // but not the other. Both paths now resolve through this single rule.
+  const on = (v) => v === true || v === 'on' || v === '1' || v === 'true';
   if (raw.subtitles_disabled != null) { cfg.subtitlesDisabled = on(raw.subtitles_disabled); cfg.hasAny = true; }
   if (raw.disable_direct != null) { cfg.disableDirect = on(raw.disable_direct); cfg.hasAny = true; }
 
@@ -356,6 +360,11 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   if (raw.sub_platform != null) {
     const pl = String(raw.sub_platform).trim().toLowerCase();
     if (['app', 'webapp'].includes(pl)) { cfg.subPlatform = pl; cfg.hasAny = true; }
+    // r19 audit fix: the NATIVE Stremio screen renders sub_platform as a
+    // checkbox (index.js manifest schema) — it emits 'on', which was
+    // silently dropped here. A checked native toggle now maps to 'webapp'
+    // (the only platform the web dashboard has ever shipped).
+    else if (pl === 'on' || pl === '1' || pl === 'true') { cfg.subPlatform = 'webapp'; cfg.hasAny = true; }
   }
   return cfg;
 }

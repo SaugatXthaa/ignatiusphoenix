@@ -69,9 +69,14 @@ export class CineWave extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
+    // r19 audit fix: name/year + imdb lookups are independent of each other
+    // once the tmdbId exists — they ran SEQUENTIALLY (3 round trips ≈ 0.5-1.5s
+    // of avoidable cold-title latency). Fan them out concurrently.
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
-    const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
-    const imdbId = await getImdbId(this.fetcher, ctx, tmdbId);
+    const [[name, year], imdbId] = await Promise.all([
+      getTmdbNameAndYear(this.fetcher, ctx, tmdbId),
+      getImdbId(this.fetcher, ctx, tmdbId),
+    ]);
 
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
 
@@ -186,17 +191,24 @@ export class CineWave extends Source {
           // that differs from the TMDB year by more than 1, reject it.
           // This prevents "Eye for an Eye 2025" from matching "Eye for an Eye 2026"
           // (which is actually "Eye for an Eye 2", a different movie).
+          // r19 audit fix (P1): the guard was a NO-OP — `continue` below
+          // continued the INNER for-of over streamYears, so a mismatching year
+          // never skipped the stream (the comment promised behavior the code
+          // did not implement). Restructured: any mismatching year → bad flag
+          // → skip the stream.
           if (year) {
             const yearNum = parseInt(String(year), 10);
             // Find all 4-digit years (19xx or 20xx) in the stream text
             const streamYears = streamText.match(/\b(19\d{2}|20\d{2})\b/g) || [];
+            let yearMismatch = false;
             for (const sy of streamYears) {
               const syNum = parseInt(sy, 10);
-              if (Math.abs(syNum - yearNum) > 1) {
-                // Stream has a year that differs by more than 1 from TMDB year
-                // → it's likely a different movie with the same title
-                continue; // skip this stream
-              }
+              if (Math.abs(syNum - yearNum) > 1) { yearMismatch = true; break; }
+            }
+            if (yearMismatch) {
+              // Stream has a year that differs by more than 1 from TMDB year
+              // → it's likely a different movie with the same title — skip it.
+              continue;
             }
           }
 
@@ -242,7 +254,14 @@ export class CineWave extends Source {
           });
         }
       }
-    } catch { /* HdHub API failed — continue to embed sources */ }
+    } catch (e) {
+      // r19 audit fix: the Layer-1 failure was FULLY silent — "cinewave only
+      // shows embed cards" was undiagnosable from logs. One warn line names
+      // the real cause; embeds continue as designed.
+      const msg = `cinewave Layer-1 HdHub API failed (${e?.message || e}) — falling back to embed sources`;
+      if (this.fetcher?.logger?.warn) this.fetcher.logger.warn(msg);
+      else console.warn(msg);
+    }
 
     // === Layer 2: Embed sources (fallback) ===
     // Only pass meta.vidking for MOVIES — the speedracelight API returns

@@ -54,6 +54,8 @@ function subtitleEngineOpts(ctx, id, type, hostUrl) {
   // never reached the engine on the /stream path (only /subtitles passed
   // them) — the player-facing route silently ignored both. The /subtitles
   // route passes the same ac fields; sanitize lives inside the engine.
+  // r19 (user): subtitlesDisabled is the API-key-providers switch — the
+  // keyless layers ignore it. It rides to the engine as keysDisabled.
   return {
     type,
     season,
@@ -66,6 +68,7 @@ function subtitleEngineOpts(ctx, id, type, hostUrl) {
     subTypes: ac.subTypes,
     subHi: ac.subHi,
     keys,
+    keysDisabled: Boolean(ac?.subtitlesDisabled),
   };
 }
 // Task 110: anime-only classification lives in the shared sourceRegistry
@@ -102,18 +105,27 @@ function wrapGatedSubs(tracks, ctx) {
 // Dedupe key: base language code + url (a dual track and a single track for
 // the same language legitimately coexist). Capped at 48 (Stremio-tested).
 function mergeCardSubs(ownSubs, providerTracks, ctx) {
-  const own = (Array.isArray(ownSubs) && ownSubs.length > 0) ? ownSubs : [];
-  const provider = Array.isArray(providerTracks) ? providerTracks : [];
+  // r19 audit fix: malformed entries (null / primitives / non-objects in a
+  // source's meta.subtitles) used to throw INSIDE cardSub (t.label on null)
+  // — before r19 that killed the whole ship loop; now they are filtered
+  // here. url-coercion also happens FIRST so a garbage element can never
+  // mint a literal "undefined"-URL track (live-reproduced in the audit).
+  const isTrackObj = (t) => t && typeof t === 'object' && !Array.isArray(t);
+  const own = (Array.isArray(ownSubs) ? ownSubs : []).filter(isTrackObj);
+  const provider = (Array.isArray(providerTracks) ? providerTracks : []).filter(isTrackObj);
   if (!own.length && !provider.length) return [];
   const seen = new Set();
   const out = [];
   const push = (t) => {
-    if (!t || typeof t.url !== 'string' || !t.url) return;
-    const langKey = String(t.lang || t.langName || '').toLowerCase().split(/[^a-z]+/)[0] || '';
-    const key = `${langKey}|${t.url}`;
+    if (!isTrackObj(t)) return;
+    const rawUrl = typeof t.url === 'string' ? t.url : String(t.url ?? '');
+    if (!rawUrl || rawUrl === 'undefined' || rawUrl === 'null') return;
+    const track = { ...t, url: rawUrl };
+    const langKey = String(track.lang || track.langName || '').toLowerCase().split(/[^a-z]+/)[0] || '';
+    const key = `${langKey}|${rawUrl}`;
     if (seen.has(key)) return;
     seen.add(key);
-    out.push(t.url === String(t.url) ? t : { ...t, url: String(t.url) });
+    out.push(track);
   };
   // User report 2026-10-15 (img_5161): the picker showed a RAW base64
   // /subtitle-file URL as a track name. stremio-web's SubtitleVariant
@@ -212,6 +224,23 @@ function mergeCardSubs(ownSubs, providerTracks, ctx) {
   };
   for (const t of own) push(cardSub(t, null, null));
   for (const t of provider) push(cardSub({ id: t.id, url: t.url }, t.label || t.langName || t.lang, t.lang));
+  // r19 audit fix (final safety net): a track that survived EVERY fill above
+  // (url-only, foreign host, no code) still must not ship unlabeled — the
+  // player falls back to the URL (img_5161 class). Derive a bounded human
+  // label from the URL filename; literal 'undefined'/'null' labels are
+  // dropped wherever they came from.
+  for (let i = 0; i < out.length; i++) {
+    const t = out[i];
+    if (t.label != null && /^(undefined|null)$/i.test(String(t.label).trim())) delete t.label;
+    if (t.lang != null && /^(undefined|null)$/i.test(String(t.lang).trim())) t.lang = '';
+    if (t.label && String(t.label).trim()) continue;
+    let name = '';
+    try {
+      const file = String(new URL(t.url, 'https://x.invalid').pathname).split('/').pop() || '';
+      name = decodeURIComponent(file.replace(/\.(vtt|srt|sub|ass|ssa)(\.gz)?$/i, '')).replace(/[._-]+/g, ' ').trim().slice(0, 40);
+    } catch { /* keep empty */ }
+    out[i] = { ...t, ...(name && !/^https?:/i.test(name) ? { label: name } : { label: 'Subtitles' }) };
+  }
   return wrapGatedSubs(out.slice(0, 48), ctx);
 }
 
@@ -1265,17 +1294,14 @@ export class StreamResolver {
       } catch { /* no TMDB mapping — providers degrade to imdb-id search */ }
     }
     const subsState = { settled: false, value: [] };
-    // Task 98: a configured install can disable subtitles entirely
-    // (subtitles_disabled=on). Skip the upstream fetch AND the per-card merge;
-    // a pre-resolved promise keeps the wait machinery below intact.
-    const universalSubsWanted = !ctx.addonConfig?.subtitlesDisabled;
-    const subOpts = universalSubsWanted
-      ? subtitleEngineOpts(ctx, id, type, ctx.hostUrl)
-      : null;
-    if (subOpts) { subOpts.imdbId = subsImdbId; subOpts.tmdbId = subsTmdbId; }
-    const providerSubsP = subOpts
-      ? fetchProviderSubtitles(this.fetcher, ctx, subOpts)
-      : Promise.resolve({ tracks: [], logs: [] });
+    // r19 (user): the engine ALWAYS runs — the subtitles toggle now gates
+    // only the four API-key providers (keysDisabled inside subOpts), so the
+    // keyless layers (granite/natsuki/subtitlecat/anonymous OpenSubtitles)
+    // answer on EVERY install, toggle on or off. Source-provided tracks
+    // merge regardless (they come WITH the stream, no config involved).
+    const subOpts = subtitleEngineOpts(ctx, id, type, ctx.hostUrl);
+    subOpts.imdbId = subsImdbId; subOpts.tmdbId = subsTmdbId;
+    const providerSubsP = fetchProviderSubtitles(this.fetcher, ctx, subOpts);
     providerSubsP
       .then((v) => {
         subsState.settled = true;
@@ -1853,8 +1879,13 @@ export class StreamResolver {
     }
 
     // Enrich metadata for all results (parse from title/URL — no source changes)
+    // r19 audit fix: one malformed result must not throw past this loop —
+    // the /stream catch would convert the WHOLE resolve into {streams:[]}
+    // (the r16 incident shape, structurally reachable again). Per-card
+    // isolation: a bad card is dropped, the other 100+ still ship.
     for (const r of urlResults) {
-      if (!r.error) enrichMeta(r);
+      if (r.error) continue;
+      try { enrichMeta(r); } catch (e) { this.logger.warn(`enrichMeta failed for a card (${e?.message || e}) — card dropped`); }
     }
 
     // Task 137: REAL metadata probe — bounded phase (≤3.5s inside the client
@@ -2053,7 +2084,11 @@ export class StreamResolver {
     // Task 256r2: one guaranteed verdict window per round (see consult below).
     let gateSyncWaitDone = false;
     for (const urlResult of urlResults) {
-      if (urlResult.error) continue;
+    // r19 audit fix: per-card try/catch around the ENTIRE card-build body —
+    // a single malformed card (bad meta shape, weird URL object) used to
+    // throw past the loop and convert 40s of resolve work into an empty
+    // response. The card is skipped with a logged reason; the round ships.
+    try { if (urlResult.error) continue;
 
       // Filter out HubCloud CDN redirect URLs (pixel/gpdl/gpdl2.hubcloud.*).
       // These return HTML redirect pages (text/html) that redirect to dead
@@ -2179,7 +2214,11 @@ export class StreamResolver {
       // attachment disposition and downloaded instead of playing. Rebuild via
       // searchParams.delete so `?download`, `?download=1`, `?download=true&x=y`
       // all sanitize while other params survive byte-identically.
-      if (!isAlreadyProxied && /(^|\.)pixeldrain\.(dev|com)$/i.test(finalUrl.hostname) && finalUrl.searchParams.has('download')) {
+      // r19 audit fix: the strip host-set now matches PD_ORIGIN_HOST_RE exactly
+      // (adds pixeldrain.net + pixeldra.in) — a .net/.in card that the bypass
+      // canonicalization failed to rewrite kept its attachment disposition and
+      // downloaded instead of playing.
+      if (!isAlreadyProxied && PD_ORIGIN_HOST_RE.test(finalUrl.hostname) && finalUrl.searchParams.has('download')) {
         finalUrl = new URL(finalUrl.href);
         finalUrl.searchParams.delete('download');
       }
@@ -2427,24 +2466,23 @@ export class StreamResolver {
         // the same subtitle providers. Source-provided tracks (NikaStream,
         // AniSuge, atlantic) and the OpenSubtitles release-matched tracks
         // (meta.subtitles, attached above on the full path) keep priority;
-        // the universal granite+natsuki set (fetched in parallel at resolve
-        // start) fills in the rest — deduped by base language, capped at 48.
-        // Task 98: subtitles_disabled=on → no tracks at all (fetch skipped,
-        // merge skipped).
+        // the universal keyless layer (fetched in parallel at resolve start)
+        // fills in the rest — deduped by base language, capped at 48.
+        // r19 (user): subtitles_disabled NO LONGER gates this merge — the
+        // toggle only turns off the keyed provider search; keyless +
+        // source-provided tracks always ship.
         ...(() => {
-          if (ctx.addonConfig?.subtitlesDisabled) return {};
-          // Task 266: source-provided tracks (they come WITH the stream —
-          // NikaStream/AniSuge/atlantic meta.subtitles) keep priority; the
-          // official provider tracks (configure UI keys + language lists +
-          // dual merge) fill the rest. Deduped by lang+url, capped at 48.
-          // NB: an EMPTY meta.subtitles array is TRUTHY in JS — sources that
-          // attach `subtitles: []` must fall through to the provider set.
           const ownSubs = urlResult.meta?.subtitles;
           const merged = mergeCardSubs(ownSubs, subsState.value, ctx);
           return merged.length > 0 ? { subtitles: merged } : {};
         })(),
       };
       streams.push(stream);
+    // r19: closes the per-card try — a throw inside the body drops THIS card
+    // and moves to the next urlResult instead of killing the whole resolve.
+    } catch (cardErr) {
+      this.logger.warn(`card build failed for ${urlResult?.url?.hostname || urlResult?.url?.href?.slice(0, 60) || 'a card'} (${cardErr?.message || cardErr}) — card dropped`);
+    }
     }
 
     this.logger.info(`Returning ${streams.length} streams`);

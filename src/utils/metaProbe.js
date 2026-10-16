@@ -51,7 +51,39 @@ function fetchWithTimeout(url, { headers = {}, timeoutMs = PER_PROBE_TIMEOUT_MS,
       signal.addEventListener('abort', external, { once: true });
     }
   }
-  return fetch(url, {
+  return _fetchWithPolicy(url, { headers, timeoutMs, range, ac, timer, external, signal });
+}
+
+// r19 audit fix (security F2): the probes ran RAW `fetch` with
+// redirect:'follow' and ZERO egress policy — the only fetch sink in the
+// codebase without one. Probe URLs come from extractor-parsed upstream
+// listings, so a poisoned page could point the server at internal hosts.
+// Same contract as every other sink: public-name check + DNS re-check at
+// entry, final-hop re-check after redirects. Probes remain strictly
+// fill-if-missing: policy failures just kill the probe.
+import { createRequire as _cr } from 'module';
+const _egress = _cr(import.meta.url)('./egress-guard.cjs');
+async function _fetchWithPolicy(url, { headers, timeoutMs, range, ac, timer, external, signal }) {
+  try {
+    const u = new URL(url);
+    if (!_egress.isPublicHttpUrl(u)) {
+      const err = new Error('probe target refused by egress policy');
+      err.code = 'EGRESS_PRIVATE';
+      throw err;
+    }
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') { clearTimeout(timer); if (external) signal?.removeEventListener('abort', external); throw e; }
+    /* malformed URL — the fetch below fails on its own */
+  }
+  try {
+    await _egress.assertPublicDns(new URL(url).hostname);
+  } catch (e) {
+    clearTimeout(timer);
+    if (external) signal?.removeEventListener('abort', external);
+    if (e?.code === 'EGRESS_PRIVATE') throw e;
+    /* DNS failure is the fetch's problem, not a policy block */
+  }
+  const res = await fetch(url, {
     method: 'GET',
     redirect: 'follow',
     signal: ac.signal,
@@ -69,6 +101,18 @@ function fetchWithTimeout(url, { headers = {}, timeoutMs = PER_PROBE_TIMEOUT_MS,
     clearTimeout(timer);
     if (external) signal?.removeEventListener('abort', external);
   });
+  // Final-hop re-check (undici exposes the post-redirect URL on response.url).
+  try {
+    _egress.assertPublicResponseUrl(res);
+    if (res?.url) await _egress.assertPublicDns(new URL(res.url).hostname);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') {
+      try { await res.body?.cancel(); } catch { /* already closed */ }
+      throw e;
+    }
+    /* missing/malformed final url or DNS hiccup — connection already proved reachability */
+  }
+  return res;
 }
 
 // Pull a readable string out of a fetch Response without buffering the whole

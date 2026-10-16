@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Task 285 r18 PROD verify — https://ignatiusphoenix.onrender.com @ 1.9.50
+# Task 285 r18 PROD verify — https://ignatiusphoenix.onrender.com @ 1.9.51
 # Verifies: deployment identity (busters + splash + login-gate markers in the
 # SERVED js/html), the optimized logo, zero-key /subtitles with a real Turso
 # config (tracks + Dual + materialization, repo format), /stream cards carry
@@ -10,15 +10,15 @@ pass=0; fail=0
 ck() { if [ "$2" = "1" ]; then pass=$((pass+1)); echo "  PASS: $1"; else fail=$((fail+1)); echo "  FAIL: $1"; fi }
 
 H=$(curl -s --max-time 30 "$BASE/health")
-ck "health ok + version 1.9.50" "$(echo "$H" | grep -q '"version":"1.9.50"' && echo 1 || echo 0)"
+ck "health ok + version 1.9.51" "$(echo "$H" | grep -q '"version":"1.9.51"' && echo 1 || echo 0)"
 
 HTML=$(curl -s --max-time 30 "$BASE/configure")
-ck "served html carries v=226 js buster" "$(echo "$HTML" | grep -q 'configure.js?v=226' && echo 1 || echo 0)"
+ck "served html carries v=227 js buster" "$(echo "$HTML" | grep -q 'configure.js?v=227' && echo 1 || echo 0)"
 ck "served html carries v=180 css buster" "$(echo "$HTML" | grep -q 'configure.css?v=180' && echo 1 || echo 0)"
 ck "served html carries the boot splash (black-void fix)" "$(echo "$HTML" | grep -q 'boot-splash' && echo 1 || echo 0)"
 ck "served html carries the 20s watchdog" "$(echo "$HTML" | grep -q '20000' && echo 1 || echo 0)"
 
-JS=$(curl -s --max-time 30 "$BASE/public/configure.js?v=226")
+JS=$(curl -s --max-time 30 "$BASE/public/configure.js?v=227")
 ck "served js: session-resume auto-prompt REMOVED (r18 login-gate scope)" "$(echo "$JS" | grep -q 'LOGIN GATE SCOPE' && ! echo "$JS" | grep -q 'resumePromptedRef' && echo 1 || echo 0)"
 ck "served js: uuid deep link is the ONLY auto-prompt" "$(echo "$JS" | grep -q 'if (!urlConfigUuid || urlLoginPromptedRef.current || !sourcesReady) return;' && echo 1 || echo 0)"
 ck "served js: save gate removed (zero-key subtitles-ON saves valid)" "$(echo "$JS" | grep -q 'SUB_SAVE_GATE_MSG = ' && echo 0 || echo 1)"
@@ -27,7 +27,7 @@ ck "served js: Subtitles tab documents the built-in keyless layers" "$(echo "$JS
 LOGO_SZ=$(curl -s --max-time 30 -o /tmp/prod_logo.png -w "%{size_download}" "$BASE/public/logo.png")
 ck "logo.png optimized on prod (${LOGO_SZ}B < 80KB)" "$([ "$LOGO_SZ" -lt 80000 ] && [ "$LOGO_SZ" -gt 20000 ] && echo 1 || echo 0)"
 MAN_LOGO=$(curl -s --max-time 30 "$BASE/manifest.json" | python3 -c "import json,sys; print(json.load(sys.stdin).get('logo',''))" 2>/dev/null)
-ck "manifest logo points at logo.png?v=1.9.50" "$(echo "$MAN_LOGO" | grep -q 'logo.png?v=1.9.50' && echo 1 || echo 0)"
+ck "manifest logo points at logo.png?v=1.9.51" "$(echo "$MAN_LOGO" | grep -q 'logo.png?v=1.9.51' && echo 1 || echo 0)"
 
 # Zero-key subtitle search on prod (query config; real Turso store untouched)
 Q="sub_langs_primary=en&sub_langs_secondary=ko&sub_dual=on"

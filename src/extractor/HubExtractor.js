@@ -123,7 +123,7 @@ export class HubExtractor extends Extractor {
         if (result.delegateToHubCloud) {
           try {
             return await this.hubCloud.extractInternal(ctx, result.url, meta);
-          } catch { return []; }
+          } catch (e) { this.logger?.warn?.(`hubcdn delegate failed: ${String(result.url).slice(0, 80)} (${e?.message || e})`); return []; }
         }
         // True CDN direct URL (googleusercontent.com)
         // Google's video-downloads.googleusercontent.com doesn't support HTTP
@@ -145,7 +145,9 @@ export class HubExtractor extends Extractor {
           meta: { ...meta, extractorId: `hub_cdn_${cdnHash(url)}` },
           label: 'HubCloud (CDN)',
         }];
-      } catch {
+      } catch (e) {
+        // r19 audit fix: silent [] → diagnosable warn.
+        this.logger?.warn?.(`hubcdn extraction failed for ${url.href.slice(0, 80)} (${e?.message || e})`);
         return [];
       }
     }
@@ -157,7 +159,7 @@ export class HubExtractor extends Extractor {
         try {
           const enrichedMeta = { ...cached.meta, ...meta };
           return await this.extractViaHubCloud(ctx, cached.url, enrichedMeta);
-        } catch { return []; }
+        } catch (e) { this.logger?.warn?.(`gyanigurus cached-resolution extract failed (${e?.message || e})`); return []; }
       }
 
       // Fetch gyanigurus page and find hubdrive.tips link
@@ -175,7 +177,11 @@ export class HubExtractor extends Extractor {
           this.resolutionCache.set(url.href, { url: resolved, ts: Date.now(), meta: {} });
           return await this.extractViaHubCloud(ctx, resolved, meta);
         }
-      } catch { return []; }
+      } catch (e) {
+        // r19 audit fix: silent [] → diagnosable warn.
+        this.logger?.warn?.(`gyanigurus page fetch/parse failed for ${url.href.slice(0, 80)} (${e?.message || e})`);
+        return [];
+      }
       return [];
     }
 

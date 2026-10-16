@@ -55,7 +55,9 @@ const SPAM_LINE_RE = new RegExp([
   // wrapped dl.opensubtitles.org tracks) — same random-words class.
   'become\\s+open\\s?subtitles',
   'open\\s?subtitles(\\.org)?\\s+vip',
-  '\\bvis(it|ta)\\s+\\S+\\s+(to|for)\\s+',
+  // r19 audit fix: the middle token must be DOMAIN-shaped — the old
+  // catch-all dropped legit dialogue ("went to visit relatives for…").
+  '\\bvis(it|ta)\\s+[a-z0-9.-]+\\.(com|net|org|ru|su|xyz|to|me|cc|tv|info|site|online|club|link|vip|pro|icu|top|biz|store|website|space|fun|live|click|buzz|cfd|sbs|cyou|io|co)\\S*\\s+(to|for)\\s+',
   '\\bvis(it|ta)\\s+\\S*\\.(com|net|org|ru|xyz|me|tv|cc|site|online|store|top|website|buzz|cfd|sbs|cyou|info|io)\\b',
   '\\b(free|full)\\s+(movies?|streams?|series|anime|hd)\\b[^.!?]{0,40}\\b(vis(it|ta)|click|watch|download|stream)\\b',
   '\\b(subscribe|follow\\s+us|join\\s+us)\\b.{0,30}\\b(for\\s+more|channel|telegram|site)\\b',
@@ -109,7 +111,11 @@ function sanitizeVtt(text) {
     if (b.length === 0) continue;
     if (isHeaderBlock(b) || !isTimingBlock(b)) { kept.push(b); continue; }
     const txt = blockText(b);
-    if (!txt || isSpamText(txt)) { dropped++; continue; }
+    // r19 audit fix: entity-whitespace-only blocks ("&nbsp;", bare NBSP) are
+    // blank lines in the player — the granite class the engine's sanitizeCues
+    // drops; the /subfix ladder (Gogo, CineLite, wrapped opensubtitles
+    // tracks) strips them here too.
+    if (!txt || /^(?:&nbsp;|&NBSP;|[\s\u00a0])+$/.test(txt) || isSpamText(txt)) { dropped++; continue; }
     kept.push(b);
   }
   const body = kept.map(b => b.join('\n')).join('\n\n');
@@ -128,7 +134,8 @@ function sanitizeSrt(text) {
       continue;
     }
     const txt = blockText(b);
-    if (!txt || isSpamText(txt)) { dropped++; continue; }
+    // r19 audit fix: entity-whitespace-only blocks — see sanitizeVtt above.
+    if (!txt || /^(?:&nbsp;|&NBSP;|[\s\u00a0])+$/.test(txt) || isSpamText(txt)) { dropped++; continue; }
     if (isIndexBlock(b)) kept.push([String(idx++)].concat(b.slice(1)));
     else kept.push(b);
   }

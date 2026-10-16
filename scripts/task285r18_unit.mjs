@@ -315,7 +315,9 @@ await t('source pins: the four keyless layers + allowlists + env keys are wired'
     "} else if (ref.p === 'subtitlecat') {",
     "} else if (ref.p === 'osub') {",
     "return { ...envProviderKeys() };",
-    "const keys = { ...envProviderKeys(), ...(opts.keys || {}) };",
+    // r19: the keys line is conditional on keysDisabled (the Subtitles toggle
+    // gates ONLY the keyed providers — the env underlay zeroes with them).
+    "const keys = opts.keysDisabled ? {} : { ...envProviderKeys(), ...(opts.keys || {}) };",
   ]) {
     assert.ok(prov.includes(marker), `marker missing: ${marker}`);
   }

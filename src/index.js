@@ -2,6 +2,7 @@
 
 import express from 'express';
 import cors from 'cors';
+import compression from 'compression';
 import { fileURLToPath } from 'url';
 import { dirname, join } from 'path';
 import { readFileSync, existsSync, mkdirSync, writeFileSync } from 'fs';
@@ -195,7 +196,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.50';
+const VERSION = '1.9.51';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -232,7 +233,49 @@ const extractorRegistry = new ExtractorRegistry(logger, extractors);
 const streamResolver = new StreamResolver(logger, extractorRegistry, fetcher);
 
 const app = express();
+// r19 audit fix: suppress the framework fingerprint header.
+app.disable('x-powered-by');
 app.use(cors({ methods: ['GET', 'HEAD', 'OPTIONS'] }));
+// r19 perf fix (config-UI audit #3): gzip/deflate for every response — the
+// 461KB configure bundle served RAW (525KB cold dashboard load with no
+// compression anywhere). Compression middleware ~120KB over the wire for
+// the same bytes; API JSON shrinks too. Skips compressible streams by
+// content-type automatically (video passthrough is unaffected).
+app.use(compression());
+// r19 audit fix (security F12): baseline security headers on EVERY response —
+// the deployment had none outside /status. Deliberately CSP-lite for the two
+// HTML surfaces only (the dashboard imports React from esm.sh + Google
+// Fonts + an inline boot splash; a strict script-src would break it — the
+// frame-ancestors + nosniff + referrer baseline still closes the clickjack
+// and MIME-sniff classes globally).
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  // Render terminates TLS; the app is never served over plain HTTP except
+  // local tests where the header is harmless.
+  res.setHeader('Strict-Transport-Security', 'max-age=15552000; includeSubDomains');
+  next();
+});
+// Clickjack protection + CSP for the HTML surfaces (the API/manifest/stream
+// routes are consumed by apps, not frames — the header is inert there).
+app.use((req, res, next) => {
+  const p = req.path || req.url || '';
+  const isHtmlSurface = p === '/' || p === '/configure' || p.startsWith('/stremio/');
+  if (isHtmlSurface) {
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    res.setHeader('Content-Security-Policy', [
+      "frame-ancestors 'self'",
+      // esm.sh serves the React ESM graph; the boot splash is an inline
+      // script/style in configure.html; fonts ride Google's CDN.
+      "script-src 'self' 'unsafe-inline' https://esm.sh",
+      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+      "font-src 'self' https://fonts.gstatic.com data:",
+      "connect-src 'self' https://esm.sh https://fonts.googleapis.com",
+      "img-src 'self' data: https:",
+    ].join('; '));
+  }
+  next();
+});
 // Task 198: the saved config now carries the LIBRARY fields (formatter
 // templates + up to 20 full config-version snapshots), which pushes real
 // payloads past express.json()'s 100kb default — saves would 413 and the
@@ -1009,6 +1052,22 @@ if (DEBUG_LIMIT_PER_CLIENT > 0 || DEBUG_LIMIT_GLOBAL > 0) {
     mkTier(DEBUG_LIMIT_PER_CLIENT, xffClientKey, 'debug-per-client'));
   console.log(`[PhoeniX] task252 rate limits: /debug ${DEBUG_LIMIT_PER_CLIENT}/min per client, ${DEBUG_LIMIT_GLOBAL}/min global`);
 }
+
+// ──────────── r19 audit fix (F4/F6): ACCOUNT API rate limits ────────────
+// The account family had ZERO limits: a leaked install UUID allowed
+// unlimited password guesses (the v2 verify is a ~0.05ms sha256), and
+// /api/user allowed unbounded account creation (each call hashSyncs bcrypt
+// cost-10 — a ~20-request burst stalled the whole 0.1-CPU instance).
+// Keyed on xffClientKey like every other tier (r15 doctrine).
+const ACCOUNT_LIMIT_PER_CLIENT = envNum(process.env.ACCOUNT_API_RATE_LIMIT_PER_CLIENT, 30);
+const ACCOUNT_LIMIT_GLOBAL = envNum(process.env.ACCOUNT_API_RATE_LIMIT_GLOBAL, 240);
+const USER_CREATE_LIMIT_PER_CLIENT = envNum(process.env.USER_CREATE_RATE_LIMIT_PER_CLIENT, 10);
+const USER_CREATE_LIMIT_GLOBAL = envNum(process.env.USER_CREATE_RATE_LIMIT_GLOBAL, 30);
+const SUBKEY_TEST_LIMIT_PER_CLIENT = envNum(process.env.SUBKEY_TEST_RATE_LIMIT_PER_CLIENT, 20);
+const HINTS_LIMIT_PER_CLIENT = envNum(process.env.HINTS_RATE_LIMIT_PER_CLIENT, 30);
+const accountTier = [mkTier(ACCOUNT_LIMIT_GLOBAL, () => 'global', 'account-global'), mkTier(ACCOUNT_LIMIT_PER_CLIENT, xffClientKey, 'account-per-client')];
+const userCreateTier = [mkTier(USER_CREATE_LIMIT_GLOBAL, () => 'global', 'user-create-global'), mkTier(USER_CREATE_LIMIT_PER_CLIENT, xffClientKey, 'user-create-per-client')];
+console.log(`[PhoeniX] r19 rate limits: account api ${ACCOUNT_LIMIT_PER_CLIENT}/min per client, ${ACCOUNT_LIMIT_GLOBAL}/min global; /api/user ${USER_CREATE_LIMIT_PER_CLIENT}/min per client, ${USER_CREATE_LIMIT_GLOBAL}/min global`);
 
 // ============== MANIFEST ==============
 app.get('/manifest.json', (req, res) => {
@@ -3055,7 +3114,13 @@ app.get('/debug/env', (req, res) => {
 // connection strings are never echoed).
 app.get('/debug/userstore', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.json(await userStore.health());
+  // r19 audit fix (F15): health() carries the raw DB endpoint host, database
+  // name and lastError — infra disclosure to anonymous /debug callers. The
+  // route keeps the OPERATIONAL booleans (enabled, schema, counts) and strips
+  // the infra identifiers.
+  const h = await userStore.health();
+  const { endpointHost, database, lastError, ...safe } = h || {};
+  res.json({ ...safe, endpointHost: endpointHost ? '(redacted)' : null, database: database ? '(redacted)' : null, lastError: lastError ? String(lastError).slice(0, 60).replace(/@[\w.-]+/, '@(redacted)') : lastError });
 });
 
 // Task 168: config-sync STORE introspection — answers "what does the user's
@@ -3196,10 +3261,31 @@ app.get('/debug/subs', async (req, res) => {
       return res.json({ id: rawId, type, season, episode, error: 'tmdb-conversion-failed', conversionError, hint: 'cannot probe granite/natsuki without the numeric TMDB id' });
     }
     const t0 = Date.now();
-    const subs = await Promise.race([
-      fetchUnifiedSubs({ tmdbId, imdbId: imdbIdOut, type, season, episode, hostUrl: hostUrlFromReq(req), fetcher, ctx: { hostUrl: hostUrlFromReq(req) } }),
+    // r19 audit fix: this endpoint called `fetchUnifiedSubs` — retired with
+    // the Task-266 universal layer, so /debug/subs answered
+    // {error:"fetchUnifiedSubs is not defined"} since r17. Rewired onto the
+    // LIVE engine with zero keys: the probe now isolates KEYLESS-layer
+    // reachability (granite/natsuki/subtitlecat/osub) exactly like the
+    // resolver's own zero-key path (keysDisabled keeps it keyless-only).
+    const engineOut = await Promise.race([
+      fetchProviderSubtitles(fetcher, { hostUrl: hostUrlFromReq(req) }, {
+        imdbId: imdbIdOut,
+        tmdbId,
+        type: type === 'series' ? 'series' : 'movie',
+        season,
+        episode,
+        hostUrl: hostUrlFromReq(req),
+        syncId: 'debug-subs',
+        primaryLangs: ['en'],
+        secondaryLangs: [],
+        dual: false,
+        keys: {},
+        keysDisabled: true,
+      }),
       new Promise(r => setTimeout(() => r(null), 20000)),
     ]);
+    const subs = engineOut ? engineOut.tracks : null;
+    const engineLogs = engineOut?.logs || [];
     const dt = Date.now() - t0;
     res.json({
       tmdbId, imdbId: imdbIdOut, type, season, episode,
@@ -3211,6 +3297,7 @@ app.get('/debug/subs', async (req, res) => {
         natsuki: Array.isArray(subs) ? subs.filter(s => String(s.id).startsWith('nk-')).length : 0,
         subtitlecat: Array.isArray(subs) ? subs.filter(s => String(s.id).startsWith('sc-')).length : 0,
       },
+      lastEngineLog: engineLogs.length ? String(engineLogs[engineLogs.length - 1]).slice(0, 160) : null,
       sample: Array.isArray(subs) ? subs.slice(0, 6).map(s => ({ lang: s.lang, url: String(s.url).slice(0, 90) })) : [],
     });
   } catch (e) {
@@ -3565,15 +3652,14 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
   // Task 243: version-sid ghost (unreachable saved snapshot) — honest
   // empties, never the main config's subtitle behavior through a version addon.
   if (req.versionGhost) { res.setHeader('Cache-Control', 'no-store'); return res.json({ subtitles: [] }); }
-  // Task 130/266: honor the Subtitles toggle here — the manifest advertises
-  // the subtitles resource unconditionally (byte-stable manifest = no
-  // "install the new configuration" nag), the toggle's behavior is fully
-  // server-side: disabled configs get an empty list without any upstream work.
-  const rawDisabled = req.rawConfig?.subtitles_disabled;
-  if (rawDisabled === 'on' || rawDisabled === '1' || rawDisabled === 'true' || rawDisabled === true) {
-    res.setHeader('Cache-Control', 'public, max-age=600');
-    return res.json({ subtitles: [] });
-  }
+  // Task 130/266 + r19 CHANGE (user): the Subtitles toggle is now the
+  // API-key-providers switch ONLY — it no longer short-circuits this route.
+  // The manifest still advertises the resource unconditionally (byte-stable
+  // manifest = no "install the new configuration" nag), and the toggle's
+  // scope is enforced inside the engine via keysDisabled: the four keyed
+  // providers (subsource/subdl/wyzie/jimaku) stay silent, while the keyless
+  // layers (granite/natsuki/subtitlecat/anonymous OpenSubtitles) answer on
+  // EVERY install regardless of the toggle.
   try {
     let parsedId;
     if (id.startsWith('tmdb:')) parsedId = TmdbId.fromString(id.replace('tmdb:', ''));
@@ -3621,10 +3707,21 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         subTypes: ac.subTypes,
         subHi: ac.subHi,
         keys: ac.subKeys || {},
+        // r19: the toggle gates ONLY the keyed providers (see the route-head
+        // comment). Resolved through normalizeConfig so boolean-true values
+        // AND legacy query-configured installs are honored exactly like the
+        // /stream path (the old raw-read asymmetry is gone).
+        keysDisabled: Boolean(ac.subtitlesDisabled),
         storeLookup: (k) => {
           try { return configSync.getConfig(configSync.normaliseSid(k)); } catch { return null; }
         },
       });
+    // r19 audit fix: the engine promise MUST have a catch before the race —
+    // when the race timer wins and the engine later rejects, an unobserved
+    // rejection would kill the process (no unhandledRejection handler could
+    // save the request either). The engine itself is allSettled-based; this
+    // is belt-and-braces against promise-construction bugs.
+    enginePromise.catch(() => ({ tracks: [], logs: [] }));
     // Bounded race — the shared search cache (in-flight deduped) warms for
     // the next picker open; never hold the response past the race window.
     // Task 285 r14 (user: "fix dual subtitles perfect for all users"): the
@@ -3741,11 +3838,21 @@ app.get('/subtitle-file/:ref', async (req, res) => {
         storeLookup: (k) => {
           try { return configSync.getConfig(configSync.normaliseSid(k)); } catch { return null; }
         },
+      }).catch((e) => {
+        // r19 audit fix: the raced promise had NO catch — if the 12s timer
+        // won and materialization later rejected, the rejection was
+        // unobserved (process-kill class). Record the reason honestly.
+        try { subtitleFailReasons.set(encodeTrackRef(ref), String(e?.message || e).slice(0, 200)); } catch { /* diagnostics only */ }
+        return null;
       }),
       new Promise(resolve => setTimeout(() => resolve(null), 12_000)),
     ]);
     if (!vtt) {
-      res.setHeader('Cache-Control', 'public, max-age=60');
+      // r19 audit fix: a RACE-TIMEOUT null (and any transient miss) must not
+      // be pinned by CDNs for a minute — the next fetch may succeed once the
+      // in-flight search warms. 404 stays cacheable short for real misses;
+      // no-store would thrash players, so 5s is the compromise.
+      res.setHeader('Cache-Control', 'public, max-age=5');
       // Diagnostic surface (no secrets — reason class only): materializeTrack
       // logs the full detail; the header lets a prod probe of a failing track
       // read WHY without server access (user report: tracks 404 with zero trail).
@@ -3765,7 +3872,7 @@ app.get('/subtitle-file/:ref', async (req, res) => {
 });
 
 // ─── Task 266: real-time provider key validation (configure UI Test) ─────
-app.post('/api/subtitles/test-keys', async (req, res) => {
+app.post('/api/subtitles/test-keys', mkTier(SUBKEY_TEST_LIMIT_PER_CLIENT, xffClientKey, 'subkey-test-per-client'), async (req, res) => {
   // Same same-origin/operator-token guard as /api/status/refresh — the test
   // endpoint triggers up-to-5 upstream API calls per press and must not be
   // scriptable cross-origin.
@@ -4365,7 +4472,7 @@ function subtitleStateOf(cfg) {
   };
 }
 
-app.post('/api/config/save', async (req, res) => {
+app.post('/api/config/save', ...accountTier, async (req, res) => {
   try {
     if (!req.body || typeof req.body !== 'object') {
       return res.status(400).json({ error: 'Invalid request body. Expected JSON.' });
@@ -4444,7 +4551,7 @@ app.post('/api/config/save', async (req, res) => {
   }
 });
 
-app.post('/api/config/load/:userUUID', async (req, res) => {
+app.post('/api/config/load/:userUUID', ...accountTier, async (req, res) => {
   try {
     const { userUUID } = req.params;
     const { password, addonPassword } = req.body || {};
@@ -4649,7 +4756,7 @@ app.post('/api/credential/reset', async (req, res) => {
   }
 });
 
-app.put('/api/config/update/:userUUID', async (req, res) => {
+app.put('/api/config/update/:userUUID', ...accountTier, async (req, res) => {
   try {
     const { userUUID } = req.params;
     // Task 285 r13: securityEmail accepted here TOO — the signed-in save path
@@ -4787,7 +4894,7 @@ app.post('/api/account/security-email', async (req, res) => {
 // config is bridged into configSync so version installs / gear resolution
 // (resolveAccountVersion reads the store's account entry) see the change
 // immediately, and configVersion bumps so other tabs' stale-save guard works.
-app.put('/api/config/library/:userUUID', async (req, res) => {
+app.put('/api/config/library/:userUUID', ...accountTier, async (req, res) => {
   try {
     const { userUUID } = req.params;
     const { password, addonPassword, local_versions, activated_version_id } = req.body || {};
@@ -4807,6 +4914,20 @@ app.put('/api/config/library/:userUUID', async (req, res) => {
     }
     const existingConfig = verified?.config || null;
     if (!existingConfig) return res.status(401).json({ error: 'Invalid UUID or password' });
+
+    // r19 audit fix: stale-write guard — this route was LAST-WRITE-WINS,
+    // so two tabs/devices renaming or deleting versions silently clobbered
+    // each other (the settings paths 409 via accountNewerThanBase; the
+    // library structure did not). Clients that send baseVersion get the
+    // same protection; absent baseVersion = legacy client, unchanged.
+    const baseVersion = Number(req.body?.baseVersion);
+    if (Number.isFinite(baseVersion) && baseVersion > 0
+      && Number(existingConfig.configVersion) > baseVersion) {
+      return res.status(409).json({
+        error: 'This library changed in another session — reload and re-apply.',
+        configVersion: Number(existingConfig.configVersion) || null,
+      });
+    }
 
     // Shape the library exactly like the dashboard's buildConfig() embed, with
     // defensive caps and server-side library stripping (mirror sanitizeLibraries).
@@ -4886,7 +5007,7 @@ app.get('/api/config/is-trusted/:uuid', async (req, res) => {
 // have free space for other users"). Installed addons using this uuid
 // degrade to the unconfigured fail-open path — there is no account left to
 // serve, which is the point.
-app.delete('/api/config/delete-user/:userUUID', async (req, res) => {
+app.delete('/api/config/delete-user/:userUUID', ...accountTier, async (req, res) => {
   try {
     const { userUUID } = req.params;
     const { password, addonPassword } = req.body || {};
@@ -5018,7 +5139,7 @@ app.get('/api/proxy-config', async (req, res) => {
 // the response carries only version ids and last-seen timestamps, nothing
 // about the configuration. Unknown uuid → empty object (never an error), so
 // the badge logic stays a pure absence check on the client.
-app.get('/api/install-hints/:uuid', async (req, res) => {
+app.get('/api/install-hints/:uuid', mkTier(HINTS_LIMIT_PER_CLIENT, xffClientKey, 'hints-per-client'), async (req, res) => {
   try {
     const { uuid } = req.params;
     if (!userStore.isUuid(uuid)) return res.status(400).json({ error: 'Invalid UUID format' });
@@ -5060,7 +5181,7 @@ app.get('/api/config/addon-info', (req, res) => {
 //  • config JSON stored AES-256-GCM-encrypted under SECRET_KEY
 //  • the returned encryptedPassword is the password itself AES-256-GCM'd —
 //    a URL-safe credential for /stremio/:uuid/:encryptedPassword/* installs
-app.post('/api/user', async (req, res) => {
+app.post('/api/user', ...userCreateTier, async (req, res) => {
   try {
     if (!req.body || typeof req.body !== 'object') {
       return res.status(400).json({ error: 'Invalid request body. Expected JSON.' });
@@ -5198,8 +5319,12 @@ function uploadSniff(buf) {
   if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   return null;
 }
-app.post('/api/upload', express.raw({ type: '*/*', limit: '25mb' }), async (req, res) => {
-  const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket?.remoteAddress || 'unknown';
+app.post('/api/upload', express.raw({ type: '*/*', limit: '20mb' }), async (req, res) => {
+  // r19 audit fix (F8): the limiter keyed on the LEFTMOST XFF entry —
+  // attacker-chosen, rotation-bypassable (exactly the Task-254 class). The
+  // hardened xffClientKey walker (right-to-left, private/infra skipped) is
+  // the shared key now; the raw cap matches UPLOAD_MAX_BYTES (20mb).
+  const ip = xffClientKey(req);
   const now = Date.now();
   const hits = (uploadHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
   if (hits.length >= 30) return res.status(429).json({ ok: false, error: 'too many uploads from this IP — try again later' });
@@ -5487,6 +5612,25 @@ app.get('/', (req, res) => {
 });
 
 // ============== START ==============
+// r19 audit fix (F14): terminal error middleware — unexpected throws
+// (malformed JSON bodies, middleware bugs) used to hit Express's default
+// HTML handler. A JSON 500 with a generic message keeps every client shape
+// consistent and never leaks internals. Must be the LAST app.use.
+app.use((err, req, res, _next) => {
+  // Body-parser errors get their honest status (400-class); everything
+  // else is a generic 500.
+  const status = err?.type === 'entity.parse.failed' || err?.type === 'entity.too.large' ? (err.status || 400) : 500;
+  try { logger.error(`[unhandled] ${req.method} ${req.originalUrl?.slice(0, 120)}: ${err?.message || err}`); } catch { /* logging never throws */ }
+  if (res.headersSent) { try { res.end(); } catch { /* socket gone */ } return; }
+  res.status(status).json({ error: status === 500 ? 'Internal server error' : (err?.message || 'Bad request') });
+});
+// r19 audit fix (subtitle-audit F3): a rejected promise with no observer
+// (e.g. an engine job that rejects after its route's race timer already
+// resolved) terminates Node ≥15 by default. Log-and-continue — the worst
+// case is one degraded request, not a dead server.
+process.on('unhandledRejection', (reason) => {
+  try { logger.error(`[unhandledRejection] ${reason?.stack || reason?.message || reason}`); } catch { /* never throws */ }
+});
 app.listen(PORT, HOST, () => {
   logger.log(`[${ADDON_NAME}] listening on http://${HOST}:${PORT}`);
   logger.log(`[${ADDON_NAME}] manifest: http://${HOST}:${PORT}/manifest.json`);
