@@ -183,7 +183,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.43';
+const VERSION = '1.9.44';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -3601,13 +3601,23 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         },
       });
     // Bounded race — the shared search cache (in-flight deduped) warms for
-    // the next picker open; never hold the response past 5.5s.
+    // the next picker open; never hold the response past the race window.
+    // Task 285 r14 (user: "fix dual subtitles perfect for all users"): the
+    // old 5.5s race amputated REAL searches on cold/contended rounds — each
+    // provider adapter is budgeted 4.5s (SEARCH_TIMEOUT_MS) and under 0.1-CPU
+    // merged contention a just-finishing 4.5s search crossed 5.5s wall time,
+    // so the picker answered EMPTY (raceTimeout=1 in the diagnostics header)
+    // while everything was configured correctly. 9s = the adapter budget +
+    // 2x contention headroom; a finished search lands in-picker instead of
+    // only in the cache for the NEXT open. Env hatch:
+    //   SUBTITLES_RACE_MS (the promise always continues and caches either way)
+    const SUBS_RACE_MS = Math.max(4000, parseInt(process.env.SUBTITLES_RACE_MS, 10) || 9_000);
     const engineResult = await Promise.race([
       enginePromise,
-      new Promise(resolve => setTimeout(() => resolve(null), 5_500)),
+      new Promise(resolve => setTimeout(() => resolve(null), SUBS_RACE_MS)),
     ]);
     // Task 282: the old shape destructured the race result directly — the
-    // 5.5s-timeout branch resolves null and `const { tracks } = null` threw a
+    // race-timeout branch resolves null and `const { tracks } = null` threw a
     // TypeError into the catch (same empty JSON, plus a scary error log on
     // every expired race). Degrade to the honest empty explicitly instead.
     const tracks = engineResult ? engineResult.tracks : null;
@@ -4458,6 +4468,10 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
       userUUID,
       installUrl: accountInstallUrl(req, userUUID),
       config,
+      // Task 285 r14: the account's stored security email rides along so the
+      // Account tab's Security Email field can show the CURRENT value (the
+      // signup dialog warned optional-skippers that no email was stored).
+      securityEmail: await userStore.getSecurityEmail(userUUID).catch(() => null),
       // Task 285 r5: the login response carries the server row's authoritative
       // subtitle summary — the dashboard's rescue card compares the DEVICE's
       // pre-login subtitle state against THIS (never a client-side
@@ -4670,6 +4684,55 @@ app.put('/api/config/update/:userUUID', async (req, res) => {
   } catch (error) {
     logger.error('Update config error:', error);
     res.status(500).json({ error: 'Failed to update configuration' });
+  }
+});
+
+// ──────────── Task 285 r14: ACCOUNT SETTINGS — SECURITY EMAIL ───────────────
+// POST /api/account/security-email { uuid, password, securityEmail } — the
+// user ordered "a small Security Email field in the account settings area".
+// Dedicated lightweight write (the config-update path requires a full config
+// body and would publish the current draft — wrong tool for one field):
+//   • password verified via verifyUserGetConfigAndHash (the SAME gate every
+//     signed-in settings write uses; addon password respected like /update)
+//   • securityEmail absent/empty → the stored email is CLEARED (the field's
+//     UI contract: "leave empty and press Save to remove it")
+//   • a value is normalized (trim+lowercase+format-checked; malformed → 400)
+//   • responses: 200 { ok, securityEmail } / 400 validation / 401 bad
+//     credentials / 404 unknown / 429 throttled / 503 store down
+// Rate limited with the credential-reset throttle (same abuse shape: a
+// password-gated single-field write; honest 429 keeps probes cheap).
+app.post('/api/account/security-email', async (req, res) => {
+  try {
+    const { uuid, password, securityEmail } = req.body || {};
+    if (!uuid || !userStore.isUuid(uuid)) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (securityEmail != null && String(securityEmail).trim() !== '') {
+      if (userStore.normalizeSecurityEmail(securityEmail) === false) {
+        return res.status(400).json({ error: 'Invalid security email format' });
+      }
+    }
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    // credentialResetRateLimit polarity: TRUE = allowed (attempt recorded),
+    // FALSE = over the 10/15min window (the r12 reset/verify routes use
+    // `if (!credentialResetRateLimit(ip)) return 429`).
+    if (!credentialResetRateLimit(ip)) {
+      return res.status(429).json({ error: 'Too many attempts — try again in a few minutes.' });
+    }
+    const verified = await userStore.verifyUserGetConfigAndHash(uuid, password);
+    if (!verified) {
+      logger.warn(`[security-email] failed credential check uuid=${uuid.slice(0, 8)}…`);
+      return res.status(401).json({ error: 'Invalid UUID or password' });
+    }
+    const stored = await userStore.setSecurityEmail(uuid, securityEmail != null && String(securityEmail).trim() !== '' ? securityEmail : null);
+    logger.info(`[security-email] ${stored ? 'updated' : 'cleared'} for uuid=${uuid.slice(0, 8)}… (value never logged)`);
+    res.json({ success: true, uuid, securityEmail: stored });
+  } catch (error) {
+    const msg = String(error?.message || error);
+    logger.error('Security email error:', msg.slice(0, 200));
+    if (/invalid security email format/i.test(msg)) return res.status(400).json({ error: 'Invalid security email format' });
+    if (/SECRET_KEY|bcrypt/.test(msg)) return res.status(503).json({ error: 'User accounts are unavailable (server encryption key not configured).' });
+    res.status(500).json({ error: 'Failed to update the security email' });
   }
 });
 

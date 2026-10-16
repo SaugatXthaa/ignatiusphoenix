@@ -83,6 +83,17 @@
         padding: 28px 0 40px;
       }
 
+      /* Task 285 r14 — embed mode (dashboard Status tab iframe): the parent
+         supplies the page chrome, so the embed keeps only the metrics row +
+         provider grid with tightened paddings — more rows visible in the
+         same embed box on every screen size. */
+      body.embed-mode .app-shell {
+        padding: 14px 0 18px;
+      }
+      body.embed-mode .metric-row {
+        margin-bottom: 14px;
+      }
+
       .topbar {
         display: flex;
         align-items: center;
@@ -541,6 +552,23 @@ const AUTO_RECHECK_MS = 5 * 60_000;
 const root = document.getElementById("root");
 
 let theme = localStorage.getItem("phoenix-theme") || "dark";
+// Task 285 r14 — STATUS-AREA UI (backlog item): the dashboard's Status tab
+// embeds THIS page in an iframe. Inside that embed the page's own topbar
+// (brand + Configure link — the dashboard already has both) and the footer
+// line are duplicate chrome that stole ~120px of the already-tight embed box
+// on phones. Two-part fix:
+//   • boot theme honors the parent's ?theme= param (no first-paint flip),
+//   • embed mode (?embed=1 or actually framed) drops topbar+footer and adds
+//     a compact body class, and live-syncs the theme with the dashboard via
+//     the cross-document 'storage' event (same origin) — the dashboard's
+//     theme toggle re-themes the embed WITHOUT a reload.
+try {
+  const qTheme = new URLSearchParams(window.location.search).get("theme");
+  if (qTheme === "light" || qTheme === "dark") theme = qTheme;
+} catch { /* keep stored theme */ }
+const EMBED_MODE = (() => {
+  try { return new URLSearchParams(window.location.search).has("embed") || window.self !== window.top; } catch { return true; }
+})();
 let filter = "all";
 let status = null;
 let refreshing = false;
@@ -716,7 +744,15 @@ function buildChrome() {
   section.append(headRow, bar, grid);
 
   const shell = h("main", { class: "app-shell" });
-  shell.append(topbar, metricRow, section, h("div", { class: "footer", text: "PhoeniX source monitor · data every 30s · live re-check every 5 min" }));
+  if (EMBED_MODE) {
+    // Task 285 r14: embed chrome — the dashboard supplies the page context;
+    // the metrics + provider grid ARE the status. document.body class lets
+    // the embed-mode CSS compact the paddings too.
+    document.body.classList.add("embed-mode");
+    shell.append(metricRow, section);
+  } else {
+    shell.append(topbar, metricRow, section, h("div", { class: "footer", text: "PhoeniX source monitor · data every 30s · live re-check every 5 min" }));
+  }
   root.replaceChildren(shell);
 
   chrome = { metricVals, sectionMeta, grid, refreshBtn, chipEls };
@@ -782,6 +818,16 @@ function render() {
   buildChrome();
   updateData();
 }
+
+// Task 285 r14: live theme sync with the dashboard embed parent — the parent
+// writes the SAME localStorage key ("phoenix-theme"); same-origin storage
+// events reach this (framed) document, so the embed re-themes instantly.
+window.addEventListener("storage", (e) => {
+  if (e.key !== "phoenix-theme" || (e.newValue !== "light" && e.newValue !== "dark")) return;
+  if (e.newValue === theme) return;
+  theme = e.newValue;
+  render();
+});
 
 async function load() {
   refreshing = true;

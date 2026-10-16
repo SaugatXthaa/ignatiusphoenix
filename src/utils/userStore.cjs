@@ -824,6 +824,32 @@ async function getSecurityEmail(userUUID) {
   return null;
 }
 
+// Task 285 r14 (user order: "add a small Security Email field to the account
+// settings area"): write/clear the security email for an EXISTING account —
+// the dedicated lightweight path (the config-update path requires a full
+// config body and would publish the current draft; this endpoint touches ONLY
+// the email columns). emailOrNull === null clears the field (the settings UI's
+// "leave empty and save to remove" contract); a string is normalized first
+// (false = malformed → the caller maps to 400). Both layers are updated where
+// the row exists: user_configs is the canonical dashboard layer, users the
+// compact credential mirror — getSecurityEmail reads v2-first with compact
+// fallback, so keeping the two in sync prevents a stale compact value from
+// resurrecting a cleared email.
+async function setSecurityEmail(userUUID, emailOrNull) {
+  if (!isUuid(userUUID)) throw new Error('invalid user uuid format');
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  let value = null;
+  if (emailOrNull != null && String(emailOrNull).trim() !== '') {
+    value = normalizeSecurityEmail(emailOrNull);
+    if (value === false) throw new Error('invalid security email format');
+  }
+  const ts = sqlPool.nowStr();
+  try { await runQuery('UPDATE user_configs SET security_email = $1, updated_at = $2 WHERE user_uuid = $3', [value, ts, userUUID]); } catch { /* compact-only account */ }
+  try { await runQuery('UPDATE users SET security_email = $1 WHERE uuid = $2', [value, userUUID]); } catch { /* v2-only account */ }
+  cacheDel(userUUID);
+  return value;
+}
+
 // Verify a candidate email against the stored one — the USER-facing reset
 // factor (user order: "users shall verify adding same email address no
 // password required for email address, just to verify"). Comparison is
@@ -1307,5 +1333,7 @@ module.exports = {
   resetAccountPassword,
   // Task 285 r13: security email (optional signup field + reset factor)
   normalizeSecurityEmail, getSecurityEmail, verifySecurityEmail,
+  // Task 285 r14: account-settings security-email write/clear
+  setSecurityEmail,
   REHYDRATE_BUDGET_MS,
 };

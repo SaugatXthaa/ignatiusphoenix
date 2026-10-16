@@ -62,7 +62,17 @@ const dns = require('node:dns');
 // Verdict cache: positive entries live longer than negative ones (a dead
 // file can be re-uploaded under the same ID far less often than a flaky
 // host recovers).
+// Task 285 r14 (CineWave "PixelDrain stuck" backlog item): ALIVE verdicts on
+// FILE-LEVEL hosts (pixeldrain) now expire in 5 minutes instead of 10. The
+// bandwidth-captcha oracle (Task 183) is a ROLLING state — a hot CineWave 4K
+// file can burn its free-tier bandwidth window and flip 206→403-captcha
+// WITHIN a 10-minute alive verdict, and a captcha'd file that ships = the
+// player's exact "stuck on loading" (mpv cannot solve the captcha). A shorter
+// alive window halves that stale-ship gap at a probe cost of one cheap HEAD +
+// info fetch per file per 5 minutes (file-level queue, bounded). Dead stays
+// 5min; every non-file-level host keeps the 10min alive TTL.
 const VERDICT_TTL_ALIVE_MS = 10 * 60 * 1000;
+const VERDICT_TTL_ALIVE_FILE_MS = 5 * 60 * 1000;
 const VERDICT_TTL_DEAD_MS = 5 * 60 * 1000;
 const PROBE_TIMEOUT_MS = 4000;
 const MAX_HLS_FETCHES = 3;      // master + up to 2 playlist levels
@@ -786,7 +796,12 @@ function verdict(url) {
     }
   }
   if (!v) return 'unknown';
-  const ttl = v.state === 'alive' ? VERDICT_TTL_ALIVE_MS : VERDICT_TTL_DEAD_MS;
+  // Task 285 r14: file-level alive verdicts re-probe twice as often (see the
+  // VERDICT_TTL_ALIVE_FILE_MS note — the pixeldrain captcha-flip class).
+  const fileLevel = host && isFileLevelHost(host);
+  const ttl = v.state === 'alive'
+    ? (fileLevel ? VERDICT_TTL_ALIVE_FILE_MS : VERDICT_TTL_ALIVE_MS)
+    : VERDICT_TTL_DEAD_MS;
   if (Date.now() - v.at >= ttl) return 'unknown';
   return v.state;
 }

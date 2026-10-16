@@ -99,6 +99,11 @@ const LS = {
   // Task 194: local registry of every configuration this browser saved or
   // loaded (durable copies live in the Neon database under their own UUIDs).
   savedAccounts: "phoenix-saved-accounts",
+  // Task 285 r14: the session-resume pointer — the LAST uuid this browser
+  // created or signed into. A page reload with no active session re-asks for
+  // its password (the user's "after i created uuid and password and reloaded
+  // the page then it doesn't ask for password for that uuid" report).
+  lastAccount: "phoenix-last-account",
   // Task 285 r5: pending-save recovery slot — a Save whose UPDATE died to a
   // cold-start 5xx / dead network AFTER the user did everything right lands
   // here and auto-flushes on the next signed-in page open, so "typed settings
@@ -1439,7 +1444,11 @@ function App() {
   // arrives (first-visit semantics preserved exactly).
   const [selectedSources, setSelectedSources] = useState(null);
   const [selectedQualities, setSelectedQualities] = useState(initialSelectedQualities);
-  const [subtitlesDisabled, setSubtitlesDisabled] = useState(false);
+  // Task 285 r14 (user order: "When users create new configuration ui page
+  // keep subtitles toggle off by default"): the master switch starts OFF.
+  // Saved configurations are unaffected — applyServerConfig restores each
+  // row's own subtitles_disabled value on login/activation.
+  const [subtitlesDisabled, setSubtitlesDisabled] = useState(true);
   // Task 266: official subtitle provider settings (Subtitles tab). The
   // master switch (subtitlesDisabled inverted) lives at the TOP of the
   // Subtitles tab ONLY (Task 268 removed the Sources-tab copy);
@@ -1808,6 +1817,24 @@ function App() {
   const [savingCfg, setSavingCfg] = useState(false);
   const [loadingCfg, setLoadingCfg] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
+  // ── Task 285 r14: ACCOUNT SETTINGS — Security Email field (user order:
+  // "add a small Security Email field to the account settings area") ──
+  // Current value as last seen from the server (login response echo), the
+  // editable input draft, and the save/reveal flow state. Empty stored email
+  // renders "Not set" honestly (the signup field is optional); saving an
+  // empty input CLEARS the stored email (the field's label says so).
+  const [securityEmail, setSecurityEmail] = useState("");
+  const [securityEmailDraft, setSecurityEmailDraft] = useState("");
+  const [securityEmailBusy, setSecurityEmailBusy] = useState(false);
+  const [securityEmailMsg, setSecurityEmailMsg] = useState(null); // { ok, text }
+  // Task 285 r14 — SESSION RESUME (user: "after i created uuid and password
+  // and reloaded the page then it doesn't ask for password for that uuid. It
+  // just start again fresh new configuration"): the create/login flow records
+  // the uuid under LS.lastAccount, and a page load with NO active session and
+  // NO gear deep link re-opens the login dialog pre-filled with that uuid and
+  // asks for its password (resumeLogin=true renders the welcome-back hint).
+  // Dismissable — cancelling still lands on the default configuration.
+  const [resumeLogin, setResumeLogin] = useState(false);
   // Task 198: transient feedback for the sidebar chip's save action (img
   // 5052) — the chip is visible from every tab, while accountMsg only
   // renders inside Overview/Account cards. The in-flight "Saving…" state is
@@ -2849,6 +2876,12 @@ function App() {
       next.push({ uuid, at: Date.now() });
       while (next.length > 50) next.shift();
       localStorage.setItem(LS.savedAccounts, JSON.stringify(next));
+      // Task 285 r14: the session-resume pointer — a reload of this page with
+      // no active session re-asks for THIS uuid's password instead of silently
+      // starting a fresh configuration (the user's exact report). Cleared only
+      // by the account's DELETE (lastRememberedAccountUuid falls back to the
+      // savedAccounts tail for browsers that predate this key).
+      localStorage.setItem(LS.lastAccount, String(uuid));
     } catch {}
   }
   function copyPlain(text, field) {
@@ -3325,6 +3358,7 @@ function App() {
   function openLogin(prefillUuid) {
     setLoginUuid(prefillUuid || ""); setLoginPw(""); setLoginPwShow(false); setAccountMsg(null);
     setLoginUuidLocked(false);
+    setResumeLogin(false);
     setLoginOpen(true);
   }
   async function loadConfiguration() {
@@ -3422,6 +3456,13 @@ function App() {
       // the saved config's formatter templates, versions and activated
       // marker (server copy only).
       applyServerConfig(restoreConfig || {}, { libraries: true });
+      // Task 285 r14: stash the account's stored security email — the Account
+      // tab's field shows THIS ("Not set" when null) and edits save through
+      // the dedicated /api/account/security-email endpoint.
+      const loginEmail = typeof j.securityEmail === "string" ? j.securityEmail : "";
+      setSecurityEmail(loginEmail);
+      setSecurityEmailDraft(loginEmail);
+      setSecurityEmailMsg(null);
       // Task 236: a fresh login disarms the draft-follow — the restored
       // draft is the MAIN config; the restored activated marker alone must
       // never publish the main draft into the version (the Task 236 clobber
@@ -3555,6 +3596,9 @@ function App() {
     accountRef.current = { uuid: null, sid: null };
     accountBaseRef.current = null;
     setAccount({ uuid: "", password: "", authed: false });
+    // Task 285 r14: the security-email field belongs to the signed-in account
+    // — sign-out clears it (like every other account-scoped state here).
+    setSecurityEmail(""); setSecurityEmailDraft(""); setSecurityEmailMsg(null);
     // Task 196: signing out returns the page to a clean DEFAULT
     // configuration. The settings on screen belonged to the signed-in UUID's
     // server copy — without the session there is nothing authenticated to
@@ -3567,7 +3611,7 @@ function App() {
     // with its next login). Nothing config-derived survives in the browser.
     setSelectedSources(Object.fromEntries(providers().map((p) => [p.key, true])));
     setSelectedQualities(initialSelectedQualities);
-    setSubtitlesDisabled(false);
+    setSubtitlesDisabled(true); // Task 285 r14: default configuration = subtitles off (new-configuration parity)
     resetSubtitleDraftSettings(); // Task 267: keys/languages/dual/trio die with the session
     setDisableDirect(false);
     setQualityLimits({});
@@ -3608,6 +3652,76 @@ function App() {
     openLogin(urlConfigUuid);
     setLoginUuidLocked(true);
   }, [sourcesReady]);
+
+  // ── Task 285 r14: SESSION RESUME (user: "after i created uuid and password
+  // and reloaded the page then it doesn't ask for password for that uuid. It
+  // just start again fresh new configuration") ──
+  // A page load with NO active session and NO gear deep link re-opens the
+  // login dialog pre-filled with the LAST uuid this browser created or signed
+  // into (LS.lastAccount; falls back to the savedAccounts tail for browsers
+  // that predate the key) and asks for its password — the welcome-back hint
+  // (resumeLogin) explains the prompt. Deliberately DISMISSABLE: cancelling
+  // still lands on the default configuration, so testing fresh configs stays
+  // one click away. Skipped entirely when a session is already open (a
+  // pending-save flush authed during boot) or a gear deep link named its own
+  // uuid (the effect above owns that prompt). Same sourcesReady gate as the
+  // deep-link effect so the dialog renders over the REAL dashboard.
+  const resumePromptedRef = useRef(false);
+  useEffect(() => {
+    if (!sourcesReady || resumePromptedRef.current) return;
+    if (urlConfigUuid) return;              // gear deep link handled it
+    if (accountRef.current?.uuid) return;   // already signed in during boot
+    resumePromptedRef.current = true;
+    let last = null;
+    try { last = localStorage.getItem(LS.lastAccount); } catch {}
+    if (!last) {
+      try {
+        const raw = JSON.parse(localStorage.getItem(LS.savedAccounts) || "[]");
+        if (Array.isArray(raw) && raw.length) last = raw[raw.length - 1]?.uuid || null;
+      } catch {}
+    }
+    if (!last || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(last)) return;
+    setLoginUuid(last); setLoginPw(""); setLoginPwShow(false);
+    setLoginUuidLocked(false); setAccountMsg(null);
+    setResumeLogin(true);
+    setLoginOpen(true);
+    // The uuid is known — focus the PASSWORD field (the only thing being asked).
+    window.setTimeout(() => {
+      const el = document.getElementById("login-pw-input");
+      if (el) { try { el.focus({ preventScroll: true }); } catch { el.focus(); } }
+    }, 80);
+  }, [sourcesReady]);
+
+  // ── Task 285 r14: Account-tab Security Email save ──
+  // POST /api/account/security-email verifies the session password and writes
+  // ONLY the email columns (never the config). Empty input = REMOVE the
+  // stored email (the field's helper text says so — honest, since a cleared
+  // email means the reset-by-email path goes away for that account).
+  async function saveSecurityEmail() {
+    if (securityEmailBusy || !accountRef.current?.uuid || !account.password) return;
+    setSecurityEmailBusy(true); setSecurityEmailMsg(null);
+    try {
+      const res = await fetchResilient("/api/account/security-email", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          uuid: accountRef.current.uuid,
+          password: account.password,
+          securityEmail: securityEmailDraft.trim() || null,
+        }),
+      }, { onRetry: (n, st) => setSecurityEmailMsg({ ok: false, text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setSecurityEmailMsg({ ok: false, text: j?.error || `Save failed (${res.status}).` }); setSecurityEmailBusy(false); return; }
+      const stored = typeof j.securityEmail === "string" ? j.securityEmail : "";
+      setSecurityEmail(stored);
+      setSecurityEmailDraft(stored);
+      setSecurityEmailMsg({ ok: true, text: stored
+        ? "Security email saved — use it to verify a password reset in the Forgot password dialog."
+        : "Security email removed — this account can no longer reset its password by email." });
+    } catch (e) {
+      setSecurityEmailMsg({ ok: false, text: "Save failed: " + (e?.message || e) });
+    }
+    setSecurityEmailBusy(false);
+  }
 
   // Task 232: consume the pending ?version= activation once the login has
   // restored this uuid's library. Fires only when (a) a version param is
@@ -4285,7 +4399,7 @@ function App() {
     // user signed in (their saved configuration is one Load away).
     setSelectedSources(Object.fromEntries(providers().map((p) => [p.key, true])));
     setSelectedQualities(initialSelectedQualities);
-    setSubtitlesDisabled(false);
+    setSubtitlesDisabled(true); // Task 285 r14: the DEFAULT is now subtitles off (new-configuration parity)
     resetSubtitleDraftSettings(); // Task 267: a defaults reset includes the whole Subtitles draft
     setDisableDirect(false);
     setQualityLimits({});
@@ -4349,6 +4463,11 @@ function App() {
       try {
         const raw = JSON.parse(localStorage.getItem(LS.savedAccounts) || "[]");
         localStorage.setItem(LS.savedAccounts, JSON.stringify(raw.filter((e) => e && e.uuid !== uuid)));
+      } catch {}
+      // Task 285 r14: the deleted account must not come back as a
+      // reload-resume prompt — clear the pointer when it names this uuid.
+      try {
+        if (String(localStorage.getItem(LS.lastAccount) || "") === uuid) localStorage.removeItem(LS.lastAccount);
       } catch {}
       accountSignOut();
       setDeleteFinalOpen(false); setDeletePw(""); setDeleteAddonPw("");
@@ -5905,8 +6024,12 @@ function App() {
           // box is height-measured to fill the viewport EXACTLY below the
           // tab header (statusEmbedFit effect), so the status page fills the
           // tab without a double scroll or a cut-off metrics row.
+          // Task 285 r14 (status-area UI backlog): ?embed=1 + ?theme= hand the
+          // embed its compact mode (no duplicate topbar/footer chrome inside
+          // the dashboard) and the dashboard's theme at first paint; live
+          // theme flips sync through the same-origin storage event.
           h("div", { className: "status-embed-box", style: { borderRadius: "12px", overflow: "hidden", border: "1px solid var(--line)", background: "var(--surface)", height: "72vh" } },
-            h("iframe", { src: "/status", title: "PhoeniX status", style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
+            h("iframe", { src: `/status?embed=1&theme=${theme === "light" ? "light" : "dark"}`, title: "PhoeniX status", style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
           ),
         ) : null,
 
@@ -6107,6 +6230,29 @@ function App() {
                 ) : null,
               ),
             ),
+            // ── Task 285 r14: Security Email — the account-settings field the
+            // user ordered ("add a small Security Email field to the account
+            // settings area"). Signed-in users only. Shows the CURRENT stored
+            // value (the login response echoes it), lets them correct it, and
+            // an empty save REMOVES it (helper text is honest about the
+            // consequence: without it the Forgot-password email check cannot
+            // verify this account).
+            accountRef.current?.uuid ? h("section", { className: "section" },
+              h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(ShieldIcon, { size: 14 }), "Security Email")),
+              h("div", { style: { display: "grid", gap: "8px" } },
+                h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
+                  h("span", { style: { fontSize: "0.85rem", color: "var(--muted)" } }, "On file"),
+                  h("strong", { style: { fontSize: "0.85rem", color: securityEmail ? "var(--text)" : "#d9a03f" } }, securityEmail ? securityEmail : "Not set"),
+                ),
+                h("label", { htmlFor: "security-email-input", style: { fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" } }, "Security email address"),
+                h("input", { id: "security-email-input", type: "email", inputMode: "email", value: securityEmailDraft, onChange: (e) => { setSecurityEmailDraft(e.target.value); setSecurityEmailMsg(null); }, placeholder: securityEmail ? securityEmail : "you@example.com", autoComplete: "email", spellCheck: false, autoCapitalize: "none", "aria-label": "Security email address", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); void saveSecurityEmail(); } }, style: { width: "100%" } }),
+                h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Used to verify who you are in the Forgot Password dialog — reset asks for this exact address, no password. Leave empty and press Save to remove it (a removed email cannot reset the password by email)."),
+                h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+                  h("button", { className: "button", type: "button", disabled: securityEmailBusy || securityEmailDraft.trim() === securityEmail, onClick: () => void saveSecurityEmail() }, securityEmailBusy ? "Saving…" : securityEmailDraft.trim() ? (securityEmailDraft.trim() === securityEmail ? "Saved" : "Save email") : "Remove email"),
+                ),
+                securityEmailMsg ? h("p", { role: "status", style: { margin: 0, color: securityEmailMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", lineHeight: 1.5 } }, securityEmailMsg.text) : null,
+              ),
+            ) : null,
             h("section", { className: "section" },
               h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Gauge, { size: 14 }), "Session")),
               h("div", { style: { display: "grid", gap: "8px", fontSize: "0.88rem", color: "var(--muted)" } },
@@ -6328,6 +6474,13 @@ function App() {
                 requiresAddonPassword
                   ? "Enter your UUID and password and addon password to load your saved configuration."
                   : "Enter your UUID and password to load your saved configuration."),
+              // Task 285 r14 (session resume): when this dialog was auto-opened
+              // by the reload-resume prompt, say WHY it appeared — otherwise a
+              // dialog asking for a password right after a reload reads like
+              // the page lost something. The hint also names the escape hatch
+              // (cancel → fresh default configuration).
+              resumeLogin ? h("p", { style: { margin: "-6px 0 10px", textAlign: "center", color: "var(--accent, #60a5fa)", fontSize: "0.8rem", lineHeight: 1.5 } },
+                `Welcome back — this browser last saved configuration ${String(loginUuid).slice(0, 8)}…. Enter its password to continue where you left off (cancel to start a new configuration instead).`) : null,
               h("div", { style: { display: "grid", gap: "4px" } },
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "login-uuid-input" }, "UUID"),
                 // Task 195: when opened from an installed addon's Configure deep
@@ -6434,7 +6587,11 @@ function App() {
               ),
               h("div", { className: "install-modal-actions" },
                 h("button", { className: "button primary", type: "button", disabled: resetBusy || !resetPw || resetPw.length < 6 || resetPw !== resetPw2, onClick: submitCredentialReset }, resetBusy ? "Resetting…" : "Reset Password"),
-                h("button", { className: "button", type: "button", disabled: resetBusy, onClick: () => { setResetStage("verify"); setResetMsg(null); } }, "← Change email"),
+                // Task 285 r14 (user order: "remove this change email option just
+                // show only rest password option"): the stage-1 escape hatch is
+                // GONE — stage 2 shows ONLY the reset action. A wrong email can
+                // never reach this stage anyway (stage 1 verifies first and the
+                // server re-checks at the reset call).
               ),
             ),
           ),

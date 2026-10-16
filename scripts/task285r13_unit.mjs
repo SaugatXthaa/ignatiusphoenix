@@ -22,7 +22,7 @@
 //   3. CLIENT: optional email box below Confirm Password with the
 //      skip-warning, two-stage reset dialog (verify → set with confirmation),
 //      exact server error surfaced verbatim, Save button NOT gated on email.
-//   4. Busters v=223/178 + VERSION 1.9.42; app-diff scope unchanged
+//   4. Busters v=224/178 + VERSION 1.9.42; app-diff scope unchanged
 //      (configure.js + configure.html + index.js + userStore.cjs).
 import fs from 'node:fs';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -152,16 +152,19 @@ check(storeSrc.includes('let emailColumnsOk = false;'), 'store: emailColumnsOk g
     check(clientSrc.includes('body: JSON.stringify({ uuid, newPassword: resetPw, email: resetEmail.trim() })'), 'client: reset posts uuid+newPassword+email (no key from the UI)');
     check(clientSrc.includes('The confirmation password does not match the new password.'), 'client: confirmation mismatch check');
     check(clientSrc.includes('"Verify email"'), 'client: stage-1 button');
-    check(clientSrc.includes('← Change email'), 'client: back-to-verify escape hatch');
+    // Task 285 r14 (user order: "remove this change email option just show only
+    // rest password option"): the stage-1 escape hatch is GONE — stage 2 shows
+    // ONLY the reset action.
+    check(!clientSrc.includes('← Change email'), 'client: back-to-verify escape hatch REMOVED (r14 user order)');
     check(!clientSrc.includes('id: "reset-key-input"'), 'client: the old Reset Key input is GONE from the dialog');
     check(!clientSrc.includes('setResetKey'), 'client: resetKey state removed');
     check(clientSrc.includes('resetStage === "verify"'), 'client: stage switching wired');
     check(clientSrc.includes('j?.error || `Verification failed'), 'client: server error text surfaced verbatim (the dictated mismatch message arrives from the server)');
 
     // ── 4. busters + version ──
-    check(htmlSrc.includes('configure.js?v=223'), 'html: js buster v=223');
-    check(htmlSrc.includes('configure.css?v=178'), 'html: css buster v=178');
-    check(indexSrc.includes("const VERSION = '1.9.43';"), 'server: VERSION 1.9.42');
+    check(htmlSrc.includes('configure.js?v=224'), 'html: js buster v=224');
+    check(htmlSrc.includes('configure.css?v=179'), 'html: css buster v=179');
+    check(indexSrc.includes("const VERSION = '1.9.44';"), 'server: VERSION 1.9.42');
 
     // app-diff scope: r13 touches only the r12 file set
     try {
