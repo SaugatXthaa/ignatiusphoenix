@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Task 285 r14 PROD verify — https://ignatiusphoenix.onrender.com
 # Sections:
-#   A. deployment identity (1.9.45, busters v=225/179, r14 markers in SERVED js)
+#   A. deployment identity (1.9.46, busters v=225/179, r14 markers in SERVED js)
 #   B. status.html embed markers served
 #   C. security-email E2E on the REAL Turso store (create → echo → set → 401 →
 #      echo → reset-verify matches → clear → 409 → delete cleanup)
@@ -18,7 +18,7 @@ code() { curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$@"; }
 
 echo "══ A. deployment identity ══"
 ST=$(curl -s -m 30 "$B/api/status")
-ck "/api/status: version 1.9.45" "$(has "$ST" '"version":"1.9.45"')"
+ck "/api/status: version 1.9.45" "$(has "$ST" '"version":"1.9.46"')"
 HTML=$(curl -s -m 30 "$B/configure")
 ck "html: js buster v=225" "$(has "$HTML" 'configure\.js\?v=225')"
 ck "html: css buster v=179" "$(has "$HTML" 'configure\.css\?v=179')"
