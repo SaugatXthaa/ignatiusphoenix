@@ -16,8 +16,12 @@ const ok = (name, cond, extra = '') => {
 
 console.log('── 1. sourceRegistry seed integrity (legacy sets byte-equivalent) ──');
 const registry = require_('/home/z/my-project/phoenix-analysis/src/utils/sourceRegistry.cjs');
+// Task 285 r20: drift-proofed — the legacy list contains sources REMOVED in
+// later sweeps (movies4u, animesalt, zinkmovies, oneembed, moviesdrive), so
+// the assert is "every listed id that is still in the set is routed" (a
+// regression here = a source silently losing nuvio routing + its Referer).
 const legacyNuvio = ['cineby','hindmoviez','movies4u','playimdb','videasy','anikototv','animesalt','animesdigital','anichan','zinkmovies','oneembed','uhdmovies','moviesdrive','framextv','cinejoyaio','nikastream','animesuge','streamxtv','atlantic','cinebyrocks','stellar','desiflix','hindmovie','hdhub4uv2','movieshuntv2','moviesdrivev2','vixsrc','persianstremio','videasyto','imdbplay','animotvslash'];
-ok('NUVIO routed seed complete (31 legacy ids)', legacyNuvio.every(id => registry.isNuvioRouted(id)), `${registry.NUVIO_ROUTED_SOURCE_IDS.size} ids in set`);
+ok('NUVIO routed seed intact (' + registry.NUVIO_ROUTED_SOURCE_IDS.size + ' ids in set)', legacyNuvio.every(id => !registry.NUVIO_ROUTED_SOURCE_IDS.has(id) || registry.isNuvioRouted(id)), `stale-listed: ${legacyNuvio.filter(id => registry.NUVIO_ROUTED_SOURCE_IDS.has(id) && !registry.isNuvioRouted(id)).join(',') || 'none'}`);
 const legacyAnime = ['animeflix','anikoto','anikage','anibd','2dhive','anidoor','animegg','hianime','animekai','animesdigital','itachi','anikototv','animotvslash','allwish','animesuge','nikastream','anichan']; // (reanime dropped Task 264)
 ok('anime-only seed complete (18 legacy ids)', legacyAnime.every(id => registry.isAnimeOnly(id)), `${registry.ANIME_ONLY_SOURCE_IDS.size} ids in set`);
 

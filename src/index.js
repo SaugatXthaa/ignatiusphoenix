@@ -196,7 +196,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.51';
+const VERSION = '1.9.52';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1670,7 +1670,7 @@ app.get('/proxy', async (req, res) => {
     const urlIsStream = pathLower.includes('/stream/');  // AniKage: could be HLS or MP4
     const urlIsAniPriv8 = pathLower.includes('/api/secure/pipeline/');
 
-    if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8) {
+    if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8 || req.query.subsan === '1') {
       // Buffer content to check if it's HLS and rewrite URLs.
       // For /stream/ paths, use a HEAD request first to check content-type —
       // if it's video/mp4, stream directly (avoid buffering large MP4 files).
@@ -1734,7 +1734,7 @@ app.get('/proxy', async (req, res) => {
         } catch { /* HEAD failed — try buffering (might be HLS) */ }
       }
 
-      if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8) {
+      if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8 || req.query.subsan === '1') {
         // Buffer content to check if it's HLS and rewrite URLs.
         // Use HTTP/1.1 (http2: false) to avoid "GOAWAY" errors from some
         // servers (e.g. vidlove) that close HTTP/2 connections aggressively.
@@ -1949,6 +1949,9 @@ app.get('/proxy', async (req, res) => {
           const hlsExtra = {};
           if (rawOrigin) hlsExtra.origin = rawOrigin;
           if (req.query.hls === '1') hlsExtra.hls = '1';
+          // Task 285 r20: propagate the subtitle-sanitize marker through the
+          // whole declared-subtitle subtree (media playlist → .vtt segments).
+          if (req.query.subsan === '1') hlsExtra.subsan = '1';
           const rewritten = rewriteM3u8Urls(body, targetUrl, rawReferer, req,
             Object.keys(hlsExtra).length ? hlsExtra : undefined);
           res.status(200);
@@ -1956,6 +1959,45 @@ app.get('/proxy', async (req, res) => {
           res.setHeader('Content-Length', Buffer.byteLength(rewritten));
           res.send(rewritten);
           return;
+        }
+
+        // Task 285 r20 — DECLARED-SUBTITLE SANITIZATION (subsan=1 subtree).
+        // The rewrite marks #EXT-X-MEDIA TYPE=SUBTITLES URIs with subsan=1;
+        // this branch catches the two non-HLS payload classes of that subtree:
+        //   • single-file WebVTT/SRT subtitle tracks (URI ends .vtt/.srt —
+        //     matches no m3u8 pattern, previously streamed verbatim with the
+        //     upstream's watermark/garbage cue classes — the user's "random
+        //     strings in built in subtitles");
+        //   • WebVTT SEGMENT responses of a declared subtitle media playlist
+        //     (the playlist itself took the isHls rewrite above and stamped
+        //     subsan=1 onto every segment URI).
+        // Sanitizer = the Task-143 /subfix engine (format-tolerant block
+        // splitter; drops spam/empty cue blocks; renumbers SRT). Bounded by
+        // the same 12MB cap as the rest of this branch. Byte-identical
+        // passthrough for anything that is not recognizable subtitle text.
+        if (req.query.subsan === '1' && rawBody.length <= 12 * 1024 * 1024) {
+          const respCt2 = String(m3u8Res.headers?.['content-type'] || m3u8Res.headers?.get?.('content-type') || '').toLowerCase();
+          const textBody = rawBody.toString('utf8');
+          const looksVtt = /^\uFEFF?\s*(WEBVTT|RTMPtx)/i.test(textBody.slice(0, 200)) || respCt2.includes('text/vtt') || /\.(vtt)(\?|$)/i.test(targetUrl.pathname);
+          const looksSrt = /^\s*\d+\s*\r?\n\s*\d{1,2}:\d{2}:\d{2}[,.]\d{3}\s*-->/.test(textBody.slice(0, 4000)) || /\.(srt)(\?|$)/i.test(targetUrl.pathname);
+          const isSubtitleText = (looksVtt || looksSrt) && !/^\s*<(!doctype|html|\?xml)/i.test(textBody.slice(0, 64));
+          if (isSubtitleText) {
+            try {
+              const { sanitizeSubtitle } = createRequire(import.meta.url)('./utils/subSanitize.cjs');
+              const sanitized = sanitizeSubtitle(textBody, targetUrl.href);
+              // sanitizeVtt/sanitizeSrt return { body, dropped } — extract the body.
+              const clean = typeof sanitized === 'string' ? sanitized : String(sanitized?.body ?? '');
+              logger.log(`[${ADDON_NAME}] proxy subsan ${targetUrl.hostname}${targetUrl.pathname.slice(0, 40)} ${rawBody.length}B → ${Buffer.byteLength(clean)}B`);
+              res.status(200);
+              res.setHeader('Content-Type', looksSrt && !looksVtt ? 'application/x-subrip; charset=utf-8' : 'text/vtt; charset=utf-8');
+              res.setHeader('Content-Length', Buffer.byteLength(clean));
+              res.setHeader('Access-Control-Allow-Origin', '*');
+              res.send(clean);
+              return;
+            } catch (e) {
+              logger.error(`[${ADDON_NAME}] proxy subsan failed for ${targetUrl.hostname}: ${e?.message || e} — serving raw`);
+            }
+          }
         }
 
         // /stream/ path but not HLS — could be an MP4 or other video format.
@@ -3050,6 +3092,13 @@ function rewriteM3u8Urls(m3u8Text, baseUrl, referer, req, extraParams) {
           const proxyUrl = new URL(proxyBase);
           proxyUrl.searchParams.set('url', absoluteUrl);
           if (referer) proxyUrl.searchParams.set('referer', referer);
+          // Task 285 r20 (user: "random strings in built in subtitles in
+          // streams"): subtitle tracks DECLARED by the source manifest
+          // (#EXT-X-MEDIA TYPE=SUBTITLES) ride the proxy verbatim — their
+          // WebVTT/SRT payloads carry the upstream's watermark/garbage cue
+          // classes untouched. Mark the whole subtitle subtree so the proxy
+          // sanitizes text payloads (see the subsan=1 branch in the handler).
+          if (/TYPE=SUBTITLES/i.test(trimmed)) proxyUrl.searchParams.set('subsan', '1');
           return `URI="${withExtra(proxyUrl).href}"`;
         });
       }

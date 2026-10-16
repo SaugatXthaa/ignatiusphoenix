@@ -876,20 +876,189 @@ export function graniteLabelParts(label) {
 const GRANITE_PROBE_MAX = 6;
 const GRANITE_PROBE_PER_LANG = 2;
 const GRANITE_PROBE_TIMEOUT_MS = 4000;
-async function graniteFileHealthy(fetcher, ctx, url) {
-  try {
-    const r = await fetcher.fetchWithTimeout(ctx, new URL(url), {
-      timeout: GRANITE_PROBE_TIMEOUT_MS,
-      headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,*/*' },
-    });
-    if (r.status !== 200 && r.status !== 206) return false;
-    const buf = Buffer.isBuffer(r.data) ? r.data : Buffer.from(String(r.data || ''), 'utf8');
-    // The measured dead class: 111-byte stubs with a bare WEBVTT header and
-    // zero cues. Real files are ≥ tens of KB with cue timings near the top.
-    if (buf.length < 512) return false;
-    return /-->/.test(buf.slice(0, 8192).toString('utf8'));
-  } catch { return false; }
+
+// ─── Task 285 r20: CONTENT-language verification (script-based) ──────────
+// User report (Mutiny): granite/natsuki files whose CLAIMED language was
+// 'English' carried Arabic/Korean/Portuguese content ("even it said english
+// it was showing korean"). Claimed labels can lie at the source; the TEXT
+// inside the file cannot. A script census of the cue text detects the true
+// language for uniquely-identified scripts (Hangul→ko, Kana→ja, Greek→el,
+// Hebrew→he, Thai→th, Georgian→ka, Armenian→hy, …) and detects a wrong
+// script family for the multi-language scripts (Cyrillic, Arabic, Han,
+// Devanagari, Latin) — mislabeled candidates are RELABELED when the script
+// is unique and DROPPED when the claimed script is definitively wrong but
+// the true language is ambiguous. Latin content can never disprove a
+// Latin-script claim (en/es/fr/… all look alike), so those survive.
+const SCRIPT_RANGES = [
+  ['ko', /[\uac00-\ud7af\u1100-\u11ff\u3130-\u318f]/],
+  ['ja', /[\u3040-\u30ff\u31f0-\u31ff]/],                       // Kana wins over Han below
+  ['el', /[\u0370-\u03ff\u1f00-\u1fff]/],
+  ['he', /[\u0590-\u05ff]/],
+  ['hy', /[\u0530-\u058f]/],
+  ['ar', /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufeff]/],
+  ['th', /[\u0e00-\u0e7f]/],
+  ['lo', /[\u0e80-\u0eff]/],
+  ['my', /[\u1000-\u109f]/],
+  ['ka', /[\u10a0-\u10ff\u2d00-\u2d2f]/],
+  ['am', /[\u1200-\u137f]/],
+  ['km', /[\u1780-\u17ff]/],
+  ['si', /[\u0d80-\u0dff]/],
+  ['ta', /[\u0b80-\u0bff]/],
+  ['te', /[\u0c00-\u0c7f]/],
+  ['kn', /[\u0c80-\u0cff]/],
+  ['ml', /[\u0d00-\u0d7f]/],
+  ['bn', /[\u0980-\u09ff]/],
+  ['gu', /[\u0a80-\u0aff]/],
+  ['pa', /[\u0a00-\u0a7f]/],
+];
+const SCRIPT_FAMILY_CODES = Object.freeze({
+  cyrillic: ['ru', 'uk', 'bg', 'sr', 'mk', 'be', 'kk', 'mn'],
+  arabic: ['ar', 'fa', 'ur', 'ps', 'sd'],
+  han: ['zh', 'ja', 'ko'],
+  devanagari: ['hi', 'mr', 'ne'],
+});
+// Claimed-language → scripts that are LEGITIMATE for it (Serbian is Latin OR
+// Cyrillic; Korean text often embeds Hanja; Japanese = Kana+Han).
+const LANG_SCRIPT_OK = Object.freeze({
+  sr: ['latin', 'cyrillic'], 'pt-br': ['latin'], mn: ['latin', 'cyrillic'],
+  uz: ['latin', 'cyrillic'], kk: ['latin', 'cyrillic'],
+  ja: ['ja', 'han'], ko: ['ko', 'han'], zh: ['han'],
+  yi: ['hebrew', 'latin'], en: ['latin'], la: ['latin'], eo: ['latin'],
+});
+function scriptFamilyOfClaimed(code) {
+  const c = String(code || '').toLowerCase();
+  if (LANG_SCRIPT_OK[c]) return LANG_SCRIPT_OK[c];
+  if (SCRIPT_FAMILY_CODES.arabic.includes(c)) return ['arabic'];
+  if (SCRIPT_FAMILY_CODES.cyrillic.includes(c)) return ['cyrillic'];
+  if (SCRIPT_FAMILY_CODES.devanagari.includes(c)) return ['devanagari'];
+  if (['ru', 'uk', 'bg', 'mk', 'be'].includes(c)) return ['cyrillic'];
+  if (['es', 'fr', 'de', 'it', 'pt', 'nl', 'tr', 'id', 'ms', 'vi', 'pl', 'sv', 'no', 'da', 'fi',
+    'cs', 'hu', 'ro', 'sq', 'et', 'lv', 'lt', 'is', 'ga', 'cy', 'eu', 'gl', 'ca', 'bs', 'mt',
+    'lb', 'fo', 'af', 'sw', 'sl', 'sk', 'tl', 'fil'].includes(c)) return ['latin'];
+  if (['ar', 'fa', 'ur', 'ps'].includes(c)) return ['arabic'];
+  if (['he', 'yi'].includes(c)) return ['hebrew'];
+  if (c === 'el') return ['greek'];
+  if (['hi', 'mr', 'ne'].includes(c)) return ['devanagari'];
+  if (c === 'th') return ['thai'];
+  if (c === 'lo') return ['lao'];
+  if (c === 'my') return ['myanmar'];
+  if (c === 'ka') return ['georgian'];
+  if (c === 'hy') return ['armenian'];
+  if (c === 'am') return ['ethiopic'];
+  if (c === 'km') return ['khmer'];
+  if (c === 'si') return ['sinhala'];
+  if (['ta', 'te', 'kn', 'ml'].includes(c)) return [c === 'ta' ? 'tamil' : c === 'te' ? 'telugu' : c === 'kn' ? 'kannada' : 'malayalam'];
+  if (c === 'bn') return ['bengali'];
+  if (c === 'gu') return ['gujarati'];
+  if (c === 'pa') return ['gurmukhi'];
+  return null; // unknown claim → never drop on its behalf
 }
+// Returns { code } for a uniquely-identified script, { family } for a script
+// shared by several languages, { latin: true } for pure-Latin content, or
+// null when the sample carries no decisive script evidence.
+export function detectSubLanguage(text) {
+  const s = String(text || '');
+  if (!s) return null;
+  for (const [code, re] of SCRIPT_RANGES) {
+    const m = s.match(new RegExp(re.source, 'g'));
+    if (m && m.length >= 12) {
+      if (code === 'ja') return { code: 'ja' };                 // Kana always decisive
+      if (code === 'ko') {
+        // Hangul with Kana present → Japanese romaji mixed? Kana wins (checked first).
+        return { code: 'ko' };
+      }
+      if (code === 'ar') return { family: 'arabic' };
+      if (code === 'he') return { code: 'he' };
+      return { code };
+    }
+  }
+  const han = s.match(/[\u4e00-\u9fff\u3400-\u4dbf]/g);
+  if (han && han.length >= 12) return { family: 'han' };
+  const cyr = s.match(/[\u0400-\u04ff]/g);
+  if (cyr && cyr.length >= 12) return { family: 'cyrillic' };
+  const deva = s.match(/[\u0900-\u097f]/g);
+  if (deva && deva.length >= 12) return { family: 'devanagari' };
+  const latin = s.match(/[A-Za-zÀ-ÿĀ-žĂ-ș]/g);
+  if (latin && latin.length >= 40) return { latin: true };
+  return null;
+}
+// Verdict for ONE candidate against its claimed language:
+//   { keep: true, relabel?: code } | { keep: false, why }
+function verdictForCandidate(claimed, sampleText) {
+  const det = detectSubLanguage(sampleText);
+  if (!det) return { keep: true };                       // no evidence → keep
+  const okScripts = scriptFamilyOfClaimed(claimed) || [];
+  if (det.code) {
+    if (det.code === String(claimed || '').toLowerCase()) return { keep: true };
+    // unique-script content — the claim is provable either way
+    const detFam = det.code === 'ja' ? 'ja' : det.code;
+    if (okScripts.includes(detFam) || (det.code === 'ja' && okScripts.includes('han'))) return { keep: true };
+    return { keep: true, relabel: det.code };            // RELABEL to the detected truth
+  }
+  if (det.family) {
+    if (okScripts.includes(det.family)) return { keep: true };
+    return { keep: false, why: `claimed ${claimed} but content is ${det.family}-script` };
+  }
+  if (det.latin) {
+    if (!okScripts.length || okScripts.includes('latin')) return { keep: true };
+    return { keep: false, why: `claimed ${claimed} but content is Latin script` };
+  }
+  return { keep: true };
+}
+// Bounded probe-and-verify pass for a searcher's candidate list. Probes the
+// leading candidates per SELECTED language (top N each, overall cap), reads
+// a text sample, relabels unique-script detections into their true language
+// (when that language is wanted) and drops definitively-wrong claims. The
+// verdicts ride the caller's search cache (6h) so probes never repeat.
+const LANG_VERIFY_PROBE_TIMEOUT_MS = 4000;
+async function verifyCandidateLanguages(fetcher, ctx, cands, langSet, log, { perLang = 2, max = 6, headers = {} } = {}) {
+  if (!cands.length) return cands;
+  const perLangCount = {};
+  const toProbe = [];
+  for (const c of cands) {
+    perLangCount[c.langCode] = (perLangCount[c.langCode] || 0) + 1;
+    if (perLangCount[c.langCode] <= perLang && toProbe.length < max) toProbe.push(c);
+  }
+  if (!toProbe.length) return cands;
+  const verdicts = await Promise.all(toProbe.map(async (c) => {
+    try {
+      const r = await fetcher.fetchWithTimeout(ctx, new URL(c.ref.u), {
+        timeout: LANG_VERIFY_PROBE_TIMEOUT_MS,
+        headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...headers },
+      });
+      if (r.status !== 200 && r.status !== 206) return [c, { keep: true, why: 'probe http ' + r.status }];
+      const buf = Buffer.isBuffer(r.data) ? r.data : Buffer.from(String(r.data || ''), 'utf8');
+      if (buf.length < 512) return [c, { keep: false, why: `stub file ${buf.length}B` }];
+      const v = verdictForCandidate(c.langCode, buf.slice(0, 16384).toString('utf8'));
+      return [c, v];
+    } catch { return [c, { keep: true }]; }               // network flake → keep, never drop on it
+  }));
+  const vmap = new Map(verdicts);
+  const out = [];
+  let relabeled = 0, dropped = 0;
+  for (const c of cands) {
+    const v = vmap.get(c);
+    if (!v) { out.push(c); continue; }                     // unprobed tail — unchanged
+    if (!v.keep) { dropped++; continue; }
+    if (v.relabel && v.relabel !== c.langCode) {
+      if (langSet && !langSet.has(v.relabel)) { dropped++; continue; } // true language not wanted
+      const next = SUB_LANG_BY_CODE[v.relabel];
+      if (next) {
+        relabeled++;
+        out.push({ ...c, langCode: v.relabel, langName: next.name, ref: { ...c.ref, l: v.relabel } });
+        continue;
+      }
+    }
+    out.push(c);
+  }
+  if (relabeled || dropped) log(`lang-verify: ${toProbe.length} probed → ${relabeled} relabeled, ${dropped} dropped`);
+  return out;
+}
+// Test hook (task285r20_unit): the verify pass is exercised directly.
+export const __verifyForTest = verifyCandidateLanguages;
+// (graniteFileHealthy retired in Task 285 r20 — verifyCandidateLanguages
+// covers the stub-file class (512B admission) AND content-language
+// verification in the same bounded probe pass.)
 
 async function searchGranite(fetcher, ctx, q, log) {
   const tmdbId = Number(q.tmdbId);
@@ -932,30 +1101,21 @@ async function searchGranite(fetcher, ctx, q, log) {
       });
     }
     if (!out.length) { log('granite: 0 candidates for selected languages'); return []; }
-    // r17.1: DEAD-FILE PROBE — the upstream serves occasional stub files
-    // (measured live 2026-10-17: Inception "English.vtt" = 111 bytes, zero
-    // cues) which otherwise LEAD the per-language ranking (granite has no
-    // release data, so site order wins): the user's primary-language pick
-    // and the dual pair's main side would 404 before the Task-278 alternates
-    // absorb the failure. Probe the leading candidates ONCE per search (per
-    // language, parallel, bounded) and drop unhealthy files so every track
-    // that reaches the picker materializes. Results ride the search cache.
-    const perLangCount = {};
-    const toProbe = [];
-    for (const c of out) {
-      perLangCount[c.langCode] = (perLangCount[c.langCode] || 0) + 1;
-      if (perLangCount[c.langCode] <= GRANITE_PROBE_PER_LANG && toProbe.length < GRANITE_PROBE_MAX) toProbe.push(c);
-    }
-    if (toProbe.length) {
-      const verdicts = await Promise.all(toProbe.map(async (c) => [c, await graniteFileHealthy(fetcher, ctx, c.ref.u)]));
-      const healthy = new Set(verdicts.filter(([, ok]) => ok).map(([c]) => c));
-      if (!healthy.size) { log(`granite: all ${toProbe.length} probed file(s) unhealthy — honest empty`); return []; }
-      const filtered = out.filter((c) => healthy.has(c) || !toProbe.includes(c));
-      const dropped = out.length - filtered.length;
-      if (dropped) log(`granite: dropped ${dropped} dead file(s) after probe`);
-      return filtered;
-    }
-    return out;
+    // r17.1 DEAD-FILE PROBE + r20 CONTENT-LANGUAGE VERIFY — one bounded probe
+    // pass (top 2 per selected language, overall cap 6) that (a) drops the
+    // measured stub-file class (Inception "English.vtt" = 111 bytes, zero
+    // cues — granite has no release data so site order wins and stubs LEAD
+    // the ranking) and (b) catches granite's own label lies: the user measured
+    // "English"-labeled files whose content was Korean/Arabic (Mutiny report:
+    // "even it said english it was showing korean"). Unique-script detections
+    // are RELABELED into their true language (when wanted), wrong-script
+    // claims are dropped — a mislabeled track must never reach the picker.
+    // Verdicts ride the search cache (6h rich / 10min poor) so probes never
+    // repeat per request.
+    return await verifyCandidateLanguages(fetcher, ctx, out, q.langSet, log, {
+      perLang: GRANITE_PROBE_PER_LANG,
+      max: GRANITE_PROBE_MAX,
+    });
   } catch (e) { log(`granite fail: ${e?.message || e}`); return []; }
 }
 
@@ -1041,7 +1201,17 @@ async function searchNatsuki(fetcher, ctx, q, log) {
     const seen = new Set();
     for (const s of rows) {
       if (!s || typeof s.url !== 'string' || !s.url) continue;
-      const code = natsukiLangCode(s.langCode) || natsukiLangCode(s.language);
+      // Task 285 r20 (user: "arabic, korean subtitles but labeled as english"):
+      // MEASURED live on Mutiny (tt32338669) — the site's `langCode` field is
+      // DIRTY: rows carry langCode 'en' with an honest `language` NAME of
+      // Arabic/Korean/Portuguese/Spanish/Slovenian/Vietnamese (6 of the 11
+      // 'en' rows). Trusting langCode first mislabeled every such file
+      // "English (natsuki)" — the exact all-English picker the user screenshotted
+      // — and starved the dual engine of real secondary-language candidates
+      // (byLang.get('ko') stayed empty → "still no dual subtitles").
+      // The `language` NAME field is honest on the same rows → try it FIRST;
+      // fall back to langCode for rows with a dirty/absent name ('He' → langCode 'he').
+      const code = natsukiLangCode(s.language) || natsukiLangCode(s.langCode);
       if (!code || !q.langSet.has(code)) continue;
       // Task 57: the API still returns file URLs on the DEAD
       // natsuki.maybeoneday.ch domain; same files live on natsuki.hls.lol.
@@ -1061,7 +1231,16 @@ async function searchNatsuki(fetcher, ctx, q, log) {
       });
     }
     if (!out.length) log(`natsuki: 0 candidates for selected languages (${rows.length} rows)`);
-    return out;
+    // Task 285 r20: content-language verify — the name-first mapping fixes the
+    // site's dirty langCode field, but the SITE's own names can still lie per
+    // file ("Korean" row serving English text). Same bounded probe doctrine as
+    // granite: top-2 per selected language, unique-script relabel, wrong-script
+    // drop. Files are Origin/Referer gated → the probe must ride the atlantic.st
+    // headers (the same contract the downloader below enforces).
+    const verified = await verifyCandidateLanguages(fetcher, ctx, out, q.langSet, log, {
+      headers: { 'Origin': ATLANTIC_ORIGIN, 'Referer': `${ATLANTIC_ORIGIN}/` },
+    });
+    return verified;
   } catch (e) { log(`natsuki fail: ${e?.message || e}`); return []; }
 }
 
@@ -1160,7 +1339,19 @@ async function searchSubtitleCat(fetcher, ctx, q, log) {
       // demotion (Task 143): "translate…" pages rank LAST when real pages exist
       // (applied whenever ANY human page exists — a lone real page next to MT
       // noise must still win).
-      let pool = rows.filter((x) => subcatNormTitle(x.pageName).includes(normName));
+      // Task 285 r20: measured leak on Mutiny (tt32338669) — the page
+      // "The.Bus.A.French.Football.Mutiny.2026.FRENCH.NF.WEB-DL…" passed the
+      // bare `.includes(normName)` gate (its tail contains "mutiny 2026") and
+      // shipped ANOTHER MOVIE's French subs as "English (subtitlecat)". A
+      // substring hit now also bounds the page-name length: a real release
+      // page STARTS with the title; other films merely CONTAIN it deep inside
+      // a longer name (allowed slack: 8 tokens of release metadata).
+      let pool = rows.filter((x) => {
+        const pn = subcatNormTitle(x.pageName);
+        if (!pn) return false;
+        if (pn === normName || pn.startsWith(normName)) return true;
+        return pn.includes(normName) && pn.split(' ').length <= normName.split(' ').length + 8;
+      });
       {
         const human = pool.filter((x) => !/^translate/i.test(x.pageName));
         if (human.length > 0) pool = human;

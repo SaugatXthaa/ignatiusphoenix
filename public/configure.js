@@ -6582,7 +6582,7 @@ function App() {
                 h("input", { id: "reset-uuid-input", autoFocus: true, type: "text", value: resetUuid, onChange: (e) => setResetUuid(e.target.value), placeholder: "The UUID from your addon URL (after /stremio/)", "aria-label": "Account UUID", spellCheck: false, style: inputModalStyle }),
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-email-input" }, "Security Email"),
                 h("input", { id: "reset-email-input", type: "email", value: resetEmail, onChange: (e) => setResetEmail(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); verifyResetEmail(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "The email you added at signup", "aria-label": "Security Email", spellCheck: false, autoCapitalize: "none", style: inputModalStyle }),
-                h("p", { style: { margin: "4px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, "No password needed here — the email is only verified against the one on your account. Accounts without a security email cannot reset by email (contact the addon administrator)."),
+                h("p", { style: { margin: "4px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, "No password needed here — the email is only verified against the one on your account. Accounts without a security email cannot reset by email."),
                 resetMsg ? h("p", { style: { margin: "8px 0 0", color: resetMsg.kind === "err" ? "var(--danger)" : "var(--warn, #d97706)", fontSize: "0.8rem" } }, resetMsg.text) : null,
               ),
               h("div", { className: "install-modal-actions" },

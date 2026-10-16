@@ -143,7 +143,18 @@ const MAX_PD_QUEUE = 64;
 //   NOTE: video-downloads.googleusercontent.com is deliberately NOT gated —
 //   its signed links are ONE-TIME/short-lived; a probe would consume the token
 //   and break real playback (Task 54: fresh link 200 video/mkv direct).
-const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)animeapps\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)hakunaymatata\.com$|(^|\.)lh3\.googleusercontent\.com$|(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$|(^|\.)acek-cdn\.com$|(^|\.)dramiyos-cdn\.com$|(^|\.)veevcdn\.co$/i;
+// Task 285 r20 (user: "framex lit nuvio server is showing these random errors
+// while trying play streams"): img_5183/5184/5182 measured the Lit backend
+// (lit.cheaptruckrepairs.cc — api.framextv.tech's "Super Barbarian" 4K/1080p
+// server) with master+media playlists 200 while the #EXT-X-MAP INIT segment
+// and ~50% of media segments return 502 "origin unavailable" — mpv: "trun
+// track id unknown, no tfhd was found / error reading header / HTTP error 502
+// Bad Gateway / unrecognized file format". The host was NOT gated, so sick
+// trees shipped straight to players. Gate the whole cheaptruckrepairs.cc
+// family (all framextv "Lit" server subdomains) — the deep probe + init
+// check below then drops the tree while the origin is down and self-heals
+// when it recovers (the peakstorm doctrine, #5 in the header note).
+const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)animeapps\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)hakunaymatata\.com$|(^|\.)lh3\.googleusercontent\.com$|(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$|(^|\.)acek-cdn\.com$|(^|\.)dramiyos-cdn\.com$|(^|\.)veevcdn\.co$|(^|\.)cheaptruckrepairs\.cc$/i;
 // Task 110: sources can declare extra gated hosts via `this.gatedHosts`
 // (sourceRegistry) — e.g. dahmermovies4k's a/p.111477.xyz CF-challenge class.
 // Suffix semantics: a source declaring '111477.xyz' gates every subdomain.
@@ -515,8 +526,8 @@ async function fetchHlsLevel(url, headers = {}) {
     }
     return { state: 'unknown' };
   }
-  const status = res.status;
-  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  let status = res.status;
+  let ct = (res.headers.get('content-type') || '').toLowerCase();
   // Task 65: lh3.googleusercontent.com/pw/ (Google Photos class — MoviesHunt
   // abhilinks chains) answers DATACENTER probes with 403 + image/png (the
   // 818B identity pixel) for files that are REAL for the user's device IP —
@@ -549,6 +560,24 @@ async function fetchHlsLevel(url, headers = {}) {
     return { state: 'unknown', status, ct, note: 'source-declared-ipclass-gate' };
   }
   if (status === 403 || status === 410 || status === 404) return { state: 'dead', status, ct };
+  // Task 285 r20: 5xx on a gated-HLS leaf is the player's EXACT fate (the
+  // Lit origin's 502 "origin unavailable" class — measured: master 200,
+  // media 200, init/segments 502 → mpv "error reading header / 502 Bad
+  // Gateway"). 'unknown' shipped the sick tree fail-open forever. Retry ONCE
+  // (single flapped segment ≠ dead origin) then verdict dead — the circuit
+  // breaker + verdict TTLs self-heal when the origin recovers.
+  if (status >= 500) {
+    try {
+      const res2 = await fetchWithTimeout(url, { headers: { 'user-agent': UA, ...headers } });
+      const body2 = await readBodyCapped(res2, 16384);
+      if (res2.status >= 500) return { state: 'dead', status, ct, note: 'origin-5xx' };
+      if (res2.status === 403 || res2.status === 410 || res2.status === 404) return { state: 'dead', status: res2.status, ct };
+      // recovered on retry — continue with the RETRY's status/body/ct
+      status = res2.status;
+      ct = (res2.headers.get('content-type') || '').toLowerCase();
+      body = body2;
+    } catch { return { state: 'dead', status, ct, note: 'origin-5xx-retry-failed' }; }
+  }
   if (status < 200 || status >= 400) return { state: 'unknown', status, ct };
   const head = body.trimStart().slice(0, 64).toLowerCase();
   // BODY TRUTH first: binary data with a lying text/html ct is MEDIA
@@ -559,7 +588,15 @@ async function fetchHlsLevel(url, headers = {}) {
     if (!child) return { state: 'dead', status, ct, note: 'empty-playlist' };
     let childUrl;
     try { childUrl = new URL(child, res.url || url).href; } catch (e) { return { state: 'unknown', status, ct }; }
-    return { state: 'm3u8', childUrl, status, ct };
+    // Task 285 r20: fMP4 HLS trees declare the INIT segment via #EXT-X-MAP —
+    // the player fetches it BEFORE any media segment, so a 502/403 init is
+    // the measured Lit failure (mpv "trun track id unknown, no tfhd was
+    // found / error reading header") even when every media segment is fine.
+    // Surface it so probeHls can leaf-check it exactly like the player would.
+    const mapUri = /#EXT-X-MAP:URI="([^"]+)"/.exec(body);
+    let initUrl = null;
+    if (mapUri) { try { initUrl = new URL(mapUri[1], res.url || url).href; } catch (_) { initUrl = null; } }
+    return { state: 'm3u8', childUrl, initUrl, status, ct };
   }
   if (head.startsWith('<!doctype') || head.startsWith('<html') || (head.includes('<html') && !isMediaBody(body))) {
     return { state: 'dead', status, ct };
@@ -588,6 +625,14 @@ async function probeHls(url, headers = {}) {
     if (lvl.state === 'dead') return 'dead';
     if (lvl.state === 'unknown') return 'unknown';
     if (lvl.state === 'media') return 'alive';
+    // Task 285 r20: leaf-check the fMP4 INIT segment (#EXT-X-MAP) before
+    // trusting the tree — the player fetches it first, so its 502/403 is
+    // the img_5183/5184 playback-error class even with healthy segments.
+    if (lvl.initUrl) {
+      const ini = await fetchHlsLevel(lvl.initUrl, headers);
+      if (ini.state === 'dead') return 'dead';
+      if (ini.state === 'unknown') return 'unknown';
+    }
     // m3u8 → follow first child (next loop iteration)
     current = lvl.childUrl;
   }
