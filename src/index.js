@@ -150,7 +150,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.35';
+const VERSION = '1.9.36';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -4426,6 +4426,52 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
   } catch (error) {
     logger.error('Load config error:', error);
     res.status(500).json({ error: 'Failed to load configuration' });
+  }
+});
+
+// ── Task 285 r7: ADOPT — sign the dashboard into the account the app serves ──
+// Body: { uuid, encryptedPassword } — the two segments of the compact addon
+// URL the user can copy straight out of their Stremio/Nuvio addon list. The
+// enc segment is a Task-211 bearer credential (the AES-GCM'd password), so a
+// successful verify IS the password proof; the response carries the decrypted
+// password so the client can run the normal verified update route afterwards.
+// This closes the r6b divined failure class (dashboard signed into UUID A,
+// app serving UUID B — A saves forever, B stays zeros): adoption makes the
+// dashboard BE B. Mirrors /api/config/load's response shape plus { password }.
+app.post('/api/config/adopt', async (req, res) => {
+  try {
+    const { uuid, encryptedPassword, addonPassword } = req.body || {};
+    if (!userStore.isUuid(String(uuid || ''))) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (typeof encryptedPassword !== 'string' || !encryptedPassword.trim()) {
+      return res.status(400).json({ error: 'The addon URL (or its encrypted password segment) is required' });
+    }
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    if (ACCOUNT_ADDON_PASSWORD_SET && !addonPasswordMatches(addonPassword)) {
+      return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+    }
+    const adopted = await userStore.adoptCompactAccount(String(uuid), String(encryptedPassword).trim());
+    if (!adopted) return res.status(401).json({ error: 'This addon URL does not match a valid account' });
+    const config = adopted.config;
+    // Same bridge as the login path: the adopted account becomes live here.
+    configSync.setConfig(userStore.sidForUuid(adopted.uuid), config, { updatedAt: Number(config?.configVersion) || null });
+    bridgeVersionsIntoStore(config, { keepAllVerified: true, accountWrittenAt: config?.configVersion || 0, ownerUuid: adopted.uuid });
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      userUUID: adopted.uuid,
+      installUrl: accountInstallUrl(req, adopted.uuid),
+      config,
+      password: adopted.password,
+      upgraded: adopted.upgraded,
+      configSource: adopted.source,
+      subtitleState: subtitleStateOf(config),
+    });
+  } catch (error) {
+    logger.error('Adopt config error:', error?.message || error);
+    if (/SECRET_KEY|bcrypt/.test(String(error?.message || error))) {
+      return res.status(503).json({ error: 'User accounts are unavailable (server encryption key not configured).' });
+    }
+    res.status(500).json({ error: 'Failed to adopt the addon URL' });
   }
 });
 

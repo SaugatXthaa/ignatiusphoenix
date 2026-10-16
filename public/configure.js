@@ -537,6 +537,26 @@ function subStatesEqual(a, b) {
     && JSON.stringify(a.secondary || []) === JSON.stringify(b.secondary || []);
 }
 
+// Task 285 r7: ADOPT credential parser (pure, unit-tested verbatim). Accepts
+// every shape a user can realistically paste from their addon list:
+//   • the full compact URL  https://host/stremio/<uuid>/<enc>/manifest.json
+//   • the path fragment              /stremio/<uuid>/<enc>
+//   • "uuid <enc>" / "uuid, <enc>" on one or two lines (copy-paste splits)
+//   • a bare uuid alone (no enc — the caller falls back to password login)
+// The encryptedPassword segment is the PHX1.<base64url> token minted by
+// POST /api/user. Returns { uuid, enc } with either field null when absent.
+function parseAddonCredential(text) {
+  const s = String(text || "").trim();
+  if (!s) return { uuid: null, enc: null };
+  const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+  const ENC_RE = /PHX1\.[A-Za-z0-9_-]+/g;
+  const um = s.match(UUID_RE);
+  // The FIRST PHX1 token in the text — install URLs carry exactly one, and a
+  // pasted pair (uuid then credential) never has the uuid token first.
+  const em = ENC_RE.exec(s);
+  return { uuid: um ? um[0] : null, enc: em ? em[0] : null };
+}
+
 // Language table (canonical server copy: SUB_LANGUAGES in
 // src/utils/subtitleProviders.js). Primary = the languages the addon fetches
 // first and pairs as the dual track's main line; Secondary = dual-subtitle
@@ -1736,6 +1756,12 @@ function App() {
   // invisible to clean-profile tests.
   const accountRef = useRef({ uuid: null, sid: null });
   const accountBaseRef = useRef(null);
+  // Task 285 r7: the server row's durable configVersion as last SEEN by this
+  // session (login/adopt/save echoes). Guards the pending-save recovery: a
+  // stash written BEFORE the server's newest save is stale — publishing it
+  // would re-zero a row another session just healed (the measured r6→r6b
+  // flip-flop: rescue restored keys>0, an older tab's auto-flush reset them).
+  const serverConfigVersionRef = useRef(0);
   const [account, setAccount] = useState({ uuid: "", password: "", authed: false });
   const [accountMsg, setAccountMsg] = useState(null);
   const [accountTick, setAccountTick] = useState(0);
@@ -1772,6 +1798,12 @@ function App() {
   const [loginUuid, setLoginUuid] = useState("");
   const [loginPw, setLoginPw] = useState("");
   const [loginPwShow, setLoginPwShow] = useState(false);
+  // Task 285 r7: ADOPT — paste the addon URL (or its /stremio/<uuid>/<enc>/
+  // fragment) and sign into the EXACT account the installed app serves. The
+  // r6b rescue card could only NAME the uuid mismatch; this path resolves it
+  // in one paste — the definitive cure for "saves never reach my app".
+  const [adoptUrl, setAdoptUrl] = useState("");
+  const [adoptBusy, setAdoptBusy] = useState(false);
   const [savingCfg, setSavingCfg] = useState(false);
   const [loadingCfg, setLoadingCfg] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
@@ -3033,6 +3065,19 @@ function App() {
     try { entry = JSON.parse(localStorage.getItem(LS.pendingSave) || "null"); } catch {}
     if (!entry || typeof entry !== "object") return;
     if (entry.uuid !== uuid || !entry.config || typeof entry.config !== "object") { clearPendingAccountSave(); return; }
+    // Task 285 r7: STALE-STASH GUARD. The stash replays a payload that was
+    // typed at `entry.at`; if the server row has moved PAST that moment (a
+    // rescue save, another device, the tab that actually succeeded), the
+    // stash is OLDER STATE — publishing it would silently re-zero the row
+    // (the measured r6→r6b flip-flop: keys>0 observed, then zeros again).
+    // The server's configVersion is epoch-ms stamped on every save, so a
+    // simple clock compare decides; a stale stash is dropped with a visible
+    // note instead of overwriting newer bytes.
+    if (Number(entry.at || 0) > 0 && Number(serverConfigVersionRef.current || 0) > Number(entry.at)) {
+      clearPendingAccountSave();
+      setAccountMsg({ kind: "warn", text: "An earlier change that failed to save was kept on this device, but the server already holds a newer configuration — the older copy was discarded to protect it." });
+      return;
+    }
     try {
       const res = await fetchResilient(`/api/config/update/${encodeURIComponent(uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
@@ -3041,6 +3086,7 @@ function App() {
       if (res.ok) {
         const j = await res.json().catch(() => ({}));
         if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
+        if (Number(j.configVersion)) serverConfigVersionRef.current = Number(j.configVersion);
         clearPendingAccountSave();
         const landed = j.subtitleState || null;
         if (landed) serverSubStateRef.current = landed;
@@ -3190,6 +3236,7 @@ function App() {
       }
       clearPendingAccountSave();
       accountBaseRef.current = Number(j.configVersion) || accountBaseRef.current;
+      if (Number(j.configVersion)) serverConfigVersionRef.current = Number(j.configVersion);
       // Task 196: the server bridged the saved config into the live store
       // (configSync.setConfig inside the update route) — no client POST.
       // Record the baseline so the Sync card flips to "All changes saved".
@@ -3243,6 +3290,7 @@ function App() {
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
       accountBaseRef.current = Number(j.configVersion) || null;
+      if (Number(j.configVersion)) serverConfigVersionRef.current = Number(j.configVersion);
       // Task 196: baseline from the exact config that was saved; the server
       // bridged it into the store already. Task 235: the baseline is the
       // PATCHED payload (healed library) — the state follows via
@@ -3278,6 +3326,10 @@ function App() {
       }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Load failed (${res.status}).` }); setLoadingCfg(false); return; }
+      // Task 285 r7: stamp the server's durable version — the stale-stash
+      // guard compares every pending stash against this the moment the
+      // session signs in.
+      serverConfigVersionRef.current = Number(j.config?.configVersion) || serverConfigVersionRef.current;
       // Task 240: capture the login-time bytes BEFORE the restore — the MAIN
       // config becomes the Deactivate path's restore point, and a restored
       // Activated marker schedules its GENUINE reactivation (the version's
@@ -3377,6 +3429,73 @@ function App() {
         : "Configuration loaded — this device now syncs with that UUID." });
     } catch (e) { setAccountMsg({ kind: "err", text: "Load failed: " + (e?.message || e) }); }
     setLoadingCfg(false);
+  }
+  // Task 285 r7: ADOPT — sign into the EXACT account the installed app serves
+  // by pasting the addon URL (uuid + encrypted-password credential). The r6b
+  // rescue card could only NAME the "dashboard UUID A vs app UUID B" mismatch;
+  // this gesture resolves it: the server verifies the URL's bearer credential,
+  // guarantees the canonical v2 mirror exists, and the dashboard signs in with
+  // the returned password — every later Save lands on the row the app reads.
+  async function adoptFromAddonUrl() {
+    if (adoptBusy) return;
+    const parsed = parseAddonCredential(adoptUrl);
+    if (!parsed.uuid) {
+      setAccountMsg({ kind: "err", text: "No UUID found in that text — paste your addon URL from Stremio (it contains /stremio/<uuid>/…)." });
+      return;
+    }
+    if (!parsed.enc) {
+      setAccountMsg({ kind: "err", text: "No credential found — use the addon URL that contains the PHX1… password segment (the compact install URL)." });
+      return;
+    }
+    setAdoptBusy(true); setAccountMsg(null);
+    try {
+      const res = await fetchResilient("/api/config/adopt", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uuid: parsed.uuid, encryptedPassword: parsed.enc, addonPassword: accountAddonPassword || undefined }),
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Adopt failed (${res.status}).` }); setAdoptBusy(false); return; }
+      // Capture the DEVICE's subtitle state before the server restore — the
+      // same rescue contract as a password login (device configured + account
+      // empty → offer the one-click restore).
+      const preAdoptSubRescue = {
+        keys: { ...(subKeys || {}) },
+        primary: [...(subPrimaryLangs || [])],
+        secondary: [...(subSecondaryLangs || [])],
+        dual: !!subDual,
+        disabled: !!subtitlesDisabled,
+      };
+      const deviceKeysSet = Object.values(preAdoptSubRescue.keys || {}).some((v) => String(v || "").trim());
+      const primaryIsBareDefault = preAdoptSubRescue.primary.length === 1 && preAdoptSubRescue.primary[0] === "en";
+      const deviceHasSubs = deviceKeysSet || preAdoptSubRescue.secondary.length > 0 || preAdoptSubRescue.dual
+        || (preAdoptSubRescue.primary.length > 0 && !primaryIsBareDefault);
+      const serverSubState = j.subtitleState || subStateFromConfigMap(j.config || {});
+      const serverHasSubs = (serverSubState.keys || 0) > 0 || (serverSubState.secondary || []).length > 0
+        || !!serverSubState.dual
+        || ((serverSubState.primary || []).length > 0 && !(serverSubState.primary.length === 1 && serverSubState.primary[0] === "en"));
+      // Restore path mirrors loadConfiguration.
+      mainDraftBeforeActivationRef.current = j.config || null;
+      pendingMarkerReactivateRef.current = null;
+      pendingHintActivateRef.current = Date.now();
+      serverConfigVersionRef.current = Number(j.config?.configVersion) || serverConfigVersionRef.current;
+      applyServerConfig(j.config || {}, { libraries: true });
+      setVersionFollowArmed(false);
+      accountBaseRef.current = Number(j.config?.configVersion) || null;
+      // accountApplyAuth flushes any pending save through the stale-stash
+      // guard — the ref above is already stamped from the adopted row.
+      accountApplyAuth(j.userUUID || parsed.uuid, j.password);
+      refreshInstallHints();
+      pendingBaselineRef.current = true;
+      setSavedBaseline(stableConfigJson(j.config || {}));
+      serverSubStateRef.current = serverSubState;
+      setSubRescue(deviceHasSubs && !serverHasSubs ? { ...preAdoptSubRescue, uuid: j.userUUID || parsed.uuid } : null);
+      setAdoptUrl("");
+      setLoginOpen(false); setLoginPw("");
+      setAccountMsg({ kind: "ok", text: `Signed into the account your addon actually uses (${j.userUUID || parsed.uuid}). Saves now reach the app directly — press Save Configuration to store your current settings into it.` });
+    } catch (e) {
+      setAccountMsg({ kind: "err", text: "Adopt failed: " + (e?.message || e) });
+    }
+    setAdoptBusy(false);
   }
   function accountSignOut() {
     accountRef.current = { uuid: null, sid: null };
@@ -6157,6 +6276,18 @@ function App() {
             h("div", { className: "install-modal-actions" },
               h("button", { className: "button primary", type: "button", disabled: loadingCfg || !loginUuid.trim() || !loginPw, onClick: loadConfiguration }, loadingCfg ? "Loading…" : "Load"),
               h("button", { className: "button", type: "button", disabled: loadingCfg, onClick: () => setLoginOpen(false) }, "Cancel"),
+            ),
+            // Task 285 r7: ADOPT — the addon URL IS the credential for the
+            // account the app actually serves. One paste removes the entire
+            // "am I signed into the right UUID?" guesswork.
+            h("div", { style: { borderTop: "1px solid var(--border, var(--surface-3))", margin: "4px 20px 0", paddingTop: "12px", paddingBottom: "18px" } },
+              h("p", { style: { margin: "0 0 8px", fontSize: "0.86rem", fontWeight: 600 } }, "Or sign in with your addon URL"),
+              h("p", { style: { margin: "0 0 8px", color: "var(--muted)", fontSize: "0.78rem", lineHeight: 1.5 } },
+                "In Stremio, open this addon → Details → copy its URL, and paste it here. This signs you into the exact account your app uses, so every save reaches it."),
+              h("div", { style: { display: "flex", gap: "8px" } },
+                h("input", { type: "text", value: adoptUrl, onChange: (e) => setAdoptUrl(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); adoptFromAddonUrl(); } }, placeholder: "https://…/stremio/<uuid>/PHX1.…/manifest.json", "aria-label": "Addon URL", spellCheck: false, style: { ...inputModalStyle, flex: 1 } }),
+                h("button", { className: "button", type: "button", disabled: adoptBusy || !adoptUrl.trim(), onClick: adoptFromAddonUrl }, adoptBusy ? "Checking…" : "Use it"),
+              ),
             ),
           ),
         ) : null,

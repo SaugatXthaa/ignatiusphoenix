@@ -380,14 +380,28 @@ async function getUserConfig(userUUID) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!isUuid(userUUID)) return null;
   const row = await getQuery('SELECT config_data FROM user_configs WHERE user_uuid = $1', [userUUID]);
-  if (!row) return null;
-  try {
-    const config = JSON.parse(decodeConfigBlob(row.config_data));
-    cacheSet(userUUID, config);
-    return config;
-  } catch (error) {
-    return null;
+  if (row) {
+    try {
+      const config = JSON.parse(decodeConfigBlob(row.config_data));
+      cacheSet(userUUID, config);
+      return config;
+    } catch (error) {
+      // fall through to the compact copy (r7) instead of returning null
+    }
   }
+  // Task 285 r7: compact fallback — a compact account (users table) whose v2
+  // mirror is missing still resolves for the rehydrate path (bare-uuid
+  // install URLs), and the read upgrades it lazily so every later path sees
+  // the v2 row.
+  const compact = await getCompactRow(userUUID);
+  if (!compact) return null;
+  const compactConfig = decodeCompactConfig(compact);
+  if (!compactConfig) return null;
+  // No plaintext here — the upgrade stores an unverifiable random v2 hash;
+  // the first real login rehashes through the compact-fallback branch.
+  mirrorCompactIntoV2(userUUID, null, compactConfig).catch(() => {});
+  cacheSet(userUUID, compactConfig);
+  return compactConfig;
 }
 
 async function getUser(userUUID) {
@@ -404,35 +418,72 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!isUuid(userUUID)) return null;
   const row = await getQuery('SELECT password_hash, config_data FROM user_configs WHERE user_uuid = $1', [userUUID]);
-  if (!row) return null;
+  if (row) {
+    const storedHash = row.password_hash;
+    if (verifyPasswordHash(password, storedHash)) {
+      let effectiveHash = storedHash;
+      if (isLegacyHash(storedHash)) {
+        try {
+          const v2 = hashPassword(password);
+          await runQuery(
+            'UPDATE user_configs SET password_hash = ?, updated_at = ? WHERE user_uuid = ?',
+            [v2, sqlPool.nowStr(), userUUID]
+          );
+          // The caller may persist this hash back (update route reuses it) — it
+          // must be the EFFECTIVE (upgraded) hash, or the upsert would restore
+          // the legacy value.
+          effectiveHash = v2;
+        } catch (error) {
+          state.lastError = `v2 hash upgrade failed: ${String(error?.message || error).slice(0, 120)}`;
+        }
+      }
 
-  const storedHash = row.password_hash;
-  if (!verifyPasswordHash(password, storedHash)) return null;
-
-  let effectiveHash = storedHash;
-  if (isLegacyHash(storedHash)) {
-    try {
-      const v2 = hashPassword(password);
-      await runQuery(
-        'UPDATE user_configs SET password_hash = ?, updated_at = ? WHERE user_uuid = ?',
-        [v2, sqlPool.nowStr(), userUUID]
-      );
-      // The caller may persist this hash back (update route reuses it) — it
-      // must be the EFFECTIVE (upgraded) hash, or the upsert would restore
-      // the legacy value.
-      effectiveHash = v2;
-    } catch (error) {
-      state.lastError = `v2 hash upgrade failed: ${String(error?.message || error).slice(0, 120)}`;
+      let config = null;
+      try {
+        config = JSON.parse(decodeConfigBlob(row.config_data));
+      } catch {
+        config = null;
+      }
+      if (config) return { config, passwordHash: effectiveHash };
+      // r7: a v2 row whose bytes no longer parse falls through to the compact
+      // copy below instead of locking the account out.
     }
-  }
-
-  let config = null;
-  try {
-    config = JSON.parse(decodeConfigBlob(row.config_data));
-  } catch {
+    // r7: credential parity — the compact table's bcrypt password is the SAME
+    // account's second credential (it rides the install URL by Task 211
+    // design). A v2 hash miss must try it before declaring 401, or a compact
+    // user who never set a dashboard password can never sign in (measured on
+    // prod: 'Invalid UUID or password'). On compact success the v2 row is
+    // RE-HASHED to the just-proven credential (recent-proven-credential-wins;
+    // documented risk: possession of the addon URL is account access, exactly
+    // like the enc-URL streams it already serves) and its config wins ONLY if
+    // the v2 bytes were unreadable — a healthy v2 row stays canonical.
+    const compact = await getCompactRow(userUUID);
+    if (compact) {
+      let compactOk = false;
+      try { compactOk = bcrypt.compareSync(String(password), compact.password_hash); } catch { compactOk = false; }
+      if (compactOk) {
+        const compactConfig = decodeCompactConfig(compact);
+        let config = null;
+        try { config = JSON.parse(decodeConfigBlob(row.config_data)); } catch { config = null; }
+        const chosen = canonicalAccountConfig(config, compactConfig);
+        if (!chosen) return null;
+        const rehashed = await mirrorCompactIntoV2(userUUID, password, chosen.config, { rehash: true, previousHash: row.password_hash });
+        return { config: chosen.config, passwordHash: rehashed || hashPassword(String(password)) };
+      }
+    }
     return null;
   }
-  return { config, passwordHash: effectiveHash };
+  // r7: NO v2 row — compact fallback + upgrade-on-first-login. The next
+  // load/update/rehydrate for this uuid hits user_configs normally.
+  const compact = await getCompactRow(userUUID);
+  if (!compact) return null;
+  let compactOk = false;
+  try { compactOk = bcrypt.compareSync(String(password), compact.password_hash); } catch { compactOk = false; }
+  if (!compactOk) return null;
+  const compactConfig = decodeCompactConfig(compact);
+  if (!compactConfig) return null;
+  const v2Hash = await mirrorCompactIntoV2(userUUID, password, compactConfig);
+  return { config: compactConfig, passwordHash: v2Hash || hashPassword(String(password)), upgraded: true };
 }
 
 // config-only wrapper for compat.
@@ -650,6 +701,19 @@ function decryptText(payload) {
 // bcrypt(10) hash stored; config JSON AES-256-GCM'd; the password ITSELF is
 // AES-256-GCM'd into the returned encryptedPassword (only SECRET_KEY holders
 // — i.e. this deployment — can read it back).
+// Task 285 r7 (SPLIT-BRAIN CURE — "Still no dual subtitles in app", repro'd
+// end-to-end on prod): the compact table and the v2 account layer were two
+// islands. A compact account's config was invisible to the sync-store
+// rehydrate, to /api/config/load and to /api/config/update (all read ONLY
+// user_configs) — the dashboard could not even log into it (measured 401
+// "Invalid UUID or password"), while the enc-URL install served the frozen
+// compact bytes forever. Dashboard saves landed on whatever OTHER v2 row the
+// session held; the app never saw any of it. From this task the v2 row is
+// the CANONICAL config for every account: creation mirrors the config into
+// user_configs at birth (same password → v2 49B hash), and every read path
+// below falls back to the compact row + lazily upgrades it, so both install
+// URL forms (bare uuid and /stremio/<uuid>/<enc>/) and the dashboard all
+// converge on one config. The compact row keeps the enc-URL credential.
 async function createUserAccount(password, config) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!bcrypt) throw new Error('bcrypt dependency unavailable');
@@ -662,7 +726,70 @@ async function createUserAccount(password, config) {
     'INSERT INTO users (uuid, password_hash, config, salt) VALUES ($1, $2, $3, $4)',
     [uuid, passwordHash, encryptText(configJson), salt]
   );
+  // r7: mirror-at-birth — the v2 row makes the account first-class from the
+  // first byte (rehydrate, dashboard load/update, version bridging all key
+  // off user_configs). Failure here must not fail the creation: the lazy
+  // upgrade paths (verify/enc/rehydrate) heal it on first touch.
+  try {
+    await runQuery(
+      'INSERT INTO user_configs (user_uuid, password_hash, config_data) VALUES ($1, $2, $3)',
+      [uuid, hashPassword(String(password)), encryptText(configJson)]
+    );
+  } catch (error) {
+    state.lastError = `v2 mirror-at-birth failed (lazy upgrade will heal): ${String(error?.message || error).slice(0, 120)}`;
+  }
   return { uuid, encryptedPassword: encryptText(String(password)) };
+}
+
+// ── Task 285 r7: compact ⇄ v2 unification primitives ──────────────────────
+// Pure decision helper (unit-tested seam): the CANONICAL config for an
+// account that exists in both worlds. v2 wins whenever it parses — it is the
+// only table the dashboard writes; the compact copy is a legacy/credential
+// row whose bytes freeze at creation. Either side failing to parse falls
+// through to the other; both broken → null (callers treat as no config).
+function canonicalAccountConfig(v2Config, compactConfig) {
+  const ok = (c) => !!c && typeof c === 'object' && !Array.isArray(c);
+  if (ok(v2Config)) return { config: v2Config, source: 'v2' };
+  if (ok(compactConfig)) return { config: compactConfig, source: 'compact' };
+  return null;
+}
+
+async function getCompactRow(userUUID) {
+  if (!isUuid(userUUID)) return null;
+  return getQuery('SELECT uuid, password_hash, config, created_at FROM users WHERE uuid = $1', [userUUID]);
+}
+
+function decodeCompactConfig(row) {
+  try { return JSON.parse(decryptText(row.config)); } catch { return null; }
+}
+
+// Write the just-verified compact credential into the v2 layer (idempotent:
+// an existing v2 row is left untouched unless rehash is forced by the caller
+// — the recent-proven-credential rule lives in verifyUserGetConfigAndHash).
+// Credential modes: plaintext password → proper v2 hash; explicit hash →
+// stored verbatim (rehydrate path has NO plaintext — it stores an
+// UNVERIFIABLE random v2 hash so the v2 verify can never succeed by accident;
+// the first real login rides the compact-fallback branch and rehashes). Never
+// throws into the caller's request path.
+async function mirrorCompactIntoV2(userUUID, password, config, { rehash = false, previousHash = null, hash = null } = {}) {
+  try {
+    const v2Hash = hash || (password != null ? hashPassword(String(password)) : hashPassword(crypto.randomBytes(16).toString('hex')));
+    if (rehash && previousHash) {
+      await runQuery(
+        'UPDATE user_configs SET password_hash = ?, config_data = ?, updated_at = ? WHERE user_uuid = ?',
+        [v2Hash, encryptText(JSON.stringify(config && typeof config === 'object' ? config : {})), sqlPool.nowStr(), userUUID]
+      );
+      return v2Hash;
+    }
+    await runQuery(
+      'INSERT INTO user_configs (user_uuid, password_hash, config_data) VALUES ($1, $2, $3)',
+      [userUUID, v2Hash, encryptText(JSON.stringify(config && typeof config === 'object' ? config : {}))]
+    );
+    return v2Hash;
+  } catch (error) {
+    state.lastError = `compact→v2 upgrade failed: ${String(error?.message || error).slice(0, 120)}`;
+    return null;
+  }
 }
 
 // Auth cache: bcrypt(10) compare costs 60-100ms on the 0.1-CPU Render tier —
@@ -723,13 +850,77 @@ async function authenticateUserAccount(uuid, encryptedPassword) {
     ok = bcrypt.compareSync(password, row ? row.password_hash : DUMMY_BCRYPT_HASH);
   } catch { ok = false; }
   if (!row || !ok) return null;
+  // Task 285 r7: the compact credential is VALID — resolve the config from
+  // the CANONICAL v2 row when one exists (the dashboard writes there; the
+  // compact copy freezes at creation, so serving it would resurrect stale
+  // bytes over every dashboard save — the exact split-brain report). When no
+  // v2 row exists yet, serve the compact config and upgrade lazily
+  // (fire-and-forget — the enc path must stay latency-flat).
   let config = {};
-  try {
-    config = JSON.parse(decryptText(row.config));
-  } catch { config = {}; } // a row must never hard-fail its streams over config decode
+  let v2Row = null;
+  try { v2Row = await getQuery('SELECT config_data FROM user_configs WHERE user_uuid = $1', [uuid]); } catch { v2Row = null; }
+  const compactConfig = decodeCompactConfig(row);
+  const v2Config = v2Row ? (() => { try { return JSON.parse(decodeConfigBlob(v2Row.config_data)); } catch { return null; } })() : null;
+  const chosen = canonicalAccountConfig(v2Config, compactConfig);
+  config = chosen ? chosen.config : {};
+  if (!v2Row) {
+    mirrorCompactIntoV2(uuid, password, config).catch(() => {});
+  }
   const userData = { uuid: row.uuid, config, createdAt: row.created_at };
   authCacheSet(cacheKey, userData);
   return userData;
+}
+
+// ── Task 285 r7: ADOPT — the dashboard can sign into the account the app
+// actually serves, using the addon URL's own credential ────────────────────
+// The compact install URL /stremio/<uuid>/<encryptedPassword>/… IS a bearer
+// credential by Task 211's design (the encryptedPassword is the AES-GCM'd
+// password). This lets a user paste their addon URL into the dashboard and
+// land on the exact account their app uses — the definitive cure for the
+// "saving into UUID A while the app serves UUID B" failure class (the r6b
+// rescue card could only NAME the mismatch; adoption RESOLVES it).
+// Returns the canonical config + the DECRYPTED password (the client needs it
+// for the verified update route; the caller already holds the equivalent
+// credential), and guarantees the v2 mirror exists so every later path
+// (load/update/rehydrate/enc-gate) reads the same bytes.
+async function adoptCompactAccount(userUUID, encryptedPassword) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!bcrypt || !aesKey()) throw new Error('SECRET_KEY/bcrypt not configured');
+  if (!isUuid(userUUID)) return null;
+  let password = null;
+  try {
+    password = decryptText(encryptedPassword);
+  } catch {
+    return null; // tampered / foreign-key / malformed credential
+  }
+  if (!password) return null;
+  const compact = await getCompactRow(userUUID);
+  let compactOk = false;
+  try {
+    compactOk = bcrypt.compareSync(password, compact ? compact.password_hash : DUMMY_BCRYPT_HASH);
+  } catch { compactOk = false; }
+  if (!compact || !compactOk) return null;
+  const compactConfig = decodeCompactConfig(compact);
+  let v2Config = null;
+  try {
+    const v2Row = await getQuery('SELECT config_data FROM user_configs WHERE user_uuid = $1', [userUUID]);
+    if (v2Row) v2Config = JSON.parse(decodeConfigBlob(v2Row.config_data));
+  } catch { v2Config = null; }
+  const chosen = canonicalAccountConfig(v2Config, compactConfig);
+  if (!chosen) return null;
+  let upgraded = false;
+  if (!v2Config) {
+    const okHash = await mirrorCompactIntoV2(userUUID, password, chosen.config);
+    upgraded = !!okHash;
+  }
+  return {
+    uuid: userUUID,
+    config: chosen.config,
+    password,
+    source: chosen.source,
+    upgraded,
+    createdAt: compact.created_at || null,
+  };
 }
 
 // ── Task 232: install hints ("which versions are installed in the app") ────
@@ -949,6 +1140,15 @@ async function health() {
     // Task 211: compact accounts table + key presence (never the value).
     const accounts = await getQuery('SELECT COUNT(*)::int AS count FROM users');
     info.accounts = accounts ? accounts.count : null;
+    // Task 285 r7: split-brain visibility — how many compact rows already
+    // have their canonical v2 mirror (the counts the r7 deploy's prod probe
+    // reads; uuids/values never leave this endpoint).
+    try {
+      const shared = await getQuery(
+        'SELECT COUNT(*)::int AS count FROM users u WHERE EXISTS (SELECT 1 FROM user_configs v WHERE v.user_uuid = u.uuid)'
+      );
+      info.accountsMirrored = shared ? shared.count : null;
+    } catch { info.accountsMirrored = null; }
     info.secretKey = !!aesKey();
     info.lastError = null;
   } catch (error) {
@@ -973,5 +1173,6 @@ module.exports = {
   noteVersionSidOwner, getVersionSidOwner, loadVersionSidOwners,
   // Task 211: compact accounts
   encryptText, decryptText, aesKey, createUserAccount, authenticateUserAccount,
+  adoptCompactAccount, canonicalAccountConfig,
   REHYDRATE_BUDGET_MS,
 };
