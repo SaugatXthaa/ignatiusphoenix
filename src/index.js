@@ -195,7 +195,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.48';
+const VERSION = '1.9.49';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1239,6 +1239,14 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
   const normalizedAddonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
   ctx.addonConfig = normalizedAddonConfig;
+  // Task 285 r17.2: the subtitle engine's search fingerprint namespaces by
+  // syncId — without this the /stream path searched under syncId '' while
+  // the /subtitles route searched under the install's real id: TWO upstream
+  // rounds for the same install (cold /stream rounds raced the fresh search
+  // inside the bounded subs wait and shipped partial subtitle sets, exactly
+  // the img_5173 class), and stream-materialized refs carried k:'' so keyed
+  // installs could not resolve their keys. Both paths now share ONE fp.
+  ctx.subSyncId = String(req.configSyncId || rawAddonConfig.sync_id || '');
   // Task 266: seed the subtitle key vault for THIS install id — the
   // /subtitle-file endpoint later resolves provider keys from here without
   // ever carrying them in track URLs.
@@ -3255,6 +3263,7 @@ app.get('/debug/stream', async (req, res) => {
     ? { ...(req.rawConfig || {}) }
     : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
   ctx.addonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
+  ctx.subSyncId = String(req.configSyncId || rawAddonConfig.sync_id || '');
   // Task 266: subtitle key vault seed — same contract as /stream.
   rememberSubKeys(req.configSyncId || rawAddonConfig.sync_id, rawAddonConfig);
   // Task 245: same config-identity scoping as the real /stream route — the

@@ -169,9 +169,9 @@ t('P0-adjacent: mergeCardSubs names truncated codes (zh-/pt-), keeps free text +
 
 // ─── version / buster pins ────────────────────────────────────────────────
 
-t('VERSION bumped to 1.9.48; client busters unchanged (server-only change)', () => {
+t('VERSION bumped to 1.9.49; client busters unchanged (server-only change)', () => {
   const idx = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
-  assert.match(idx, /const VERSION = '1\.9\.48';/);
+  assert.match(idx, /const VERSION = '1\.9\.49';/);
   const html = readFileSync(new URL('../public/configure.html', import.meta.url), 'utf8');
   assert.match(html, /configure\.js\?v=225/);
   assert.match(html, /configure\.css\?v=179/);

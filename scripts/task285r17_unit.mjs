@@ -350,7 +350,11 @@ await t('StreamResolver: subtitleEngineOpts no longer returns null on zero keys 
     assert.ok(prov.includes(marker), `provider marker missing: ${marker}`);
   }
   const idx = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
-  assert.ok(idx.includes("const VERSION = '1.9.48';"), 'version not bumped to 1.9.48');
+  assert.ok(idx.includes("const VERSION = '1.9.49';"), 'version not bumped to 1.9.49');
+  // r17.2: /stream ctx carries the install syncId so BOTH subtitle paths
+  // share ONE search fingerprint (the partial-set class fixed).
+  assert.ok(idx.includes("ctx.subSyncId = String(req.configSyncId || rawAddonConfig.sync_id || '');"),
+    'ctx.subSyncId wiring missing (r17.2)');
 });
 
 console.log(`\ntask285r17_unit: ${pass} pass / ${fail} fail`);

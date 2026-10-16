@@ -853,12 +853,16 @@ export function graniteLabelParts(label) {
   return { code, hi, variant, base };
 }
 
-// r17.1 dead-file probe bounds: the first 4 candidates per selected language
-// (overall cap 10) are fetched once in PARALLEL (3s each) — wall-clock cost
-// ≈ one file round-trip on top of the search, and the verdicts ride the
-// search cache (6h rich / 10min poor) so probes never repeat per request.
-const GRANITE_PROBE_MAX = 10;
-const GRANITE_PROBE_TIMEOUT_MS = 3000;
+// r17.1 dead-file probe bounds: the first 2 candidates per selected language
+// (overall cap 6) are fetched once in PARALLEL (4s each — the adapter search
+// budget; the stream path runs this DURING a heavy resolve on the 0.1-CPU
+// free tier, so the probe set stays light) — wall-clock cost ≈ one file
+// round-trip, and the verdicts ride the search cache (6h rich / 10min poor)
+// so probes never repeat per request. Deeper variants stay unprobed by
+// design: the Task-278 alternates doctrine covers the tail.
+const GRANITE_PROBE_MAX = 6;
+const GRANITE_PROBE_PER_LANG = 2;
+const GRANITE_PROBE_TIMEOUT_MS = 4000;
 async function graniteFileHealthy(fetcher, ctx, url) {
   try {
     const r = await fetcher.fetchWithTimeout(ctx, new URL(url), {
@@ -927,7 +931,7 @@ async function searchGranite(fetcher, ctx, q, log) {
     const toProbe = [];
     for (const c of out) {
       perLangCount[c.langCode] = (perLangCount[c.langCode] || 0) + 1;
-      if (perLangCount[c.langCode] <= 4 && toProbe.length < GRANITE_PROBE_MAX) toProbe.push(c);
+      if (perLangCount[c.langCode] <= GRANITE_PROBE_PER_LANG && toProbe.length < GRANITE_PROBE_MAX) toProbe.push(c);
     }
     if (toProbe.length) {
       const verdicts = await Promise.all(toProbe.map(async (c) => [c, await graniteFileHealthy(fetcher, ctx, c.ref.u)]));

@@ -125,7 +125,7 @@ const xffFn = grabArrow(indexSrc, 'xffClientKey', 'index.js');
 // ── 5. Busters + VERSION + r12/r13/r14 regression markers ──
 check(htmlSrc.includes('/public/configure.css?v=179'), 'busters: css v=179');
 check(htmlSrc.includes('/public/configure.js?v=225'), 'busters: js v=225 (r15 pin)');
-check(/const VERSION = '1\.9\.48';/.test(indexSrc), 'version: 1.9.48 (r17 pin)');
+check(/const VERSION = '1\.9\.49';/.test(indexSrc), 'version: 1.9.49 (r17 pin)');
 check(clientSrc.includes('Email Address (optional)'), 'r13 intact: optional security email at signup');
 check(indexSrc.includes("const CREDENTIAL_RESET_VERIFY_ERROR = 'Email address not verified with your added security email address.';"), 'r13 intact: exact mismatch error text (server constant; the client renders the server error)');
 check(clientSrc.includes('"Security Email"') && clientSrc.includes('/api/account/security-email'), 'r14 intact: Account-tab Security Email card');

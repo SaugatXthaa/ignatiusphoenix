@@ -30,9 +30,9 @@ done
 ck "boot 1: server up" "$UP"
 
 H=$(curl -s "http://127.0.0.1:$PORT/health")
-ck "health: version 1.9.48" "$(has "$H" '"version":"1.9.48"')"
+ck "health: version 1.9.49" "$(has "$H" '"version":"1.9.49"')"
 M=$(curl -s "http://127.0.0.1:$PORT/manifest.json")
-ck "manifest: 1.9.48" "$(has "$M" '1\.9\.48')"
+ck "manifest: 1.9.49" "$(has "$M" '1\.9\.49')"
 
 HTML=$(curl -s "http://127.0.0.1:$PORT/configure")
 ck "configure html: js buster v=225" "$(has "$HTML" 'configure\.js\?v=225')"
