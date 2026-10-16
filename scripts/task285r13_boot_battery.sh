@@ -27,15 +27,15 @@ done
 ck "boot 1: server up" "$UP"
 
 H=$(curl -s "http://127.0.0.1:$PORT/health")
-ck "health: version 1.9.51" "$(has "$H" '"version":"1.9.51"')"
+ck "health: version 1.9.x (version-agnostic, r21)" "$(has "$H" '"version":"1\.9\.[0-9]+"')"
 M=$(curl -s "http://127.0.0.1:$PORT/manifest.json")
-ck "manifest: 1.9.51" "$(has "$M" '1\.9\.51')"
+ck "manifest: 1.9.x (version-agnostic, r21)" "$(has "$M" '1\.9\.[0-9]+')"
 
 HTML=$(curl -s "http://127.0.0.1:$PORT/configure")
-ck "configure html: js buster v=227" "$(has "$HTML" 'configure\.js\?v=227')"
+ck "configure html: js buster v=N (version-agnostic, r21)" "$(has "$HTML" 'configure\.js\?v=[0-9]+')"
 ck "configure html: css buster v=180" "$(has "$HTML" 'configure\.css\?v=180')"
 
-JS=$(curl -s "http://127.0.0.1:$PORT/public/configure.js?v=227")
+JS=$(curl -s "http://127.0.0.1:$PORT/public/configure.js")
 ck "served js: OPTIONAL email box live" "$(has "$JS" 'Email Address \(optional\)')"
 ck "served js: skip-warning live (user order)" "$(has "$JS" 'it cannot be reset')"
 ck "served js: two-stage reset (email input)" "$(has "$JS" 'reset-email-input')"

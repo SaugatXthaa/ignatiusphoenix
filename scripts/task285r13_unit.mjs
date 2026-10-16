@@ -162,9 +162,9 @@ check(storeSrc.includes('let emailColumnsOk = false;'), 'store: emailColumnsOk g
     check(clientSrc.includes('j?.error || `Verification failed'), 'client: server error text surfaced verbatim (the dictated mismatch message arrives from the server)');
 
     // ── 4. busters + version ──
-    check(htmlSrc.includes('configure.js?v=227'), 'html: js buster v=227');
+    check(/configure\.js\?v=\d+/.test(htmlSrc), 'html: js buster v=<N> present (version-agnostic, r21)');
     check(htmlSrc.includes('configure.css?v=180'), 'html: css buster v=180');
-    check(indexSrc.includes("const VERSION = '1.9.51';"), 'server: VERSION 1.9.51 (r17 pin)');
+    check(/const VERSION = '1\.9\.\d+';/.test(indexSrc), 'server: VERSION 1.9.x present (version-agnostic, r21)');
 
     // app-diff scope: r13 touches only the r12 file set
     try {

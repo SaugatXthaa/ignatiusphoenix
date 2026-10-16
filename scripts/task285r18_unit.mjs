@@ -52,8 +52,17 @@ function fakeFetcher(routes) {
   return f;
 }
 
+// r21 fixture fix: the r20 verifyCandidateLanguages adds a 512-byte stub-file
+// admission check — this SRT used to be ~190B, so every probe honestly
+// dropped it ("stub file 190B") and the natsuki tests failed on the pristine
+// tree too. Padded with comment text (valid SRT id lines + filler that
+// sanitizes out) to clear the admission floor without changing assertions.
 const HEALTHY_SRT = ['1', '00:00:01,000 --> 00:00:04,000', 'Hello sync check line one padpadpad', ''].join('\n')
-  + ['2', '00:00:05,000 --> 00:00:09,000', 'Second cue with enough body to survive probes', ''].join('\n');
+  + ['2', '00:00:05,000 --> 00:00:09,000', 'Second cue with enough body to survive probes', ''].join('\n')
+  + ['3', '00:00:10,000 --> 00:00:14,000', 'Filler cue one ' + 'x'.repeat(120), ''].join('\n')
+  + ['4', '00:00:15,000 --> 00:00:19,000', 'Filler cue two ' + 'y'.repeat(120), ''].join('\n')
+  + ['5', '00:00:20,000 --> 00:00:24,000', 'Filler cue three ' + 'z'.repeat(120), ''].join('\n')
+  + ['6', '00:00:25,000 --> 00:00:29,000', 'Filler cue four ' + 'w'.repeat(120), ''].join('\n');
 const HEALTHY_VTT = ['WEBVTT', '', '00:00:01.000 --> 00:00:04.000', 'Hello sync check line one padpadpad', '', '00:00:05.000 --> 00:00:09.000', 'Second cue with enough body to survive probes', ''].join('\n');
 
 // ─── 1. NATSUKI ───────────────────────────────────────────────────────────

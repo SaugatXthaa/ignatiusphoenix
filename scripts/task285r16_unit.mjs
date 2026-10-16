@@ -169,12 +169,12 @@ t('P0-adjacent: mergeCardSubs names truncated codes (zh-/pt-), keeps free text +
 
 // ─── version / buster pins ────────────────────────────────────────────────
 
-t('VERSION bumped to 1.9.51; client busters unchanged (server-only change)', () => {
+t('VERSION 1.9.x present (version-agnostic, r21); client busters present', () => {
   const idx = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
-  assert.match(idx, /const VERSION = '1\.9\.51';/);
+  assert.match(idx, /const VERSION = '1\.9\.\d+';/);
   const html = readFileSync(new URL('../public/configure.html', import.meta.url), 'utf8');
-  assert.match(html, /configure\.js\?v=227/);
-  assert.match(html, /configure\.css\?v=180/);
+  assert.match(html, /configure\.js\?v=\d+/); // version-agnostic (r21)
+  assert.match(html, /configure\.css\?v=\d+/);
 });
 
 t('r16 diff scope: subtitleProviders labels + streamGate P0 + index stack log + resolver sub names', async () => {

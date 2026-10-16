@@ -196,7 +196,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.52';
+const VERSION = '1.9.53';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -215,6 +215,49 @@ let rootHits = 0;
 let lastRootHitAt = null;
 
 const logger = console;
+
+// ── r21: IN-APP ANTI-HIBERNATE SELF-PING (the 502 killer, img_5187) ────────
+// Evidence from /health: the free instance hibernated DESPITE UptimeRobot
+// (monitors have gaps, pauses, plan limits and outage windows), and every
+// wake window serves 502/503 to anything arriving before listen (~30-60s on
+// the 0.1-CPU tier) — the user's login hit exactly that window ("Server
+// waking up (HTTP 502) — retrying (2/3)" in the Load Saved Configuration
+// dialog). Render hibernates a free instance after 15 minutes without
+// inbound requests; a real request every 10 minutes makes hibernation
+// STRUCTURALLY IMPOSSIBLE for this instance — independent of any external
+// monitor's health. Deliberately NOT the Task 54 no-prewarm revival: no
+// upstream TLS warmup, no source work, no cache filling — one GET to our own
+// /manifest.json (the lightest real route; also exercises the full listen
+// path every tick). The ping counts as inbound traffic for Render's idle
+// detector but is excluded from the keepalive.rootHits external-monitor
+// telemetry (it hits /manifest.json, not /). SELF_PING=off reverts to
+// monitor-only behavior; a non-Render deployment (no RENDER_EXTERNAL_URL)
+// never pings.
+const SELF_PING_URL = process.env.RENDER_EXTERNAL_URL || '';
+const SELF_PING_INTERVAL_MS = 10 * 60 * 1000; // Render idles at 15 min — 5 min of margin
+let selfPingCount = 0;
+let lastSelfPingAt = null;
+let lastSelfPingStatus = null;
+async function selfPingOnce(reason) {
+  if (!SELF_PING_URL) return;
+  try {
+    const t0 = Date.now();
+    const res = await fetch(`${SELF_PING_URL}/manifest.json`, {
+      signal: AbortSignal.timeout(15000),
+      headers: { 'user-agent': 'PhoeniX-SelfPing/1.0' },
+    });
+    selfPingCount++;
+    lastSelfPingAt = Date.now();
+    lastSelfPingStatus = res.status;
+    if (selfPingCount <= 3 || res.status !== 200) {
+      logger.log(`[self-ping] #${selfPingCount} (${reason}) ${res.status} in ${Date.now() - t0}ms`);
+    }
+  } catch (e) {
+    lastSelfPingAt = Date.now();
+    lastSelfPingStatus = 0;
+    logger.log(`[self-ping] (${reason}) failed: ${e?.message || e}`);
+  }
+}
 
 const fetcher = new Fetcher(logger);
 
@@ -244,10 +287,14 @@ app.use(cors({ methods: ['GET', 'HEAD', 'OPTIONS'] }));
 app.use(compression());
 // r19 audit fix (security F12): baseline security headers on EVERY response —
 // the deployment had none outside /status. Deliberately CSP-lite for the two
-// HTML surfaces only (the dashboard imports React from esm.sh + Google
-// Fonts + an inline boot splash; a strict script-src would break it — the
-// frame-ancestors + nosniff + referrer baseline still closes the clickjack
-// and MIME-sniff classes globally).
+// HTML surfaces only (the dashboard imports Google Fonts + an inline boot
+// splash; a strict script-src would break it — the frame-ancestors + nosniff
+// + referrer baseline still closes the clickjack and MIME-sniff classes
+// globally).
+// r21: React is now VENDORED same-origin (/public/vendor/) — esm.sh is
+// dropped from script-src AND connect-src entirely, so the dashboard can no
+// longer execute or fetch ANY third-party script origin (supply-chain
+// hardening; fonts remain the only external dependency, style/font only).
 app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
@@ -265,12 +312,13 @@ app.use((req, res, next) => {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Content-Security-Policy', [
       "frame-ancestors 'self'",
-      // esm.sh serves the React ESM graph; the boot splash is an inline
-      // script/style in configure.html; fonts ride Google's CDN.
-      "script-src 'self' 'unsafe-inline' https://esm.sh",
+      // React ships from /public/vendor (same-origin); the boot splash is an
+      // inline script/style in configure.html; fonts ride Google's CDN
+      // (style/font only — no script origin outside 'self' remains).
+      "script-src 'self' 'unsafe-inline'",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
-      "connect-src 'self' https://esm.sh https://fonts.googleapis.com",
+      "connect-src 'self' https://fonts.googleapis.com",
       "img-src 'self' data: https:",
     ].join('; '));
   }
@@ -3135,6 +3183,9 @@ app.get('/health', (req, res) => {
       heapTotal: +(mem.heapTotal / 1048576).toFixed(1),
     },
     keepalive: { rootHits, lastRootHitAt },
+    selfPing: SELF_PING_URL
+      ? { enabled: process.env.SELF_PING !== 'off', intervalMin: SELF_PING_INTERVAL_MS / 60000, count: selfPingCount, lastAt: lastSelfPingAt, lastStatus: lastSelfPingStatus }
+      : { enabled: false, reason: 'no RENDER_EXTERNAL_URL' },
     cacheKeeper: getCacheKeeperInfo(),
     egressWatch: getEgressWatchSummary(),
     sources: sources.map(s => s.id),
@@ -4610,9 +4661,13 @@ app.post('/api/config/load/:userUUID', ...accountTier, async (req, res) => {
 
     // Task 200: trust check and the password verify are independent reads —
     // run concurrently instead of paying two sequential DB round trips.
-    const [isTrusted, verified] = await Promise.all([
+    // r21: the security-email read joins the SAME batch — it used to be a
+    // THIRD sequential Turso roundtrip in the response path, adding its full
+    // RTT to every login for a field most logins never look at.
+    const [isTrusted, verified, securityEmailRow] = await Promise.all([
       userStore.isUUIDTrusted(userUUID),
       userStore.verifyUserGetConfigAndHash(userUUID, password),
+      userStore.getSecurityEmail(userUUID).catch(() => null),
     ]);
     if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
       if (!addonPasswordMatches(addonPassword)) {
@@ -4654,7 +4709,8 @@ app.post('/api/config/load/:userUUID', ...accountTier, async (req, res) => {
       // Task 285 r14: the account's stored security email rides along so the
       // Account tab's Security Email field can show the CURRENT value (the
       // signup dialog warned optional-skippers that no email was stored).
-      securityEmail: await userStore.getSecurityEmail(userUUID).catch(() => null),
+      // r21: fetched in the parallel batch above (no extra RTT here).
+      securityEmail: securityEmailRow,
       // Task 285 r5: the login response carries the server row's authoritative
       // subtitle summary — the dashboard's rescue card compares the DEVICE's
       // pre-login subtitle state against THIS (never a client-side
@@ -5685,6 +5741,16 @@ app.listen(PORT, HOST, () => {
   logger.log(`[${ADDON_NAME}] manifest: http://${HOST}:${PORT}/manifest.json`);
   logger.log(`[${ADDON_NAME}] Sources: ${sources.length} (${sources.map(s => s.id).join(', ')})`);
   logger.log(`[${ADDON_NAME}] Extractors: ${extractors.length} (${extractors.map(e => e.id).join(', ')})`);
+  // r21 anti-hibernate self-ping: first ping 60s after boot (covers the
+  // deploy-followed-by-silence case), then every 10 minutes — Render's idle
+  // detector needs 15 quiet minutes, so hibernation can never begin.
+  if (process.env.SELF_PING !== 'off' && SELF_PING_URL) {
+    logger.log(`[${ADDON_NAME}] self-ping armed: ${SELF_PING_URL}/manifest.json every 10 min (anti-hibernate)`);
+    const firstPing = setTimeout(() => { selfPingOnce('first'); }, 60 * 1000);
+    firstPing.unref?.();
+    const pingTimer = setInterval(() => { selfPingOnce('interval'); }, SELF_PING_INTERVAL_MS);
+    pingTimer.unref?.();
+  }
   // Task 225: warm the persistent stream-cache pool (DB) AT BOOT — the
   // TLS handshake + schema check cost ~2-3s cold, which blew the first
   // resolve's hydration window on every post-restart open. Fire-and-forget:

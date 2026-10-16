@@ -8,7 +8,17 @@
     <link rel="icon" href="/public/logo.png" type="image/png">
     <title>PhoeniX</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <!-- r21 (img_5187 "login page takes long to open"): the Google Fonts
+         stylesheet was a RENDER-BLOCKING <link rel="stylesheet"> in <head> —
+         on a slow mobile connection the browser refused to paint ANYTHING
+         (not even the boot splash) until the cross-origin CSS arrived, which
+         alone could stall the first paint for seconds. media="print" + the
+         onload swap loads the SAME stylesheet without blocking first paint:
+         the splash renders instantly on system fonts, web fonts swap in when
+         they arrive. <noscript> keeps the blocking link for non-JS clients. -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+    <noscript><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript>
     <link rel="stylesheet" href="/public/configure.css?v=180">
     <!-- Task 285 r18 (img_5178/5180/5181 — "blank black login page"): the old
          shell left #root EMPTY, so every millisecond before React mounted
@@ -85,6 +95,24 @@
         }
       }, 20000);
     </script>
-    <script type="module" src="/public/configure.js?v=228"></script>
+    <script type="module" src="/public/configure.js?v=229"></script>
+    <script>
+      // r21 anti-502 pre-warm + bfcache heal: fire a lightweight /api/status
+      // fetch the moment the page appears (and again on every bfcache
+      // restore — Stremio's gear can restore a restored tab whose instance
+      // has since hibernated, and a bfcache restore re-runs NO React
+      // effects, so without this the sleeping instance would only be
+      // discovered at the login POST). This starts the wake BEFORE the user
+      // finishes typing the password; the login itself rides fetchResilient's
+      // ~80s wake window as the safety net.
+      try {
+        fetch("/api/status", { cache: "no-store" }).catch(function () {});
+        window.addEventListener("pageshow", function (e) {
+          if (e && e.persisted) {
+            try { fetch("/api/status", { cache: "no-store" }).catch(function () {}); } catch (err) {}
+          }
+        });
+      } catch (e) { /* pre-warm is best-effort */ }
+    </script>
   </body>
 </html>

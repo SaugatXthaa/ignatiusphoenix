@@ -4,8 +4,8 @@
 // navigation, Overview / Sources / Filtering / Playback / Status / Account
 // tabs, live per-source status dots, per-source quality caps, filesize
 // bounds, grouping/sorting/timeout, custom formatter with live preview, and
-// a local config-versions store. React via esm.sh — no build step, exactly
-// like the reference page.
+// a local config-versions store. React (vendored same-origin, see the import
+// below) — no build step, exactly like the reference page.
 //
 // PhoeniX-specific deltas (all deliberate, all functional):
 //   - No donations anywhere (button, banner, donor tokens — removed).
@@ -20,8 +20,17 @@
 //   - Real-time status for every source from /api/status (background
 //     monitor + passive telemetry), polled every 30s.
 
-import React, { useEffect, useState, useCallback, useRef, useMemo } from "https://esm.sh/react@18.3.1";
-import { createRoot } from "https://esm.sh/react-dom@18.3.1/client";
+// r21 (img_5187 "login page takes long to open"): React used to load from
+// esm.sh — a cross-origin redirect chain (wrapper → stable build → scheduler)
+// that on a phone added 3-10s of DNS+TLS+fetch round trips BEFORE the
+// dashboard could mount anything (the login dialog is React). React 18.3.1 +
+// react-dom/client + scheduler are now VENDORED same-origin under
+// /public/vendor/ (unmodified esm.sh es2022 builds, MIT; provenance headers
+// inside), served compressed+cached like every other asset — the whole graph
+// is one HTTP/2 origin the page is already connected to. Same library, same
+// version, same API; the import URLs are the only change.
+import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs?v=229";
+import { createRoot } from "./vendor/react-dom-client.mjs?v=229";
 
 const h = React.createElement;
 
@@ -500,13 +509,25 @@ const SUB_KEY_IDS = SUB_PROVIDERS_UI.map((p) => p.id);
 // is the silent killer: the user's typed subtitle settings never reached the
 // account row, so the addon kept serving keys=0/primary=0/secondary=0/dual=0
 // no matter what the screen showed. Every dashboard account call now rides
-// this helper: 25s per-attempt timeout + up to 3 attempts with short backoff,
+// this helper: 30s per-attempt timeout + up to 8 attempts with STAGED backoff,
 // retrying ONLY the cold-start classes (502/503/504 + network/abort errors).
 // Real validation failures (400/401/403) and the stale-save 409 are NEVER
 // retried — they return exactly as before. onRetry(attempt, status) lets the
 // dialogs show "Server waking up — retrying" instead of a dead error.
+//
+// r21 (img_5187 "Server waking up (HTTP 502) — retrying (2/3)"): the r4 retry
+// budget (3 attempts, 1.5s/3s backoff ≈ 5s total) EXHAUSTED long before a
+// real wake completed — Render's free-tier boot runs 30-60s+ (container
+// provision + module import on the 0.1-CPU tier), so all 3 attempts 502'd
+// while the instance was still coming up. The window is now sized for the
+// WORST wake: 8 attempts × 30s timeout with staged backoff (3/5/8/12/15/15/15s
+// ≈ 73s of waits + request time ≈ 80-90s of coverage), and the dialog copy no
+// longer pretends it takes 3 tries. The server ALSO self-pings every 10 min
+// now (r21), making wakes rare in the first place — this is the safety net
+// for deploys and infra hiccups.
 const WAKE_RETRY_STATUS = new Set([502, 503, 504]);
-async function fetchResilient(url, opts = {}, { attempts = 3, timeoutMs = 25000, onRetry } = {}) {
+const WAKE_BACKOFF_MS = [3000, 5000, 8000, 12000, 15000, 15000, 15000];
+async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000, onRetry } = {}) {
   for (let i = 1; ; i++) {
     const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
@@ -514,14 +535,14 @@ async function fetchResilient(url, opts = {}, { attempts = 3, timeoutMs = 25000,
       const res = await fetch(url, { ...opts, ...(ctrl ? { signal: ctrl.signal } : {}) });
       if (WAKE_RETRY_STATUS.has(res.status) && i < attempts) {
         if (onRetry) onRetry(i, res.status);
-        await new Promise((r) => setTimeout(r, 1500 * i));
+        await new Promise((r) => setTimeout(r, WAKE_BACKOFF_MS[Math.min(i - 1, WAKE_BACKOFF_MS.length - 1)]));
         continue;
       }
       return res;
     } catch (e) {
       if (i >= attempts) throw e;
       if (onRetry) onRetry(i, 0);
-      await new Promise((r) => setTimeout(r, 1500 * i));
+      await new Promise((r) => setTimeout(r, WAKE_BACKOFF_MS[Math.min(i - 1, WAKE_BACKOFF_MS.length - 1)]));
     } finally {
       if (timer) clearTimeout(timer);
     }
@@ -3145,7 +3166,7 @@ function App() {
       const res = await fetchResilient(`/api/config/update/${encodeURIComponent(uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ config: entry.config, password, baseVersion: entry.baseVersion || undefined }),
-      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — recovering your last save (retry ${n + 1}/3)…` }) });
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — recovering your last save (retry ${n + 1}/8)…` }) });
       if (res.ok) {
         const j = await res.json().catch(() => ({}));
         if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
@@ -3285,7 +3306,7 @@ function App() {
       const res = await fetchResilient(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
         method: "PUT", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ config, password: account.password, baseVersion: accountBaseRef.current || undefined }),
-      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
       const j = await res.json().catch(() => ({}));
       if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setChipNote({ kind: "err", text: "Changed elsewhere — load it first" }); setSavingCfg(false); return; }
       if (!res.ok) {
@@ -3356,7 +3377,7 @@ function App() {
         // undefined → server stores null; the account then simply can't use
         // the email reset path — the dialog warned about that at signup).
         body: JSON.stringify({ config, password: pw1, addonPassword: accountAddonPassword || undefined, securityEmail: pwEmail.trim() || undefined }),
-      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
       accountBaseRef.current = Number(j.configVersion) || null;
@@ -3400,7 +3421,7 @@ function App() {
       const res = await fetchResilient(`/api/config/load/${encodeURIComponent(uuid)}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: loginPw, addonPassword: accountAddonPassword || undefined }),
-      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
+      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Load failed (${res.status}).` }); setLoadingCfg(false); return; }
       // Task 285 r7: stamp the server's durable version — the stale-stash
@@ -3553,7 +3574,7 @@ function App() {
       const res = await fetchResilient("/api/credential/reset/verify", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ uuid, email: resetEmail.trim() }),
-      }, { onRetry: (n, st) => setResetMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
+      }, { onRetry: (n, st) => setResetMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setResetMsg({ kind: "err", text: j?.error || `Verification failed (${res.status}).` }); setResetBusy(false); return; }
       setResetStage("set"); setResetMsg(null); setResetBusy(false);
@@ -3590,7 +3611,7 @@ function App() {
       const res = await fetchResilient("/api/credential/reset", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ uuid, newPassword: resetPw, email: resetEmail.trim() }),
-      }, { onRetry: (n, st) => setResetMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
+      }, { onRetry: (n, st) => setResetMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setResetMsg({ kind: "err", text: j?.error || `Reset failed (${res.status}).` }); setResetBusy(false); return; }
       setResetResult({ uuid: j.uuid || uuid, installUrl: j.installUrl || null });
@@ -3706,7 +3727,7 @@ function App() {
           password: account.password,
           securityEmail: securityEmailDraft.trim() || null,
         }),
-      }, { onRetry: (n, st) => setSecurityEmailMsg({ ok: false, text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
+      }, { onRetry: (n, st) => setSecurityEmailMsg({ ok: false, text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setSecurityEmailMsg({ ok: false, text: j?.error || `Save failed (${res.status}).` }); setSecurityEmailBusy(false); return; }
       const stored = typeof j.securityEmail === "string" ? j.securityEmail : "";

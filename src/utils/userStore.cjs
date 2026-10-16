@@ -983,7 +983,19 @@ function authCacheSet(key, userData) {
 
 // Timing-equalization: an unknown uuid burns the SAME bcrypt compare as a
 // wrong password, so response time leaks nothing about which failed.
-const DUMMY_BCRYPT_HASH = bcrypt ? bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10) : null;
+// r21 boot-time fix: this hash used to be computed at MODULE LOAD — a
+// synchronous bcrypt(10) (~60-100ms on a fast CPU, 1-2 SECONDS on Render's
+// 0.1-CPU free tier) paid on EVERY cold boot before the server could listen,
+// widening the exact wake window that 502s the user's login (img_5187).
+// It is only ever needed on the first legacy-form auth attempt, so compute
+// it LAZILY on first use instead.
+let DUMMY_BCRYPT_HASH = null;
+function dummyBcryptHash() {
+  if (DUMMY_BCRYPT_HASH === null) {
+    DUMMY_BCRYPT_HASH = bcrypt ? bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10) : '';
+  }
+  return DUMMY_BCRYPT_HASH;
+}
 
 // /stremio/:uuid/:encryptedPassword/* gate (Task 211 spec):
 //   1. decrypt encryptedPassword with SECRET_KEY
@@ -1010,7 +1022,7 @@ async function authenticateUserAccount(uuid, encryptedPassword) {
   const row = await getQuery('SELECT uuid, password_hash, config, created_at FROM users WHERE uuid = $1', [uuid]);
   let ok = false;
   try {
-    ok = bcrypt.compareSync(password, row ? row.password_hash : DUMMY_BCRYPT_HASH);
+    ok = bcrypt.compareSync(password, row ? row.password_hash : dummyBcryptHash());
   } catch { ok = false; }
   if (!row || !ok) return null;
   // Task 285 r7: the compact credential is VALID — resolve the config from

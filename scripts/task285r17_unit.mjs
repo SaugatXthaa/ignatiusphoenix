@@ -50,14 +50,25 @@ const GRANITE_JSON = JSON.stringify([
 // Healthy file body served by the fakes for the r17.1 dead-file probe (the
 // searcher probes leading candidates once per search; a probe fetch without
 // a route would drop every candidate).
+// r21 fixture fix: the r20 content-script verification (detectSubLanguage)
+// now RELABELS/DROPS candidates whose FILE CONTENT contradicts the claimed
+// language — the fixture used to serve Latin "cue line N" text for EVERY
+// file, so the Korean candidates were (correctly!) dropped as mislabeled and
+// 4 tests failed on the pristine tree too. The default route now serves
+// script-matching bodies per file (Hangul cues for Korean, Latin otherwise),
+// so fixtures exercise the probe WITHOUT tripping the honesty verification.
 const PROBE_VTT = ['WEBVTT', '', ...Array.from({ length: 30 }, (_, i) =>
   [`00:0${String(i % 10)}:${String((i * 7) % 60).padStart(2, '0')}.000 --> 00:0${String(i % 10)}:${String((i * 7) % 60 + 3).padStart(2, '0')}.000`, `cue line ${i + 1} padpadpadpadpadpadpadpad`, ''].join('\n'))].join('\n');
+const PROBE_VTT_KO = ['WEBVTT', '', ...Array.from({ length: 30 }, (_, i) =>
+  [`00:0${String(i % 10)}:${String((i * 7) % 60).padStart(2, '0')}.000 --> 00:0${String(i % 10)}:${String((i * 7) % 60 + 3).padStart(2, '0')}.000`, `안녕하세요 자막 줄 ${i + 1} 패딩텍스트`, ''].join('\n'))].join('\n');
+const probeBodyFor = (href) => (/Korean|한국/i.test(decodeURIComponent(String(href || ''))) ? PROBE_VTT_KO : PROBE_VTT);
 // Route every granite file fetch (search-time probes AND materializations)
 // to a healthy body; individual tests override specific URLs (dead stubs,
 // spam payloads) with more-specific handlers FIRST in the routes list.
 const graniteFileRoutes = (overrides = []) => [
   ...overrides,
-  ['https://cache.vdrk.site/v1/vtt/movie/27205/', () => ({ status: 200, headers: {}, data: PROBE_VTT })],
+  ['https://cache.vdrk.site/v1/vtt/movie/27205/', (href) => ({ status: 200, headers: {}, data: probeBodyFor(href) })],
+  ['https://cache.vdrk.site/v1/vtt/tv/', (href) => ({ status: 200, headers: {}, data: probeBodyFor(href) })],
 ];
 
 // ─── 1. graniteLabelParts matrix ─────────────────────────────────────────
@@ -352,7 +363,7 @@ await t('StreamResolver: subtitleEngineOpts no longer returns null on zero keys 
     assert.ok(prov.includes(marker), `provider marker missing: ${marker}`);
   }
   const idx = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
-  assert.ok(idx.includes("const VERSION = '1.9.51';"), 'version not bumped to 1.9.51');
+  assert.ok(/const VERSION = '1\.9\.\d+';/.test(idx), 'version 1.9.x present (version-agnostic, r21)');
   // r17.2: /stream ctx carries the install syncId so BOTH subtitle paths
   // share ONE search fingerprint (the partial-set class fixed).
   assert.ok(idx.includes("ctx.subSyncId = String(req.configSyncId || rawAddonConfig.sync_id || '');"),

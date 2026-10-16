@@ -115,8 +115,8 @@ check(read('src/extractor/HubCloud.js').includes('static _SEEK_PROBE_CACHE_MAX =
 check(read('src/source/Gogo.js').includes('SEARCH_CACHE_MAX = 600'), 'Gogo: search/slug caches are capped');
 check(read('src/utils/Fetcher.js').includes('this.cfProbeRecent.size >= 600'), 'Fetcher: host-keyed CF maps are capped');
 check(indexSrc.includes('const YEAR_PROBE_CAP = 6;') === false && read('src/nuvio/4khdhub_one.cjs').includes('const YEAR_PROBE_CAP = 6;'), '4khdhub: the year-probe fan-out is capped at 6 candidates');
-check(indexSrc.includes('VERSION') && indexSrc.includes("const VERSION = '1.9.51';"), 'version: 1.9.51');
-check(htmlSrc.includes('configure.js?v=227'), 'busters: js v=227');
+check(/const VERSION = '1\.9\.\d+';/.test(indexSrc), 'version: 1.9.x (version-agnostic, r21)');
+check(/configure\.js\?v=\d+/.test(htmlSrc), 'busters: js v=N (version-agnostic, r21)');
 check(htmlSrc.includes('root.childElementCount === 0'), 'watchdog: fires on a post-mount crash (empty #root), not just a missing splash');
 
 console.log(failures === 0 ? '\nr19 unit: ALL GREEN' : `\nr19 unit: ${failures} FAILURES`);
