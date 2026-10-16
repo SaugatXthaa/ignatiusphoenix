@@ -1166,10 +1166,21 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // Single tracks: both language lists (primary first), ALL ranked
     // candidates per lang (Task 278 unlimited), bounded only by the overall
     // MAX_SINGLE_TRACKS ceiling.
+    // Task 285 r16 (img_5161 — user: "no random subtitle strings in
+    // players"): the label used to embed a 26-character fragment of the
+    // scene-release name (frieren.s01e01.1080p.W…) that rendered in the
+    // player's subtitle picker as random noise after the language name.
+    // Labels are now clean "English (SubDL)"; same-language alternates get
+    // a plain ordinal ("English (SubDL) #2") so the Task 278 multi-
+    // candidate sync doctrine (a bad-sync track has an alternate one tap
+    // away) stays usable without leaking release-name garbage.
     for (const code of [...new Set([...primary, ...secondary])]) {
       const arr = byLang.get(code) || [];
+      const labelCount = {};
       for (const c of arr) {
-        push(refOf(c), c.langCode, c.langName, `${langLabel(code)}${c.release ? ` · ${c.release.slice(0, 26)}` : ''}${c.provider ? ` (${c.provider})` : ''}`);
+        const base = `${langLabel(code)}${c.provider ? ` (${c.provider})` : ''}`;
+        labelCount[base] = (labelCount[base] || 0) + 1;
+        push(refOf(c), c.langCode, c.langName, labelCount[base] > 1 ? `${base} #${labelCount[base]}` : base);
         if (tracks.length >= MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS) break;
       }
     }

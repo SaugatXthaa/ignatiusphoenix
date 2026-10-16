@@ -125,7 +125,14 @@ function mergeCardSubs(ownSubs, providerTracks, ctx) {
   // Bare ISO-ish code? (2-3 letters + optional region/pair segment — NOT
   // free text like "Chinese - Hong-Kong", which some anime sources attach
   // as `lang`.) The engine's dual pair code 'en+tr' rides '+' not '-'.
-  const BARE_CODE = /^[a-z]{2,3}([+-][a-z0-9]{2,4})?$/i;
+  // Task 285 r16 (live probe, 1.9.45 Inception cards): dexter ships TRUNCATED
+  // codes with a trailing separator and no region ('zh-', 'pt-') — the old
+  // regex required ≥1 alnum after the separator, so these fell through to
+  // the free-text branch and the picker rendered literal "zh-"/"pt-". The
+  // trailing `[+-]?` reclassifies them as codes; the human-candidate filter
+  // below then rejects them as labels and the canonical table names them
+  // (zh → Chinese, pt → Portuguese).
+  const BARE_CODE = /^[a-z]{2,3}(?:[+-][a-z0-9]{2,4})?[+-]?$/i;
   // Source-attached codes the canonical table lacks (stremio CDN tracks:
   // 'spn'/'zh-tw' measured live 2026-10-15) — bounded, display-only.
   const SUB_CODE_FALLBACK = {
@@ -138,21 +145,29 @@ function mergeCardSubs(ownSubs, providerTracks, ctx) {
   };
   const humanOr = (v) => (typeof v === 'string' && v.trim() && !/^https?:/i.test(v.trim()) ? v.trim() : '');
   const cardSub = (t, label, lang) => {
-    const human = [label, t.label, t.name, t.langName]
-      .map(humanOr)
-      .find(Boolean)
-      // Free-text lang IS a human label ("Chinese - Hong-Kong") — use it.
-      || humanOr(t.lang && !BARE_CODE.test(t.lang) ? t.lang : '')
-      || humanOr(lang && !BARE_CODE.test(lang) ? lang : '');
-    const code = [lang, t.lang]
-      .map((v) => (typeof v === 'string' && BARE_CODE.test(v.trim()) ? v.trim() : ''))
-      .find(Boolean) || '';
-    // No human text anywhere → derive one from the canonical language map,
-    // then the measured straggler codes, then a prettified code — a URL
-    // filename must never be the only name (the img_5161 blob).
-    const derived = human
-      || (code ? SUB_LANG_BY_CODE[code]?.name || SUB_CODE_FALLBACK[code.toLowerCase()] || '' : '')
-      || humanOr(code ? code.charAt(0).toUpperCase() + code.slice(1) : '');
+  // A bare code (now including the dexter 'zh-'/'pt-' truncated class) is
+  // never a human label — it must resolve through the language tables.
+  const notBare = (v) => (v && !BARE_CODE.test(v) ? v : '');
+  const human = [label, t.label, t.name, t.langName]
+    .map(humanOr)
+    .map(notBare)
+    .find(Boolean)
+    // Free-text lang IS a human label ("Chinese - Hong-Kong") — use it.
+    || notBare(humanOr(t.lang))
+    || notBare(humanOr(lang));
+  const code = [lang, t.lang]
+    .map((v) => (typeof v === 'string' && BARE_CODE.test(v.trim()) ? v.trim() : ''))
+    .find(Boolean) || '';
+  // Truncated 'zh-'/'pt-' codes: the table lookup and the shipped `lang`
+  // both use the stripped form ('zh' → Chinese); the dual pair code
+  // 'en+tr' carries its separator INTERNALLY and is untouched.
+  const codeKey = code.replace(/[+-]+$/, '').toLowerCase();
+  // No human text anywhere → derive one from the canonical language map,
+  // then the measured straggler codes, then a prettified code — a URL
+  // filename must never be the only name (the img_5161 blob).
+  const derived = human
+    || (code ? SUB_LANG_BY_CODE[code]?.name || SUB_LANG_BY_CODE[codeKey]?.name || SUB_CODE_FALLBACK[codeKey] || '' : '')
+    || humanOr(codeKey ? codeKey.charAt(0).toUpperCase() + codeKey.slice(1) : '');
     // Task 285 r3 (user img_5162, 2026-10-16): a track can still arrive with
     // NO metadata at all — url only — and every fill above needs SOMETHING to
     // read. When the url is OUR OWN /subtitle-file/<ref>.vtt the ref payload
@@ -186,7 +201,9 @@ function mergeCardSubs(ownSubs, providerTracks, ctx) {
     return {
       ...t,
       url: String(t.url),
-      lang: code || tokenLang || t.lang || '',
+      // Truncated codes ship STRIPPED ('zh' not 'zh-') so the player's
+      // language grouping sees a real code; dual pair codes are untouched.
+      lang: (code && /[+-]$/.test(code) ? codeKey : code) || tokenLang || t.lang || '',
       ...(derived || tokenLabel ? { label: derived || tokenLabel } : {}),
     };
   };

@@ -194,7 +194,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.45';
+const VERSION = '1.9.46';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1352,7 +1352,11 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.json({ streams });
   } catch (err) {
-    logger.error(`[${ADDON_NAME}] Stream error: ${err.message}`);
+    // Task 285 r16: the message-only log left "Stream error: host is not
+    // defined" (a resolve-path ReferenceError) undiagnosable — the whole
+    // response degraded to honest-empty while cards were mid-flight. The
+    // stack names the throw site; never log request payloads.
+    logger.error(`[${ADDON_NAME}] Stream error: ${err.message}\n${err.stack || '(no stack)'}`);
     res.json({ streams: [] });
   }
 });

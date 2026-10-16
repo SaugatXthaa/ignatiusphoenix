@@ -23,10 +23,10 @@ not_has() { if echo "$1" | rg -q -- "$2"; then echo 0; else echo 1; fi; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
 H=$(curl -s "http://127.0.0.1:$PORT/health")
-ck "health: version 1.9.45" "$(has "$H" '"version":"1.9.45"')"
+ck "health: version 1.9.46" "$(has "$H" '"version":"1.9.46"')"
 
 M=$(curl -s "http://127.0.0.1:$PORT/manifest.json")
-ck "manifest: 1.9.45" "$(has "$M" '1\.9\.45')"
+ck "manifest: 1.9.46" "$(has "$M" '1\.9\.46')"
 
 HTML=$(curl -s "http://127.0.0.1:$PORT/configure")
 ck "configure html: js buster v=225" "$(has "$HTML" 'configure\.js\?v=225')"

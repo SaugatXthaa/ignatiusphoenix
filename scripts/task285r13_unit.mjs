@@ -164,7 +164,7 @@ check(storeSrc.includes('let emailColumnsOk = false;'), 'store: emailColumnsOk g
     // ── 4. busters + version ──
     check(htmlSrc.includes('configure.js?v=225'), 'html: js buster v=225');
     check(htmlSrc.includes('configure.css?v=179'), 'html: css buster v=179');
-    check(indexSrc.includes("const VERSION = '1.9.45';"), 'server: VERSION 1.9.45');
+    check(indexSrc.includes("const VERSION = '1.9.46';"), 'server: VERSION 1.9.46');
 
     // app-diff scope: r13 touches only the r12 file set
     try {

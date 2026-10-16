@@ -787,9 +787,17 @@ function fileAliasKey(href) {
   try { const u = new URL(href); return u.origin + u.pathname; } catch { return null; }
 }
 function verdict(url) {
+  // Task 285 r16 P0 FIX (measured live: every /stream died honest-empty since
+  // the r14 TTL change): `host` used to be declared inside the `if (!v)`
+  // block below, but the r14 file-level TTL line reads it AFTER that block —
+  // on every verdict CACHE HIT (the normal path once a probe has landed) the
+  // consult threw "ReferenceError: host is not defined", the whole resolve
+  // aborted, and /stream answered {streams:[]} while cards were mid-flight.
+  // Hoisted to function scope; gateHostOf's cost was already paid on every
+  // miss before, hits now pay it too (one URL parse per consult).
+  const host = gateHostOf(url);
   let v = verdicts.get(url);
   if (!v) {
-    const host = gateHostOf(url);
     if (host && isFileLevelHost(host)) {
       const alias = fileAliasKey(url);
       if (alias) v = verdicts.get(alias);
