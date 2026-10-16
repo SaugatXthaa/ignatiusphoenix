@@ -1,8 +1,14 @@
-// Task 285 r7 unit — the split-brain cure:
-//   1. parseAddonCredential (verbatim from configure.js) — every paste shape.
-//   2. canonicalAccountConfig (verbatim from userStore.cjs) — v2-wins rule.
-//   3. Shipped-code markers: adopt route, mirror-at-birth, compact fallbacks,
-//      enc-gate canonical read, stale-stash guard, busters.
+// Task 285 r7 unit — the split-brain cure.
+// UPDATED for Task 285 r12 (user order: "remove completely the or sign in
+// with your addon URL from login page"): the ADOPT feature is GONE —
+// parseAddonCredential, adoptFromAddonUrl, the login dialog's adopt section,
+// POST /api/config/adopt and userStore.adoptCompactAccount were all removed.
+// The suite now asserts the REMOVAL while keeping every unification seam
+// that still serves live paths:
+//   1. canonicalAccountConfig (verbatim from userStore.cjs) — v2-wins rule.
+//   2. Shipped-code markers: mirror-at-birth, compact fallbacks, enc-gate
+//      canonical read, stale-stash guard, busters.
+//   3. Removal markers: zero adopt/parse symbols anywhere.
 import fs from 'node:fs';
 
 const clientSrc = fs.readFileSync(new URL('../public/configure.js', import.meta.url), 'utf8');
@@ -16,41 +22,7 @@ const check = (cond, label) => {
   else { failures++; console.error(`FAIL: ${label}`); }
 };
 
-// ── 1. parseAddonCredential verbatim ──
-const grabClient = (name) => {
-  const m = clientSrc.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}`));
-  if (!m) throw new Error(`${name} not found in configure.js`);
-  return m[0];
-};
-const { parseAddonCredential } = new Function(`${grabClient('parseAddonCredential')}; return { parseAddonCredential };`)();
-
-const fullUrl = 'https://ignatiusphoenix.onrender.com/stremio/a75ec923-302e-4c7e-9342-c6db5c18cd1c/PHX1.MozE6U1_LaiYTAhVChZirueDqXWFULpcM_772buUvDtrLmJjRl4s5Bv00w/manifest.json';
-let p = parseAddonCredential(fullUrl);
-check(p.uuid === 'a75ec923-302e-4c7e-9342-c6db5c18cd1c' && p.enc === 'PHX1.MozE6U1_LaiYTAhVChZirueDqXWFULpcM_772buUvDtrLmJjRl4s5Bv00w', 'parse: full compact URL');
-
-p = parseAddonCredential('/stremio/11111111-2222-4333-8444-555555555555/PHX1.abc_-123/stream/movie/tt1.json');
-check(p.uuid === '11111111-2222-4333-8444-555555555555' && p.enc === 'PHX1.abc_-123', 'parse: path fragment');
-
-p = parseAddonCredential('a75ec923-302e-4c7e-9342-c6db5c18cd1c,\n PHX1.xyz_789');
-check(p.uuid === 'a75ec923-302e-4c7e-9342-c6db5c18cd1c' && p.enc === 'PHX1.xyz_789', 'parse: uuid+credential split across lines');
-
-p = parseAddonCredential('just some random text');
-check(p.uuid === null && p.enc === null, 'parse: junk → nulls');
-
-p = parseAddonCredential('');
-check(p.uuid === null && p.enc === null, 'parse: empty → nulls');
-
-p = parseAddonCredential('a75ec923-302e-4c7e-9342-c6db5c18cd1c');
-check(p.uuid === 'a75ec923-302e-4c7e-9342-c6db5c18cd1c' && p.enc === null, 'parse: bare uuid → enc null');
-
-// repeated parse must not bleed lastIndex (regex object is per-call)
-check(parseAddonCredential(fullUrl).enc && parseAddonCredential(fullUrl).enc, 'parse: repeatable (no regex lastIndex bleed)');
-
-// a bare-uuid dashboard URL (no PHX1) must not be mistaken for an enc credential
-p = parseAddonCredential('https://host/stremio/a75ec923-302e-4c7e-9342-c6db5c18cd1c/manifest.json');
-check(p.uuid === 'a75ec923-302e-4c7e-9342-c6db5c18cd1c' && p.enc === null, 'parse: bare account URL → enc null');
-
-// ── 2. canonicalAccountConfig verbatim ──
+// ── 1. canonicalAccountConfig verbatim (still canonical for enc gate/verify) ──
 const grabStore = (name) => {
   const m = storeSrc.match(new RegExp(`function ${name}\\([\\s\\S]*?\\n}`));
   if (!m) throw new Error(`${name} not found in userStore.cjs`);
@@ -65,12 +37,7 @@ check(canonicalAccountConfig({ a: 1 }, null).source === 'v2', 'canonical: missin
 check(canonicalAccountConfig(null, null) === null, 'canonical: both broken → null');
 check(canonicalAccountConfig([], { b: 2 }).source === 'compact', 'canonical: array v2 rejected (not an object)');
 
-// ── 3. shipped-code markers ──
-// server: adopt route + unification seams
-check(indexSrc.includes("app.post('/api/config/adopt'"), 'index: adopt route shipped');
-check(indexSrc.includes('userStore.adoptCompactAccount'), 'index: adopt calls the store seam');
-check(indexSrc.includes('subtitleStateOf(config)'), 'index: adopt echoes subtitleState');
-check(storeSrc.includes('async function adoptCompactAccount'), 'store: adoptCompactAccount shipped');
+// ── 2. shipped-code markers (the seams live paths still use) ──
 check(storeSrc.includes('function canonicalAccountConfig'), 'store: canonicalAccountConfig shipped');
 check(storeSrc.includes('async function mirrorCompactIntoV2'), 'store: mirrorCompactIntoV2 shipped');
 check(storeSrc.includes('async function getCompactRow'), 'store: getCompactRow shipped');
@@ -90,21 +57,26 @@ check(getUserConfigBody && getUserConfigBody[0].includes('getCompactRow(userUUID
 check(getUserConfigBody && getUserConfigBody[0].includes('mirrorCompactIntoV2(userUUID, null, compactConfig)'), 'store: rehydrate upgrade uses the no-plaintext mode (unverifiable hash)');
 // health: split-brain visibility
 check(storeSrc.includes('accountsMirrored'), 'store: health reports accountsMirrored');
-check(storeSrc.includes('adoptCompactAccount, canonicalAccountConfig,'), 'store: exports include the new seams');
+check(storeSrc.includes('canonicalAccountConfig,'), 'store: exports still include canonicalAccountConfig');
 
-// client: adopt flow + stale-stash guard
-check(clientSrc.includes('async function adoptFromAddonUrl'), 'client: adoptFromAddonUrl shipped');
-check(clientSrc.includes('"/api/config/adopt"'), 'client: adopt posts to the adopt route');
-check(clientSrc.includes('function parseAddonCredential'), 'client: parseAddonCredential shipped');
+// client: login flow + stale-stash guard (r12 — the adopt flow is gone)
 const flushBody = clientSrc.match(/async function flushPendingAccountSave\([\s\S]*?\n  }\n/);
 check(flushBody && flushBody[0].includes('serverConfigVersionRef.current') && flushBody[0].includes('clearPendingAccountSave()'), 'client: stale-stash guard drops older-than-server stashes');
 check(clientSrc.includes('const serverConfigVersionRef = useRef(0)'), 'client: serverConfigVersionRef declared');
-check((clientSrc.match(/serverConfigVersionRef\.current = Number\(/g) || []).length >= 4, 'client: ref stamped at login/adopt/save/create echo points');
-check(clientSrc.includes('Or sign in with your addon URL'), 'client: login dialog carries the adopt section');
-check(clientSrc.includes('accountApplyAuth(j.userUUID || parsed.uuid, j.password)'), 'client: adopt signs in with the returned password');
+check((clientSrc.match(/serverConfigVersionRef\.current = Number\(/g) || []).length >= 4, 'client: ref stamped at login/save/create echo points');
+
+// ── 3. r12 REMOVAL markers — the addon-URL sign-in is GONE everywhere ──
+check(!clientSrc.includes('function parseAddonCredential'), 'removed: parseAddonCredential absent from configure.js');
+check(!clientSrc.includes('adoptFromAddonUrl'), 'removed: adoptFromAddonUrl absent from configure.js');
+check(!clientSrc.includes('adoptUrl') && !clientSrc.includes('adoptBusy'), 'removed: adopt state absent from configure.js');
+check(!clientSrc.includes('Or sign in with your addon URL'), 'removed: login dialog adopt section gone');
+check(!clientSrc.includes('"/api/config/adopt"'), 'removed: no client call to the adopt route');
+check(!indexSrc.includes("app.post('/api/config/adopt'"), 'removed: POST /api/config/adopt route gone');
+check(!storeSrc.includes('adoptCompactAccount'), 'removed: adoptCompactAccount absent from the store');
+check(!storeSrc.includes('parseAddonCredential'), 'removed: parser absent from the store');
 
 // version + busters
-check(indexSrc.includes("const VERSION = '1.9.40'"), 'index: version on 1.9.40 (r11 fix release over verbatim d79653f)');
-check(htmlSrc.includes('configure.js?v=221') && htmlSrc.includes('configure.css?v=176'), 'html: busters v=221/v=176');
+check(indexSrc.includes("const VERSION = '1.9.41'"), 'index: version on 1.9.41 (r12: adopt removed + safe credential reset)');
+check(htmlSrc.includes('configure.js?v=222') && htmlSrc.includes('configure.css?v=177'), 'html: busters v=222/v=177');
 
 process.exit(failures ? 1 : 0);

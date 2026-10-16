@@ -537,26 +537,6 @@ function subStatesEqual(a, b) {
     && JSON.stringify(a.secondary || []) === JSON.stringify(b.secondary || []);
 }
 
-// Task 285 r7: ADOPT credential parser (pure, unit-tested verbatim). Accepts
-// every shape a user can realistically paste from their addon list:
-//   • the full compact URL  https://host/stremio/<uuid>/<enc>/manifest.json
-//   • the path fragment              /stremio/<uuid>/<enc>
-//   • "uuid <enc>" / "uuid, <enc>" on one or two lines (copy-paste splits)
-//   • a bare uuid alone (no enc — the caller falls back to password login)
-// The encryptedPassword segment is the PHX1.<base64url> token minted by
-// POST /api/user. Returns { uuid, enc } with either field null when absent.
-function parseAddonCredential(text) {
-  const s = String(text || "").trim();
-  if (!s) return { uuid: null, enc: null };
-  const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
-  const ENC_RE = /PHX1\.[A-Za-z0-9_-]+/g;
-  const um = s.match(UUID_RE);
-  // The FIRST PHX1 token in the text — install URLs carry exactly one, and a
-  // pasted pair (uuid then credential) never has the uuid token first.
-  const em = ENC_RE.exec(s);
-  return { uuid: um ? um[0] : null, enc: em ? em[0] : null };
-}
-
 // Language table (canonical server copy: SUB_LANGUAGES in
 // src/utils/subtitleProviders.js). Primary = the languages the addon fetches
 // first and pairs as the dual track's main line; Secondary = dual-subtitle
@@ -1798,12 +1778,19 @@ function App() {
   const [loginUuid, setLoginUuid] = useState("");
   const [loginPw, setLoginPw] = useState("");
   const [loginPwShow, setLoginPwShow] = useState(false);
-  // Task 285 r7: ADOPT — paste the addon URL (or its /stremio/<uuid>/<enc>/
-  // fragment) and sign into the EXACT account the installed app serves. The
-  // r6b rescue card could only NAME the uuid mismatch; this path resolves it
-  // in one paste — the definitive cure for "saves never reach my app".
-  const [adoptUrl, setAdoptUrl] = useState("");
-  const [adoptBusy, setAdoptBusy] = useState(false);
+  // Task 285 r12: SAFE CREDENTIAL RESET — the login dialog's "Forgot
+  // password?" flow. The old addon-URL sign-in (adopt) feature was REMOVED
+  // entirely (user order); the reset replaces it as the recovery
+  // path: UUID + new password + the deployment owner's CREDENTIAL_RESET_KEY.
+  const [resetOpen, setResetOpen] = useState(false);
+  const [resetUuid, setResetUuid] = useState("");
+  const [resetPw, setResetPw] = useState("");
+  const [resetPwShow, setResetPwShow] = useState(false);
+  const [resetKey, setResetKey] = useState("");
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetMsg, setResetMsg] = useState(null);        // { kind: 'err'|'warn', text }
+  const [resetResult, setResetResult] = useState(null);  // { uuid, installUrl } on success
+  const [resetUrlCopied, setResetUrlCopied] = useState(false);
   const [savingCfg, setSavingCfg] = useState(false);
   const [loadingCfg, setLoadingCfg] = useState(false);
   const [copiedField, setCopiedField] = useState(null);
@@ -3441,94 +3428,68 @@ function App() {
     } catch (e) { setAccountMsg({ kind: "err", text: "Load failed: " + (e?.message || e) }); }
     setLoadingCfg(false);
   }
-  // Task 285 r7: ADOPT — sign into the EXACT account the installed app serves
-  // by pasting the addon URL (uuid + encrypted-password credential). The r6b
-  // rescue card could only NAME the "dashboard UUID A vs app UUID B" mismatch;
-  // this gesture resolves it: the server verifies the URL's bearer credential,
-  // guarantees the canonical v2 mirror exists, and the dashboard signs in with
-  // the returned password — every later Save lands on the row the app reads.
-  async function adoptFromAddonUrl() {
-    if (adoptBusy) return;
-    const parsed = parseAddonCredential(adoptUrl);
-    if (!parsed.uuid) {
-      setAccountMsg({ kind: "err", text: "No UUID found in that text — in Stremio open this addon → Details → copy its URL (it looks like https://…/<uuid>/manifest.json) and paste it here." });
+  // ── Task 285 r12: SAFE CREDENTIAL RESET (the login dialog's "Forgot
+  // password?" flow). Replaces the REMOVED addon-URL adopt feature as the
+  // account-recovery path: the account's password is re-minted server-side
+  // once the deployment owner's CREDENTIAL_RESET_KEY authorizes it. The
+  // success state surfaces a FRESH install URL because every previously
+  // minted install URL (old PHX1 credential) stops authenticating by
+  // design — a credential reset also revokes leaked addon URLs.
+  function openResetDialog() {
+    setResetUuid(loginUuid.trim());
+    setResetPw(""); setResetKey(""); setResetMsg(null); setResetResult(null); setResetUrlCopied(false);
+    setLoginOpen(false);
+    setResetOpen(true);
+  }
+  async function submitCredentialReset() {
+    if (resetBusy) return;
+    const uuid = resetUuid.trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid)) {
+      setResetMsg({ kind: "err", text: "Enter the account UUID — it is the segment of your addon URL right after /stremio/ (Stremio → Addons → PhoeniX → Details → copy the URL)." });
       return;
     }
-    if (!parsed.enc) {
-      // Task 285 r11 (user: "this sign in with your addon url is not signing
-      // in"): a BARE-uuid addon URL — EVERY pre-Task-211 install — carries no
-      // PHX1 credential, and Task 252 forbids UUID-only takeover, so adopt is
-      // impossible without it. The old dead-end error ("No credential found —
-      // use the addon URL that contains the PHX1… segment") just bounced the
-      // user back with no way forward. But the paste still names the EXACT
-      // account the app serves: prefill the login's UUID and hand over to the
-      // password step — one Load signs into that account (the r10 database
-      // restore put every original bcrypt credential back, so the password
-      // the account was created with works).
-      if (loginUuidLocked && loginUuid.trim() && parsed.uuid !== loginUuid.trim()) {
-        setAccountMsg({ kind: "err", text: `That addon URL belongs to ${parsed.uuid}, but this gear is locked to ${loginUuid.trim()} — open the dashboard fresh (not through the gear) to sign into the other account.` });
-        return;
-      }
-      if (!loginUuidLocked) setLoginUuid(parsed.uuid);
-      setAdoptUrl("");
-      setAccountMsg({ kind: "warn", text: loginUuidLocked
-        ? "UUID confirmed — type your password above and press Load to sign in."
-        : `UUID ${parsed.uuid} filled in — that URL has no embedded password, so type your account password above and press Load. That signs you into the exact account your addon uses.` });
-      window.setTimeout(() => {
-        const el = document.getElementById("login-pw-input");
-        if (el) { try { el.focus({ preventScroll: true }); } catch { el.focus(); } try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch {} }
-      }, 60);
+    if (!resetPw || resetPw.length < 6) {
+      setResetMsg({ kind: "err", text: "Choose a new password of at least 6 characters." });
       return;
     }
-    setAdoptBusy(true); setAccountMsg(null);
+    if (!resetKey.trim()) {
+      setResetMsg({ kind: "err", text: "Enter the reset key (CREDENTIAL_RESET_KEY from the deployment's environment)." });
+      return;
+    }
+    setResetBusy(true); setResetMsg(null);
     try {
-      const res = await fetchResilient("/api/config/adopt", {
+      const res = await fetchResilient("/api/credential/reset", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ uuid: parsed.uuid, encryptedPassword: parsed.enc, addonPassword: accountAddonPassword || undefined }),
-      }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
+        body: JSON.stringify({ uuid, newPassword: resetPw, resetKey: resetKey.trim() }),
+      }, { onRetry: (n, st) => setResetMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
       const j = await res.json().catch(() => ({}));
-      if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Adopt failed (${res.status}).` }); setAdoptBusy(false); return; }
-      // Capture the DEVICE's subtitle state before the server restore — the
-      // same rescue contract as a password login (device configured + account
-      // empty → offer the one-click restore).
-      const preAdoptSubRescue = {
-        keys: { ...(subKeys || {}) },
-        primary: [...(subPrimaryLangs || [])],
-        secondary: [...(subSecondaryLangs || [])],
-        dual: !!subDual,
-        disabled: !!subtitlesDisabled,
-      };
-      const deviceKeysSet = Object.values(preAdoptSubRescue.keys || {}).some((v) => String(v || "").trim());
-      const primaryIsBareDefault = preAdoptSubRescue.primary.length === 1 && preAdoptSubRescue.primary[0] === "en";
-      const deviceHasSubs = deviceKeysSet || preAdoptSubRescue.secondary.length > 0 || preAdoptSubRescue.dual
-        || (preAdoptSubRescue.primary.length > 0 && !primaryIsBareDefault);
-      const serverSubState = j.subtitleState || subStateFromConfigMap(j.config || {});
-      const serverHasSubs = (serverSubState.keys || 0) > 0 || (serverSubState.secondary || []).length > 0
-        || !!serverSubState.dual
-        || ((serverSubState.primary || []).length > 0 && !(serverSubState.primary.length === 1 && serverSubState.primary[0] === "en"));
-      // Restore path mirrors loadConfiguration.
-      mainDraftBeforeActivationRef.current = j.config || null;
-      pendingMarkerReactivateRef.current = null;
-      pendingHintActivateRef.current = Date.now();
-      serverConfigVersionRef.current = Number(j.config?.configVersion) || serverConfigVersionRef.current;
-      applyServerConfig(j.config || {}, { libraries: true });
-      setVersionFollowArmed(false);
-      accountBaseRef.current = Number(j.config?.configVersion) || null;
-      // accountApplyAuth flushes any pending save through the stale-stash
-      // guard — the ref above is already stamped from the adopted row.
-      accountApplyAuth(j.userUUID || parsed.uuid, j.password);
-      refreshInstallHints();
-      pendingBaselineRef.current = true;
-      setSavedBaseline(stableConfigJson(j.config || {}));
-      serverSubStateRef.current = serverSubState;
-      setSubRescue(deviceHasSubs && !serverHasSubs ? { ...preAdoptSubRescue, uuid: j.userUUID || parsed.uuid } : null);
-      setAdoptUrl("");
-      setLoginOpen(false); setLoginPw("");
-      setAccountMsg({ kind: "ok", text: `Signed into the account your addon actually uses (${j.userUUID || parsed.uuid}). Saves now reach the app directly — press Save Configuration to store your current settings into it.` });
+      if (!res.ok) { setResetMsg({ kind: "err", text: j?.error || `Reset failed (${res.status}).` }); setResetBusy(false); return; }
+      setResetResult({ uuid: j.uuid || uuid, installUrl: j.installUrl || null });
+      setResetBusy(false);
     } catch (e) {
-      setAccountMsg({ kind: "err", text: "Adopt failed: " + (e?.message || e) });
+      setResetMsg({ kind: "err", text: "Reset failed: " + (e?.message || e) });
+      setResetBusy(false);
     }
-    setAdoptBusy(false);
+  }
+  function backToLoginAfterReset() {
+    setLoginUuid(resetResult?.uuid || resetUuid.trim());
+    setLoginPw("");
+    setAccountMsg({ kind: "warn", text: "Password reset — sign in with your NEW password. Re-install the addon from the fresh Install URL the reset gave you: your previously installed addon URLs no longer work." });
+    setResetOpen(false);
+    setLoginOpen(true);
+    window.setTimeout(() => {
+      const el = document.getElementById("login-pw-input");
+      if (el) { try { el.focus({ preventScroll: true }); } catch { el.focus(); } }
+    }, 60);
+  }
+  // Gesture-safe copy (the r11 contract): execCommand runs synchronously
+  // inside the click, so the button can never go dead like the old
+  // clipboard-first handlers did.
+  function copyResetInstallUrl() {
+    if (!resetResult?.installUrl) return;
+    const { legacyOk } = copyTextSync(resetResult.installUrl);
+    setResetUrlCopied(!!legacyOk);
+    window.setTimeout(() => setResetUrlCopied(false), 1400);
   }
   function accountSignOut() {
     accountRef.current = { uuid: null, sid: null };
@@ -6324,16 +6285,62 @@ function App() {
               h("button", { className: "button primary", type: "button", disabled: loadingCfg || !loginUuid.trim() || !loginPw, onClick: loadConfiguration }, loadingCfg ? "Loading…" : "Load"),
               h("button", { className: "button", type: "button", disabled: loadingCfg, onClick: () => setLoginOpen(false) }, "Cancel"),
             ),
-            // Task 285 r7: ADOPT — the addon URL IS the credential for the
-            // account the app actually serves. One paste removes the entire
-            // "am I signed into the right UUID?" guesswork.
-            h("div", { style: { borderTop: "1px solid var(--border, var(--surface-3))", margin: "4px 20px 0", paddingTop: "12px", paddingBottom: "18px" } },
-              h("p", { style: { margin: "0 0 8px", fontSize: "0.86rem", fontWeight: 600 } }, "Or sign in with your addon URL"),
-              h("p", { style: { margin: "0 0 8px", color: "var(--muted)", fontSize: "0.78rem", lineHeight: 1.5 } },
-                "In Stremio, open this addon → Details → copy its URL, and paste it here. This signs you into the exact account your app uses, so every save reaches it."),
-              h("div", { style: { display: "flex", gap: "8px" } },
-                h("input", { type: "text", value: adoptUrl, onChange: (e) => setAdoptUrl(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); adoptFromAddonUrl(); } }, placeholder: "https://…/stremio/<uuid>/PHX1.…/manifest.json", "aria-label": "Addon URL", spellCheck: false, style: { ...inputModalStyle, flex: 1 } }),
-                h("button", { className: "button", type: "button", disabled: adoptBusy || !adoptUrl.trim(), onClick: adoptFromAddonUrl }, adoptBusy ? "Checking…" : "Use it"),
+            // Task 285 r12: the addon-URL sign-in (adopt) feature was REMOVED
+            // entirely (user order) — the login dialog is UUID +
+            // password only again. The recovery path is the safe credential
+            // reset below (the deployment owner's CREDENTIAL_RESET_KEY
+            // authorizes it), NOT an addon-URL paste.
+            h("div", { style: { display: "flex", justifyContent: "center", margin: "10px 20px 16px" } },
+              h("button", { type: "button", onClick: openResetDialog, style: { background: "none", border: "none", color: "var(--muted)", cursor: "pointer", fontSize: "0.8rem", textDecoration: "underline", padding: "4px" } }, "Forgot password?"),
+            ),
+          ),
+        ) : null,
+
+        // ── Task 285 r12: SAFE CREDENTIAL RESET dialog ("Forgot password?").
+        // The account's recovery path after the addon-URL adopt removal: the
+        // password is re-minted server-side only when the deployment owner's
+        // CREDENTIAL_RESET_KEY authorizes it. Success shows the FRESH install
+        // URL — every previously installed addon URL stops authenticating by
+        // design (a reset also revokes leaked addon URLs).
+        resetOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget && !resetBusy) setResetOpen(false); } },
+          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "reset-modal-title", style: { maxWidth: "460px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "reset-modal-title", className: "install-modal-title" }, "Reset Password"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => { if (!resetBusy) setResetOpen(false); }, "aria-label": "Close" }, h(XIcon, { size: 16 })),
+            ),
+            resetResult ? h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px", textAlign: "center" } },
+                `Password reset for ${resetResult.uuid}. Sign in with your NEW password — and re-install the addon from the fresh URL below: your previously installed addon URLs no longer work.`),
+              resetResult.installUrl ? h("div", { style: { display: "grid", gap: "8px", marginBottom: "14px" } },
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 } }, "Fresh Install URL"),
+                h("div", { style: { display: "flex", gap: "8px" } },
+                  h("input", { type: "text", readOnly: true, value: resetResult.installUrl, onFocus: (e) => { try { e.target.select(); } catch {} }, style: { ...inputModalStyle, flex: 1, color: "var(--muted)" } }),
+                  h("button", { className: "button", type: "button", onClick: copyResetInstallUrl, style: { flexShrink: 0 } }, resetUrlCopied ? "Copied!" : "Copy"),
+                ),
+              ) : null,
+              h("div", { className: "install-modal-actions" },
+                h("button", { className: "button primary", type: "button", onClick: backToLoginAfterReset }, "Sign in with the new password"),
+                h("button", { className: "button", type: "button", onClick: () => setResetOpen(false) }, "Close"),
+              ),
+            ) : h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px", textAlign: "center" } },
+                "Forgot your password? Enter your account UUID, choose a new password, and authorize it with the reset key. Your settings are NOT touched — only the password changes, and your old addon install URLs stop working."),
+              h("div", { style: { display: "grid", gap: "4px" } },
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "reset-uuid-input" }, "Account UUID"),
+                h("input", { id: "reset-uuid-input", autoFocus: true, type: "text", value: resetUuid, onChange: (e) => setResetUuid(e.target.value), placeholder: "The UUID from your addon URL (after /stremio/)", "aria-label": "Account UUID", spellCheck: false, style: inputModalStyle }),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-pw-input" }, "New Password"),
+                h("div", { style: { position: "relative" } },
+                  h("input", { id: "reset-pw-input", type: resetPwShow ? "text" : "password", value: resetPw, onChange: (e) => setResetPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "At least 6 characters", "aria-label": "New Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("button", { type: "button", "aria-label": resetPwShow ? "Hide password" : "Show password", onClick: () => setResetPwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, resetPwShow ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
+                ),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-key-input" }, "Reset Key"),
+                h("input", { id: "reset-key-input", type: "password", value: resetKey, onChange: (e) => setResetKey(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "CREDENTIAL_RESET_KEY from the deployment", "aria-label": "Reset Key", style: inputModalStyle }),
+                h("p", { style: { margin: "4px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, "The reset key is set by this addon's owner in the server environment (CREDENTIAL_RESET_KEY). Without it set, password reset is disabled."),
+                resetMsg ? h("p", { style: { margin: "8px 0 0", color: resetMsg.kind === "err" ? "var(--danger)" : "var(--warn, #d97706)", fontSize: "0.8rem" } }, resetMsg.text) : null,
+              ),
+              h("div", { className: "install-modal-actions" },
+                h("button", { className: "button primary", type: "button", disabled: resetBusy || !resetUuid.trim() || !resetPw || !resetKey.trim(), onClick: submitCredentialReset }, resetBusy ? "Resetting…" : "Reset Password"),
+                h("button", { className: "button", type: "button", disabled: resetBusy, onClick: () => { setResetOpen(false); setLoginOpen(true); } }, "Back to sign in"),
               ),
             ),
           ),

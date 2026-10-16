@@ -871,56 +871,57 @@ async function authenticateUserAccount(uuid, encryptedPassword) {
   return userData;
 }
 
-// ── Task 285 r7: ADOPT — the dashboard can sign into the account the app
-// actually serves, using the addon URL's own credential ────────────────────
-// The compact install URL /stremio/<uuid>/<encryptedPassword>/… IS a bearer
-// credential by Task 211's design (the encryptedPassword is the AES-GCM'd
-// password). This lets a user paste their addon URL into the dashboard and
-// land on the exact account their app uses — the definitive cure for the
-// "saving into UUID A while the app serves UUID B" failure class (the r6b
-// rescue card could only NAME the mismatch; adoption RESOLVES it).
-// Returns the canonical config + the DECRYPTED password (the client needs it
-// for the verified update route; the caller already holds the equivalent
-// credential), and guarantees the v2 mirror exists so every later path
-// (load/update/rehydrate/enc-gate) reads the same bytes.
-async function adoptCompactAccount(userUUID, encryptedPassword) {
+// ── Task 285 r12: SAFE CREDENTIAL RESET (the forgot-password flow) ─────────
+// Replaces an account's password in BOTH credential stores without touching
+// its settings: the compact row's bcrypt (the enc-URL gate's credential) and
+// the v2 row's 49B hash (the dashboard login's credential). The account's
+// canonical config bytes are preserved verbatim (v2 preferred, compact
+// fallback) — this is a CREDENTIAL reset, not a settings reset.
+// Authorization is the route's CREDENTIAL_RESET_KEY (deployment-owner secret
+// set in the Render environment); this function is the store-level primitive.
+// Consequence by design: every previously minted install URL (old PHX1
+// credential) STOPS authenticating — a reset revokes leaked/stolen addon
+// URLs. The route hands back a fresh encryptedPassword + install URL.
+async function resetAccountPassword(userUUID, newPassword) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
-  if (!bcrypt || !aesKey()) throw new Error('SECRET_KEY/bcrypt not configured');
+  if (!bcrypt) throw new Error('bcrypt dependency unavailable');
+  if (!aesKey()) throw new Error('SECRET_KEY is not set');
   if (!isUuid(userUUID)) return null;
-  let password = null;
-  try {
-    password = decryptText(encryptedPassword);
-  } catch {
-    return null; // tampered / foreign-key / malformed credential
-  }
-  if (!password) return null;
+  const pw = String(newPassword);
   const compact = await getCompactRow(userUUID);
-  let compactOk = false;
-  try {
-    compactOk = bcrypt.compareSync(password, compact ? compact.password_hash : DUMMY_BCRYPT_HASH);
-  } catch { compactOk = false; }
-  if (!compact || !compactOk) return null;
-  const compactConfig = decodeCompactConfig(compact);
-  let v2Config = null;
+  if (!compact) return null; // unknown account — the route maps this to 404
+  // Canonical config bytes: v2 row first (the dashboard writes there), the
+  // compact copy as fallback. Both unreadable → {} (never fail the reset).
+  let config = null;
   try {
     const v2Row = await getQuery('SELECT config_data FROM user_configs WHERE user_uuid = $1', [userUUID]);
-    if (v2Row) v2Config = JSON.parse(decodeConfigBlob(v2Row.config_data));
-  } catch { v2Config = null; }
-  const chosen = canonicalAccountConfig(v2Config, compactConfig);
-  if (!chosen) return null;
-  let upgraded = false;
-  if (!v2Config) {
-    const okHash = await mirrorCompactIntoV2(userUUID, password, chosen.config);
-    upgraded = !!okHash;
-  }
-  return {
-    uuid: userUUID,
-    config: chosen.config,
-    password,
-    source: chosen.source,
-    upgraded,
-    createdAt: compact.created_at || null,
-  };
+    if (v2Row) config = JSON.parse(decodeConfigBlob(v2Row.config_data));
+  } catch { config = null; }
+  if (!config || typeof config !== 'object') config = decodeCompactConfig(compact);
+  if (!config || typeof config !== 'object') config = {};
+  const configJson = JSON.stringify(config);
+  const bcryptHash = bcrypt.hashSync(pw, 10); // enc-URL gate credential
+  const v2Hash = hashPassword(pw);            // dashboard login credential
+  // 1) compact row — new bcrypt + the SAME config re-encrypted under this
+  //    deployment's own SECRET_KEY (salt column untouched).
+  await runQuery('UPDATE users SET password_hash = $1, config = $2 WHERE uuid = $3', [bcryptHash, encryptText(configJson), userUUID]);
+  // 2) v2 row — new 49B hash + the same config (upsert: a compact-only
+  //    account gains its canonical v2 row here, an existing one is updated).
+  await runQuery(
+    `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (user_uuid) DO UPDATE SET password_hash = $2, config_data = $3, updated_at = $4`,
+    [userUUID, v2Hash, encryptText(configJson), sqlPool.nowStr()]
+  );
+  // 3) cache hygiene — old credentials must die NOW, not at TTL: the auth
+  //    cache keys on uuid+credential (no uuid column to scan), so a full
+  //    clear it is; a rare owner-initiated reset pays one bcrypt compare per
+  //    fresh stream request for the next 60s — the same cost as any cold
+  //    credential. The config caches drop the account's rows entirely.
+  authCache.clear();
+  configCache.delete(userUUID);
+  negCache.delete(userUUID);
+  inflight.delete(userUUID);
+  return { uuid: userUUID, config, encryptedPassword: encryptText(pw) };
 }
 
 // ── Task 232: install hints ("which versions are installed in the app") ────
@@ -1173,6 +1174,8 @@ module.exports = {
   noteVersionSidOwner, getVersionSidOwner, loadVersionSidOwners,
   // Task 211: compact accounts
   encryptText, decryptText, aesKey, createUserAccount, authenticateUserAccount,
-  adoptCompactAccount, canonicalAccountConfig,
+  canonicalAccountConfig,
+  // Task 285 r12: safe credential reset (forgot-password primitive)
+  resetAccountPassword,
   REHYDRATE_BUDGET_MS,
 };

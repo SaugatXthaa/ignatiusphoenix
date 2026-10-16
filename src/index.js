@@ -31,6 +31,39 @@ function addonPasswordMatches(candidate) {
   return timingSafeEqual(a, b);
 }
 
+// Task 285 r12: SAFE CREDENTIAL RESET — timing-safe compare for the reset
+// key (same hardened pattern as addonPasswordMatches). The secret lives in
+// the CREDENTIAL_RESET_KEY env var (the deployment-owner trust boundary —
+// whoever can set Render env vars already owns SECRET_KEY); reading it from
+// process.env inside the call keeps the value hot-reloadable on restart.
+function credentialResetKeyMatches(candidate) {
+  const secret = String(process.env.CREDENTIAL_RESET_KEY || '').trim();
+  if (!secret) return false;
+  const a = createHash('sha256').update(String(candidate ?? '')).digest();
+  const b = createHash('sha256').update(secret).digest();
+  return timingSafeEqual(a, b);
+}
+
+// Task 285 r12: reset-attempt throttle — 10 attempts / 15 min per IP
+// (attempts count whether the key was right or not, so the endpoint cannot
+// be used as an offline oracle against the key). In-memory by design: a
+// restart resets the counter and the worst case is one extra window.
+const CREDENTIAL_RESET_WINDOW_MS = 15 * 60 * 1000;
+const CREDENTIAL_RESET_MAX_ATTEMPTS = 10;
+const credentialResetAttempts = new Map(); // ip -> [attempt epoch ms]
+function credentialResetRateLimit(ip, now = Date.now()) {
+  const key = String(ip || 'unknown').slice(0, 64);
+  const recent = (credentialResetAttempts.get(key) || []).filter((t) => now - t < CREDENTIAL_RESET_WINDOW_MS);
+  if (recent.length >= CREDENTIAL_RESET_MAX_ATTEMPTS) {
+    credentialResetAttempts.set(key, recent);
+    return false;
+  }
+  recent.push(now);
+  credentialResetAttempts.set(key, recent);
+  if (credentialResetAttempts.size > 5000) credentialResetAttempts.clear(); // memory guard
+  return true;
+}
+
 // Task 253 security-audit run-2 (confirmed medium: proxy-hls-buffering-OOM /
 // subfix-gzip-bomb-unbounded-cache): got's responseType:'buffer' accumulates
 // the whole (auto-decompressed) body INSIDE the library before any route-level
@@ -150,7 +183,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.40';
+const VERSION = '1.9.41';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -4429,49 +4462,63 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
   }
 });
 
-// ── Task 285 r7: ADOPT — sign the dashboard into the account the app serves ──
-// Body: { uuid, encryptedPassword } — the two segments of the compact addon
-// URL the user can copy straight out of their Stremio/Nuvio addon list. The
-// enc segment is a Task-211 bearer credential (the AES-GCM'd password), so a
-// successful verify IS the password proof; the response carries the decrypted
-// password so the client can run the normal verified update route afterwards.
-// This closes the r6b divined failure class (dashboard signed into UUID A,
-// app serving UUID B — A saves forever, B stays zeros): adoption makes the
-// dashboard BE B. Mirrors /api/config/load's response shape plus { password }.
-app.post('/api/config/adopt', async (req, res) => {
+// ── Task 285 r12: SAFE CREDENTIAL RESET (the forgot-password flow) ─────────
+// POST /api/credential/reset { uuid, newPassword, resetKey }.
+// Authorization: CREDENTIAL_RESET_KEY — a deployment-owner secret set in the
+// Render environment (the same trust boundary that owns SECRET_KEY). The
+// dashboard's login dialog exposes a "Forgot password?" dialog that posts
+// here; with the env var unset the endpoint answers 503 (feature disabled —
+// distinct from a 404 so a probe can tell "exists but off" from "no route").
+// Effects: the account's password changes in BOTH credential stores (compact
+// bcrypt + v2 49B hash) while its settings are preserved verbatim; every
+// previously minted install URL (old PHX1) stops authenticating immediately
+// (auth cache cleared); the response carries a fresh encryptedPassword + the
+// account's install URL so the owner can re-install right away. Audit-logged
+// WITHOUT any secret material.
+app.post('/api/credential/reset', async (req, res) => {
   try {
-    const { uuid, encryptedPassword, addonPassword } = req.body || {};
+    if (!String(process.env.CREDENTIAL_RESET_KEY || '').trim()) {
+      return res.status(503).json({ error: 'Credential reset is not configured on this deployment (set CREDENTIAL_RESET_KEY in the environment to enable it).' });
+    }
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    if (!credentialResetRateLimit(ip)) {
+      logger.warn(`[credential-reset] rate limited ${ip}`);
+      return res.status(429).json({ error: 'Too many reset attempts — try again later.' });
+    }
+    const { uuid, newPassword, resetKey } = req.body || {};
     if (!userStore.isUuid(String(uuid || ''))) return res.status(400).json({ error: 'Invalid UUID format' });
-    if (typeof encryptedPassword !== 'string' || !encryptedPassword.trim()) {
-      return res.status(400).json({ error: 'The addon URL (or its encrypted password segment) is required' });
+    if (typeof newPassword !== 'string' || !newPassword.length || !newPassword.trim()) {
+      return res.status(400).json({ error: 'newPassword is required' });
+    }
+    if (newPassword.length > 256) {
+      return res.status(400).json({ error: 'newPassword too long (max 256 chars)' });
+    }
+    if (typeof resetKey !== 'string' || !resetKey.trim()) {
+      return res.status(400).json({ error: 'resetKey is required' });
+    }
+    if (!credentialResetKeyMatches(resetKey)) {
+      logger.warn(`[credential-reset] invalid reset key from ${ip}`);
+      return res.status(403).json({ error: 'Invalid reset key.' });
     }
     if (!userStore.enabled()) return accountStoreUnavailable(res);
-    if (ACCOUNT_ADDON_PASSWORD_SET && !addonPasswordMatches(addonPassword)) {
-      return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
-    }
-    const adopted = await userStore.adoptCompactAccount(String(uuid), String(encryptedPassword).trim());
-    if (!adopted) return res.status(401).json({ error: 'This addon URL does not match a valid account' });
-    const config = adopted.config;
-    // Same bridge as the login path: the adopted account becomes live here.
-    configSync.setConfig(userStore.sidForUuid(adopted.uuid), config, { updatedAt: Number(config?.configVersion) || null });
-    bridgeVersionsIntoStore(config, { keepAllVerified: true, accountWrittenAt: config?.configVersion || 0, ownerUuid: adopted.uuid });
+    const out = await userStore.resetAccountPassword(String(uuid).trim(), newPassword);
+    if (!out) return res.status(404).json({ error: 'No account found for that UUID' });
+    logger.warn(`[credential-reset] account ${out.uuid} password reset (ip ${ip}) — previous install URLs revoked`);
     res.setHeader('Cache-Control', 'no-store');
-    res.json({
+    return res.json({
       success: true,
-      userUUID: adopted.uuid,
-      installUrl: accountInstallUrl(req, adopted.uuid),
-      config,
-      password: adopted.password,
-      upgraded: adopted.upgraded,
-      configSource: adopted.source,
-      subtitleState: subtitleStateOf(config),
+      uuid: out.uuid,
+      encryptedPassword: out.encryptedPassword,
+      installUrl: accountInstallUrl(req, out.uuid),
+      configVersion: Number(out.config?.configVersion) || null,
     });
   } catch (error) {
-    logger.error('Adopt config error:', error?.message || error);
-    if (/SECRET_KEY|bcrypt/.test(String(error?.message || error))) {
+    const msg = String(error?.message || error);
+    logger.error('Credential reset error:', msg.slice(0, 200));
+    if (/SECRET_KEY|bcrypt/.test(msg)) {
       return res.status(503).json({ error: 'User accounts are unavailable (server encryption key not configured).' });
     }
-    res.status(500).json({ error: 'Failed to adopt the addon URL' });
+    return res.status(500).json({ error: 'Failed to reset the password' });
   }
 });
 
