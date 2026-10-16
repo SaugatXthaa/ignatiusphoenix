@@ -111,8 +111,14 @@ check('secondary picker passes onClear → setSubSecondaryLangs([])', src.includ
 check('CSS: sticky .sub-dd-filterrow defined', css.includes('.sub-dd-filterrow') && /position: sticky/.test(css.slice(css.indexOf('.sub-dd-filterrow'), css.indexOf('.sub-dd-filterrow') + 500)));
 check('CSS: .sub-dd-clear styled incl. disabled state', css.includes('.sub-dd-clear:hover:not(:disabled)') && css.includes('.sub-dd-clear:disabled'));
 check('CSS: legacy .sub-dd-filter kept (other refs safe)', css.includes('.sub-dd-filter {'));
-check('buster: configure.js v=218', html.includes('/public/configure.js?v=218'));
+check('buster: configure.js v=219', html.includes('/public/configure.js?v=219'));
 check('buster: configure.css v=174', html.includes('/public/configure.css?v=174'));
+console.log('── 4. Login rescue fires only on a WORTHWHILE device state (r6) ──');
+check('bare-default primary no longer counts as configured', /primaryIsBareDefault = preLoginSubRescue\.primary\.length === 1 && preLoginSubRescue\.primary\[0\] === "en";/.test(src));
+check('deviceHasSubs requires key/secondary/dual/non-default primary', /const deviceHasSubs = deviceKeysSet\s*\n\s*\|\| preLoginSubRescue\.secondary\.length > 0\s*\n\s*\|\| preLoginSubRescue\.dual\s*\n\s*\|\| \(preLoginSubRescue\.primary\.length > 0 && !primaryIsBareDefault\);/.test(src));
+check('serverHasSubs mirrors the same default-aware rule', /const serverHasSubs = \(serverSubState\.keys \|\| 0\) > 0 \|\| \(serverSubState\.secondary \|\| \[\]\)\.length > 0\s*\n\s*\|\| !!serverSubState\.dual/.test(src));
+check('rescue card names the target account uuid', src.includes('Target account: ${subRescue.uuid}'));
+check('rescue carries the login uuid', /\{ \.\.\.preLoginSubRescue, uuid: j\.userUUID \|\| uuid \}/.test(src));
 
 console.log(`\nr6 unit: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

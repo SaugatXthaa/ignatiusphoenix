@@ -3087,6 +3087,12 @@ function App() {
     h("div", { style: { display: "grid", gap: "10px" } },
       h("span", { style: { display: "block", lineHeight: 1.55 } },
         `Your account has NO subtitle settings saved on the server (0 keys · no languages · dual off), but this device still holds your settings: ${subRescue.keys ? Object.values(subRescue.keys).filter((v) => String(v || "").trim()).length : 0} API key(s) · primary ${(subRescue.primary || []).join(", ") || "none"} · secondary ${(subRescue.secondary || []).join(", ") || "none"} · dual ${subRescue.dual ? "on" : "off"}. They were never saved — restore them to your account so your addon picks them up.`),
+      // Task 285 r6: name the target account — the divined failure class is
+      // a dashboard signed into UUID A while the installed addon serves UUID
+      // B (B's row stays zeros no matter how often A saves). Showing the
+      // uuid lets the user match it against their addon URL before pressing
+      // Restore.
+      subRescue.uuid ? h("span", { style: { display: "block", color: "var(--muted)", fontSize: "0.78rem", wordBreak: "break-all" } }, `Target account: ${subRescue.uuid} — if your installed addon URL shows a different UUID, log into that one instead (or re-install the addon from this account's Install URL).`) : null,
       h("div", { style: { display: "flex", gap: "8px", flexWrap: "wrap" } },
         h("button", { type: "button", className: "button primary", style: { padding: "8px 14px" }, onClick: restoreSubRescue }, "Restore subtitle settings to account"),
         h("button", { type: "button", className: "button", style: { padding: "8px 14px" }, onClick: () => setSubRescue(null) }, "Dismiss"),
@@ -3320,11 +3326,24 @@ function App() {
         disabled: !!subtitlesDisabled,
       };
       const serverSubState = j.subtitleState || subStateFromConfigMap(restoreConfig || {});
-      const deviceHasSubs = Object.values(preLoginSubRescue.keys || {}).some((v) => String(v || "").trim())
-        || preLoginSubRescue.primary.length > 0 || preLoginSubRescue.secondary.length > 0 || preLoginSubRescue.dual;
-      const serverHasSubs = (serverSubState.keys || 0) > 0 || (serverSubState.primary || []).length > 0
-        || (serverSubState.secondary || []).length > 0 || !!serverSubState.dual;
-      setSubRescue(deviceHasSubs && !serverHasSubs ? preLoginSubRescue : null);
+      // Task 285 r6: the rescue must fire only when the DEVICE holds settings
+      // that are WORTH restoring — not the boot defaults. The old check
+      // counted primary=["en"] (the factory default every fresh page boots
+      // with) as "configured", so a user who opened the dashboard fresh and
+      // logged into a zero-row account got a rescue card offering to
+      // "restore" defaults — noise that dilutes the one real card. Now:
+      // a provider key, a secondary language, dual on, or a non-default
+      // primary list (anything beyond the lone "en") counts as configured.
+      const deviceKeysSet = Object.values(preLoginSubRescue.keys || {}).some((v) => String(v || "").trim());
+      const primaryIsBareDefault = preLoginSubRescue.primary.length === 1 && preLoginSubRescue.primary[0] === "en";
+      const deviceHasSubs = deviceKeysSet
+        || preLoginSubRescue.secondary.length > 0
+        || preLoginSubRescue.dual
+        || (preLoginSubRescue.primary.length > 0 && !primaryIsBareDefault);
+      const serverHasSubs = (serverSubState.keys || 0) > 0 || (serverSubState.secondary || []).length > 0
+        || !!serverSubState.dual
+        || ((serverSubState.primary || []).length > 0 && !(serverSubState.primary.length === 1 && serverSubState.primary[0] === "en"));
+      setSubRescue(deviceHasSubs && !serverHasSubs ? { ...preLoginSubRescue, uuid: j.userUUID || uuid } : null);
       pendingMarkerReactivateRef.current = (!urlVersionParam && !urlGearSlug && !mainGearDeepLink && restoredMarker) ? restoredMarker : null;
       // Task 241: a plain login (no gear deep link) defers to the ADD-gesture
       // hint — the version whose manifest the app just fetched activates once
