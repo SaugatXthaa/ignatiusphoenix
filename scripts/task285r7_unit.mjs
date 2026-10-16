@@ -43,7 +43,7 @@ check(storeSrc.includes('async function mirrorCompactIntoV2'), 'store: mirrorCom
 check(storeSrc.includes('async function getCompactRow'), 'store: getCompactRow shipped');
 // mirror-at-birth: createUserAccount writes user_configs too
 const createBody = storeSrc.match(/async function createUserAccount\([\s\S]*?\n}\n/);
-check(createBody && createBody[0].includes("INSERT INTO user_configs (user_uuid, password_hash, config_data)"), 'store: creation mirrors into user_configs at birth');
+check(createBody && createBody[0].includes("INSERT INTO user_configs (user_uuid, password_hash, config_data${emailCols})"), 'store: creation mirrors into user_configs at birth (r13: dynamic security_email column)');
 // verify fallback: v2 verify miss → compact bcrypt attempt
 const verifyBody = storeSrc.match(/async function verifyUserGetConfigAndHash\([\s\S]*?\n}\n/);
 check(verifyBody && verifyBody[0].includes('getCompactRow(userUUID)'), 'store: verify falls back to the compact row');
@@ -76,7 +76,7 @@ check(!storeSrc.includes('adoptCompactAccount'), 'removed: adoptCompactAccount a
 check(!storeSrc.includes('parseAddonCredential'), 'removed: parser absent from the store');
 
 // version + busters
-check(indexSrc.includes("const VERSION = '1.9.41'"), 'index: version on 1.9.41 (r12: adopt removed + safe credential reset)');
-check(htmlSrc.includes('configure.js?v=222') && htmlSrc.includes('configure.css?v=177'), 'html: busters v=222/v=177');
+check(indexSrc.includes("const VERSION = '1.9.42'"), 'index: version on 1.9.42 (r13 pin: adopt removed + email-based safe credential reset)');
+check(htmlSrc.includes('configure.js?v=223') && htmlSrc.includes('configure.css?v=178'), 'html: busters v=223/v=178 (r13 pin)');
 
 process.exit(failures ? 1 : 0);

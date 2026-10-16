@@ -183,7 +183,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.41';
+const VERSION = '1.9.42';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -4333,9 +4333,18 @@ app.post('/api/config/save', async (req, res) => {
     if (!req.body || typeof req.body !== 'object') {
       return res.status(400).json({ error: 'Invalid request body. Expected JSON.' });
     }
-    const { config, password, userUUID: existingUUID, addonPassword } = req.body;
+    const { config, password, userUUID: existingUUID, addonPassword, securityEmail } = req.body;
     if (!config) return res.status(400).json({ error: 'Configuration data is required' });
     if (!password) return res.status(400).json({ error: 'Password is required' });
+    // Task 285 r13: OPTIONAL security email (user order: "don't make it
+    // required add as optional"). Validated only when provided; absent →
+    // null → the stored email is left untouched on re-saves.
+    const securityEmailNorm = securityEmail != null && String(securityEmail).trim()
+      ? userStore.normalizeSecurityEmail(securityEmail)
+      : null;
+    if (securityEmailNorm === false) {
+      return res.status(400).json({ error: 'Invalid security email format' });
+    }
     if (ACCOUNT_ADDON_PASSWORD_SET) {
       if (!addonPasswordMatches(addonPassword)) {
         return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
@@ -4373,7 +4382,7 @@ app.post('/api/config/save', async (req, res) => {
 
     const configWithTimestamp = { ...config, lastModified: Date.now() };
     configWithTimestamp.configVersion = Date.now();
-    const persistedConfig = await userStore.saveUserConfig(userUUID, passwordHash, configWithTimestamp);
+    const persistedConfig = await userStore.saveUserConfig(userUUID, passwordHash, configWithTimestamp, securityEmailNorm);
 
     // Task 234: embedded version snapshots ride along under their own sids —
     // the library and the per-version store entries can never diverge.
@@ -4463,12 +4472,69 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
 });
 
 // ── Task 285 r12: SAFE CREDENTIAL RESET (the forgot-password flow) ─────────
+// POST /api/credential/reset/verify { uuid, email } — Task 285 r13: the
+// USER-facing reset factor (user order verbatim: "users shall verify adding
+// same email address no password required for email address, just to
+// verify"). The email is the one OPTIONALLY added at signup below the
+// confirm-password box; the check is a plain match against the stored
+// security email — no password, no key. Responses:
+//   200 { ok, uuid }                       — match, the reset may proceed
+//   403 "Email address not verified with your added security email address."
+//                                          — WRONG email (the user's exact text)
+//   409 "No security email is set..."      — account never added one (the
+//     signup field is optional, so old accounts can honestly say so; those
+//     accounts reset through the owner's CREDENTIAL_RESET_KEY path instead)
+//   404 unknown uuid / 400 validation / 429 throttled / 503 store down.
+// The verify step is UX gating only — /api/credential/reset RE-CHECKS the
+// email server-side, so a skipped verify can never bypass the match.
+const CREDENTIAL_RESET_VERIFY_ERROR = 'Email address not verified with your added security email address.';
+const CREDENTIAL_RESET_NOEMAIL_ERROR = 'No security email is set on this account — password reset by email is unavailable for it. Use the reset key or contact the addon administrator.';
+app.post('/api/credential/reset/verify', async (req, res) => {
+  try {
+    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    if (!credentialResetRateLimit(ip)) {
+      logger.warn(`[credential-reset] verify rate limited ${ip}`);
+      return res.status(429).json({ error: 'Too many reset attempts — try again later.' });
+    }
+    const { uuid, email } = req.body || {};
+    if (!userStore.isUuid(String(uuid || ''))) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (typeof email !== 'string' || !email.trim()) {
+      return res.status(400).json({ error: 'email is required' });
+    }
+    if (userStore.normalizeSecurityEmail(email) === false) {
+      return res.status(400).json({ error: 'Invalid email format' });
+    }
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    // getUserConfig resolves ANY existing account (v2 row first, compact
+    // fallback) — null means the uuid is unknown (same 404 the reset route
+    // returns). The honesty trade is identical to that route's: the uuid
+    // rides install URLs, so a prober holding it already holds the addon URL.
+    const known = await userStore.getUserConfig(String(uuid).trim()).catch(() => null);
+    if (!known) return res.status(404).json({ error: 'No account found for that UUID' });
+    const verdict = await userStore.verifySecurityEmail(String(uuid).trim(), email);
+    if (verdict.ok) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ ok: true, uuid: String(uuid).trim() });
+    }
+    if (verdict.reason === 'no-email') return res.status(409).json({ error: CREDENTIAL_RESET_NOEMAIL_ERROR });
+    logger.warn(`[credential-reset] email mismatch for ${String(uuid).slice(0, 8)}… from ${ip}`);
+    return res.status(403).json({ error: CREDENTIAL_RESET_VERIFY_ERROR });
+  } catch (error) {
+    const msg = String(error?.message || error);
+    logger.error('Credential reset verify error:', msg.slice(0, 200));
+    return res.status(500).json({ error: 'Failed to verify the security email' });
+  }
+});
+
 // POST /api/credential/reset { uuid, newPassword, resetKey }.
 // Authorization: CREDENTIAL_RESET_KEY — a deployment-owner secret set in the
 // Render environment (the same trust boundary that owns SECRET_KEY). The
 // dashboard's login dialog exposes a "Forgot password?" dialog that posts
 // here; with the env var unset the endpoint answers 503 (feature disabled —
 // distinct from a 404 so a probe can tell "exists but off" from "no route").
+// Task 285 r13: the SECOND authorization factor is the account's own
+// SECURITY EMAIL — { uuid, newPassword, email } (no key). The email is
+// re-checked here server-side; the verify endpoint is UX gating only.
 // Effects: the account's password changes in BOTH credential stores (compact
 // bcrypt + v2 49B hash) while its settings are preserved verbatim; every
 // previously minted install URL (old PHX1) stops authenticating immediately
@@ -4477,7 +4543,9 @@ app.post('/api/config/load/:userUUID', async (req, res) => {
 // WITHOUT any secret material.
 app.post('/api/credential/reset', async (req, res) => {
   try {
-    if (!String(process.env.CREDENTIAL_RESET_KEY || '').trim()) {
+    if (!String(process.env.CREDENTIAL_RESET_KEY || '').trim() && !(req.body && req.body.email)) {
+      // Key-less email resets work regardless of the owner env; the 503 only
+      // gates the KEY path (owner authorization), not the user email path.
       return res.status(503).json({ error: 'Credential reset is not configured on this deployment (set CREDENTIAL_RESET_KEY in the environment to enable it).' });
     }
     const ip = req.ip || req.socket?.remoteAddress || 'unknown';
@@ -4485,7 +4553,7 @@ app.post('/api/credential/reset', async (req, res) => {
       logger.warn(`[credential-reset] rate limited ${ip}`);
       return res.status(429).json({ error: 'Too many reset attempts — try again later.' });
     }
-    const { uuid, newPassword, resetKey } = req.body || {};
+    const { uuid, newPassword, resetKey, email } = req.body || {};
     if (!userStore.isUuid(String(uuid || ''))) return res.status(400).json({ error: 'Invalid UUID format' });
     if (typeof newPassword !== 'string' || !newPassword.length || !newPassword.trim()) {
       return res.status(400).json({ error: 'newPassword is required' });
@@ -4493,17 +4561,32 @@ app.post('/api/credential/reset', async (req, res) => {
     if (newPassword.length > 256) {
       return res.status(400).json({ error: 'newPassword too long (max 256 chars)' });
     }
-    if (typeof resetKey !== 'string' || !resetKey.trim()) {
-      return res.status(400).json({ error: 'resetKey is required' });
+    const hasKey = typeof resetKey === 'string' && !!resetKey.trim();
+    const hasEmail = typeof email === 'string' && !!email.trim();
+    if (!hasKey && !hasEmail) {
+      return res.status(400).json({ error: 'Either the security email or the reset key is required' });
     }
-    if (!credentialResetKeyMatches(resetKey)) {
-      logger.warn(`[credential-reset] invalid reset key from ${ip}`);
-      return res.status(403).json({ error: 'Invalid reset key.' });
+    if (hasEmail && userStore.normalizeSecurityEmail(email) === false) {
+      return res.status(400).json({ error: 'Invalid email format' });
+    }
+    if (hasKey) {
+      if (!credentialResetKeyMatches(resetKey)) {
+        logger.warn(`[credential-reset] invalid reset key from ${ip}`);
+        return res.status(403).json({ error: 'Invalid reset key.' });
+      }
+    } else {
+      if (!userStore.enabled()) return accountStoreUnavailable(res);
+      const verdict = await userStore.verifySecurityEmail(String(uuid).trim(), email);
+      if (verdict.reason === 'no-email') return res.status(409).json({ error: CREDENTIAL_RESET_NOEMAIL_ERROR });
+      if (!verdict.ok) {
+        logger.warn(`[credential-reset] email mismatch for ${String(uuid).slice(0, 8)}… from ${ip}`);
+        return res.status(403).json({ error: CREDENTIAL_RESET_VERIFY_ERROR });
+      }
     }
     if (!userStore.enabled()) return accountStoreUnavailable(res);
     const out = await userStore.resetAccountPassword(String(uuid).trim(), newPassword);
     if (!out) return res.status(404).json({ error: 'No account found for that UUID' });
-    logger.warn(`[credential-reset] account ${out.uuid} password reset (ip ${ip}) — previous install URLs revoked`);
+    logger.warn(`[credential-reset] account ${out.uuid} password reset via ${hasKey ? 'reset key' : 'security email'} (ip ${ip}) — previous install URLs revoked`);
     res.setHeader('Cache-Control', 'no-store');
     return res.json({
       success: true,
@@ -4879,7 +4962,7 @@ app.post('/api/user', async (req, res) => {
     if (!req.body || typeof req.body !== 'object') {
       return res.status(400).json({ error: 'Invalid request body. Expected JSON.' });
     }
-    const { password, config } = req.body;
+    const { password, config, securityEmail } = req.body;
     if (typeof password !== 'string' || !password.length || !password.trim()) {
       return res.status(400).json({ error: 'password is required' });
     }
@@ -4892,8 +4975,16 @@ app.post('/api/user', async (req, res) => {
     if (Buffer.byteLength(JSON.stringify(config)) > 64 * 1024) {
       return res.status(400).json({ error: 'config too large (max 64KB)' });
     }
+    // Task 285 r13: OPTIONAL security email (same contract as /api/config/save
+    // — validated only when provided, absent → stored as null).
+    const securityEmailNorm = securityEmail != null && String(securityEmail).trim()
+      ? userStore.normalizeSecurityEmail(securityEmail)
+      : null;
+    if (securityEmailNorm === false) {
+      return res.status(400).json({ error: 'Invalid security email format' });
+    }
     if (!userStore.enabled()) return accountStoreUnavailable(res);
-    const out = await userStore.createUserAccount(password, config);
+    const out = await userStore.createUserAccount(password, config, securityEmailNorm);
     res.setHeader('Cache-Control', 'no-store');
     return res.json(out); // { uuid, encryptedPassword }
   } catch (error) {

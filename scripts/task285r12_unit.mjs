@@ -178,13 +178,13 @@ const limiterFn = grabFn(indexSrc, 'credentialResetRateLimit', 'index.js');
 
 // ── 4. Route + client markers ──
 check(indexSrc.includes("app.post('/api/credential/reset'"), 'route: POST /api/credential/reset shipped');
-check(indexSrc.includes("if (!String(process.env.CREDENTIAL_RESET_KEY || '').trim())") && indexSrc.includes("return res.status(503).json({ error: 'Credential reset is not configured"), 'route: 503 disabled-state when the env key is unset');
+check(indexSrc.includes("if (!String(process.env.CREDENTIAL_RESET_KEY || '').trim() && !(req.body && req.body.email))") && indexSrc.includes("return res.status(503).json({ error: 'Credential reset is not configured"), 'route: 503 disabled-state for the KEY path only (r13: the email factor is exempt)');
 check(indexSrc.includes("if (!credentialResetRateLimit(ip))") && indexSrc.includes("return res.status(429)"), 'route: per-IP 429 throttle');
 check(indexSrc.includes("if (!credentialResetKeyMatches(resetKey))") && indexSrc.includes("return res.status(403).json({ error: 'Invalid reset key.' })"), 'route: 403 on a wrong key (timing-safe)');
 check(indexSrc.includes("if (!out) return res.status(404).json({ error: 'No account found for that UUID' })"), 'route: 404 for unknown uuid');
 check(indexSrc.includes("res.setHeader('Cache-Control', 'no-store');\n    return res.json({\n      success: true,\n      uuid: out.uuid,\n      encryptedPassword: out.encryptedPassword,".slice(0, 40)), 'route: no-store + fresh credential in the response');
 check(indexSrc.includes('installUrl: accountInstallUrl(req, out.uuid)'), 'route: response carries the fresh install URL');
-check(indexSrc.includes('logger.warn(`[credential-reset] account ${out.uuid} password reset (ip ${ip}) — previous install URLs revoked`)'), 'route: audit log WITHOUT secret material');
+check(indexSrc.includes('logger.warn(`[credential-reset] account ${out.uuid} password reset via ${hasKey ? \'reset key\' : \'security email\'} (ip ${ip}) — previous install URLs revoked`)'), 'route: audit log WITHOUT secret material (r13: names the factor)');
 check(/newPassword\.length > 256/.test(indexSrc), 'route: newPassword length cap (max 256, mirrors /api/user)');
 
 check(clientSrc.includes('resetOpen') && clientSrc.includes('reset-modal-title'), 'client: reset dialog shipped');
@@ -195,9 +195,9 @@ check(clientSrc.includes('previously installed addon URLs no longer work'), 'cli
 check(!clientSrc.includes('placeholder: "https://…/stremio/<uuid>/PHX1.…/manifest.json"'), 'client: the old adopt URL input is gone');
 
 // ── 5. Busters + VERSION ──
-check(htmlSrc.includes('/public/configure.css?v=177'), 'busters: css v=177');
-check(htmlSrc.includes('/public/configure.js?v=222'), 'busters: js v=222');
-check(/const VERSION = '1\.9\.41';/.test(indexSrc), 'version: 1.9.41');
+check(htmlSrc.includes('/public/configure.css?v=178'), 'busters: css v=178 (r13 pin)');
+check(htmlSrc.includes('/public/configure.js?v=223'), 'busters: js v=223 (r13 pin)');
+check(/const VERSION = '1\.9\.42';/.test(indexSrc), 'version: 1.9.42 (r13 pin)');
 
 // ── 6. Diff scope vs d79653f ──
 const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' })

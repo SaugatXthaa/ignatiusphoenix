@@ -1774,19 +1774,33 @@ function App() {
   const [pw2, setPw2] = useState("");
   const [pw1Show, setPw1Show] = useState(false);
   const [pw2Show, setPw2Show] = useState(false);
+  // Task 285 r13: OPTIONAL security email (user order: "add box for Email
+  // Address below of confirm password ... don't make it required add as
+  // optional"). Empty is fine — but the dialog warns that without it a
+  // forgotten password cannot be reset by the user.
+  const [pwEmail, setPwEmail] = useState("");
   const [loginOpen, setLoginOpen] = useState(false);         // Load Saved Configuration
   const [loginUuid, setLoginUuid] = useState("");
   const [loginPw, setLoginPw] = useState("");
   const [loginPwShow, setLoginPwShow] = useState(false);
   // Task 285 r12: SAFE CREDENTIAL RESET — the login dialog's "Forgot
   // password?" flow. The old addon-URL sign-in (adopt) feature was REMOVED
-  // entirely (user order); the reset replaces it as the recovery
-  // path: UUID + new password + the deployment owner's CREDENTIAL_RESET_KEY.
+  // entirely (user order); the reset replaces it as the recovery path:
+  // r13 TWO-STAGE — verify the account's security email, then set a new
+  // password + confirmation. (The owner's CREDENTIAL_RESET_KEY stays as the
+  // server-side fallback for accounts without a security email.)
   const [resetOpen, setResetOpen] = useState(false);
   const [resetUuid, setResetUuid] = useState("");
+  // Task 285 r13: the reset dialog is TWO-STAGE — stage 'verify' checks the
+  // account's security email (no password needed, exactly the user's spec);
+  // stage 'set' collects the new password + confirmation. The server ALSO
+  // re-checks the email at the reset call, so stage state is never trusted.
+  const [resetStage, setResetStage] = useState("verify");
+  const [resetEmail, setResetEmail] = useState("");
   const [resetPw, setResetPw] = useState("");
+  const [resetPw2, setResetPw2] = useState("");
   const [resetPwShow, setResetPwShow] = useState(false);
-  const [resetKey, setResetKey] = useState("");
+  const [resetPw2Show, setResetPw2Show] = useState(false);
   const [resetBusy, setResetBusy] = useState(false);
   const [resetMsg, setResetMsg] = useState(null);        // { kind: 'err'|'warn', text }
   const [resetResult, setResetResult] = useState(null);  // { uuid, installUrl } on success
@@ -3283,7 +3297,10 @@ function App() {
       // Task 285 r4: cold-start resilient (same contract as saveToAccount).
       const res = await fetchResilient("/api/config/save", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ config, password: pw1, addonPassword: accountAddonPassword || undefined }),
+        // Task 285 r13: the OPTIONAL security email rides along (empty →
+        // undefined → server stores null; the account then simply can't use
+        // the email reset path — the dialog warned about that at signup).
+        body: JSON.stringify({ config, password: pw1, addonPassword: accountAddonPassword || undefined, securityEmail: pwEmail.trim() || undefined }),
       }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
@@ -3300,7 +3317,7 @@ function App() {
       // this payload — baseline the banner compare against it too.
       serverSubStateRef.current = subStateFromConfigMap(config);
       if (follow) applyVersionFollow(follow);
-      setPwDialogOpen(false); setPw1(""); setPw2("");
+      setPwDialogOpen(false); setPw1(""); setPw2(""); setPwEmail("");
       setAccountMsg({ kind: "ok", text: "Configuration saved to the server under a fresh UUID. Store the UUID and password somewhere safe — you need both to get back in." });
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
     setSavingCfg(false);
@@ -3428,19 +3445,57 @@ function App() {
     } catch (e) { setAccountMsg({ kind: "err", text: "Load failed: " + (e?.message || e) }); }
     setLoadingCfg(false);
   }
-  // ── Task 285 r12: SAFE CREDENTIAL RESET (the login dialog's "Forgot
+  // ── Task 285 r12+r13: SAFE CREDENTIAL RESET (the login dialog's "Forgot
   // password?" flow). Replaces the REMOVED addon-URL adopt feature as the
-  // account-recovery path: the account's password is re-minted server-side
-  // once the deployment owner's CREDENTIAL_RESET_KEY authorizes it. The
-  // success state surfaces a FRESH install URL because every previously
+  // account-recovery path. r13 (user order): TWO-STAGE — stage 1 verifies the
+  // account's SECURITY EMAIL (the optional signup field; no password needed,
+  // "just to verify"), stage 2 sets the new password with a confirmation.
+  // The success state surfaces a FRESH install URL because every previously
   // minted install URL (old PHX1 credential) stops authenticating by
   // design — a credential reset also revokes leaked addon URLs.
   function openResetDialog() {
     setResetUuid(loginUuid.trim());
-    setResetPw(""); setResetKey(""); setResetMsg(null); setResetResult(null); setResetUrlCopied(false);
+    // Task 285 r13: two-stage flow always opens at the email verify stage.
+    setResetStage("verify");
+    setResetEmail(""); setResetPw(""); setResetPw2("");
+    setResetPwShow(false); setResetPw2Show(false);
+    setResetMsg(null); setResetResult(null); setResetUrlCopied(false);
     setLoginOpen(false);
     setResetOpen(true);
   }
+  // Task 285 r13 — STAGE 1: verify the account's security email. No password
+  // required (the user's exact spec: "no password required for email address,
+  // just to verify"). The server's error text is shown verbatim — including
+  // the mismatch error the user dictated: "Email address not verified with
+  // your added security email address."
+  async function verifyResetEmail() {
+    if (resetBusy) return;
+    const uuid = resetUuid.trim();
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid)) {
+      setResetMsg({ kind: "err", text: "Enter the account UUID — it is the segment of your addon URL right after /stremio/ (Stremio → Addons → PhoeniX → Details → copy the URL)." });
+      return;
+    }
+    if (!resetEmail.trim()) {
+      setResetMsg({ kind: "err", text: "Enter the security email address you added when creating this account." });
+      return;
+    }
+    setResetBusy(true); setResetMsg(null);
+    try {
+      const res = await fetchResilient("/api/credential/reset/verify", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ uuid, email: resetEmail.trim() }),
+      }, { onRetry: (n, st) => setResetMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) { setResetMsg({ kind: "err", text: j?.error || `Verification failed (${res.status}).` }); setResetBusy(false); return; }
+      setResetStage("set"); setResetMsg(null); setResetBusy(false);
+    } catch (e) {
+      setResetMsg({ kind: "err", text: "Verification failed: " + (e?.message || e) });
+      setResetBusy(false);
+    }
+  }
+  // Task 285 r13 — STAGE 2: set the new password (+ confirmation, the user's
+  // "users can add new password with confirmation password again"). The email
+  // rides along and the SERVER re-verifies it — the verify stage is only UX.
   async function submitCredentialReset() {
     if (resetBusy) return;
     const uuid = resetUuid.trim();
@@ -3452,15 +3507,20 @@ function App() {
       setResetMsg({ kind: "err", text: "Choose a new password of at least 6 characters." });
       return;
     }
-    if (!resetKey.trim()) {
-      setResetMsg({ kind: "err", text: "Enter the reset key (CREDENTIAL_RESET_KEY from the deployment's environment)." });
+    if (resetPw !== resetPw2) {
+      setResetMsg({ kind: "err", text: "The confirmation password does not match the new password." });
+      return;
+    }
+    if (!resetEmail.trim()) {
+      setResetStage("verify");
+      setResetMsg({ kind: "err", text: "Verify your security email first." });
       return;
     }
     setResetBusy(true); setResetMsg(null);
     try {
       const res = await fetchResilient("/api/credential/reset", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ uuid, newPassword: resetPw, resetKey: resetKey.trim() }),
+        body: JSON.stringify({ uuid, newPassword: resetPw, email: resetEmail.trim() }),
       }, { onRetry: (n, st) => setResetMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/3)…` }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setResetMsg({ kind: "err", text: j?.error || `Reset failed (${res.status}).` }); setResetBusy(false); return; }
@@ -6226,6 +6286,17 @@ function App() {
                   h("button", { type: "button", "aria-label": pw2Show ? "Hide password" : "Show password", onClick: () => setPw2Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, pw2Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
                 ),
                 h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Must match the password above and be at least 6 characters."),
+                // Task 285 r13: OPTIONAL security email — the user's order
+                // verbatim: "add box for Email Address below of confirm
+                // password" + "don't make it required add as optional. Give
+                // warning if not added then can't reset the password." So the
+                // box is skippable, and the amber warning shows whenever it
+                // is left empty (it disappears the moment an email is typed).
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "pw-email-input" }, "Email Address (optional)"),
+                h("input", { id: "pw-email-input", type: "email", value: pwEmail, onChange: (e) => setPwEmail(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } if (e.key === "Escape") setPwDialogOpen(false); }, placeholder: "you@example.com", "aria-label": "Email Address (optional)", spellCheck: false, autoCapitalize: "none", style: inputModalStyle }),
+                pwEmail.trim()
+                  ? h("p", { style: { margin: 0, color: "var(--muted)", fontSize: "0.78rem" } }, "Used only to verify a password reset — never for anything else.")
+                  : h("p", { style: { margin: 0, color: "var(--warn, #d97706)", fontSize: "0.78rem" } }, "Warning: if you skip this and later forget your password, it cannot be reset — you would lose access to this configuration."),
                 requiresAddonPassword ? h("div", { style: { display: "grid", gap: "4px", marginTop: "10px" } },
                   h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "pw-addon-input" }, "Addon Password"),
                   h("input", { id: "pw-addon-input", type: "password", value: accountAddonPassword, onChange: (e) => setAccountAddonPassword(e.target.value), placeholder: "Enter the addon password", "aria-label": "Addon Password", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); createConfiguration(); } }, style: inputModalStyle }),
@@ -6296,12 +6367,19 @@ function App() {
           ),
         ) : null,
 
-        // ── Task 285 r12: SAFE CREDENTIAL RESET dialog ("Forgot password?").
-        // The account's recovery path after the addon-URL adopt removal: the
-        // password is re-minted server-side only when the deployment owner's
-        // CREDENTIAL_RESET_KEY authorizes it. Success shows the FRESH install
-        // URL — every previously installed addon URL stops authenticating by
-        // design (a reset also revokes leaked addon URLs).
+        // ── Task 285 r13: SAFE CREDENTIAL RESET dialog ("Forgot password?"),
+        // TWO-STAGE per the user's spec: stage 1 verifies the account's
+        // SECURITY EMAIL (the optional box added at signup below the confirm
+        // password — "no password required for email address, just to
+        // verify"); stage 2 collects the new password + confirmation
+        // ("users can add new password with confirmation password again").
+        // A wrong email shows the user's dictated error verbatim: "Email
+        // address not verified with your added security email address."
+        // Success shows the FRESH install URL — every previously installed
+        // addon URL stops authenticating by design (a reset also revokes
+        // leaked addon URLs). Accounts WITHOUT a security email can't use
+        // this flow (honest 409 from the server) — the owner's
+        // CREDENTIAL_RESET_KEY path stays available for those.
         resetOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget && !resetBusy) setResetOpen(false); } },
           h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "reset-modal-title", style: { maxWidth: "460px" } },
             h("div", { className: "install-modal-header" },
@@ -6322,25 +6400,41 @@ function App() {
                 h("button", { className: "button primary", type: "button", onClick: backToLoginAfterReset }, "Sign in with the new password"),
                 h("button", { className: "button", type: "button", onClick: () => setResetOpen(false) }, "Close"),
               ),
-            ) : h("div", { className: "install-modal-state" },
+            ) : resetStage === "verify" ? h("div", { className: "install-modal-state" },
               h("p", { className: "install-modal-copy", style: { marginBottom: "12px", textAlign: "center" } },
-                "Forgot your password? Enter your account UUID, choose a new password, and authorize it with the reset key. Your settings are NOT touched — only the password changes, and your old addon install URLs stop working."),
+                "Forgot your password? Enter your account UUID and the email address you added when creating it. Your settings are NOT touched — only the password changes, and your old addon install URLs stop working."),
               h("div", { style: { display: "grid", gap: "4px" } },
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "reset-uuid-input" }, "Account UUID"),
                 h("input", { id: "reset-uuid-input", autoFocus: true, type: "text", value: resetUuid, onChange: (e) => setResetUuid(e.target.value), placeholder: "The UUID from your addon URL (after /stremio/)", "aria-label": "Account UUID", spellCheck: false, style: inputModalStyle }),
-                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-pw-input" }, "New Password"),
-                h("div", { style: { position: "relative" } },
-                  h("input", { id: "reset-pw-input", type: resetPwShow ? "text" : "password", value: resetPw, onChange: (e) => setResetPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "At least 6 characters", "aria-label": "New Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
-                  h("button", { type: "button", "aria-label": resetPwShow ? "Hide password" : "Show password", onClick: () => setResetPwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, resetPwShow ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
-                ),
-                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-key-input" }, "Reset Key"),
-                h("input", { id: "reset-key-input", type: "password", value: resetKey, onChange: (e) => setResetKey(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "CREDENTIAL_RESET_KEY from the deployment", "aria-label": "Reset Key", style: inputModalStyle }),
-                h("p", { style: { margin: "4px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, "The reset key is set by this addon's owner in the server environment (CREDENTIAL_RESET_KEY). Without it set, password reset is disabled."),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-email-input" }, "Security Email"),
+                h("input", { id: "reset-email-input", type: "email", value: resetEmail, onChange: (e) => setResetEmail(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); verifyResetEmail(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "The email you added at signup", "aria-label": "Security Email", spellCheck: false, autoCapitalize: "none", style: inputModalStyle }),
+                h("p", { style: { margin: "4px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, "No password needed here — the email is only verified against the one on your account. Accounts without a security email cannot reset by email (contact the addon administrator)."),
                 resetMsg ? h("p", { style: { margin: "8px 0 0", color: resetMsg.kind === "err" ? "var(--danger)" : "var(--warn, #d97706)", fontSize: "0.8rem" } }, resetMsg.text) : null,
               ),
               h("div", { className: "install-modal-actions" },
-                h("button", { className: "button primary", type: "button", disabled: resetBusy || !resetUuid.trim() || !resetPw || !resetKey.trim(), onClick: submitCredentialReset }, resetBusy ? "Resetting…" : "Reset Password"),
+                h("button", { className: "button primary", type: "button", disabled: resetBusy || !resetUuid.trim() || !resetEmail.trim(), onClick: verifyResetEmail }, resetBusy ? "Verifying…" : "Verify email"),
                 h("button", { className: "button", type: "button", disabled: resetBusy, onClick: () => { setResetOpen(false); setLoginOpen(true); } }, "Back to sign in"),
+              ),
+            ) : h("div", { className: "install-modal-state" },
+              h("p", { className: "install-modal-copy", style: { marginBottom: "12px", textAlign: "center" } },
+                "Email verified. Now choose your new password — it must be entered twice (confirmation), and then your password is changed. Your settings stay exactly as they are."),
+              h("div", { style: { display: "grid", gap: "4px" } },
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "reset-pw-input" }, "New Password"),
+                h("div", { style: { position: "relative" } },
+                  h("input", { id: "reset-pw-input", autoFocus: true, type: resetPwShow ? "text" : "password", value: resetPw, onChange: (e) => setResetPw(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "At least 6 characters", "aria-label": "New Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("button", { type: "button", "aria-label": resetPwShow ? "Hide password" : "Show password", onClick: () => setResetPwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, resetPwShow ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
+                ),
+                h("label", { style: { fontSize: "0.86rem", fontWeight: 600, marginTop: "10px" }, for: "reset-pw2-input" }, "Confirm Password"),
+                h("div", { style: { position: "relative" } },
+                  h("input", { id: "reset-pw2-input", type: resetPw2Show ? "text" : "password", value: resetPw2, onChange: (e) => setResetPw2(e.target.value), onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); submitCredentialReset(); } if (e.key === "Escape") setResetOpen(false); }, placeholder: "Repeat the new password", "aria-label": "Confirm Password", style: { ...inputModalStyle, paddingRight: "40px" } }),
+                  h("button", { type: "button", "aria-label": resetPw2Show ? "Hide password" : "Show password", onClick: () => setResetPw2Show((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)", background: "none", border: "none", color: "var(--muted)", cursor: "pointer", display: "flex", padding: "4px" } }, resetPw2Show ? h(EyeOffIcon, { size: 16 }) : h(EyeIcon, { size: 16 })),
+                ),
+                h("p", { style: { margin: "4px 0 0", color: "var(--muted)", fontSize: "0.78rem" } }, `Verifying as ${resetEmail.trim() || "verified email"} — the server checks it again when the reset is applied.`),
+                resetMsg ? h("p", { style: { margin: "8px 0 0", color: resetMsg.kind === "err" ? "var(--danger)" : "var(--warn, #d97706)", fontSize: "0.8rem" } }, resetMsg.text) : null,
+              ),
+              h("div", { className: "install-modal-actions" },
+                h("button", { className: "button primary", type: "button", disabled: resetBusy || !resetPw || resetPw.length < 6 || resetPw !== resetPw2, onClick: submitCredentialReset }, resetBusy ? "Resetting…" : "Reset Password"),
+                h("button", { className: "button", type: "button", disabled: resetBusy, onClick: () => { setResetStage("verify"); setResetMsg(null); } }, "← Change email"),
               ),
             ),
           ),

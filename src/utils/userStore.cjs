@@ -164,6 +164,10 @@ function initialize() {
   return state.initPromise;
 }
 
+// Task 285 r13: true once the security_email column is confirmed present on
+// BOTH tables (fresh CREATE TABLE, successful ALTER, or pre-existing column).
+let emailColumnsOk = false;
+
 // Task 202 v2 schema (Task 274: Turso-only — the Postgres legacy-shape
 // probe, pg DDL and RLS blocks were removed with Neon; a fresh Turso
 // database starts v2-shaped, and libSQL has no RLS — token-layer auth is
@@ -177,6 +181,7 @@ async function createTables() {
       user_uuid TEXT PRIMARY KEY,
       password_hash BLOB NOT NULL,
       config_data BLOB NOT NULL,
+      security_email TEXT,
       created_at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now')),
       updated_at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
     )`,
@@ -196,6 +201,7 @@ async function createTables() {
       password_hash TEXT NOT NULL,
       config TEXT NOT NULL,
       salt TEXT NOT NULL,
+      security_email TEXT,
       created_at TEXT DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
     )`,
     // Task 195: DURABLE UPLOADS — Render's disk is ephemeral (every deploy
@@ -235,6 +241,23 @@ async function createTables() {
     )`,
   ];
   for (const query of queries) await runQuery(query);
+  // Task 285 r13 — SECURITY EMAIL (user order: "add box for Email Address
+  // below of confirm password ... as a security for when users tries to reset
+  // password", OPTIONAL). Fresh databases get the column from the CREATE
+  // TABLE statements above; pre-existing databases are migrated here with an
+  // idempotent ADD COLUMN (a nullable TEXT column is a metadata-only change:
+  // zero rows are touched, zero data can be lost). A "duplicate column"
+  // error means a previous boot already added it — that is success, not
+  // failure. emailColumnsOk gates every INSERT that references the column so
+  // account creation can never break on an exotic store state.
+  for (const table of ['user_configs', 'users']) {
+    try {
+      await runQuery(`ALTER TABLE ${table} ADD COLUMN security_email TEXT`);
+      emailColumnsOk = true;
+    } catch (error) {
+      if (/duplicate column/i.test(String(error?.message || error))) emailColumnsOk = true;
+    }
+  }
 }
 
 // ── low-level helpers ───────────────────────────────────────────────────────
@@ -342,7 +365,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 function isUuid(s) { return UUID_RE.test(String(s || '')); }
 
 // ── core account methods (SQL shapes changed, JSON contract identical) ─────
-async function saveUserConfig(userUUID, passwordHash, configData) {
+async function saveUserConfig(userUUID, passwordHash, configData, securityEmail) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!isUuid(userUUID)) throw new Error('invalid user uuid format');
 
@@ -362,13 +385,30 @@ async function saveUserConfig(userUUID, passwordHash, configData) {
   // Task 274 (Turso-only): no now() — UTC 'YYYY-MM-DD HH:MM:SS' parameters
   // (the same format the STRFTIME defaults produce).
   const ts = sqlPool.nowStr();
-  await runQuery(
-    `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (user_uuid)
-     DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?`,
-    [userUUID, passwordHash, blob, ts, ts, passwordHash, blob, ts]
-  );
+  // Task 285 r13: optional security email. Written at birth (INSERT branch)
+  // and — when the caller EXPLICITLY passes one — also on the update branch
+  // (a password-verified re-save may add or correct it). undefined / null →
+  // the stored email is left untouched on updates.
+  const emailNorm = securityEmail != null ? normalizeSecurityEmail(securityEmail) : null;
+  if (emailNorm === false) throw new Error('invalid security email format');
+  const emailCol = emailColumnsOk && emailNorm ? ', security_email' : '';
+  if (emailCol) {
+    await runQuery(
+      `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at${emailCol})
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (user_uuid)
+       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?, security_email = ?`,
+      [userUUID, passwordHash, blob, ts, ts, emailNorm, passwordHash, blob, ts, emailNorm]
+    );
+  } else {
+    await runQuery(
+      `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (user_uuid)
+       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?`,
+      [userUUID, passwordHash, blob, ts, ts, passwordHash, blob, ts]
+    );
+  }
 
   cacheDel(userUUID);
   try { return JSON.parse(configJson); } catch { return null; }
@@ -714,7 +754,7 @@ function decryptText(payload) {
 // below falls back to the compact row + lazily upgrades it, so both install
 // URL forms (bare uuid and /stremio/<uuid>/<enc>/) and the dashboard all
 // converge on one config. The compact row keeps the enc-URL credential.
-async function createUserAccount(password, config) {
+async function createUserAccount(password, config, securityEmail) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!bcrypt) throw new Error('bcrypt dependency unavailable');
   if (!aesKey()) throw new Error('SECRET_KEY is not set');
@@ -722,9 +762,17 @@ async function createUserAccount(password, config) {
   const salt = crypto.randomBytes(16).toString('hex'); // 16 random bytes, hex
   const passwordHash = bcrypt.hashSync(String(password), 10); // bcrypt, cost 10
   const configJson = JSON.stringify(config && typeof config === 'object' ? config : {});
+  // Task 285 r13: optional security email (user order — OPTIONAL at signup).
+  // Normalized once (trim + lowercase), stored in BOTH tables so the verify
+  // path can read either. Invalid format throws — the route 400s it; absent
+  // → null (the reset-by-email path then honestly reports "no security email
+  // is set on this account").
+  const emailNorm = securityEmail != null ? normalizeSecurityEmail(securityEmail) : null;
+  if (emailNorm === false) throw new Error('invalid security email format');
+  const emailCols = emailColumnsOk && emailNorm ? ', security_email' : '';
   await runQuery(
-    'INSERT INTO users (uuid, password_hash, config, salt) VALUES ($1, $2, $3, $4)',
-    [uuid, passwordHash, encryptText(configJson), salt]
+    `INSERT INTO users (uuid, password_hash, config, salt${emailCols}) VALUES ($1, $2, $3, $4${emailCols ? ', $5' : ''})`,
+    emailCols ? [uuid, passwordHash, encryptText(configJson), salt, emailNorm] : [uuid, passwordHash, encryptText(configJson), salt]
   );
   // r7: mirror-at-birth — the v2 row makes the account first-class from the
   // first byte (rehydrate, dashboard load/update, version bridging all key
@@ -732,13 +780,64 @@ async function createUserAccount(password, config) {
   // upgrade paths (verify/enc/rehydrate) heal it on first touch.
   try {
     await runQuery(
-      'INSERT INTO user_configs (user_uuid, password_hash, config_data) VALUES ($1, $2, $3)',
-      [uuid, hashPassword(String(password)), encryptText(configJson)]
+      `INSERT INTO user_configs (user_uuid, password_hash, config_data${emailCols}) VALUES ($1, $2, $3${emailCols ? ', $4' : ''})`,
+      emailCols ? [uuid, hashPassword(String(password)), encryptText(configJson), emailNorm] : [uuid, hashPassword(String(password)), encryptText(configJson)]
     );
   } catch (error) {
     state.lastError = `v2 mirror-at-birth failed (lazy upgrade will heal): ${String(error?.message || error).slice(0, 120)}`;
   }
   return { uuid, encryptedPassword: encryptText(String(password)) };
+}
+
+// ── Task 285 r13: SECURITY EMAIL (optional, reset-verification factor) ─────
+// Pure normalization seam (unit-tested): trim + lowercase; null = not
+// provided; false = provided but malformed. Email VALIDITY (RFC-lite) is
+// checked here; UNIQUENESS is deliberately NOT required — the email is a
+// per-account verification answer, never an identifier (uuid + email are
+// both required to reset, and uuids are the account's real identity).
+const SECURITY_EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
+function normalizeSecurityEmail(value) {
+  const raw = String(value ?? '').trim().toLowerCase();
+  if (!raw) return null;                      // not provided (optional field)
+  if (raw.length > 254 || !SECURITY_EMAIL_RE.test(raw)) return false; // malformed
+  return raw;
+}
+
+// The stored security email for an account — v2 row first (the canonical
+// layer), the compact copy as fallback (pre-migration rows). Returns the
+// normalized (lowercase) string or null when the account has none.
+async function getSecurityEmail(userUUID) {
+  if (!isUuid(userUUID)) return null;
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  try {
+    const v2 = await getQuery('SELECT security_email FROM user_configs WHERE user_uuid = $1', [userUUID]);
+    if (v2 && v2.security_email) return String(v2.security_email).trim().toLowerCase() || null;
+  } catch { /* fall through to the compact copy */ }
+  try {
+    const compact = await getQuery('SELECT security_email FROM users WHERE uuid = $1', [userUUID]);
+    if (compact && compact.security_email) return String(compact.security_email).trim().toLowerCase() || null;
+  } catch { /* treat as no email */ }
+  return null;
+}
+
+// Verify a candidate email against the stored one — the USER-facing reset
+// factor (user order: "users shall verify adding same email address no
+// password required for email address, just to verify"). Comparison is
+// timing-safe (sha256 + timingSafeEqual, the same hardened pattern as the
+// reset-key compare). Results:
+//   { ok: true }                       — email matches, reset may proceed
+//   { ok: false, reason: 'no-email' }  — account has no security email on file
+//   { ok: false, reason: 'mismatch' }  — WRONG email (the route maps this to
+//     the user's exact error: "Email address not verified with your added
+//     security email address.")
+async function verifySecurityEmail(userUUID, candidateEmail) {
+  const stored = await getSecurityEmail(userUUID);
+  if (!stored) return { ok: false, reason: 'no-email' };
+  const candidate = normalizeSecurityEmail(candidateEmail);
+  if (!candidate) return { ok: false, reason: 'mismatch' }; // absent/malformed can never match
+  const a = crypto.createHash('sha256').update(candidate).digest();
+  const b = crypto.createHash('sha256').update(stored).digest();
+  return crypto.timingSafeEqual(a, b) ? { ok: true } : { ok: false, reason: 'mismatch' };
 }
 
 // ── Task 285 r7: compact ⇄ v2 unification primitives ──────────────────────
@@ -1177,5 +1276,7 @@ module.exports = {
   canonicalAccountConfig,
   // Task 285 r12: safe credential reset (forgot-password primitive)
   resetAccountPassword,
+  // Task 285 r13: security email (optional signup field + reset factor)
+  normalizeSecurityEmail, getSecurityEmail, verifySecurityEmail,
   REHYDRATE_BUDGET_MS,
 };
