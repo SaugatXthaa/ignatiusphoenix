@@ -44,10 +44,21 @@ function credentialResetKeyMatches(candidate) {
   return timingSafeEqual(a, b);
 }
 
-// Task 285 r12: reset-attempt throttle — 10 attempts / 15 min per IP
+// Task 285 r12: reset-attempt throttle — 10 attempts / 15 min per client
 // (attempts count whether the key was right or not, so the endpoint cannot
 // be used as an offline oracle against the key). In-memory by design: a
 // restart resets the counter and the worst case is one extra window.
+// Task 285 r15 (user report: "too many reset attempts try again while i just
+// tried for first time"): the bucket key was `req.ip` — with trust proxy
+// intentionally OFF (Task 41), req.ip is the internal proxy hop, i.e. ONE
+// SHARED address for every client behind the edge. The "per-IP" budget was
+// therefore a single GLOBAL bucket: any 10 reset-path calls deployment-wide
+// (other users, or the owner's own verify batteries) locked EVERYONE out for
+// 15 min. All call sites now key on the Task-254 xffClientKey walker (right-
+// to-left XFF, private/infra entries skipped → the real client IP, or the CF
+// edge node when a Cloudflare hop is present; garbage/all-private chains fall
+// back to req.ip). Spoof-resistant per Task 254: the leftmost entry is
+// attacker-controlled and never trusted.
 const CREDENTIAL_RESET_WINDOW_MS = 15 * 60 * 1000;
 const CREDENTIAL_RESET_MAX_ATTEMPTS = 10;
 const credentialResetAttempts = new Map(); // ip -> [attempt epoch ms]
@@ -183,7 +194,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.44';
+const VERSION = '1.9.45';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -4505,7 +4516,9 @@ const CREDENTIAL_RESET_VERIFY_ERROR = 'Email address not verified with your adde
 const CREDENTIAL_RESET_NOEMAIL_ERROR = 'No security email is set on this account — password reset by email is unavailable for it. Use the reset key or contact the addon administrator.';
 app.post('/api/credential/reset/verify', async (req, res) => {
   try {
-    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    // r15: real-client bucket (req.ip is the shared internal hop — see the
+    // throttle comment at credentialResetRateLimit).
+    const ip = xffClientKey(req);
     if (!credentialResetRateLimit(ip)) {
       logger.warn(`[credential-reset] verify rate limited ${ip}`);
       return res.status(429).json({ error: 'Too many reset attempts — try again later.' });
@@ -4562,7 +4575,8 @@ app.post('/api/credential/reset', async (req, res) => {
       // gates the KEY path (owner authorization), not the user email path.
       return res.status(503).json({ error: 'Credential reset is not configured on this deployment (set CREDENTIAL_RESET_KEY in the environment to enable it).' });
     }
-    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    // r15: real-client bucket (see credentialResetRateLimit comment).
+    const ip = xffClientKey(req);
     if (!credentialResetRateLimit(ip)) {
       logger.warn(`[credential-reset] rate limited ${ip}`);
       return res.status(429).json({ error: 'Too many reset attempts — try again later.' });
@@ -4712,7 +4726,8 @@ app.post('/api/account/security-email', async (req, res) => {
       }
     }
     if (!userStore.enabled()) return accountStoreUnavailable(res);
-    const ip = req.ip || req.socket?.remoteAddress || 'unknown';
+    // r15: real-client bucket (see credentialResetRateLimit comment).
+    const ip = xffClientKey(req);
     // credentialResetRateLimit polarity: TRUE = allowed (attempt recorded),
     // FALSE = over the 10/15min window (the r12 reset/verify routes use
     // `if (!credentialResetRateLimit(ip)) return 429`).

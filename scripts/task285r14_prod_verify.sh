@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Task 285 r14 PROD verify — https://ignatiusphoenix.onrender.com
 # Sections:
-#   A. deployment identity (1.9.44, busters v=224/179, r14 markers in SERVED js)
+#   A. deployment identity (1.9.45, busters v=225/179, r14 markers in SERVED js)
 #   B. status.html embed markers served
 #   C. security-email E2E on the REAL Turso store (create → echo → set → 401 →
 #      echo → reset-verify matches → clear → 409 → delete cleanup)
@@ -18,14 +18,14 @@ code() { curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$@"; }
 
 echo "══ A. deployment identity ══"
 ST=$(curl -s -m 30 "$B/api/status")
-ck "/api/status: version 1.9.44" "$(has "$ST" '"version":"1.9.44"')"
+ck "/api/status: version 1.9.45" "$(has "$ST" '"version":"1.9.45"')"
 HTML=$(curl -s -m 30 "$B/configure")
-ck "html: js buster v=224" "$(has "$HTML" 'configure\.js\?v=224')"
+ck "html: js buster v=225" "$(has "$HTML" 'configure\.js\?v=225')"
 ck "html: css buster v=179" "$(has "$HTML" 'configure\.css\?v=179')"
-JS=$(curl -s -m 30 "$B/public/configure.js?v=224")
+JS=$(curl -s -m 30 "$B/public/configure.js?v=225")
 ck "served js: Account Security Email card" "$(has "$JS" '"Security Email"')"
 ck "served js: security-email endpoint wired" "$(has "$JS" '/api/account/security-email')"
-ck "served js: session-resume welcome-back hint" "$(has "$JS" 'Welcome back — this browser last saved configuration')"
+ck "served js: welcome-back hint REMOVED (r15 user order)" "$(not_has "$JS" 'Welcome back — this browser last saved configuration')"
 ck "served js: LS.lastAccount resume pointer" "$(has "$JS" 'phoenix-last-account')"
 ck "served js: subtitles toggle defaults OFF" "$(has "$JS" 'useState\(true\)')"
 ck "served js: Change-email escape hatch GONE" "$(not_has "$JS" '← Change email')"

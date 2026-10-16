@@ -1832,9 +1832,10 @@ function App() {
   // just start again fresh new configuration"): the create/login flow records
   // the uuid under LS.lastAccount, and a page load with NO active session and
   // NO gear deep link re-opens the login dialog pre-filled with that uuid and
-  // asks for its password (resumeLogin=true renders the welcome-back hint).
+  // asks for its password. No extra hint text — Task 285 r15 (user: "Remove
+  // this welcome back texts, just do same like before no unwanted texts and
+  // speeches"): the dialog reads exactly like the manual login one.
   // Dismissable — cancelling still lands on the default configuration.
-  const [resumeLogin, setResumeLogin] = useState(false);
   // Task 198: transient feedback for the sidebar chip's save action (img
   // 5052) — the chip is visible from every tab, while accountMsg only
   // renders inside Overview/Account cards. The in-flight "Saving…" state is
@@ -3659,8 +3660,8 @@ function App() {
   // A page load with NO active session and NO gear deep link re-opens the
   // login dialog pre-filled with the LAST uuid this browser created or signed
   // into (LS.lastAccount; falls back to the savedAccounts tail for browsers
-  // that predate the key) and asks for its password — the welcome-back hint
-  // (resumeLogin) explains the prompt. Deliberately DISMISSABLE: cancelling
+  // that predate the key) and asks for its password — the plain login dialog,
+  // no extra hint copy (r15). Deliberately DISMISSABLE: cancelling
   // still lands on the default configuration, so testing fresh configs stays
   // one click away. Skipped entirely when a session is already open (a
   // pending-save flush authed during boot) or a gear deep link named its own
@@ -3683,7 +3684,6 @@ function App() {
     if (!last || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(last)) return;
     setLoginUuid(last); setLoginPw(""); setLoginPwShow(false);
     setLoginUuidLocked(false); setAccountMsg(null);
-    setResumeLogin(true);
     setLoginOpen(true);
     // The uuid is known — focus the PASSWORD field (the only thing being asked).
     window.setTimeout(() => {
@@ -6474,13 +6474,11 @@ function App() {
                 requiresAddonPassword
                   ? "Enter your UUID and password and addon password to load your saved configuration."
                   : "Enter your UUID and password to load your saved configuration."),
-              // Task 285 r14 (session resume): when this dialog was auto-opened
-              // by the reload-resume prompt, say WHY it appeared — otherwise a
-              // dialog asking for a password right after a reload reads like
-              // the page lost something. The hint also names the escape hatch
-              // (cancel → fresh default configuration).
-              resumeLogin ? h("p", { style: { margin: "-6px 0 10px", textAlign: "center", color: "var(--accent, #60a5fa)", fontSize: "0.8rem", lineHeight: 1.5 } },
-                `Welcome back — this browser last saved configuration ${String(loginUuid).slice(0, 8)}…. Enter its password to continue where you left off (cancel to start a new configuration instead).`) : null,
+              // Task 285 r15 (user order): the reload-resume prompt renders the
+              // SAME plain login dialog as the manual one — the r14
+              // "Welcome back —…" hint paragraph is REMOVED ("no unwanted
+              // texts and speeches"). The prefilled UUID + focused password
+              // field carry the context on their own.
               h("div", { style: { display: "grid", gap: "4px" } },
                 h("label", { style: { fontSize: "0.86rem", fontWeight: 600 }, for: "login-uuid-input" }, "UUID"),
                 // Task 195: when opened from an installed addon's Configure deep

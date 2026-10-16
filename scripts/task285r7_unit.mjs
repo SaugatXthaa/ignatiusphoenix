@@ -76,7 +76,7 @@ check(!storeSrc.includes('adoptCompactAccount'), 'removed: adoptCompactAccount a
 check(!storeSrc.includes('parseAddonCredential'), 'removed: parser absent from the store');
 
 // version + busters
-check(indexSrc.includes("const VERSION = '1.9.44'"), 'index: version on 1.9.44 (r14 pin: adopt removed + email-based safe credential reset)');
-check(htmlSrc.includes('configure.js?v=224') && htmlSrc.includes('configure.css?v=179'), 'html: busters v=224/v=179 (r14 pin)');
+check(indexSrc.includes("const VERSION = '1.9.45'"), 'index: version on 1.9.45 (r15 pin: adopt removed + email-based safe credential reset)');
+check(htmlSrc.includes('configure.js?v=225') && htmlSrc.includes('configure.css?v=179'), 'html: busters v=225/v=179 (r15 pin)');
 
 process.exit(failures ? 1 : 0);

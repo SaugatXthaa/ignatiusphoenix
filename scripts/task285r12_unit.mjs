@@ -207,8 +207,8 @@ check(!clientSrc.includes('placeholder: "https://…/stremio/<uuid>/PHX1.…/man
 
 // ── 5. Busters + VERSION ──
 check(htmlSrc.includes('/public/configure.css?v=179'), 'busters: css v=179 (r14 pin)');
-check(htmlSrc.includes('/public/configure.js?v=224'), 'busters: js v=224 (r14 pin)');
-check(/const VERSION = '1\.9\.44';/.test(indexSrc), 'version: 1.9.44 (r14 pin)');
+check(htmlSrc.includes('/public/configure.js?v=225'), 'busters: js v=225 (r15 pin)');
+check(/const VERSION = '1\.9\.45';/.test(indexSrc), 'version: 1.9.45 (r15 pin)');
 
 // ── 6. Diff scope vs d79653f ──
 const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' })

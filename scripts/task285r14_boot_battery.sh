@@ -30,19 +30,19 @@ done
 ck "boot 1: server up" "$UP"
 
 H=$(curl -s "http://127.0.0.1:$PORT/health")
-ck "health: version 1.9.44" "$(has "$H" '"version":"1.9.44"')"
+ck "health: version 1.9.45" "$(has "$H" '"version":"1.9.45"')"
 M=$(curl -s "http://127.0.0.1:$PORT/manifest.json")
-ck "manifest: 1.9.44" "$(has "$M" '1\.9\.44')"
+ck "manifest: 1.9.45" "$(has "$M" '1\.9\.45')"
 
 HTML=$(curl -s "http://127.0.0.1:$PORT/configure")
-ck "configure html: js buster v=224" "$(has "$HTML" 'configure\.js\?v=224')"
+ck "configure html: js buster v=225" "$(has "$HTML" 'configure\.js\?v=225')"
 ck "configure html: css buster v=179" "$(has "$HTML" 'configure\.css\?v=179')"
 
-JS=$(curl -s "http://127.0.0.1:$PORT/public/configure.js?v=224")
+JS=$(curl -s "http://127.0.0.1:$PORT/public/configure.js?v=225")
 # r14 features
 ck "served js: Account-tab Security Email card" "$(has "$JS" '"Security Email"')"
 ck "served js: security-email endpoint wired" "$(has "$JS" '/api/account/security-email')"
-ck "served js: session-resume hint (welcome back)" "$(has "$JS" 'Welcome back — this browser last saved configuration')"
+ck "served js: welcome-back hint REMOVED (r15 user order)" "$(not_has "$JS" 'Welcome back — this browser last saved configuration')"
 ck "served js: resume reads LS.lastAccount" "$(has "$JS" 'phoenix-last-account')"
 ck "served js: subtitles toggle defaults OFF (new config)" "$(has "$JS" 'const \[subtitlesDisabled, setSubtitlesDisabled\] = useState\(true\)')"
 ck "served js: '← Change email' button GONE (user order)" "$(not_has "$JS" '← Change email')"

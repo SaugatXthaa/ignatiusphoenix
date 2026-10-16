@@ -1,0 +1,144 @@
+// Task 285 r15 unit — user orders (verbatim):
+//   "Remove this welcome back texts, just do same like before no unwanted
+//    texts and speeches." (img_5176)
+//   "Also fix this too many rest attempts try again while i just tried for
+//    first time. Fix this issue"
+//   "I have already add the credential reset key as you gave me earlier."
+//
+//   1. WELCOME-BACK HINT REMOVED (client): the r14 reload-resume prompt
+//      renders the SAME plain login dialog as the manual one — the hint
+//      paragraph and its resumeLogin state are gone; the prefill/focus/
+//      dismissable behavior stays.
+//   2. RESET THROTTLE KEYING (server): the credential-reset limiter's bucket
+//      key moves from req.ip (the shared internal proxy hop with trust proxy
+//      off — one GLOBAL bucket for every user, which 429'd the user's FIRST
+//      attempt) to the Task-254 xffClientKey walker (real client IP).
+//   3. Limiter semantics UNCHANGED (behavioral): 10/15min, per-key isolation,
+//      expiry, blocked calls do not extend the window.
+//   4. xffClientKey BEHAVIORAL: right-to-left walk, private/infra skipped,
+//      leftmost spoof never wins, garbage falls back to req.ip.
+//   5. Busters + VERSION + diff scope.
+import fs from 'node:fs';
+import { execSync } from 'node:child_process';
+
+const clientSrc = fs.readFileSync(new URL('../public/configure.js', import.meta.url), 'utf8');
+const indexSrc = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
+const htmlSrc = fs.readFileSync(new URL('../public/configure.html', import.meta.url), 'utf8');
+
+let failures = 0;
+const check = (cond, label) => {
+  if (cond) console.log(`PASS: ${label}`);
+  else { failures++; console.error(`FAIL: ${label}`); }
+};
+
+// Brace-counting extractor for `function name(` declarations (r12 pattern).
+const grabFn = (src, name, file) => {
+  const raw = src.indexOf(`function ${name}(`);
+  if (raw < 0) throw new Error(`${name} not found in ${file}`);
+  let i = src.indexOf('{', raw), depth = 0;
+  for (; i < src.length; i++) {
+    const c = src[i];
+    if (c === '{') depth++;
+    else if (c === '}') { depth--; if (depth === 0) return src.slice(raw, i + 1); }
+  }
+  throw new Error(`${name}: unbalanced braces in ${file}`);
+};
+// Same for `const name = (...) => {` arrows (xffClientKey is an arrow).
+const grabArrow = (src, name, file) => {
+  const raw = src.indexOf(`const ${name} = `);
+  if (raw < 0) throw new Error(`${name} not found in ${file}`);
+  let i = src.indexOf('{', raw), depth = 0;
+  for (; i < src.length; i++) {
+    const c = src[i];
+    if (c === '{') depth++;
+    else if (c === '}') { depth--; if (depth === 0) return src.slice(raw, i + 1); }
+  }
+  throw new Error(`${name}: unbalanced braces in ${file}`);
+};
+
+// ── 1. WELCOME-BACK HINT REMOVED (client) ──
+check(!clientSrc.includes('Welcome back — this browser last saved configuration'), 'client: the "Welcome back —…" hint string is GONE');
+check(!clientSrc.includes('resumeLogin'), 'client: the resumeLogin state (hint-only) is GONE');
+check(clientSrc.includes('phoenix-last-account'), 'client: session resume still records LS.lastAccount');
+check(/ LS\.lastAccount /.test(clientSrc) || clientSrc.includes('localStorage.getItem(LS.lastAccount)'), 'client: resume still reads the last-account pointer');
+{
+  // The resume effect still prefilles the uuid, opens the login dialog, and
+  // focuses the PASSWORD field — the behavior the user asked for in r14.
+  const start = clientSrc.indexOf('const resumePromptedRef');
+  const effect = clientSrc.slice(start, clientSrc.indexOf('}, [sourcesReady]);', start));
+  check(effect.includes('setLoginUuid(last)') && effect.includes('setLoginOpen(true)'), 'client: resume effect still prefills the uuid and opens the login dialog');
+  check(effect.includes('login-pw-input') && effect.includes('.focus('), 'client: resume effect still focuses the password field');
+  check(!effect.includes('resumeLogin'), 'client: resume effect no longer sets the removed state');
+}
+check(clientSrc.includes('"Enter your UUID and password to load your saved configuration."'), 'client: the plain manual-login copy is the ONLY dialog intro (same as before)');
+check(clientSrc.includes('Forgot password?'), 'client: "Forgot password?" recovery link intact');
+
+// ── 2. RESET THROTTLE KEYING (server) ──
+const OLD_IP = "const ip = req.ip || req.socket?.remoteAddress || 'unknown';";
+const NEW_IP = 'const ip = xffClientKey(req);';
+check(!indexSrc.includes(OLD_IP), 'server: the req.ip bucket key is GONE from every reset-path route');
+check((indexSrc.match(new RegExp(NEW_IP.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g')) || []).length === 3,
+  'server: all THREE limiter call sites (reset/verify/security-email) key on xffClientKey');
+check((indexSrc.match(/if \(!credentialResetRateLimit\(ip\)\) \{/g) || []).length === 3, 'server: the three routes still gate on the shared throttle');
+check(indexSrc.includes('const xffClientKey = (req) =>'), 'server: the Task-254 xffClientKey walker is present');
+check(indexSrc.includes('return req.ip || \'unknown\';'), 'server: xffClientKey keeps the req.ip fallback for garbage/all-private chains');
+
+// ── 3. Limiter semantics UNCHANGED (behavioral, r12 harness) ──
+const limiterFn = grabFn(indexSrc, 'credentialResetRateLimit', 'index.js');
+{
+  const fixedNow = 1_700_000_000_000;
+  const rate = new Function('credentialResetAttempts', 'CREDENTIAL_RESET_WINDOW_MS', 'CREDENTIAL_RESET_MAX_ATTEMPTS', `"use strict"; return (${limiterFn});`)(new Map(), 15 * 60 * 1000, 10);
+  let allowed = 0, blocked = 0;
+  for (let i = 0; i < 12; i++) { if (rate('1.2.3.4', fixedNow)) allowed++; else blocked++; }
+  check(allowed === 10 && blocked === 2, 'throttle: 10 attempts per window, the rest 429');
+  check(rate('5.6.7.8', fixedNow) === true, 'throttle: a different client key is unaffected');
+  // Blocked calls must NOT extend the window (no lockout spiral).
+  for (let i = 0; i < 20; i++) rate('1.2.3.4', fixedNow + 60_000); // blocked retries at +1min
+  check(rate('1.2.3.4', fixedNow + 15 * 60_000 + 1) === true, 'throttle: blocked retries do not extend the window (expiry at 15min unblocks)');
+}
+
+// ── 4. xffClientKey BEHAVIORAL (stubs for the egress-guard helpers) ──
+const xffFn = grabArrow(indexSrc, 'xffClientKey', 'index.js');
+{
+  const isPrivateHost = (h) => /^(10\.|127\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|0\.)/.test(h) || h === '::1' || h === 'localhost';
+  const canonicalizeHost = (h) => String(h).toLowerCase();
+  const arrowBody = xffFn.slice(xffFn.indexOf('=') + 1).trim().replace(/;$/, '');
+  const walker = new Function('isPrivateHost', 'canonicalizeHost', `"use strict"; return (${arrowBody});`)(isPrivateHost, canonicalizeHost);
+  const req = (xff, ip) => ({ headers: xff == null ? {} : { 'x-forwarded-for': xff }, ip });
+  // The measured Task-254 shape: spoof, real client, CF edge, internal hop →
+  // lands on the CF edge node (infrastructure, not attacker input).
+  check(walker(req('6.6.6.6,47.57.242.119, 172.68.175.47, 10.24.242.28', '10.24.242.28')) === '172.68.175.47',
+    'xff: measured 4-hop chain → CF edge node (right-walk, private skipped)');
+  // No CF hop (plain Render edge): the REAL client IP.
+  check(walker(req('8.8.4.4, 10.1.2.3', '10.1.2.3')) === '8.8.4.4', 'xff: plain edge chain → real client IP');
+  // The old req.ip key collapsed BOTH of the above into ONE bucket — the r15 defect.
+  check(walker(req('9.9.9.9, 5.5.5.5, 10.0.0.1', '10.0.0.1')) === '5.5.5.5', 'xff: leftmost spoof never wins (rotation-resistant)');
+  check(walker(req('8.8.8.8:993, 10.0.0.1', '10.0.0.1')) === '8.8.8.8', 'xff: v4:port entries are stripped');
+  check(walker(req('10.0.0.1, not-an-ip', '10.9.9.9')) === '10.9.9.9', 'xff: all-private/garbage chain → req.ip fallback');
+  check(walker(req(null, '10.9.9.9')) === '10.9.9.9', 'xff: no XFF header → req.ip fallback');
+  // Different real clients now get DIFFERENT buckets (the fix itself).
+  const a = walker(req('1.1.1.1, 10.0.0.1', '10.0.0.1'));
+  const b = walker(req('2.2.2.2, 10.0.0.1', '10.0.0.1'));
+  check(a === '1.1.1.1' && b === '2.2.2.2' && a !== b, 'xff: two clients behind the same edge hop get SEPARATE buckets (the r15 fix)');
+}
+
+// ── 5. Busters + VERSION + r12/r13/r14 regression markers ──
+check(htmlSrc.includes('/public/configure.css?v=179'), 'busters: css v=179');
+check(htmlSrc.includes('/public/configure.js?v=225'), 'busters: js v=225 (r15 pin)');
+check(/const VERSION = '1\.9\.45';/.test(indexSrc), 'version: 1.9.45 (r15 pin)');
+check(clientSrc.includes('Email Address (optional)'), 'r13 intact: optional security email at signup');
+check(indexSrc.includes("const CREDENTIAL_RESET_VERIFY_ERROR = 'Email address not verified with your added security email address.';"), 'r13 intact: exact mismatch error text (server constant; the client renders the server error)');
+check(clientSrc.includes('"Security Email"') && clientSrc.includes('/api/account/security-email'), 'r14 intact: Account-tab Security Email card');
+check(!clientSrc.includes('← Change email'), 'r14 intact: change-email escape hatch still GONE');
+check(clientSrc.includes('/status?embed=1&theme='), 'r14 intact: status embed mode');
+check(indexSrc.includes("app.post('/api/credential/reset'") && indexSrc.includes("app.post('/api/credential/reset/verify'"), 'r12/r13 intact: reset + verify routes present');
+
+// ── 6. Diff scope vs d79653f (r15 = the r14 file set, no new files) ──
+const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' })
+  .trim().split('\n').filter(Boolean).sort();
+const appDiff = diffStat.filter((f) => !f.startsWith('scripts/'));
+check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'public/status.html', 'src/extractor/HubCloud.js', 'src/index.js', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/userStore.cjs']),
+  `app diff scope: r14 file set (got: ${appDiff.join(', ')})`);
+
+console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
+process.exit(failures === 0 ? 0 : 1);
