@@ -778,10 +778,14 @@ async function createUserAccount(password, config, securityEmail) {
   // first byte (rehydrate, dashboard load/update, version bridging all key
   // off user_configs). Failure here must not fail the creation: the lazy
   // upgrade paths (verify/enc/rehydrate) heal it on first touch.
+  // r13 FIX: config_data is the GZIP blob format (encodeConfigBlob — every
+  // read path decodes with decodeConfigBlob); it was encryptText (the COMPACT
+  // users.config format), which no v2 read path can decode — the row was
+  // born parse-dead and only the compact fallback ever masked it.
   try {
     await runQuery(
       `INSERT INTO user_configs (user_uuid, password_hash, config_data${emailCols}) VALUES ($1, $2, $3${emailCols ? ', $4' : ''})`,
-      emailCols ? [uuid, hashPassword(String(password)), encryptText(configJson), emailNorm] : [uuid, hashPassword(String(password)), encryptText(configJson)]
+      emailCols ? [uuid, hashPassword(String(password)), encodeConfigBlob(configJson), emailNorm] : [uuid, hashPassword(String(password)), encodeConfigBlob(configJson)]
     );
   } catch (error) {
     state.lastError = `v2 mirror-at-birth failed (lazy upgrade will heal): ${String(error?.message || error).slice(0, 120)}`;
@@ -876,13 +880,13 @@ async function mirrorCompactIntoV2(userUUID, password, config, { rehash = false,
     if (rehash && previousHash) {
       await runQuery(
         'UPDATE user_configs SET password_hash = ?, config_data = ?, updated_at = ? WHERE user_uuid = ?',
-        [v2Hash, encryptText(JSON.stringify(config && typeof config === 'object' ? config : {})), sqlPool.nowStr(), userUUID]
+        [v2Hash, encodeConfigBlob(JSON.stringify(config && typeof config === 'object' ? config : {})), sqlPool.nowStr(), userUUID]
       );
       return v2Hash;
     }
     await runQuery(
       'INSERT INTO user_configs (user_uuid, password_hash, config_data) VALUES ($1, $2, $3)',
-      [userUUID, v2Hash, encryptText(JSON.stringify(config && typeof config === 'object' ? config : {}))]
+      [userUUID, v2Hash, encodeConfigBlob(JSON.stringify(config && typeof config === 'object' ? config : {}))]
     );
     return v2Hash;
   } catch (error) {
@@ -1017,10 +1021,24 @@ async function resetAccountPassword(userUUID, newPassword) {
   // 2) v2 row — new 49B hash + the same config (upsert: always the canonical
   //    credential for dashboard logins; creates the row for compact-only
   //    accounts, updates the row for dashboard-created ones).
+  //    r13 note: the ?-placeholder form with explicitly repeated params is
+  //    the codebase's proven upsert shape (same table, saveUserConfig
+  //    above) — translateSql expands repeated $-refs correctly, so both
+  //    placeholder styles bind; the ?-style is kept for uniformity.
+  //    r13 REAL FIX (measured on real SQLite + live prod): config_data must
+  //    be the GZIP blob format (encodeConfigBlob) — it was encryptText (the
+  //    COMPACT users.config format), which decodeConfigBlob cannot read: the
+  //    reset answered 200 and the hash was byte-perfect, but the row's
+  //    config became parse-dead, so verifyUserGetConfigAndHash fell through
+  //    (no compact fallback on v2-only accounts) and the NEW password 401'd.
+  //    The compact users.config write above KEEPS encryptText — that
+  //    column's format. Same latent format bug fixed in createUserAccount's
+  //    mirror-at-birth and mirrorCompactIntoV2 (both were masked by the
+  //    compact fallback until dashboard-only accounts existed).
   await runQuery(
-    `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (user_uuid) DO UPDATE SET password_hash = $2, config_data = $3, updated_at = $4`,
-    [userUUID, v2Hash, encryptText(configJson), sqlPool.nowStr()]
+    `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (user_uuid) DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?`,
+    [userUUID, v2Hash, encodeConfigBlob(configJson), sqlPool.nowStr(), v2Hash, encodeConfigBlob(configJson), sqlPool.nowStr()]
   );
   // 3) cache hygiene — old credentials must die NOW, not at TTL: the auth
   //    cache keys on uuid+credential (no uuid column to scan), so a full

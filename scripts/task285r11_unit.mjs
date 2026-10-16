@@ -125,7 +125,7 @@ check(!clientSrc.includes('adoptFromAddonUrl'), 'markers: adopt flow removed (r1
 // ── 4. Busters + VERSION (users must actually RECEIVE the fix) ──
 check(htmlSrc.includes('/public/configure.css?v=178'), 'busters: css v=178 (r13 pin)');
 check(htmlSrc.includes('/public/configure.js?v=223'), 'busters: js v=223 (r13 pin)');
-check(/const VERSION = '1\.9\.42';/.test(indexSrc), 'version: 1.9.42 (r13 pin)');
+check(/const VERSION = '1\.9\.43';/.test(indexSrc), 'version: 1.9.43 (r13 pin)');
 
 // ── 5. Diff scope vs d79653f (r12-aware) ──
 // r11 was client-only over verbatim d79653f; r12 additionally removes the
@@ -136,12 +136,12 @@ const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('.
 // APP code that ships to Render must be EXACTLY these four files; suite
 // scripts under scripts/ are allowed to change (they never deploy).
 const appDiff = diffStat.filter((f) => !f.startsWith('scripts/'));
-check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'src/index.js', 'src/utils/userStore.cjs']),
-  `app diff scope: configure.js + configure.html + index.js + userStore.cjs only vs d79653f (got: ${appDiff.join(', ')})`);
+check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'src/index.js', 'src/utils/sqlPool.cjs', 'src/utils/userStore.cjs']),
+  `app diff scope: configure.js + configure.html + index.js + sqlPool.cjs + userStore.cjs only vs d79653f (got: ${appDiff.join(', ')})`);
 
 // index.js diff must carry the VERSION bump and the adopt→reset route swap.
 const indexDiff = execSync('git diff d79653f -- src/index.js', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
-check(indexDiff.includes("-const VERSION = '1.9.36';") && indexDiff.includes("+const VERSION = '1.9.42';"),
+check(indexDiff.includes("-const VERSION = '1.9.36';") && indexDiff.includes("+const VERSION = '1.9.43';"),
   'index.js diff: VERSION bumped d79653f → 1.9.42 (r13 pin)');
 check(indexDiff.includes("-app.post('/api/config/adopt'") && indexDiff.includes("+app.post('/api/credential/reset'"),
   'index.js diff: adopt route replaced by the credential-reset route');

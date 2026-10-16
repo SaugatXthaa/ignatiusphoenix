@@ -183,7 +183,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.42';
+const VERSION = '1.9.43';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -4608,10 +4608,19 @@ app.post('/api/credential/reset', async (req, res) => {
 app.put('/api/config/update/:userUUID', async (req, res) => {
   try {
     const { userUUID } = req.params;
-    const { config, password, addonPassword } = req.body || {};
+    // Task 285 r13: securityEmail accepted here TOO — the signed-in save path
+    // is how EXISTING accounts (created before the feature) can add or correct
+    // their security email. Absent → the stored email is left untouched.
+    const { config, password, addonPassword, securityEmail } = req.body || {};
     if (!userUUID) return res.status(400).json({ error: 'User UUID is required' });
     if (!password) return res.status(400).json({ error: 'Password is required' });
     if (!config) return res.status(400).json({ error: 'Configuration data is required' });
+    const securityEmailNorm = securityEmail != null && String(securityEmail).trim()
+      ? userStore.normalizeSecurityEmail(securityEmail)
+      : null;
+    if (securityEmailNorm === false) {
+      return res.status(400).json({ error: 'Invalid security email format' });
+    }
     if (!userStore.enabled()) return accountStoreUnavailable(res);
 
     // Task 200: verify + trust-read run concurrently; the verified hash is
@@ -4639,7 +4648,7 @@ app.put('/api/config/update/:userUUID', async (req, res) => {
     // AIOMetadata: update uses a slightly higher timestamp so it is always
     // distinct from a concurrent save's version.
     const configWithTimestamp = { ...config, lastModified: Date.now(), configVersion: Date.now() + 1 };
-    const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, configWithTimestamp);
+    const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, configWithTimestamp, securityEmailNorm);
 
     // Task 200: cost downgrade for legacy cost-12 hashes — fired AFTER the
     // upsert so the two writes can never race (the downgrade always wins).

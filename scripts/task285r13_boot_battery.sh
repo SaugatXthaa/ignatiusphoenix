@@ -27,9 +27,9 @@ done
 ck "boot 1: server up" "$UP"
 
 H=$(curl -s "http://127.0.0.1:$PORT/health")
-ck "health: version 1.9.42" "$(has "$H" '"version":"1.9.42"')"
+ck "health: version 1.9.43" "$(has "$H" '"version":"1.9.43"')"
 M=$(curl -s "http://127.0.0.1:$PORT/manifest.json")
-ck "manifest: 1.9.42" "$(has "$M" '1\.9\.42')"
+ck "manifest: 1.9.43" "$(has "$M" '1\.9\.43')"
 
 HTML=$(curl -s "http://127.0.0.1:$PORT/configure")
 ck "configure html: js buster v=223" "$(has "$HTML" 'configure\.js\?v=223')"

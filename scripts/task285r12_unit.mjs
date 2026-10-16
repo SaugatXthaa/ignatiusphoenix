@@ -81,6 +81,7 @@ function runReset({
     decodeConfigBlob: (b) => (b === 'V2BLOB' ? JSON.stringify(v2Parsed) : 'ÿbroken'),
     decodeCompactConfig: (row) => (row === 'COMPACT_ROW' ? compactConfig : null),
     encryptText: (s) => `ENC(${s})`,
+    encodeConfigBlob: (s) => `GZIP_BLOB(${s})`, // r13: user_configs.config_data format (the fix under test)
     hashPassword: (pw) => `V2HASH(${pw})`,
     runQuery: async (sql, params) => { calls.queries.push({ sql, params }); return { rows: [] }; },
     sqlPool: { nowStr: () => 'NOW_STR' },
@@ -109,16 +110,26 @@ function runReset({
     && s.calls.queries[0].params[2] === UUID, 'reset: compact row re-minted (bcrypt-10, re-encrypted config, salt untouched)');
   check(/INSERT INTO user_configs[\s\S]*ON CONFLICT \(user_uuid\) DO UPDATE/.test(s.calls.queries[1].sql)
     && s.calls.queries[1].params[1] === 'V2HASH(brandNewPw9)'
-    && s.calls.queries[1].params[3] === 'NOW_STR', 'reset: v2 row upserted (49B hash, same config bytes)');
+    && s.calls.queries[1].params[2] === 'GZIP_BLOB({"configVersion":1712345678901,"subs":"kept"})'
+    && s.calls.queries[1].params[3] === 'NOW_STR', 'reset: v2 row upserted (49B hash, GZIP-blob config — r13 format fix)');
   check(s.authCache.size === 0, 'reset: auth cache CLEARED (old PHX1 credentials die immediately)');
   check(!s.configCache.has(UUID) && !s.negCache.has(UUID) && !s.inflight.has(UUID), 'reset: config/negative/inflight caches dropped for the uuid');
 }
 
 {
   // Unknown account → null, zero writes (the route maps this to 404).
+  // r13: a v2-ONLY account (dashboard /api/config/save creation) has NO
+  // compact row — the r12 shape 404'd it. Existence is now compact-OR-v2.
   const s = runReset({ compactRow: null });
   const out = await s.run('brandNewPw9');
-  check(out === null && s.calls.queries.length === 0, 'reset: unknown uuid → null with NO writes');
+  check(out && out.uuid === UUID, 'reset: v2-ONLY account (no compact row) STILL resets (r13 fix)');
+  check(s.calls.queries.length === 1 && /INSERT INTO user_configs/.test(s.calls.queries[0].sql), 'reset: v2-only account → ONE write (the v2 upsert; no compact UPDATE)');
+}
+{
+  // Genuinely unknown account (neither row) → null, zero writes.
+  const s = runReset({ compactRow: null, v2Row: null });
+  const out = await s.run('brandNewPw9');
+  check(out === null && s.calls.queries.length === 0, 'reset: unknown uuid (no rows at all) → null with NO writes');
 }
 {
   // v2 row unreadable → the compact copy is the fallback config.
@@ -197,7 +208,7 @@ check(!clientSrc.includes('placeholder: "https://…/stremio/<uuid>/PHX1.…/man
 // ── 5. Busters + VERSION ──
 check(htmlSrc.includes('/public/configure.css?v=178'), 'busters: css v=178 (r13 pin)');
 check(htmlSrc.includes('/public/configure.js?v=223'), 'busters: js v=223 (r13 pin)');
-check(/const VERSION = '1\.9\.42';/.test(indexSrc), 'version: 1.9.42 (r13 pin)');
+check(/const VERSION = '1\.9\.43';/.test(indexSrc), 'version: 1.9.43 (r13 pin)');
 
 // ── 6. Diff scope vs d79653f ──
 const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' })
@@ -205,7 +216,7 @@ const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('.
 // APP code that ships to Render must be EXACTLY these four files; suite
 // scripts under scripts/ are allowed to change (they never deploy).
 const appDiff = diffStat.filter((f) => !f.startsWith('scripts/'));
-check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'src/index.js', 'src/utils/userStore.cjs']),
+check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'src/index.js', 'src/utils/sqlPool.cjs', 'src/utils/userStore.cjs']),
   `app diff scope: configure.js + configure.html + index.js + userStore.cjs only vs d79653f (got: ${appDiff.join(', ')})`);
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Task 285 r13 prod verify — the security-email release, END-TO-END on the
 # LIVE Render deployment (real Turso store):
-#   A. Deployment identity: 1.9.42, busters v=223/v=178, the OPTIONAL email
+#   A. Deployment identity: 1.9.43, busters v=223/v=178, the OPTIONAL email
 #      box + two-stage reset in the SERVED js, r12 removals still hold.
 #   B. The user's spec, live:
 #      create WITH email (dashboard path) → WRONG email 403 with the user's
@@ -20,9 +20,9 @@ code() { curl -s -o /dev/null -w '%{http_code}' --max-time 90 "$@"; }
 
 echo "══ A. deployment identity ══"
 H=$(curl -s --max-time 90 "$BASE/health")
-ck "health: version 1.9.42 (r13 release live)" "$(has "$H" '"version":"1.9.42"')"
+ck "health: version 1.9.43 (r13 release live)" "$(has "$H" '"version":"1.9.43"')"
 M=$(curl -s --max-time 90 "$BASE/manifest.json")
-ck "manifest: 1.9.42" "$(has "$M" '1\.9\.42')"
+ck "manifest: 1.9.43" "$(has "$M" '1\.9\.43')"
 HTML=$(curl -s --max-time 90 "$BASE/configure")
 ck "configure html: js buster v=223" "$(has "$HTML" 'configure\.js\?v=223')"
 ck "configure html: css buster v=178" "$(has "$HTML" 'configure\.css\?v=178')"
@@ -73,7 +73,8 @@ ck "no-email account → 409 honest message" "$(has "$NV" 'No security email is 
 # 6. THE RESET — { uuid, newPassword, email } (no key; the owner env is irrelevant here).
 RESET=$(curl -s --max-time 90 -X POST "$BASE/api/credential/reset" -H 'Content-Type: application/json' \
   -d "{\"uuid\":\"$UUID\",\"newPassword\":\"$NEW_PW\",\"email\":\"$EMAIL\"}")
-ck "reset: 200 + success + fresh encryptedPassword" "$(has "$RESET" '"success":true' && has "$RESET" 'encryptedPassword')"
+ck "reset: 200 + success" "$(has "$RESET" '"success":true')"
+ck "reset: fresh encryptedPassword in the response" "$(has "$RESET" 'encryptedPassword')"
 ck "reset: response carries the fresh install URL" "$(has "$RESET" "installUrl.*$UUID")"
 
 # 7. OLD password DEAD immediately.
@@ -83,7 +84,7 @@ ck "old password REJECTED after the reset" "$(not_has "$L2" '"config"')"
 # 8. NEW password signs in AND settings survived VERBATIM.
 L3=$(curl -s --max-time 90 -X POST "$BASE/api/config/load/$UUID" -H 'Content-Type: application/json' -d "{\"password\":\"$NEW_PW\"}")
 ck "new password signs in" "$(has "$L3" '"config"')"
-ck "config preserved across the reset (langs + dual intact)" "$(printf '%s' "$L3" | rg -q 'sub_langs_primary.{0,4}en,ja' && printf '%s' "$L3" | rg -q 'sub_dual')"
+if [ "$(has "$L3" 'sub_langs_primary.{0,4}en,ja')" = "1" ] && [ "$(has "$L3" 'sub_dual')" = "1" ]; then ck "config preserved across the reset (langs + dual intact)" 1; else ck "config preserved across the reset (langs + dual intact)" 0; fi
 
 # 9. The install URL the reset just handed out SERVES the manifest (the
 # dashboard-created account is v2-only → the bare form; /api/user accounts

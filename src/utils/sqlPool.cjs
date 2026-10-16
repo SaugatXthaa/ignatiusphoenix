@@ -34,7 +34,12 @@
 // Fail-soft discipline unchanged: a missing driver dependency or unknown URL
 // disables the store (enabled() false) — endpoints degrade exactly as before.
 
-const DIALECT_LIBSQL_RE = /^libsql(\+ws)?:\/\//i;
+// r13: file: URLs accepted TOO — a LOCAL SQLite file via the same @libsql
+// client (file:/path/test.db). Prod keeps using libsql:// (token-required);
+// file: exists so the FULL server+store stack can run real-SQL E2E batteries
+// locally instead of stubbed seams (the r13 upsert bug class slipped through
+// stubs twice — never again).
+const DIALECT_LIBSQL_RE = /^(libsql(\+ws)?|file):\/\//i;
 
 function dialectOf(url) {
   const u = String(url || '');
@@ -129,8 +134,10 @@ async function createStorePool(opts = {}) {
 
   const { url: cleanUrl } = stripAuthFromUrl(url);
   const authToken = resolveAuthToken(url);
-  if (!authToken) return { driver: null, pool: null }; // a tokenless libsql:// can only 401 — stay disabled
-  const db = libsqlCreate({ url: cleanUrl, authToken });
+  // file: databases are local — no token. Remote libsql:// without a token
+  // can only 401 — stay disabled (unchanged).
+  if (!authToken && !/^file:\/\//i.test(cleanUrl)) return { driver: null, pool: null };
+  const db = libsqlCreate(authToken ? { url: cleanUrl, authToken } : { url: cleanUrl });
   const pool = {
     driver: 'libsql',
     async query(sql, params = []) {

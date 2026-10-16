@@ -127,6 +127,11 @@ check(storeSrc.includes('let emailColumnsOk = false;'), 'store: emailColumnsOk g
     // v2-only accounts (dashboard /api/config/save creation) MUST be resettable:
     // the r12 shape 404'd them (requireCompactRow bug, measured live on prod).
     check(storeSrc.includes('if (!compact && !v2Row) return null;'), 'store: resetAccountPassword accepts compact-OR-v2 existence (v2-only dashboard accounts)');
+    // THE r13 root-cause fix (measured on real SQLite): user_configs.config_data is GZIP (encodeConfigBlob) —
+    // every write into it must use encodeConfigBlob, NEVER encryptText (the compact users.config format).
+    check(/resetAccountPassword[\s\S]*?user_configs[\s\S]*?encodeConfigBlob\(configJson\)/.test(storeSrc), 'store: reset upsert writes config_data as a GZIP blob (was encryptText — parse-dead rows)');
+    check(/createUserAccount[\s\S]*?INSERT INTO user_configs[\s\S]*?encodeConfigBlob\(configJson\)/.test(storeSrc), 'store: mirror-at-birth writes a HEALTHY v2 row (was encryptText)');
+    check(/mirrorCompactIntoV2[\s\S]*?encodeConfigBlob\(JSON\.stringify\(config/.test(storeSrc), 'store: lazy upgrade + rehash write GZIP blobs (was encryptText)');
     check(/if \(compact\) \{\s*\n\s*await runQuery\('UPDATE users SET password_hash/.test(storeSrc), 'store: compact re-mint is conditional (v2-only accounts have no compact row)');
 
     // ── 3. CLIENT markers ──
@@ -156,7 +161,7 @@ check(storeSrc.includes('let emailColumnsOk = false;'), 'store: emailColumnsOk g
     // ── 4. busters + version ──
     check(htmlSrc.includes('configure.js?v=223'), 'html: js buster v=223');
     check(htmlSrc.includes('configure.css?v=178'), 'html: css buster v=178');
-    check(indexSrc.includes("const VERSION = '1.9.42';"), 'server: VERSION 1.9.42');
+    check(indexSrc.includes("const VERSION = '1.9.43';"), 'server: VERSION 1.9.42');
 
     // app-diff scope: r13 touches only the r12 file set
     try {
