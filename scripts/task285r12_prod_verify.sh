@@ -24,14 +24,14 @@ code() { curl -s -o /dev/null -w '%{http_code}' --max-time 90 "$@"; }
 
 echo "══ A. deployment identity ══"
 H=$(curl -s --max-time 90 "$BASE/health")
-ck "health: version 1.9.41 (r12 release live)" "$(has "$H" '"version":"1.9.41"')"
+ck "health: version 1.9.45 (r15 release live)" "$(has "$H" '"version":"1.9.45"')"
 
 M=$(curl -s --max-time 90 "$BASE/manifest.json")
-ck "manifest: 1.9.41" "$(has "$M" '1\.9\.41')"
+ck "manifest: 1.9.45" "$(has "$M" '1\.9\.45')"
 
 HTML=$(curl -s --max-time 90 "$BASE/configure")
-ck "configure html: js buster v=222" "$(has "$HTML" 'configure\.js\?v=222')"
-ck "configure html: css buster v=177" "$(has "$HTML" 'configure\.css\?v=177')"
+ck "configure html: js buster v=225" "$(has "$HTML" 'configure\.js\?v=225')"
+ck "configure html: css buster v=179" "$(has "$HTML" 'configure\.css\?v=179')"
 
 JS=$(curl -s --max-time 90 "$BASE/public/configure.js?v=222")
 ck "served js: adopt section REMOVED (user order)" "$(not_has "$JS" 'Or sign in with your addon URL')"
@@ -61,7 +61,8 @@ if [ -n "$RESET_KEY" ]; then
   # 2. THE RESET — correct key.
   RESET=$(curl -s --max-time 90 -X POST "$BASE/api/credential/reset" -H 'Content-Type: application/json' \
     -d "{\"uuid\":\"$UUID\",\"newPassword\":\"$NEW_PW\",\"resetKey\":\"$RESET_KEY\"}")
-  ck "reset: 200 + success + fresh encryptedPassword" "$(has "$RESET" '"success":true' && has "$RESET" 'encryptedPassword')"
+  ck "reset: success:true" "$(has "$RESET" '"success":true')"
+  ck "reset: fresh encryptedPassword minted" "$(has "$RESET" 'encryptedPassword')"
   ck "reset: response carries the fresh install URL" "$(has "$RESET" "installUrl.*$UUID")"
 
   # 3. OLD password DEAD immediately (auth cache cleared, both stores re-minted).
@@ -69,9 +70,19 @@ if [ -n "$RESET_KEY" ]; then
   ck "old password REJECTED after the reset" "$(not_has "$L2" '"config"')"
 
   # 4. NEW password signs in AND the settings survived VERBATIM.
-  L3=$(curl -s --max-time 90 -X POST "$BASE/api/config/load/$UUID" -H 'Content-Type: application/json' -d "{\"password\":\"$NEW_PW\"}")
+  # Free-tier Turso/Render can transiently 5xx the first read right after a
+  # reset (the documented r4 "UUID login 502 first attempt" class) — the real
+  # dashboard auto-retries, so the battery retries the load too and PRINTS the
+  # raw body if all attempts fail (no more blind flake).
+  L3=""
+  for a in 1 2 3; do
+    L3=$(curl -s --max-time 90 -X POST "$BASE/api/config/load/$UUID" -H 'Content-Type: application/json' -d "{\"password\":\"$NEW_PW\"}")
+    printf '%s' "$L3" | rg -q '"config"' && break
+    [ "$a" -lt 3 ] && sleep 4
+  done
   ck "new password signs in" "$(has "$L3" '"config"')"
-  ck "config preserved across the reset (langs + dual intact)" "$(printf '%s' "$L3" | rg -q 'sub_langs_primary.{0,4}en,ja' && printf '%s' "$L3" | rg -q 'sub_dual')"
+  if ! printf '%s' "$L3" | rg -q '"config"'; then echo "  L3 body: $(printf '%s' "$L3" | head -c 300)"; fi
+  ck "config preserved across the reset (langs + dual intact)" "$(printf '%s' "$L3" | rg -q 'sub_langs_primary.{0,4}en,ja' && printf '%s' "$L3" | rg -q 'sub_dual' && echo 1)"
   ck "subtitleState echoes after reset-login" "$(has "$L3" '"subtitleState"')"
 
   # 5. The FRESH enc credential from the reset response authenticates the gate.
