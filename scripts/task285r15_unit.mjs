@@ -125,7 +125,7 @@ const xffFn = grabArrow(indexSrc, 'xffClientKey', 'index.js');
 // ── 5. Busters + VERSION + r12/r13/r14 regression markers ──
 check(htmlSrc.includes('/public/configure.css?v=179'), 'busters: css v=179');
 check(htmlSrc.includes('/public/configure.js?v=225'), 'busters: js v=225 (r15 pin)');
-check(/const VERSION = '1\.9\.46';/.test(indexSrc), 'version: 1.9.46 (r16 pin)');
+check(/const VERSION = '1\.9\.47';/.test(indexSrc), 'version: 1.9.47 (r17 pin)');
 check(clientSrc.includes('Email Address (optional)'), 'r13 intact: optional security email at signup');
 check(indexSrc.includes("const CREDENTIAL_RESET_VERIFY_ERROR = 'Email address not verified with your added security email address.';"), 'r13 intact: exact mismatch error text (server constant; the client renders the server error)');
 check(clientSrc.includes('"Security Email"') && clientSrc.includes('/api/account/security-email'), 'r14 intact: Account-tab Security Email card');
@@ -137,8 +137,8 @@ check(indexSrc.includes("app.post('/api/credential/reset'") && indexSrc.includes
 const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' })
   .trim().split('\n').filter(Boolean).sort();
 const appDiff = diffStat.filter((f) => !f.startsWith('scripts/'));
-check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'public/status.html', 'src/extractor/HubCloud.js', 'src/index.js', 'src/utils/StreamResolver.js', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subtitleProviders.js', 'src/utils/userStore.cjs']),
-  `app diff scope: r16 file set (got: ${appDiff.join(', ')})`);
+check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'public/status.html', 'src/extractor/HubCloud.js', 'src/index.js', 'src/utils/StreamResolver.js', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs']),
+  `app diff scope: r16+r17 file set (got: ${appDiff.join(', ')})`);
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);
 process.exit(failures === 0 ? 0 : 1);

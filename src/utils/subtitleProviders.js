@@ -798,12 +798,117 @@ async function searchJimaku(fetcher, ctx, q, log) {
   } catch (e) { log(`jimaku files fail: ${e?.message || e}`); return []; }
 }
 
+// 5) Granite — KEYLESS universal layer (Task 285 r17). The four official
+// providers above are all key-gated, and Task 266 retired the previous
+// keyless scrapers — the measured consequence (user img_5173, 2026-10-17):
+// an install with zero API keys resolves ONLY source-embedded English tracks
+// while a configured secondary language (ko) and the dual toggle render
+// NOTHING ("secondary subtitles are not showing no matter what, and dual
+// subtitles are also not showing"). Granite (sub.vdrk.site, the Task
+// 49/143-era universal source — verified LIVE 2026-10-17: 97 languages for
+// Inception incl. Korean, TV path per-episode) is tmdb-id keyed, header-free
+// and needs NO key, so it rides the engine as an always-on candidate source:
+// every install — keyed or not — gets secondary-language singles and dual
+// pairs built through the exact same candidate → pair → merge pipeline.
+// Known upstream quirk (Task 143, measured again today): file bodies carry
+// ad-spam cue blocks ("Visit hoofoot.ru …") + &nbsp; padding cues — the
+// materialization pipeline (parseCues → sanitizeCues → cuesToVtt) strips
+// both classes; verified in task285r17_unit.
+const GRANITE_API = 'https://sub.vdrk.site/v1';
+const GRANITE_FILE_HOST_RE = /^cache\.vdrk\.site$/;
+// Label → ISO code (atlantic.st site bundle table from the Task-49 era +
+// the labels measured live 2026-10-17: "Portuguese (BR)", "Chinese
+// (simplified/traditional)", "Catalan", "Albanian"). Lowercased keys.
+const GRANITE_LANG_MAP = {
+  english: 'en', french: 'fr', spanish: 'es', german: 'de', italian: 'it',
+  portuguese: 'pt', 'portuguese (br)': 'pt-br', 'portuguese (brazil)': 'pt-br',
+  brazilian: 'pt-br', dutch: 'nl', russian: 'ru', japanese: 'ja', korean: 'ko',
+  chinese: 'zh', 'chinese (simplified)': 'zh-cn', 'chinese (traditional)': 'zh-tw',
+  arabic: 'ar', hindi: 'hi', turkish: 'tr', polish: 'pl', swedish: 'sv',
+  norwegian: 'no', danish: 'da', finnish: 'fi', greek: 'el', hebrew: 'he',
+  thai: 'th', vietnamese: 'vi', indonesian: 'id', czech: 'cs', hungarian: 'hu',
+  romanian: 'ro', ukrainian: 'uk', bulgarian: 'bg', croatian: 'hr', serbian: 'sr',
+  slovak: 'sk', slovenian: 'sl', estonian: 'et', latvian: 'lv', lithuanian: 'lt',
+  farsi: 'fa', persian: 'fa', bengali: 'bn', tamil: 'ta', telugu: 'te',
+  malay: 'ms', filipino: 'tl', tagalog: 'tl', catalan: 'ca', albanian: 'sq',
+  icelandic: 'is', bosnian: 'bs', galician: 'gl', basque: 'eu', afrikaans: 'af',
+  nepali: 'ne', sinhala: 'si', urdu: 'ur', georgian: 'ka',
+};
+
+// "Arabic Hi5" → { code: 'ar', hi: true, variant: '5' } · "English3" →
+// { code: 'en', variant: '3' } · "Hindi" → { code: 'hi' } (the HI suffix
+// MUST require whitespace — "Hindi" ends in "hi" without one).
+export function graniteLabelParts(label) {
+  const s = String(label || '').trim();
+  if (!s) return null;
+  const hi = /\s+hi\d*$/i.test(s);
+  let base = s.replace(/\s+hi\d*$/i, '').trim();
+  if (!base) return null;
+  const variant = (base.match(/(\d+)$/) || [])[1] || '';
+  base = base.replace(/\d+$/, '').trim() || base;
+  const code = GRANITE_LANG_MAP[base.toLowerCase()] || '';
+  // Unmapped label → null (the searcher drops the row; unknown granite
+  // languages must never render as a raw-code track).
+  if (!code) return null;
+  return { code, hi, variant, base };
+}
+
+async function searchGranite(fetcher, ctx, q, log) {
+  const tmdbId = Number(q.tmdbId);
+  if (!Number.isFinite(tmdbId) || tmdbId <= 0) return []; // granite is tmdb-keyed
+  const path = q.type === 'tv'
+    ? `${GRANITE_API}/tv/${tmdbId}/${Number(q.season) || 1}/${Number(q.episode) || 1}`
+    : `${GRANITE_API}/movie/${tmdbId}`;
+  try {
+    const r = await fget(fetcher, ctx, path, { headers: { 'User-Agent': UA_PHOENIX, Accept: 'application/json' } });
+    if (r.status !== 200) { log(`granite HTTP ${r.status}`); return []; }
+    let j;
+    try { j = JSON.parse(r.body); } catch { log('granite: bad JSON'); return []; }
+    if (!Array.isArray(j)) { log('granite: non-array payload'); return []; }
+    const out = [];
+    const seen = new Set();
+    for (const item of j) {
+      if (!item || typeof item.label !== 'string' || typeof item.file !== 'string' || !item.file) continue;
+      const parts = graniteLabelParts(item.label);
+      if (!parts || !parts.code) continue;
+      if (!q.langSet.has(parts.code)) continue; // selected languages only
+      // A label maps to ONE language code; distinct site variants ("Arabic2")
+      // legitimately coexist (Task 278 doctrine: alternates one tap away) —
+      // dedupe only exact repeats (same code+variant+file).
+      const dedupeKey = `${parts.code}|${parts.variant}|${item.file}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      try {
+        const u = new URL(item.file);
+        if (u.protocol !== 'https:' || !GRANITE_FILE_HOST_RE.test(u.hostname)) continue;
+      } catch { continue; }
+      out.push({
+        provider: 'granite',
+        langCode: parts.code,
+        langName: SUB_LANG_BY_CODE[parts.code]?.name || parts.base,
+        release: '',
+        hi: parts.hi,
+        machineTranslated: false,
+        foreignOnly: false,
+        ref: { p: 'granite', u: String(item.file), l: parts.code },
+      });
+    }
+    log(`granite: ${out.length} candidate(s) for ${[...q.langSet].join(',')} (${j.length} rows)`);
+    return out;
+  } catch (e) { log(`granite fail: ${e?.message || e}`); return []; }
+}
+
 const SEARCHERS = {
   subsource: searchSubsource,
   subdl: searchSubdl,
   wyzie: searchWyzie,
   jimaku: searchJimaku,
 };
+// Keyless providers ride EVERY install (r17): no key gate, no UI key box.
+const KEYLESS_SEARCHERS = [searchGranite];
+// The /subtitle-file route validates ref.p against this set too — a granite
+// ref is materializable exactly like the keyed providers' refs.
+export const KEYLESS_PROVIDER_IDS = Object.freeze(['granite']);
 
 // ─── Materialization — ref → normalized VTT text ─────────────────────────
 // Host allowlist per provider (defense-in-depth against reforged refs; the
@@ -815,6 +920,9 @@ const ALLOWED_HOSTS = {
   subdl: /^dl\.subdl\.com$/,
   wyzie: /^sub\.wyzie\.io$/,
   jimaku: /^(jimaku\.cc|[a-z0-9-]+\.jimaku\.cc)$/,
+  // r17: granite files live on cache.vdrk.site (search API host sub.vdrk.site
+  // never appears in refs — only file URLs do).
+  granite: /^cache\.vdrk\.site$/,
 };
 
 function assertAllowedUrl(provider, url) {
@@ -984,6 +1092,8 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
         bytes = Buffer.isBuffer(r.body) ? r.body : Buffer.from(String(r.body));
       } else if (ref.p === 'jimaku') {
         bytes = await downloadBytes(fetcher, ctx, 'jimaku', ref.u);
+      } else if (ref.p === 'granite') {
+        bytes = await downloadBytes(fetcher, ctx, 'granite', ref.u);
       } else {
         mlog(`unknown provider '${ref.p}' — ref ${refDesc}`);
         return null;
@@ -993,12 +1103,24 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
         mlog(`payload converted to zero VTT (${Buffer.isBuffer(bytes) ? bytes.length : '?'} bytes, starts ${Buffer.isBuffer(bytes) ? bytes.slice(0, 4).toString('hex') : '?'}) — ref ${refDesc}`);
         return null;
       }
-      if (vtt.length < 2 * 1024 * 1024) {
-        fileCache.set(key, { ts: Date.now(), vtt, size: vtt.length });
-        fileCacheBytes += vtt.length;
+      // r17: granite files carry the measured ad-spam cue blocks ("Visit
+      // hoofoot.ru …") + &nbsp; padding — strip at cue level before the VTT
+      // is cached/served (the /subfix equivalent inside the engine pipeline).
+      let shipVtt = vtt;
+      if (ref.p === 'granite') {
+        const cues = sanitizeCues(parseCues(vtt));
+        if (!cues.length) {
+          mlog(`granite payload sanitized to zero cues (${Buffer.isBuffer(bytes) ? bytes.length : '?'} bytes) — ref ${refDesc}`);
+          return null;
+        }
+        shipVtt = cuesToVtt(cues);
+      }
+      if (shipVtt.length < 2 * 1024 * 1024) {
+        fileCache.set(key, { ts: Date.now(), vtt: shipVtt, size: shipVtt.length });
+        fileCacheBytes += shipVtt.length;
         fileCacheSweep();
       }
-      return vtt;
+      return shipVtt;
     } catch (e) {
       mlog(`materialize FAILED: ${e?.message || e} — ref ${refDesc}`);
       return null;
@@ -1087,10 +1209,14 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
 
     // Fire every key-carrying provider in parallel; each bounded by the
     // search timeout inside its adapter. Failures degrade to empty lists.
+    // r17: the KEYLESS layer (granite) rides EVERY search — keyed or not —
+    // so secondary-language singles + dual pairs exist for users who never
+    // pasted an API key (img_5173 class).
     const active = SUB_PROVIDERS.filter((p) => keys[p.configKey] && SEARCHERS[p.id]);
-    const settled = await Promise.allSettled(
-      active.map((p) => SEARCHERS[p.id](fetcher, ctx, q, log)),
-    );
+    const settled = await Promise.allSettled([
+      ...active.map((p) => SEARCHERS[p.id](fetcher, ctx, q, log)),
+      ...KEYLESS_SEARCHERS.map((run) => run(fetcher, ctx, q, log)),
+    ]);
     const candidates = [];
     for (const s of settled) {
       if (s.status === 'fulfilled' && Array.isArray(s.value)) candidates.push(...s.value);
@@ -1184,7 +1310,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
         if (tracks.length >= MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS) break;
       }
     }
-    log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length} provider(s)`);
+    log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length + KEYLESS_SEARCHERS.length} provider(s)`);
 
     const result = { tracks: tracks.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs };
     if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: tracks.length >= 8 });

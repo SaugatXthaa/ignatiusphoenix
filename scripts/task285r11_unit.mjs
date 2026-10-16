@@ -125,7 +125,7 @@ check(!clientSrc.includes('adoptFromAddonUrl'), 'markers: adopt flow removed (r1
 // ── 4. Busters + VERSION (users must actually RECEIVE the fix) ──
 check(htmlSrc.includes('/public/configure.css?v=179'), 'busters: css v=179 (r14 pin)');
 check(htmlSrc.includes('/public/configure.js?v=225'), 'busters: js v=225 (r15 pin)');
-check(/const VERSION = '1\.9\.46';/.test(indexSrc), 'version: 1.9.46 (r16 pin)');
+check(/const VERSION = '1\.9\.47';/.test(indexSrc), 'version: 1.9.47 (r17 pin)');
 
 // ── 5. Diff scope vs d79653f (r12-aware) ──
 // r11 was client-only over verbatim d79653f; r12 additionally removes the
@@ -138,13 +138,13 @@ const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('.
 // r14 adds: status.html (status-area UI), HubCloud.js (parallel hub extraction),
 // streamGate.cjs (file-level alive TTL).
 const appDiff = diffStat.filter((f) => !f.startsWith('scripts/'));
-check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'public/status.html', 'src/extractor/HubCloud.js', 'src/index.js', 'src/utils/StreamResolver.js', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subtitleProviders.js', 'src/utils/userStore.cjs']),
-  `app diff scope: r14 files vs d79653f (got: ${appDiff.join(', ')})`);
+check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'public/status.html', 'src/extractor/HubCloud.js', 'src/index.js', 'src/utils/StreamResolver.js', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs']),
+  `app diff scope: r14+r17 files vs d79653f (got: ${appDiff.join(', ')})`);
 
 // index.js diff must carry the VERSION bump and the adopt→reset route swap.
 const indexDiff = execSync('git diff d79653f -- src/index.js', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
-check(indexDiff.includes("-const VERSION = '1.9.36';") && indexDiff.includes("+const VERSION = '1.9.46';"),
-  'index.js diff: VERSION bumped d79653f → 1.9.46 (r15 pin)');
+check(indexDiff.includes("-const VERSION = '1.9.36';") && indexDiff.includes("+const VERSION = '1.9.47';"),
+  'index.js diff: VERSION bumped d79653f → 1.9.47 (r15+r17 pin)');
 check(indexDiff.includes("-app.post('/api/config/adopt'") && indexDiff.includes("+app.post('/api/credential/reset'"),
   'index.js diff: adopt route replaced by the credential-reset route');
 

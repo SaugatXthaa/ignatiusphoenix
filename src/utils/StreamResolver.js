@@ -44,7 +44,10 @@ const { toSubfixUrl } = require_('./subSanitize.cjs');
 function subtitleEngineOpts(ctx, id, type, hostUrl) {
   const ac = ctx?.addonConfig;
   const keys = ac?.subKeys || {};
-  if (!Object.keys(keys).length) return null; // no keys → no external providers
+  // Task 285 r17: NO key gate here anymore — the engine carries a keyless
+  // universal layer (granite) since r17, so a zero-key install still gets
+  // secondary-language singles + dual pairs (img_5173 class). Keyed
+  // providers simply join on top when keys exist.
   const season = typeof id === 'object' ? id.season : undefined;
   const episode = typeof id === 'object' ? id.episode : undefined;
   // Task 270 WIRING FIX: the Subtitle Type + Hearing Impairment settings

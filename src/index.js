@@ -107,6 +107,7 @@ import { AsyncLocalStorage } from 'async_hooks';
 import {
   fetchProviderSubtitles, materializeTrack, encodeTrackRef, decodeTrackRef,
   testSubKey, rememberSubKeys, SUB_PROVIDERS, SUB_LANGUAGES, subtitleFailReasons,
+  KEYLESS_PROVIDER_IDS,
   SUB_LANG_BY_CODE,
 } from './utils/subtitleProviders.js';
 // (reanimeSegmentKey import REMOVED Task 264 with the /reanime-proxy route.)
@@ -194,7 +195,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.46';
+const VERSION = '1.9.47';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -3719,7 +3720,9 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
 app.get('/subtitle-file/:ref', async (req, res) => {
   const rawRef = String(req.params.ref || '').replace(/\.vtt$/i, '');
   const ref = decodeTrackRef(rawRef);
-  if (!ref || typeof ref.p !== 'string' || (ref.p !== 'dual' && !SUB_PROVIDERS.some((p) => p.id === ref.p))) {
+  // Task 285 r17: keyless granite refs materialize like any provider ref.
+  if (!ref || typeof ref.p !== 'string'
+    || (ref.p !== 'dual' && !SUB_PROVIDERS.some((p) => p.id === ref.p) && !KEYLESS_PROVIDER_IDS.includes(ref.p))) {
     return res.status(400).send('bad subtitle ref');
   }
   try {

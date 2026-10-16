@@ -353,9 +353,15 @@ export function isSpamCue(text) {
 // enforce monotonic start times, cap runaway durations. Returns new array.
 export function sanitizeCues(cues, { maxCues = 6000, maxDurationMs = 12_000 } = {}) {
   if (!Array.isArray(cues) || cues.length === 0) return [];
+  // Task 285 r17 (granite measured): "&nbsp;"-only (entity-whitespace) cues
+  // are blank lines in the player — every provider can carry them (granite
+  // Inception Korean measured), so the entity-whitespace collapse belongs in
+  // the SHARED hygiene pass, not just the granite branch.
+  const ENTITY_WS_RE = /^(?:&(?:nbsp|#160|#xa0);|\s)*$/i;
   const sorted = cues
     .filter((c) => c && Number.isFinite(c.startMs) && Number.isFinite(c.endMs)
-      && c.endMs > c.startMs && typeof c.text === 'string' && c.text.trim())
+      && c.endMs > c.startMs && typeof c.text === 'string' && c.text.trim()
+      && !ENTITY_WS_RE.test(c.text))
     .filter((c) => !isSpamCue(c.text))
     .sort((a, b) => a.startMs - b.startMs || a.endMs - b.endMs)
     .slice(0, maxCues);
