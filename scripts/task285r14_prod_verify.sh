@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Task 285 r14 PROD verify — https://ignatiusphoenix.onrender.com
 # Sections:
-#   A. deployment identity (1.9.46, busters v=225/179, r14 markers in SERVED js)
+#   A. deployment identity (1.9.46, busters v=226/179, r14 markers in SERVED js)
 #   B. status.html embed markers served
 #   C. security-email E2E on the REAL Turso store (create → echo → set → 401 →
 #      echo → reset-verify matches → clear → 409 → delete cleanup)
@@ -20,9 +20,9 @@ echo "══ A. deployment identity ══"
 ST=$(curl -s -m 30 "$B/api/status")
 ck "/api/status: version 1.9.45" "$(has "$ST" '"version":"1.9.46"')"
 HTML=$(curl -s -m 30 "$B/configure")
-ck "html: js buster v=225" "$(has "$HTML" 'configure\.js\?v=225')"
-ck "html: css buster v=179" "$(has "$HTML" 'configure\.css\?v=179')"
-JS=$(curl -s -m 30 "$B/public/configure.js?v=225")
+ck "html: js buster v=226" "$(has "$HTML" 'configure\.js\?v=226')"
+ck "html: css buster v=180" "$(has "$HTML" 'configure\.css\?v=180')"
+JS=$(curl -s -m 30 "$B/public/configure.js?v=226")
 ck "served js: Account Security Email card" "$(has "$JS" '"Security Email"')"
 ck "served js: security-email endpoint wired" "$(has "$JS" '/api/account/security-email')"
 ck "served js: welcome-back hint REMOVED (r15 user order)" "$(not_has "$JS" 'Welcome back — this browser last saved configuration')"

@@ -23,16 +23,16 @@ not_has() { if echo "$1" | rg -q -- "$2"; then echo 0; else echo 1; fi; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 
 H=$(curl -s "http://127.0.0.1:$PORT/health")
-ck "health: version 1.9.49" "$(has "$H" '"version":"1.9.49"')"
+ck "health: version 1.9.50" "$(has "$H" '"version":"1.9.50"')"
 
 M=$(curl -s "http://127.0.0.1:$PORT/manifest.json")
-ck "manifest: 1.9.49" "$(has "$M" '1\.9\.49')"
+ck "manifest: 1.9.50" "$(has "$M" '1\.9\.50')"
 
 HTML=$(curl -s "http://127.0.0.1:$PORT/configure")
-ck "configure html: js buster v=225" "$(has "$HTML" 'configure\.js\?v=225')"
-ck "configure html: css buster v=179" "$(has "$HTML" 'configure\.css\?v=179')"
+ck "configure html: js buster v=226" "$(has "$HTML" 'configure\.js\?v=226')"
+ck "configure html: css buster v=180" "$(has "$HTML" 'configure\.css\?v=180')"
 
-JS=$(curl -s "http://127.0.0.1:$PORT/public/configure.js?v=225")
+JS=$(curl -s "http://127.0.0.1:$PORT/public/configure.js?v=226")
 ck "served js: non-empty" "$(has "$JS" 'function copyPlain')"
 ck "served js: copyPlain still gesture-safe (r11 kept)" "$(has "$JS" 'try \{ res = copyTextSync\(text\); \} catch \{\}')"
 ck "served js: copyAddonUrl watchdog still present (r11 kept)" "$(has "$JS" 'if \(!settled\.v\) legacyThenManual\(\);')"

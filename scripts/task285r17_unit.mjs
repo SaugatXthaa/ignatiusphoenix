@@ -340,7 +340,9 @@ await t('StreamResolver: subtitleEngineOpts no longer returns null on zero keys 
   assert.ok(src.includes('NO key gate here anymore'), 'r17 marker comment missing');
   const prov = fs.readFileSync(new URL('../src/utils/subtitleProviders.js', import.meta.url), 'utf8');
   for (const marker of [
-    "const KEYLESS_SEARCHERS = [searchGranite];",
+    // r18: the FULL keyless layer — granite + natsuki + subtitlecat + osub.
+    "const KEYLESS_SEARCHERS = [searchGranite, searchNatsuki, searchSubtitleCat, searchOpenSubtitlesWrapper];",
+    "export const KEYLESS_PROVIDER_IDS = Object.freeze(['granite', 'natsuki', 'subtitlecat', 'osub']);",
     'KEYLESS_SEARCHERS.map((run) => run(fetcher, ctx, q, log))',
     "granite: /^cache\\.vdrk\\.site$/,",
     "} else if (ref.p === 'granite') {",
@@ -350,7 +352,7 @@ await t('StreamResolver: subtitleEngineOpts no longer returns null on zero keys 
     assert.ok(prov.includes(marker), `provider marker missing: ${marker}`);
   }
   const idx = fs.readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
-  assert.ok(idx.includes("const VERSION = '1.9.49';"), 'version not bumped to 1.9.49');
+  assert.ok(idx.includes("const VERSION = '1.9.50';"), 'version not bumped to 1.9.50');
   // r17.2: /stream ctx carries the install syncId so BOTH subtitle paths
   // share ONE search fingerprint (the partial-set class fixed).
   assert.ok(idx.includes("ctx.subSyncId = String(req.configSyncId || rawAddonConfig.sync_id || '');"),

@@ -7,7 +7,7 @@
 # a ZERO-KEY install on PROD now resolves secondary-language singles + dual
 # pairs through the REAL Turso-backed account + install-URL path.
 # Sections:
-#   A. deployment identity (1.9.49, busters v=225/179 unchanged — server-only)
+#   A. deployment identity (1.9.50, busters v=226/179 unchanged — server-only)
 #   B. keyless subtitle E2E (scratch account: en primary + ko secondary +
 #      dual on, NO provider keys → /subtitles must answer Korean singles +
 #      a Dual (ENG+KOR) track; materialize both → clean VTT)
@@ -21,10 +21,10 @@ has() { if printf '%s' "$1" | rg -q -- "$2"; then echo 1; else echo 0; fi; }
 
 echo "══ A. deployment identity ══"
 ST=$(curl -s -m 30 "$B/api/status")
-ck "api/status: version 1.9.49" "$(has "$ST" '"version":"1.9.49"')"
+ck "api/status: version 1.9.50" "$(has "$ST" '"version":"1.9.50"')"
 HTML=$(curl -s -m 30 "$B/configure")
-ck "html: js buster v=225 (server-only release)" "$(has "$HTML" 'configure\.js\?v=225')"
-ck "html: css buster v=179" "$(has "$HTML" 'configure\.css\?v=179')"
+ck "html: js buster v=226 (server-only release)" "$(has "$HTML" 'configure\.js\?v=226')"
+ck "html: css buster v=180" "$(has "$HTML" 'configure\.css\?v=180')"
 
 echo "══ B. keyless subtitle E2E (real Turso account, zero keys) ══"
 PW="R17Prod7k4nq2"

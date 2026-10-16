@@ -62,13 +62,12 @@ check(!clientSrc.includes('resumeLogin'), 'client: the resumeLogin state (hint-o
 check(clientSrc.includes('phoenix-last-account'), 'client: session resume still records LS.lastAccount');
 check(/ LS\.lastAccount /.test(clientSrc) || clientSrc.includes('localStorage.getItem(LS.lastAccount)'), 'client: resume still reads the last-account pointer');
 {
-  // The resume effect still prefilles the uuid, opens the login dialog, and
-  // focuses the PASSWORD field — the behavior the user asked for in r14.
-  const start = clientSrc.indexOf('const resumePromptedRef');
-  const effect = clientSrc.slice(start, clientSrc.indexOf('}, [sourcesReady]);', start));
-  check(effect.includes('setLoginUuid(last)') && effect.includes('setLoginOpen(true)'), 'client: resume effect still prefills the uuid and opens the login dialog');
-  check(effect.includes('login-pw-input') && effect.includes('.focus('), 'client: resume effect still focuses the password field');
-  check(!effect.includes('resumeLogin'), 'client: resume effect no longer sets the removed state');
+  // Task 285 r18 (user order): the r14 session-resume AUTO-PROMPT is REMOVED —
+  // a plain URL open must land on the fresh default configuration; the login
+  // prompt exists ONLY on a uuid gear deep link (urlConfigUuid → openLogin).
+  check(!clientSrc.includes('resumePromptedRef'), 'client: the r14 session-resume auto-prompt effect is REMOVED (r18 login-gate scope)');
+  check(clientSrc.includes('LOGIN GATE SCOPE'), 'client: the r18 login-gate-scope marker is present (resume auto-prompt removed; only the uuid deep link prompts)');
+  check(clientSrc.includes('if (!urlConfigUuid || urlLoginPromptedRef.current || !sourcesReady) return;'), 'client: the uuid deep-link login gate (greyed uuid) is the ONLY auto-prompt');
 }
 check(clientSrc.includes('"Enter your UUID and password to load your saved configuration."'), 'client: the plain manual-login copy is the ONLY dialog intro (same as before)');
 check(clientSrc.includes('Forgot password?'), 'client: "Forgot password?" recovery link intact');
@@ -123,9 +122,9 @@ const xffFn = grabArrow(indexSrc, 'xffClientKey', 'index.js');
 }
 
 // ── 5. Busters + VERSION + r12/r13/r14 regression markers ──
-check(htmlSrc.includes('/public/configure.css?v=179'), 'busters: css v=179');
-check(htmlSrc.includes('/public/configure.js?v=225'), 'busters: js v=225 (r15 pin)');
-check(/const VERSION = '1\.9\.49';/.test(indexSrc), 'version: 1.9.49 (r17 pin)');
+check(htmlSrc.includes('/public/configure.css?v=180'), 'busters: css v=180');
+check(htmlSrc.includes('/public/configure.js?v=226'), 'busters: js v=226 (r15 pin)');
+check(/const VERSION = '1\.9\.50';/.test(indexSrc), 'version: 1.9.50 (r17 pin)');
 check(clientSrc.includes('Email Address (optional)'), 'r13 intact: optional security email at signup');
 check(indexSrc.includes("const CREDENTIAL_RESET_VERIFY_ERROR = 'Email address not verified with your added security email address.';"), 'r13 intact: exact mismatch error text (server constant; the client renders the server error)');
 check(clientSrc.includes('"Security Email"') && clientSrc.includes('/api/account/security-email'), 'r14 intact: Account-tab Security Email card');
@@ -137,7 +136,7 @@ check(indexSrc.includes("app.post('/api/credential/reset'") && indexSrc.includes
 const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' })
   .trim().split('\n').filter(Boolean).sort();
 const appDiff = diffStat.filter((f) => !f.startsWith('scripts/'));
-check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'public/status.html', 'src/extractor/HubCloud.js', 'src/index.js', 'src/utils/StreamResolver.js', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs']),
+check(JSON.stringify(appDiff) === JSON.stringify(['public/configure.html', 'public/configure.js', 'public/logo.png', 'public/status.html', 'src/extractor/HubCloud.js', 'src/index.js', 'src/utils/StreamResolver.js', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs']),
   `app diff scope: r16+r17 file set (got: ${appDiff.join(', ')})`);
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);

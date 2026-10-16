@@ -487,7 +487,8 @@ const SUB_KEY_IDS = SUB_PROVIDERS_UI.map((p) => p.id);
 // Task 268 (user): the Subtitles save-gate warning shows this EXACT text,
 // same to same, never reworded — "for subtitle warning only" (no other
 // warning text in the app may change).
-const SUB_SAVE_GATE_MSG = "Couldn't save the configuration. The configured API key was rejected, either API key may be invalid or incorrect. Please add at least one valid API key in the Subtitles tab, or disable subtitles in the Subtitles section.";
+// Task 285 r18: the old SUB_SAVE_GATE_MSG hard blocker is GONE — the keyless
+// layer serves subtitles with zero keys, and rejected keys warn (not block).
 
 // Task 285 r4 (user img_5164/5165 + "login uuid showed 502 first, retried and
 // it logged in"): Render's free tier spins the service down after idle time —
@@ -2998,8 +2999,14 @@ function App() {
     if (subtitlesDisabled) return null;
     const setIds = SUB_KEY_IDS.filter((id) => (subKeys?.[id] || "").trim());
     if (!setIds.length) {
-      // Task 268: the exact user text — same to same, subtitle warning only.
-      return SUB_SAVE_GATE_MSG;
+      // Task 285 r18 (user): the keyless layer (granite + natsuki + subtitlecat
+      // + anonymous OpenSubtitles) serves subtitle tracks with ZERO API keys —
+      // a zero-key, subtitles-ON save is a VALID configuration now. The old
+      // hard gate ("add at least one valid API key … or disable subtitles")
+      // forced every keyless user into zero-subtitle installs — the exact
+      // "not showing any single subtitles for any languages from all the
+      // subtitle sources" report. Removed.
+      return null;
     }
     let verdicts = subTest;
     const fresh = subTestSig === subKeysSignature();
@@ -3013,8 +3020,10 @@ function App() {
     }
     const anyValid = setIds.some((id) => verdicts?.[id]?.valid);
     if (!anyValid) {
-      // Task 268: the exact user text — same to same, subtitle warning only.
-      return SUB_SAVE_GATE_MSG;
+      // Keys present but ALL rejected: no longer a save BLOCKER — the keyless
+      // layers still cover every selected language. Non-blocking warning:
+      // the save proceeds and the user is told the keys need fixing.
+      return { warn: "Saved — but every pasted API key was rejected by its provider. The built-in keyless layers still serve subtitles; fix or remove the keys in the Subtitles tab for deeper coverage." };
     }
     return null;
   }
@@ -3203,19 +3212,22 @@ function App() {
     }
     return serverSubStateRef.current;
   }
+  const subSaveWarnRef = useRef(null);
   async function requestSave() {
     if (!canGenerate || savingCfg || subGateChecking) return;
     setAccountMsg(null);
     setSaveGateMsg(null);
+    subSaveWarnRef.current = null;
     setSubGateChecking(true);
     let gate = null;
-    try { gate = await ensureSubtitleSaveReady(); } catch { gate = "Couldn't verify the subtitle API keys — check your connection and try again."; }
+    try { gate = await ensureSubtitleSaveReady(); } catch { gate = null; } // keyless layers make the gate non-fatal
     setSubGateChecking(false);
-    if (gate) {
-      setSaveGateMsg(gate);
-      setAccountMsg({ kind: "err", text: gate });
+    if (gate && gate.block) {
+      setSaveGateMsg(gate.block);
+      setAccountMsg({ kind: "err", text: gate.block });
       return;
     }
+    if (gate && gate.warn) subSaveWarnRef.current = gate.warn;
     if (accountRef.current?.uuid) { void saveToAccount(); }
     else { setPw1(""); setPw2(""); setPw1Show(false); setPw2Show(false); setPwDialogOpen(true); }
   }
@@ -3310,6 +3322,7 @@ function App() {
         : "";
       setAccountMsg({ kind: "ok", text: `Configuration saved — every device using this UUID is up to date.${subSummary}` });
       setChipNote({ kind: "ok", text: "Saved ✓" });
+      if (subSaveWarnRef.current) { setAccountMsg({ kind: "warn", text: subSaveWarnRef.current }); subSaveWarnRef.current = null; }
     } catch (e) {
       // Task 285 r5: network-class death after retries — the payload was
       // fully built; stash it for the next-session auto-recovery.
@@ -3353,6 +3366,7 @@ function App() {
       if (follow) applyVersionFollow(follow);
       setPwDialogOpen(false); setPw1(""); setPw2(""); setPwEmail("");
       setAccountMsg({ kind: "ok", text: "Configuration saved to the server under a fresh UUID. Store the UUID and password somewhere safe — you need both to get back in." });
+      if (subSaveWarnRef.current) { subSaveWarnRef.current = null; } // fresh UUID has no keys yet — the Subtitles tab copy covers it
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
     setSavingCfg(false);
   }
@@ -3654,43 +3668,14 @@ function App() {
     setLoginUuidLocked(true);
   }, [sourcesReady]);
 
-  // ── Task 285 r14: SESSION RESUME (user: "after i created uuid and password
-  // and reloaded the page then it doesn't ask for password for that uuid. It
-  // just start again fresh new configuration") ──
-  // A page load with NO active session and NO gear deep link re-opens the
-  // login dialog pre-filled with the LAST uuid this browser created or signed
-  // into (LS.lastAccount; falls back to the savedAccounts tail for browsers
-  // that predate the key) and asks for its password — the plain login dialog,
-  // no extra hint copy (r15). Deliberately DISMISSABLE: cancelling
-  // still lands on the default configuration, so testing fresh configs stays
-  // one click away. Skipped entirely when a session is already open (a
-  // pending-save flush authed during boot) or a gear deep link named its own
-  // uuid (the effect above owns that prompt). Same sourcesReady gate as the
-  // deep-link effect so the dialog renders over the REAL dashboard.
-  const resumePromptedRef = useRef(false);
-  useEffect(() => {
-    if (!sourcesReady || resumePromptedRef.current) return;
-    if (urlConfigUuid) return;              // gear deep link handled it
-    if (accountRef.current?.uuid) return;   // already signed in during boot
-    resumePromptedRef.current = true;
-    let last = null;
-    try { last = localStorage.getItem(LS.lastAccount); } catch {}
-    if (!last) {
-      try {
-        const raw = JSON.parse(localStorage.getItem(LS.savedAccounts) || "[]");
-        if (Array.isArray(raw) && raw.length) last = raw[raw.length - 1]?.uuid || null;
-      } catch {}
-    }
-    if (!last || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(last)) return;
-    setLoginUuid(last); setLoginPw(""); setLoginPwShow(false);
-    setLoginUuidLocked(false); setAccountMsg(null);
-    setLoginOpen(true);
-    // The uuid is known — focus the PASSWORD field (the only thing being asked).
-    window.setTimeout(() => {
-      const el = document.getElementById("login-pw-input");
-      if (el) { try { el.focus({ preventScroll: true }); } catch { el.focus(); } }
-    }, 80);
-  }, [sourcesReady]);
+  // ── Task 285 r18 (user order): LOGIN GATE SCOPE — the login prompt exists
+  // ONLY when the URL carries a uuid (the gear deep link above). A plain
+  // https://<addon>/ open must land on the FRESH default configuration like
+  // the r6 era — the r14 session-resume auto-prompt (which re-opened the
+  // login dialog on every plain reload via LS.lastAccount) is REMOVED. The
+  // manual "Log in with a saved configuration's UUID + password" button in
+  // the sidebar stays for users who want to restore an account by hand.
+  // ("make same for this configuration login only, not for other settings")
 
   // ── Task 285 r14: Account-tab Security Email save ──
   // POST /api/account/security-email verifies the session password and writes
@@ -5809,6 +5794,13 @@ function App() {
                     h("span", { className: "section-meta" }, `${SUB_KEY_IDS.filter((id) => subKeys?.[id]).length}/${SUB_PROVIDERS_UI.length} keys set`),
                   ),
                   h("p", { style: { margin: "0 0 12px", color: "var(--subtle)", fontSize: "0.8rem", lineHeight: 1.55 } }, "Every provider below is integrated directly with its official API. Paste each provider's API key in its box — keys are sent only to this addon's server, never embedded in subtitle URLs. A provider without a key is simply skipped."),
+                  // Task 285 r18 (user): the BUILT-IN keyless layers are always
+                  // on — no key, no box. A free SubDL/Wyzie key (both are free
+                  // to obtain) layers DEEPER language coverage and better dual
+                  // pairing on top of the built-ins.
+                  h("div", { style: { margin: "0 0 12px", padding: "9px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "color-mix(in srgb, var(--accent, #60a5fa) 6%, transparent)", fontSize: "0.8rem", lineHeight: 1.55, color: "var(--text)" } },
+                    h("span", { style: { fontWeight: 700, color: "var(--accent, #60a5fa)" } }, "Built-in keyless layers (always on): "),
+                    "Granite · Natsuki · SubtitleCat · OpenSubtitles serve every language automatically with NO API key. Adding a free SubDL or Wyzie key below layers deeper language coverage and better dual pairing quality on top."),
                   h("div", { style: { display: "grid", gap: "10px" } },
                     SUB_PROVIDERS_UI.map((p) =>
                       h("div", { key: p.id, style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },

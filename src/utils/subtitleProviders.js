@@ -36,6 +36,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import {
   parseCues, sanitizeCues, cuesToVtt, normalizeToVtt, decodeSubtitleText,
   extractSubtitleFromZip,
@@ -47,6 +48,12 @@ import {
 // its pair policy (QUALITY_GATE_THRESHOLD 0.85, MAX_PAIR_ATTEMPTS 3).
 import dualMerge from '../vendor/dualsub/dualMerge.cjs';
 const { mergePhoenixCues, QUALITY_GATE_THRESHOLD, MAX_PAIR_ATTEMPTS } = dualMerge;
+// Task 285 r18 (user): the FULL keyless layer — granite (r17) + natsuki +
+// subtitlecat + anonymous OpenSubtitles ride EVERY install with zero keys.
+// The OS quarter lives in its own module (the retired SubtitleFetcher.js
+// XML-RPC client, revived + live-verified 2026-10-17).
+const require_ = createRequire(import.meta.url);
+const osub = require_('./opensubtitlesXmlRpc.cjs');
 
 // ─── Provider metadata (drives the configure UI + manifest config) ───────
 
@@ -213,6 +220,12 @@ export const PHOENIX_LANG_TO_OSUB3 = Object.freeze({
   mt: 'mlt', mn: 'mon', so: 'som', cy: 'wel',
 });
 const osub3 = (code) => PHOENIX_LANG_TO_OSUB3[code] || code;
+// Task 285 r18: reverse map for the anonymous OpenSubtitles layer — the
+// XML-RPC rows carry SubLanguageID (ISO 639-2/B); this restores the addon's
+// 2-letter code without a second table to maintain.
+const OSUB3_REVERSE = Object.freeze(
+  Object.fromEntries(Object.entries(PHOENIX_LANG_TO_OSUB3).map(([k2, v3]) => [v3, k2])),
+);
 
 // Provider language request formats.
 function subsourceLangName(code) {
@@ -946,17 +959,297 @@ async function searchGranite(fetcher, ctx, q, log) {
   } catch (e) { log(`granite fail: ${e?.message || e}`); return []; }
 }
 
+// ─── Task 285 r18: the FULL keyless layer ────────────────────────────────
+// User order: "include this the keyless layers (granite/natsuki/subtitlecat
+// scrapers + anonymous OpenSubtitles … set unlimited subtitles per languages
+// for all languages for this keyless subtitles as well". All four ride EVERY
+// search (keyed or not); each is live-verified 2026-10-17:
+//   granite       sub.vdrk.site   (r17)  — tmdb-keyed, VTT, cache.vdrk.site
+//   natsuki       natsuki.hls.lol — imdb-keyed, SRT, Origin/Referer gated
+//                 (atlantic.st), per-episode TV path, wrong-content guard
+//   subtitlecat   subtitlecat.com — title-keyed SRT, machine-translation
+//                 pages demoted, episode-matched TV queries
+//   opensubtitles api.opensubtitles.org/xml-rpc — anonymous LogIn
+//                 ('PhoeniXStremio v1.0' UA), imdb+language search,
+//                 DownloadSubtitles materialization (base64+gzip decoded
+//                 server-side; the dl.opensubtitles.org direct URLs are
+//                 CF-challenged for players — Task 201 measurement).
+
+const NATSUKI_API = 'https://natsuki.hls.lol/subs';
+const ATLANTIC_ORIGIN = 'https://atlantic.st';
+const SUBTITLECAT_BASE = 'https://subtitlecat.com';
+const KEYLESS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const KEYLESS_TIMEOUT_MS = 5000;
+
+// natsuki name→code — the retired layer's LANG_MAP heritage (site rows carry
+// English names / short codes). Unmapped → null (dropped, never a raw-code
+// track — the graniteLabelParts doctrine).
+const NATSUKI_LANG_MAP = {
+  english: 'en', french: 'fr', spanish: 'es', 'spanish (latin america)': 'es-419',
+  german: 'de', italian: 'it', portuguese: 'pt', 'portuguese (brazil)': 'pt-br',
+  brazilian: 'pt-br', dutch: 'nl', russian: 'ru', japanese: 'ja', korean: 'ko',
+  chinese: 'zh', arabic: 'ar', hindi: 'hi', turkish: 'tr', polish: 'pl',
+  swedish: 'sv', norwegian: 'no', danish: 'da', finnish: 'fi', greek: 'el',
+  hebrew: 'he', thai: 'th', vietnamese: 'vi', indonesian: 'id', czech: 'cs',
+  hungarian: 'hu', romanian: 'ro', ukrainian: 'uk', bulgarian: 'bg',
+  croatian: 'hr', serbian: 'sr', slovak: 'sk', slovenian: 'sl', farsi: 'fa',
+  persian: 'fa', bengali: 'bn', tamil: 'ta', telugu: 'te', malayalam: 'ml',
+  kannada: 'kn', marathi: 'mr', punjabi: 'pa', urdu: 'ur', nepali: 'ne',
+  sinhala: 'si', malay: 'ms', tagalog: 'tl', filipino: 'tl', khmer: 'km',
+  burmese: 'my', georgian: 'ka', armenian: 'hy', azerbaijani: 'az',
+  kazakh: 'kk', uzbek: 'uz', estonian: 'et', latvian: 'lv', lithuanian: 'lt',
+  icelandic: 'is', macedonian: 'mk', albanian: 'sq', bosnian: 'bs',
+  catalan: 'ca', basque: 'eu', galician: 'gl', afrikaans: 'af', swahili: 'sw',
+  amharic: 'am', belarusian: 'be', mongolian: 'mn', welsh: 'cy', irish: 'ga',
+};
+function natsukiLangCode(name) {
+  const s = String(name || '').trim().toLowerCase();
+  if (!s) return null;
+  if (NATSUKI_LANG_MAP[s]) return NATSUKI_LANG_MAP[s];
+  if (SUB_LANG_BY_CODE[s]) return s;
+  const base = s.replace(/\s*\(hi\)$/i, '').trim();
+  return NATSUKI_LANG_MAP[base] || (SUB_LANG_BY_CODE[base] ? base : null);
+}
+
+async function searchNatsuki(fetcher, ctx, q, log) {
+  const imdbId = q.imdbId;
+  if (!imdbId) return []; // the live site answers imdb-keyed queries (tmdb-keyed measured empty 2026-10-17)
+  const qs = new URLSearchParams({ imdbId });
+  if (q.type === 'tv') { qs.set('season', String(q.season || 1)); qs.set('episode', String(q.episode || 1)); }
+  try {
+    const r = await fget(fetcher, ctx, `${NATSUKI_API}?${qs.toString()}`, {
+      headers: {
+        'User-Agent': KEYLESS_UA,
+        'Origin': ATLANTIC_ORIGIN,
+        'Referer': `${ATLANTIC_ORIGIN}/`,
+        'Accept': 'application/json',
+      },
+      timeoutMs: KEYLESS_TIMEOUT_MS,
+    });
+    if (r.status !== 200) { log(`natsuki HTTP ${r.status}`); return []; }
+    let j;
+    try { j = JSON.parse(r.body); } catch { log('natsuki: bad JSON'); return []; }
+    // Task 62 wrong-content guard (retired layer, kept): the SERIES path once
+    // answered with an arbitrary cached title echoing a DIFFERENT imdbId —
+    // shipping it would put another show's timing on every card.
+    if (j?.imdbId && String(j.imdbId).toLowerCase() !== String(imdbId).toLowerCase()) {
+      log(`natsuki wrong-content (asked ${imdbId}, got ${j.imdbId}) — dropped`);
+      return [];
+    }
+    const rows = Array.isArray(j?.subtitles) ? j.subtitles : [];
+    const out = [];
+    const seen = new Set();
+    for (const s of rows) {
+      if (!s || typeof s.url !== 'string' || !s.url) continue;
+      const code = natsukiLangCode(s.langCode) || natsukiLangCode(s.language);
+      if (!code || !q.langSet.has(code)) continue;
+      // Task 57: the API still returns file URLs on the DEAD
+      // natsuki.maybeoneday.ch domain; same files live on natsuki.hls.lol.
+      const fileUrl = s.url.replace(/^https?:\/\/natsuki\.maybeoneday\.ch/i, 'https://natsuki.hls.lol');
+      const dedupeKey = `${code}|${fileUrl}`;
+      if (seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+      out.push({
+        provider: 'natsuki',
+        langCode: code,
+        langName: SUB_LANG_BY_CODE[code]?.name || String(s.language || code),
+        release: '',
+        hi: Boolean(s.hearingImpaired),
+        machineTranslated: false,
+        foreignOnly: false,
+        ref: { p: 'natsuki', u: fileUrl, l: code },
+      });
+    }
+    if (!out.length) log(`natsuki: 0 candidates for selected languages (${rows.length} rows)`);
+    return out;
+  } catch (e) { log(`natsuki fail: ${e?.message || e}`); return []; }
+}
+
+// ─── subtitlecat.com (the retired Task 111 layer) ─────────────────────────
+// Title-keyed SRT site with per-language direct downloads. Needs a clean
+// TITLE (not an id) — resolved from TMDB (cached in tmdb.js) then searched
+// with the same normalization the retired layer measured.
+
+const SUBCAT_LANG_NAMES = {
+  en: 'English', fr: 'French', es: 'Spanish', de: 'German', it: 'Italian',
+  pt: 'Portuguese', nl: 'Dutch', ru: 'Russian', ja: 'Japanese', ko: 'Korean',
+  zh: 'Chinese', ar: 'Arabic', hi: 'Hindi', tr: 'Turkish', pl: 'Polish',
+  sv: 'Swedish', no: 'Norwegian', da: 'Danish', fi: 'Finnish', el: 'Greek',
+  he: 'Hebrew', iw: 'Hebrew', th: 'Thai', vi: 'Vietnamese', id: 'Indonesian',
+  cs: 'Czech', hu: 'Hungarian', ro: 'Romanian', uk: 'Ukrainian', bg: 'Bulgarian',
+  hr: 'Croatian', sr: 'Serbian', sk: 'Slovak', sl: 'Slovenian', et: 'Estonian',
+  lv: 'Latvian', lt: 'Lithuanian', fa: 'Farsi', bn: 'Bengali', ta: 'Tamil',
+  te: 'Telugu', ml: 'Malayalam', kn: 'Kannada', mr: 'Marathi', pa: 'Punjabi',
+  ms: 'Malay', tl: 'Tagalog', ur: 'Urdu', ka: 'Georgian', hy: 'Armenian',
+  az: 'Azerbaijani', kk: 'Kazakh', uz: 'Uzbek', ne: 'Nepali', si: 'Sinhala',
+  my: 'Burmese', km: 'Khmer', lo: 'Lao', sw: 'Swahili', af: 'Afrikaans',
+  sq: 'Albanian', be: 'Belarusian', mk: 'Macedonian', mt: 'Maltese',
+  is: 'Icelandic', ga: 'Irish', cy: 'Welsh', eu: 'Basque', gl: 'Galician',
+  ca: 'Catalan', bs: 'Bosnian', am: 'Amharic', so: 'Somali', ps: 'Pashto',
+  sd: 'Sindhi', as: 'Assamese', or: 'Odia', gu: 'Gujarati', mn: 'Mongolian',
+  la: 'Latin', eo: 'Esperanto', lb: 'Luxembourgish', fo: 'Faroese', yi: 'Yiddish',
+  'pt-br': 'Portuguese (Brazil)', 'zh-cn': 'Chinese (Simplified)',
+  'zh-tw': 'Chinese (Traditional)', 'pt-pt': 'Portuguese', 'es-mx': 'Spanish (Latin America)',
+  'fr-ca': 'French (Canada)', 'en-us': 'English', 'en-gb': 'English',
+};
+const subcatNormTitle = (s) => String(s || '')
+  .replace(/\.(srt|html?)$/i, '')
+  .toLowerCase()
+  // Dots fold to spaces: subtitlecat names releases "Game.of.Thrones.S01E01"
+  // while the TMDB title (the search query side) carries spaces — without
+  // the fold the title-similarity gate silently empties every multi-word hit.
+  .replace(/[_\-+()\[\].]+/g, ' ')
+  .replace(/\s+/g, ' ')
+  .trim();
+const pad2 = (n) => String(n || 1).padStart(2, '0');
+
+const subcatTitleCache = new Map(); // tmdbKey → { name, year }
+async function subcatTitleFor(fetcher, ctx, q, log) {
+  const tmdbId = Number(q.tmdbId);
+  if (!Number.isFinite(tmdbId) || tmdbId <= 0) return null;
+  const isTv = q.type === 'tv';
+  const ck = `${isTv ? 'tv' : 'movie'}:${tmdbId}`;
+  const hit = subcatTitleCache.get(ck);
+  if (hit) return hit;
+  try {
+    const { getTmdbNameAndYear } = await import('./tmdb.js');
+    const [name, year] = await getTmdbNameAndYear(fetcher, ctx, isTv ? { id: tmdbId, season: Number(q.season) || 1 } : { id: tmdbId }, 'en');
+    const value = name ? { name: String(name), year: Number(year) || 0 } : null;
+    if (subcatTitleCache.size > 300) subcatTitleCache.clear();
+    subcatTitleCache.set(ck, value);
+    return value;
+  } catch (e) { log(`subcat title fail: ${e?.message || e}`); return null; }
+}
+
+async function searchSubtitleCat(fetcher, ctx, q, log) {
+  const t = await subcatTitleFor(fetcher, ctx, q, log);
+  if (!t?.name) return [];
+  const isTv = q.type === 'tv';
+  const name = t.name.trim().replace(/[:'’!,]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!name) return [];
+  const queries = isTv
+    ? [`${name} S${pad2(q.season)}E${pad2(q.episode)}`, name]
+    : [`${name}${t.year ? ` ${t.year}` : ''}`];
+  const normName = subcatNormTitle(name);
+  const epTag = `s${pad2(q.season)}e${pad2(q.episode)}`;
+
+  for (const query of queries.slice(0, 2)) {
+    try {
+      const searchUrl = `${SUBTITLECAT_BASE}/index.php?search=${encodeURIComponent(query.slice(0, 60))}`;
+      const r = await fget(fetcher, ctx, searchUrl, { headers: { 'User-Agent': KEYLESS_UA, Accept: 'text/html' }, timeoutMs: KEYLESS_TIMEOUT_MS });
+      if (r.status !== 200 || typeof r.body !== 'string' || r.body.length < 500) continue;
+
+      // Result rows: href="subs/<id>/<name>.html" — RELATIVE without a
+      // leading slash (retired-layer measurement; absolute forms tolerated).
+      const rows = [];
+      const seenHref = new Set();
+      const re = /href="([^"]*subs\/[^"]+\.html)"/g;
+      let m;
+      while ((m = re.exec(r.body)) !== null) {
+        let href = m[1].replace(/&amp;/g, '&');
+        if (href.startsWith('http')) { /* absolute as-is */ }
+        else if (href.startsWith('/')) href = SUBTITLECAT_BASE + href;
+        else href = `${SUBTITLECAT_BASE}/${href}`;
+        if (seenHref.has(href)) continue;
+        seenHref.add(href);
+        const pageName = decodeURIComponent(href.split('/').pop().replace(/\.html$/i, ''));
+        rows.push({ href, pageName });
+      }
+
+      // Title-similarity gate (wrong-content protection) + machine-translation
+      // demotion (Task 143): "translate…" pages rank LAST when real pages exist
+      // (applied whenever ANY human page exists — a lone real page next to MT
+      // noise must still win).
+      let pool = rows.filter((x) => subcatNormTitle(x.pageName).includes(normName));
+      {
+        const human = pool.filter((x) => !/^translate/i.test(x.pageName));
+        if (human.length > 0) pool = human;
+      }
+      if (!pool.length) continue; // never fall through to unmatched rows
+      if (isTv) {
+        const epMatched = pool.filter((x) => subcatNormTitle(x.pageName).replace(/\s+/g, '').includes(epTag));
+        if (query !== queries[0]) pool = pool.slice(0, 8);
+        else if (epMatched.length > 0) pool = epMatched;
+        else if (rows.some((x) => subcatNormTitle(x.pageName).replace(/\s+/g, '').includes(epTag))) continue;
+        else pool = pool.slice(0, 6);
+      }
+      pool = pool.slice(0, 2);
+
+      // Detail pages in PARALLEL → per-language SRT links. One dead/CF-gated
+      // detail page must not kill the whole query (per-page catch).
+      const pages = await Promise.all(pool.map(async (p) => {
+        try {
+        const pr = await fget(fetcher, ctx, p.href, { headers: { 'User-Agent': KEYLESS_UA, Accept: 'text/html' }, timeoutMs: KEYLESS_TIMEOUT_MS });
+        if (pr.status !== 200 || typeof pr.body !== 'string') return { items: [], mtPage: /^translate/i.test(p.pageName) };
+        const items = [];
+        const sre = /href="([^"]+?-[A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?(?:\.orig)?\.srt)"/g;
+        let sm;
+        while ((sm = sre.exec(pr.body)) !== null) {
+          let href = sm[1].replace(/&amp;/g, '&');
+          if (href.startsWith('/')) href = SUBTITLECAT_BASE + href;
+          else if (!href.startsWith('http')) href = `${SUBTITLECAT_BASE}/${href}`;
+          const raw = (href.match(/-([A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?)(?:\.orig)?\.srt/i) || [])[1] || '';
+          const codeRaw = raw.toLowerCase();
+          // Site codes → this addon's codes (pt-br/zh-tw pass through when
+          // the table knows them; bare 2-letter codes go through as-is).
+          const code = SUB_LANG_BY_CODE[codeRaw] ? codeRaw
+            : (SUB_LANG_BY_CODE[codeRaw.split('-')[0]] ? codeRaw.split('-')[0] : null);
+          if (!code) continue;
+          items.push({ url: href, code, mtPage: /^translate/i.test(p.pageName) });
+        }
+        return { items, mtPage: /^translate/i.test(p.pageName) };
+        } catch { return { items: [], mtPage: /^translate/i.test(p.pageName) }; }
+      }));
+
+      const out = [];
+      const seen = new Set();
+      for (const pg of pages) {
+        for (const item of pg.items) {
+          const dedupeKey = `${item.code}|${item.url}`;
+          if (seen.has(dedupeKey)) continue;
+          seen.add(dedupeKey);
+          if (!q.langSet.has(item.code)) continue;
+          out.push({
+            provider: 'subtitlecat',
+            langCode: item.code,
+            langName: SUBCAT_LANG_NAMES[item.code] || SUB_LANG_BY_CODE[item.code]?.name || item.code,
+            release: '',
+            machineTranslated: Boolean(item.mtPage),
+            hi: false,
+            foreignOnly: false,
+            ref: { p: 'subtitlecat', u: item.url, l: item.code },
+          });
+        }
+      }
+      if (!out.length) continue;
+      log(`subcat: ${out.length} candidate(s) via "${query}"`);
+      return out;
+    } catch (e) {
+      log(`subcat fail: ${e?.message || e}`);
+    }
+  }
+  return [];
+}
+
+// opensubtitles: the module's searcher + the 3-letter request-code prep.
+async function searchOpenSubtitlesWrapper(fetcher, ctx, q, log) {
+  const wanted = [...q.langSet].map((c) => PHOENIX_LANG_TO_OSUB3[c] || null).filter(Boolean);
+  return osub.searchOpenSubtitles(fetcher, ctx, { ...q, osubLangs: [...new Set(wanted)], osubReverse: OSUB3_REVERSE }, log);
+}
+
 const SEARCHERS = {
   subsource: searchSubsource,
   subdl: searchSubdl,
   wyzie: searchWyzie,
   jimaku: searchJimaku,
 };
-// Keyless providers ride EVERY install (r17): no key gate, no UI key box.
-const KEYLESS_SEARCHERS = [searchGranite];
-// The /subtitle-file route validates ref.p against this set too — a granite
-// ref is materializable exactly like the keyed providers' refs.
-export const KEYLESS_PROVIDER_IDS = Object.freeze(['granite']);
+// Keyless providers ride EVERY install (r17: granite; r18: the full layer —
+// user order "include this the keyless layers (granite/natsuki/subtitlecat
+// scrapers + anonymous OpenSubtitles").
+const KEYLESS_SEARCHERS = [searchGranite, searchNatsuki, searchSubtitleCat, searchOpenSubtitlesWrapper];
+// The /subtitle-file route validates ref.p against this set too — keyless
+// refs materialize exactly like the keyed providers' refs.
+export const KEYLESS_PROVIDER_IDS = Object.freeze(['granite', 'natsuki', 'subtitlecat', 'osub']);
 
 // ─── Materialization — ref → normalized VTT text ─────────────────────────
 // Host allowlist per provider (defense-in-depth against reforged refs; the
@@ -971,7 +1264,51 @@ const ALLOWED_HOSTS = {
   // r17: granite files live on cache.vdrk.site (search API host sub.vdrk.site
   // never appears in refs — only file URLs do).
   granite: /^cache\.vdrk\.site$/,
+  // r18 keyless layers: natsuki files (post Task-57 host rewrite) + the
+  // subtitlecat SRT downloads. 'osub' has NO URL host — its materialization
+  // goes through the module's XML-RPC DownloadSubtitles (api.opensubtitles.org
+  // is pinned inside opensubtitlesXmlRpc.cjs, never ref-controlled).
+  natsuki: /^natsuki\.hls\.lol$/,
+  subtitlecat: /^(www\.)?subtitlecat\.com$/,
 };
+
+// r18: cue-level sanitize runs on every keyless provider's payload (the
+// granite spam class measured on Task 143/201b generalizes).
+const KEYLESS_SANITIZE_PROVIDERS = new Set(['granite', 'natsuki', 'subtitlecat', 'osub']);
+
+// ─── Task 285 r18 (user: "adding a free SubDL/Wyzie key in the Subtitles
+// tab layers on top of this"): the OWNER's free keys ride as SERVER-SIDE env
+// fallbacks — every install gets SubDL/Wyzie (and any other provider the
+// owner arms) coverage even with zero pasted keys. Install-pasted keys always
+// win. Keys NEVER appear in track URLs: refs carry the capability token and
+// downloads resolve keys server-side (resolveKeysForRef) — the env fallback
+// is the last rung of that same resolution, so an env-keyed candidate
+// materializes on ANY install.
+const ENV_KEY_FIELDS = Object.freeze({
+  subsource: 'SUBSOURCE_API_KEY',
+  subdl: 'SUBDL_API_KEY',
+  wyzie: 'WYZIE_API_KEY',
+  jimaku: 'JIMAKU_API_KEY',
+});
+let _envKeysCache = null;
+let _envKeysCacheAt = 0;
+function envProviderKeys() {
+  // Short cache — env vars are set at boot in practice, but tests (and the
+  // odd runtime arm) may set them mid-process: re-read at most every 30s.
+  const now = Date.now();
+  if (_envKeysCache && now - _envKeysCacheAt < 30_000) return _envKeysCache;
+  const out = {};
+  for (const [pid, envName] of Object.entries(ENV_KEY_FIELDS)) {
+    const v = String(process.env[envName] || '').trim();
+    if (v) out[`${pid}_api_key`] = v.slice(0, 300);
+  }
+  _envKeysCache = out;
+  _envKeysCacheAt = now;
+  return out;
+}
+// Test hook: the 30s cache is correct for production (env is boot-fixed)
+// but tests set env vars mid-process — they must force a re-read.
+export function _resetEnvKeysCacheForTest() { _envKeysCache = null; _envKeysCacheAt = 0; }
 
 function assertAllowedUrl(provider, url) {
   let u;
@@ -1000,10 +1337,10 @@ function fileCacheSweep() {
   }
 }
 
-async function downloadBytes(fetcher, ctx, provider, url) {
+async function downloadBytes(fetcher, ctx, provider, url, extraHeaders = {}) {
   const u = assertAllowedUrl(provider, url);
   if (!u) throw new Error(`blocked subtitle host for ${provider}`);
-  const r = await fget(fetcher, ctx, u.href, { rawBuffer: true, timeoutMs: DOWNLOAD_TIMEOUT_MS, headers: { 'User-Agent': UA_PHOENIX } });
+  const r = await fget(fetcher, ctx, u.href, { rawBuffer: true, timeoutMs: DOWNLOAD_TIMEOUT_MS, headers: { 'User-Agent': UA_PHOENIX, ...extraHeaders } });
   if (r.status !== 200) throw new Error(`download HTTP ${r.status}`);
   const buf = Buffer.isBuffer(r.body) ? r.body : Buffer.from(String(r.body));
   // gzip payload (some provider downloads serve gzipped subtitles — the
@@ -1046,7 +1383,9 @@ export function resolveKeysForRef(ref, storeLookup) {
       }
     } catch { /* store-less installs rely on the vault */ }
   }
-  return {};
+  // r18: last rung — the owner's env fallback keys (free SubDL/Wyzie layer).
+  // An env-keyed candidate must materialize on a keyless install too.
+  return { ...envProviderKeys() };
 }
 
 // Materialize one track ref → VTT text (cached, in-flight deduped).
@@ -1142,6 +1481,26 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
         bytes = await downloadBytes(fetcher, ctx, 'jimaku', ref.u);
       } else if (ref.p === 'granite') {
         bytes = await downloadBytes(fetcher, ctx, 'granite', ref.u);
+      } else if (ref.p === 'natsuki') {
+        // r18: natsuki files are Origin/Referer gated (403 UA-only — the
+        // retired layer's measurement, re-verified 2026-10-17): the download
+        // must present the atlantic.st origin or every track dead-ends.
+        bytes = await downloadBytes(fetcher, ctx, 'natsuki', ref.u, {
+          'Origin': ATLANTIC_ORIGIN,
+          'Referer': `${ATLANTIC_ORIGIN}/`,
+        });
+      } else if (ref.p === 'subtitlecat') {
+        bytes = await downloadBytes(fetcher, ctx, 'subtitlecat', ref.u);
+      } else if (ref.p === 'osub') {
+        // r18: the XML-RPC DownloadSubtitles path — server-side base64+gzip
+        // decode of IDSubtitleFile ref.u (the dl.opensubtitles.org direct
+        // URLs are session-signed AND CF-challenged for players — Task 201).
+        const text = await osub.downloadOpenSubtitles(fetcher, ctx, ref.u, mlog);
+        if (typeof text !== 'string' || !text.length) {
+          mlog(`osub download returned empty payload — ref ${refDesc}`);
+          return null;
+        }
+        bytes = Buffer.from(text, 'utf8');
       } else {
         mlog(`unknown provider '${ref.p}' — ref ${refDesc}`);
         return null;
@@ -1154,11 +1513,17 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
       // r17: granite files carry the measured ad-spam cue blocks ("Visit
       // hoofoot.ru …") + &nbsp; padding — strip at cue level before the VTT
       // is cached/served (the /subfix equivalent inside the engine pipeline).
+      // r18: the SAME cue-level hygiene covers every keyless layer
+      // (natsuki/subtitlecat) plus the OpenSubtitles ad-line classes the
+      // reference repo filters in parseSrt ('OpenSubtitles.org', 'osdb.link',
+      // 'Advertise your') — a poisoned upstream must never reach the player.
       let shipVtt = vtt;
-      if (ref.p === 'granite') {
-        const cues = sanitizeCues(parseCues(vtt));
+      if (KEYLESS_SANITIZE_PROVIDERS.has(ref.p)) {
+        const parsed = parseCues(vtt);
+        let cues = sanitizeCues(parsed);
+        if (ref.p === 'osub') cues = cues.filter((c) => !osub.OS_AD_RE.test(c.text || ''));
         if (!cues.length) {
-          mlog(`granite payload sanitized to zero cues (${Buffer.isBuffer(bytes) ? bytes.length : '?'} bytes) — ref ${refDesc}`);
+          mlog(`${ref.p} payload sanitized to zero cues (${Buffer.isBuffer(bytes) ? bytes.length : '?'} bytes) — ref ${refDesc}`);
           return null;
         }
         shipVtt = cuesToVtt(cues);
@@ -1212,7 +1577,11 @@ const MAX_DUAL_TRACKS = 24;
 export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
   const logs = [];
   const log = (m) => logs.push(String(m).slice(0, 200));
-  const keys = opts.keys || {};
+  // r18: the owner's env fallback keys underlay the install's own keys —
+  // a zero-key install still searches SubDL/Wyzie/SubSource/Jimaku when the
+  // owner armed their free keys on the server (search-side of the same
+  // fallback resolveKeysForRef applies at materialization).
+  const keys = { ...envProviderKeys(), ...(opts.keys || {}) };
   const primary = (Array.isArray(opts.primaryLangs) ? opts.primaryLangs : []).filter((c) => SUB_LANG_BY_CODE[c]);
   const secondary = (Array.isArray(opts.secondaryLangs) ? opts.secondaryLangs : []).filter((c) => SUB_LANG_BY_CODE[c]);
   const wanted = [...new Set([...primary, ...secondary])];
