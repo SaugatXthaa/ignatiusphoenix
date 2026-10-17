@@ -68,6 +68,8 @@ const SOURCE_TAGS = {
   'framextv':       ['HLS', '4K', '1080p', 'Anime', 'Subtitles'],
   'cinejoyaio':     ['HLS', '4K', '1080p', 'Subtitles', 'Series', 'Anime'],
   'atlantic':       ['HLS', '4K', '1080p', 'Multi-Audio', 'Anime'],
+  // Task 288 — mapple.fun (4 servers, PoW-gated, in-source subs + multi-audio)
+  'mapple':         ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'],
   'stellar':        ['HLS', '4K', '1440p', '1080p', 'Mainstream', 'Anime'],
   'anikoto':        ['Anime', 'HLS', 'Subtitles', 'Dub'],
   'anikototv':      ['Anime', 'HLS', 'Series'],

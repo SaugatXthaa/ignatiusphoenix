@@ -44,6 +44,9 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   'anichan',
   'uhdmovies', 'framextv', 'cinejoyaio',
   'nikastream', 'animesuge', 'streamxtv', 'atlantic', 'cinebyrocks', 'stellar',
+  // Task 288: mapple — Referer/Origin-gated HLS masters ride /proxy
+  // (whole-tree header injection; the registration-trap class, Task 167)
+  'mapple',
   // ('raflix' family REMOVED Task 148 — Vercel DEPLOYMENT_DISABLED)
   'desiflix',
   // Task 167: dexter (Task 166) — was MISSING from this set, the exact

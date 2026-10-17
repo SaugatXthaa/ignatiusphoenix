@@ -23,6 +23,11 @@ import { Vidy } from './Vidy.js';
 // atlantic.st — movies/TV/anime via Aphrodite (signed CDN) + Artemis (Orbit 4K
 //   / Nova anime) with granite+natsuki subtitles (Task 48 reverse engineering)
 import { Atlantic } from './Atlantic.js';
+// mapple.fun — movies/TV/anime via request-token → playback-init (SHA-256 PoW)
+//   → encrypted stream endpoints; 4 servers (Zeus/Prometheus/Persephone/
+//   Poseidon), direct HLS up to 4K, in-source webvtt subtitles + demuxed
+//   audio groups (Task 288, user-uploaded site-bundle port)
+import { Mapple } from './Mapple.js';
 // stellar.gdn — movies/TV/anime via PoW + AES-GCM API (direct HLS, up to 4K)
 import { Stellar } from './Stellar.js';
 // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
@@ -421,6 +426,9 @@ export const createSources = (fetcher) => {
     // (Orbit 4K multi-audio / Nova muxed), granite+natsuki subtitles, all
     // cards live-validated before shipping (Task 48)
     new Atlantic(fetcher),
+    // mapple.fun — movies/TV/anime, 4 servers, PoW-gated encrypted endpoints,
+    // direct HLS up to 4K, in-source subs + multi-audio masters (Task 288)
+    new Mapple(fetcher),
     // (MovieLinkBD REMOVED Task 264 — CF managed-auto on every egress; the
     // Task 260 solver watch retired with the source. Task 58 chain is history.)
     // ─── Task 110: Nuvio-repo providers (user-requested sources) ───
