@@ -280,14 +280,20 @@ async function mreq(url, { method = 'GET', headers = {}, body = null, timeoutMs 
   const t0 = Date.now();
   const label = `${method} ${url.slice(0, 90)}`;
   // — rung 1: addon Fetcher —
+  // NOTE: fetcher.textPost() unwraps to r.data (string) — the full response
+  // {status, headers, data} only comes from fetcher.fetch()/fetchWithTimeout
+  // (measured on prod v1.9.68: the string-unwrap made every POST resolve as
+  // {ok:false, status:undefined} SILENTLY — "request-token undefined").
   if (fetcher && ctx) {
     try {
       const r = method === 'POST'
-        ? await fetcher.textPost(ctx, new URL(url), body || '', { timeout: timeoutMs, headers })
+        ? await fetcher.fetch(ctx, new URL(url), { timeout: timeoutMs, headers, method: 'POST', data: body || '' })
         : await fetcher.fetchWithTimeout(ctx, new URL(url), { timeout: timeoutMs, headers });
       jar?.absorb(setCookieHeaderOf(r.headers));
       if (!isChallengeBody(r.data)) {
-        return { ok: r.status >= 200 && r.status < 300, status: r.status, data: String(r.data || '') };
+        const okFlag = r.status >= 200 && r.status < 300;
+        if (!okFlag) console.log(`[mapple] fetcher ${method}${tag ? ` (${tag})` : ''} ${r.status ?? 'no-status'}`);
+        return { ok: okFlag, status: r.status, data: String(r.data || '') };
       }
       console.log(`[mapple] fetcher challenge body${tag ? ` (${tag})` : ''} ${r.status} — trying got-scraping`);
     } catch (e) {
