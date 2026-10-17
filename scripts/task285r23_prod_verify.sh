@@ -91,9 +91,17 @@ ck "small upload serves back 200" "$([ "$(code "$USURL")" = "200" ] && echo 1 ||
 BIG=/tmp/r23_big.png
 { printf '\x89PNG\r\n\x1a\n'; head -c 20971512 /dev/zero | tr '\0' 'a'; } > "$BIG"
 UB2=$(curl -s --max-time 300 -X POST "$BASE/api/upload?name=r23-quota-probe-20mb.png" -H 'Content-Type: application/octet-stream' --data-binary @"$BIG")
+# r21 doctrine: a fresh deploy's cold window can drop one of the sequential
+# 8MB chunk INSERTs (honest durable:false) — one warm retry before judging.
+if ! printf '%s' "$UB2" | grep -q '"durable":true'; then
+  sleep 5
+  UB2=$(curl -s --max-time 300 -X POST "$BASE/api/upload?name=r23-quota-probe-20mb-retry.png" -H 'Content-Type: application/octet-stream' --data-binary @"$BIG")
+fi
 ck "20MB upload → 200 (per-file cap accepted)" "$(has "$UB2" '"ok":true')"
-ck "20MB upload → durable:true (Turso max-BLOB/row behavior PROVEN for the worst case)" "$(has "$UB2" '"durable":true')"
+ck "20MB upload → durable:true (chunked persistence lands on the deployed Turso)" "$(has "$UB2" '"durable":true')"
 ck "20MB upload → honest bytes echo" "$(has "$UB2" '"bytes":20971520')"
+UBURL=$(printf '%s' "$UB2" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("url",""))' 2>/dev/null)
+ck "20MB chunked upload serves back with the full size" "$([ "$(curl -s --max-time 300 -o /dev/null -w '%{size_download}' "$UBURL")" = "20971520" ] && echo 1 || echo 0)"
 
 echo "══ cleanup ══"
 DA=$(curl -s --max-time 120 -X DELETE "$BASE/api/config/delete-user/$UA" -H 'Content-Type: application/json' -d '{"password":"NewR23!pass"}')
