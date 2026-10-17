@@ -1085,7 +1085,18 @@ userStore.cleanupOldUploads().then((n) => { if (n) logger.log(`[${ADDON_NAME}] u
 // at 2500 rows / 90min TTL). Boot runs ONE full VACUUM (reclaim + arm auto_vacuum=INCREMENTAL);
 // every later sweep pair (every 30min) runs the cheap incremental vacuum + WAL truncate.
 // All best-effort inside storageMaintenance — a driver without a pragma just logs once.
-userStore.storageMaintenance({ full: true }).then((r) => { if (r?.ok) logger.log(`[${ADDON_NAME}] storage maintenance (boot): ${r.steps}`); }).catch(() => {});
+// r24 boot chain (ORDER MATTERS): purge the probe artifacts FIRST, then the
+// full vacuum — the rebuild reclaims the just-freed pages in the same pass.
+(async () => {
+  try {
+    const pu = await userStore.purgeProbeUploads(['r23-quota-probe-', 'r24-quota-probe-']);
+    if (pu) logger.log(`[${ADDON_NAME}] probe-artifact purge (boot): removed ${pu} upload row(s)`);
+  } catch { }
+  try {
+    const r = await userStore.storageMaintenance({ full: true });
+    if (r?.ok) logger.log(`[${ADDON_NAME}] storage maintenance (boot): ${r.steps}`);
+  } catch { }
+})();
 const storageSweep = async () => {
   try { await Promise.all([userStore.cleanupOldUploads(), streamCacheStore.cleanupExpired()]); } catch { }
   // r24: purge THIS session's own r23/r24 quota-probe artifacts ahead of
