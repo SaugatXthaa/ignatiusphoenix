@@ -276,6 +276,11 @@ async function gotScraping() {
   return mod.gotScraping;
 }
 
+function snapBody(data, n = 120) {
+  const s = String(data || '').replace(/\s+/g, ' ').trim();
+  return s.slice(0, n);
+}
+
 async function mreq(url, { method = 'GET', headers = {}, body = null, timeoutMs = API_TIMEOUT_MS, fetcher, ctx, jar, tag = '' } = {}) {
   const t0 = Date.now();
   const label = `${method} ${url.slice(0, 90)}`;
@@ -292,7 +297,7 @@ async function mreq(url, { method = 'GET', headers = {}, body = null, timeoutMs 
       jar?.absorb(setCookieHeaderOf(r.headers));
       if (!isChallengeBody(r.data)) {
         const okFlag = r.status >= 200 && r.status < 300;
-        if (!okFlag) console.log(`[mapple] fetcher ${method}${tag ? ` (${tag})` : ''} ${r.status ?? 'no-status'}`);
+        if (!okFlag) console.log(`[mapple] fetcher ${method}${tag ? ` (${tag})` : ''} ${r.status ?? 'no-status'} body: ${snapBody(r.data)}`);
         return { ok: okFlag, status: r.status, data: String(r.data || '') };
       }
       console.log(`[mapple] fetcher challenge body${tag ? ` (${tag})` : ''} ${r.status} — trying got-scraping`);
@@ -319,7 +324,9 @@ async function mreq(url, { method = 'GET', headers = {}, body = null, timeoutMs 
     jar?.absorb(resp.headers['set-cookie']);
     const text = typeof resp.body === 'string' ? resp.body : String(resp.body || '');
     if (!isChallengeBody(text)) {
-      return { ok: resp.statusCode >= 200 && resp.statusCode < 300, status: resp.statusCode, data: text };
+      const okFlag = resp.statusCode >= 200 && resp.statusCode < 300;
+      if (!okFlag) console.log(`[mapple] got-scraping ${method}${tag ? ` (${tag})` : ''} ${resp.statusCode} body: ${snapBody(text)}`);
+      return { ok: okFlag, status: resp.statusCode, data: text };
     }
     console.log(`[mapple] got-scraping challenge body${tag ? ` (${tag})` : ''} ${resp.statusCode} — trying curl`);
   } catch (e) {
@@ -339,7 +346,9 @@ async function mreq(url, { method = 'GET', headers = {}, body = null, timeoutMs 
       extraArgs,
     });
     if (!isChallengeBody(r.text)) {
-      return { ok: r.status >= 200 && r.status < 300, status: r.status, data: r.text };
+      const okFlag = r.status >= 200 && r.status < 300;
+      if (!okFlag) console.log(`[mapple] curl ${method}${tag ? ` (${tag})` : ''} ${r.status} body: ${snapBody(r.text)}`);
+      return { ok: okFlag, status: r.status, data: r.text };
     }
     console.log(`[mapple] curl challenge body${tag ? ` (${tag})` : ''} ${r.status} — all rungs gated`);
     return { ok: false, status: r.status, data: r.text, challenge: true };
@@ -512,6 +521,7 @@ async function createSession(tmdbId, mediaType, tvSlug, refererPath, { fetcher, 
 
   if (initData && initData.requiresPow && initData.pow) {
     const difficulty = initData.pow.difficulty || 18;
+    console.log(`[mapple] PoW required: challengeId=${String(initData.pow.challengeId).slice(0, 24)} difficulty=${difficulty}`);
     if (left() < 1500) return { jar, requestToken, error: 'deadline (pre-PoW)' };
     const nonce = solveProofOfWork(initData.pow.challenge, difficulty, Math.min(POW_BUDGET_MS, left() - 1000));
     if (nonce === null) return { jar, requestToken, error: `PoW unsolved (difficulty ${difficulty})` };
