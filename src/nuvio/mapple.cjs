@@ -68,40 +68,115 @@ const API_TIMEOUT_MS = 12000;
 const MASTER_TIMEOUT_MS = 10000;
 const POW_BUDGET_MS = 4000; // PoW difficulty 18 ≈ 262k compressions ≈ <1s in V8
 
-// ─── SHA-256 proof-of-work (ported verbatim from the site bundle) ────────────
-// ─── SHA-256 proof-of-work (site bundle logic; Node-native crypto) ───────────
-// The site hand-rolls SHA-256 because browsers lack a sync bulk-hash primitive.
-// Node has crypto — the hand-rolled port was MEASURED diverging from real
-// sha256 (prod v1.9.70: mapple answered {"success":false,"error":"Invalid
-// solution"}; task288_sha_verify cross-check failed on every vector), so the
-// solver now hashes with node:crypto and checks the SAME leading-zero-bits
-// predicate on the real digest bytes.
-const crypto = require('crypto');
+// ─── SHA-256 proof-of-work (midstate-optimized, node:crypto-VERIFIED) ────────
+// The site bundle hand-rolls SHA-256 because browsers lack a sync bulk-hash
+// primitive. Node has crypto, but createHash-per-nonce measured TOO SLOW on
+// Render's throttled CPU (v1.9.71: two difficulty-18 challenges unsolved in a
+// 4s budget — ~100k H/s vs the ~262k expected). This is a clean FIPS-180-4
+// implementation with the site solver's midstate architecture: complete
+// 64-byte prefix blocks are compressed ONCE, only the final (partial) block
+// is re-compressed per nonce. Cross-verified against node:crypto in
+// scripts/task288_sha_verify.mjs (test vectors + first-valid-nonce parity).
+const K = new Int32Array([
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+  0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+  0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+  0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+  0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]);
+const H0 = new Int32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]);
 
-function hasLeadingZeroBits(digest, requiredBits) {
+// One FIPS-180-4 compression over block[boff..boff+63]; mutates `state`.
+const _w = new Int32Array(64);
+function sha256Compress(state, block, boff) {
+  for (let i = 0; i < 16; i++) {
+    const p = boff + (i << 2);
+    _w[i] = (block[p] << 24) | (block[p + 1] << 16) | (block[p + 2] << 8) | block[p + 3];
+  }
+  for (let i = 16; i < 64; i++) {
+    const w15 = _w[i - 15], w2 = _w[i - 2];
+    const s0 = ((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3);
+    const s1 = ((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10);
+    _w[i] = (_w[i - 16] + s0 + _w[i - 7] + s1) | 0;
+  }
+  let a = state[0], b = state[1], c = state[2], d = state[3];
+  let e = state[4], f = state[5], g = state[6], h = state[7];
+  for (let i = 0; i < 64; i++) {
+    const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7));
+    const ch = (e & f) ^ (~e & g);
+    const t1 = (h + S1 + ch + K[i] + _w[i]) | 0;
+    const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10));
+    const mj = (a & b) ^ (a & c) ^ (b & c);
+    const t2 = (S0 + mj) | 0;
+    h = g; g = f; f = e; e = (d + t1) | 0;
+    d = c; c = b; b = a; a = (t1 + t2) | 0;
+  }
+  state[0] = (state[0] + a) | 0; state[1] = (state[1] + b) | 0;
+  state[2] = (state[2] + c) | 0; state[3] = (state[3] + d) | 0;
+  state[4] = (state[4] + e) | 0; state[5] = (state[5] + f) | 0;
+  state[6] = (state[6] + g) | 0; state[7] = (state[7] + h) | 0;
+}
+
+// Leading-zero-bits over the digest state words (big-endian digest order —
+// state[0] holds digest bytes 0-3). Same predicate the site bundle checks.
+function hasLeadingZeroBits(state, requiredBits) {
   let remaining = requiredBits;
-  for (let i = 0; i < digest.length; i++) {
-    const b = digest[i];
+  for (let i = 0; i < 8; i++) {
     if (remaining <= 0) return true;
-    if (b === 0) { remaining -= 8; continue; }
-    return (Math.clz32(b) - 24) >= remaining;
+    const w = state[i];
+    if (w === 0) { remaining -= 32; continue; }
+    return Math.clz32(w) >= remaining;
   }
   return remaining <= 0;
 }
 
-// Deadline-bounded scan — identical digit-order to the site solver (1-digit
-// nonces first, then 2-digit, …) so our first valid nonce matches the site's
-// own choice; checks the clock every 8192 nonces.
+// Deadline-bounded scan with the site solver's exact digit order (1-digit
+// nonces, then 2-digit, …). Complete prefix blocks are compressed once
+// (midstate); the final partial block is rebuilt + compressed per nonce.
+const _state = new Int32Array(8);
+const _mid = new Int32Array(8);
+const _buf = new Uint8Array(128); // covers prefix ≤ 55B single-block and ≤ 119B two-block
 function solveProofOfWork(challenge, difficulty, deadlineMs) {
-  const prefix = String(challenge);
+  const prefix = new TextEncoder().encode(String(challenge));
+  const prefixLength = prefix.length;
   const t0 = Date.now();
+
   for (let digits = 1; digits <= 8; digits++) {
     const rangeStart = digits === 1 ? 0 : Math.pow(10, digits - 1);
     const rangeEnd = Math.min(Math.pow(10, digits), 20000000);
+    const messageLength = prefixLength + digits;
+    if (messageLength + 9 > _buf.length) continue; // beyond the 2-block scratch (won't happen: UUID prefixes)
+    const paddedLength = Math.ceil((messageLength + 9) / 64) * 64;
+    const firstDynamicBlock = Math.floor(paddedLength / 64) - 1; // last block varies with the nonce
+
+    // static frame: prefix + 0x80 + zero fill + bit length
+    _buf.fill(0);
+    _buf.set(prefix, 0);
+    _buf[messageLength] = 128;
+    const bitLength = messageLength * 8;
+    _buf[paddedLength - 4] = (bitLength >>> 24) & 255;
+    _buf[paddedLength - 3] = (bitLength >>> 16) & 255;
+    _buf[paddedLength - 2] = (bitLength >>> 8) & 255;
+    _buf[paddedLength - 1] = bitLength & 255;
+
+    // midstate over all complete blocks BEFORE the varying last block
+    _mid.set(H0);
+    for (let off = 0; off < firstDynamicBlock * 64; off += 64) sha256Compress(_mid, _buf, off);
+
+    // nonce digit positions (most-significant first, matching String(nonce))
     for (let nonce = rangeStart; nonce < rangeEnd; nonce++) {
       if ((nonce & 8191) === 0 && deadlineMs && Date.now() - t0 > deadlineMs) return null;
-      const h = crypto.createHash('sha256').update(prefix + String(nonce)).digest();
-      if (hasLeadingZeroBits(h, difficulty)) return String(nonce);
+      let remainder = nonce;
+      for (let pos = messageLength - 1; pos >= prefixLength; pos--) {
+        _buf[pos] = 48 + (remainder % 10);
+        remainder = (remainder / 10) | 0;
+      }
+      _state.set(_mid);
+      sha256Compress(_state, _buf, firstDynamicBlock * 64);
+      if (hasLeadingZeroBits(_state, difficulty)) return String(nonce);
     }
   }
   return null;
