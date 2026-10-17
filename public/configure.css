@@ -2309,6 +2309,11 @@
       .look-sw:last-child { border-bottom: 0; }
       .look-sw .l b { display: block; font-size: 0.88rem; }
       .look-sw .l small { color: var(--muted); font-size: 0.74rem; }
+      /* r28: live device-tilt status row (Themes → Motion, under 3D tilt) */
+      .tilt-status { display: flex; align-items: center; gap: 8px; padding: 10px 0 2px; flex-wrap: wrap; }
+      .tilt-status .provider-status-dot { flex: 0 0 auto; }
+      .tilt-status small { color: var(--muted); font-size: 0.74rem; line-height: 1.45; flex: 1; min-width: 200px; }
+      .tilt-status .button { padding: 5px 12px; font-size: 0.72rem; flex: 0 0 auto; }
       .lk-chip { border: 1px solid var(--line); background: var(--surface-2); color: var(--muted); font: inherit; font-weight: 700; font-size: 0.78rem; padding: 7px 14px; border-radius: 99px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; transition: .2s; }
       .lk-chip:hover { color: var(--text); transform: translateY(-1px); }
       .lk-chip.on { background: var(--accent); color: var(--lk-on, #111827); border-color: transparent; }

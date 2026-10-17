@@ -37,24 +37,24 @@ done
 ck "server up on :$PORT" "$UP"
 B="http://127.0.0.1:$PORT"
 
-echo "══ ① served bytes are the r27 release ══"
+echo "══ ① served bytes are the r28 release (r27 battery re-pinned to CURRENT) ══"
 HTML=$(curl -s "$B/configure")
-ck "configure html: js buster v=238" "$(has "$HTML" 'configure\.js\?v=238')"
-ck "configure html: css buster v=187" "$(has "$HTML" 'configure\.css\?v=187')"
-CJS=$(curl -s "$B/public/configure.js?v=238")
-ck "served js: __phxGyro permission bus present" "$(has "$CJS" 'window\.__phxGyro = \{ want: false, granted: null')"
-ck "served js: bus retries after deny (12s throttle)" "$(has "$CJS" 'Date\.now\(\) - G\.lastTry < 12000')"
+ck "configure html: js buster v=239" "$(has "$HTML" 'configure\.js\?v=239')"
+ck "configure html: css buster v=188" "$(has "$HTML" 'configure\.css\?v=188')"
+CJS=$(curl -s "$B/public/configure.js?v=239")
+ck "served js: __phxGyro permission bus present" "$(has "$CJS" 'want: false, granted: null, state: null')"
+ck "served js: bus retries after retryable failure (1.5s throttle)" "$(has "$CJS" 'Date\.now\(\) - G\.lastTry < 1500')"
 ck "served js: old one-shot lockout gone" "$(not_has "$CJS" '__phxGyroAsked')"
-ck "served js: full-range pointer mapping (px \* 360)" "$(has "$CJS" 'ptrTarget\.ry = px \* 360;')"
-ck "served js: full-range gyro mapping (dG \* 2)" "$(has "$CJS" 'Math\.max\(-180, Math\.min\(180, dG \* 2\)\)')"
+ck "served js: range-scaled pointer mapping (px * deg)" "$(has "$CJS" 'ptrTarget\.ry = px \* deg;')"
+ck "served js: range-scaled gyro mapping (dG * factor)" "$(has "$CJS" 'Math\.max\(-amp, Math\.min\(amp, dG \* factor\)\)')"
 ck "served js: old ±9 pointer cap gone" "$(not_has "$CJS" 'px \* 9\)\.toFixed\(2\)')"
 ck "served js: old 0.26 gyro gain gone" "$(not_has "$CJS" '0\.26\)\.toFixed\(2\)')"
 ck "served js: calibrated neutral" "$(has "$CJS" 'the first stable reading is "flat"')"
 ck "served js: damped rAF loop" "$(has "$CJS" '1 - Math\.exp\(-dt \* 9 \* spd\)')"
 ck "served js: park model (no clearing sleep)" "$(not_has "$CJS" 'else sleep\(\);')"
 ck "served js: animation-speed coupling" "$(has "$CJS" 'Number\(look\.animSpd\) \|\| 100\) / 100')"
-ck "served js: 360° promise in the toggle desc" "$(has "$CJS" 'up to a full 360°, calibrated to how you hold your device')"
-CSS=$(curl -s "$B/public/configure.css?v=187")
+ck "served js: dial pointer in the toggle desc" "$(has "$CJS" 'Dial the range with Tilt degrees below')"
+CSS=$(curl -s "$B/public/configure.css?v=188")
 ck "served css: transform transition removed" "$(not_has "$CSS" 'transition: transform \.35s')"
 ck "served css: border/background transitions survive" "$(has "$CSS" 'transition: border-color \.3s, background \.4s;')"
 ck "served css: r26 .lab rhythm intact" "$(has "$CSS" '\.lab\s*\{')"

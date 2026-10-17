@@ -32,30 +32,31 @@ const ok = (name, cond, extra = "") => {
 const has = (s, re) => re.test(s);
 const not = (s, re) => !re.test(s);
 
-console.log("① gyro permission bus");
-ok("module-scope __phxGyro bus exists", has(js, /window\.__phxGyro = \{ want: false, granted: null/));
-ok("ask() defined on the bus", has(js, /window\.__phxGyro\.ask = gyroAsk/));
-ok("bus listens to click + pointerdown in capture", has(js, /addEventListener\("click", gyroAsk, \{ capture: true, passive: true \}\)/) && has(js, /addEventListener\("pointerdown", gyroAsk, \{ capture: true, passive: true \}\)/));
-ok("deny/failure allows a throttled retry (12s)", has(js, /G\.granted === false && Date\.now\(\) - G\.lastTry < 12000/));
+console.log("① gyro permission bus (r28-updated contract: click-only ask)");
+ok("module-scope __phxGyro bus exists", has(js, /window\.__phxGyro = \{\n    want: false, granted: null, state: null/));
+ok("ask() defined on the bus (force-aware)", has(js, /window\.__phxGyro\.ask = \(force\) =>/));
+ok("bus listens to CLICK ONLY in capture", has(js, /addEventListener\("click", \(\) => gyroAsk\(false\), \{ capture: true, passive: true \}\)/));
+ok("pointerdown ask REMOVED (r28 field-killer fix)", not(js, /addEventListener\("pointerdown", gyroAsk/));
+ok("deny/failure allows a throttled retry (1.5s)", has(js, /G\.granted == null && Date\.now\(\) - G\.lastTry < 1500/));
 ok("no old one-shot lockout flag anywhere", not(js, /__phxGyroAsked/));
-ok("promise rejection no longer swallowed silently", has(js, /\.catch\(\(\) => \{ G\.granted = false; \}\)/));
+ok("promise rejection is retryable, not a denial", has(js, /\.catch\(\(\) => \{ G\.state = null; G\.granted = null; \}\)/));
 
 console.log("② engine: calibration + full range + park");
 ok("calibrated neutral (first stable reading)", has(js, /CALIBRATION: the first stable reading is "flat"/));
 ok("no hardcoded beta−45 offset", not(js, /\(latestOrient\.beta \?\? 45\) - 45/));
 ok("wrap180 shortest-arc helper", has(js, /const wrap180 = \(d\) =>/));
-ok("full-range gyro mapping ×2 → ±180", has(js, /Math\.max\(-180, Math\.min\(180, dG \* 2\)\)/) && has(js, /Math\.max\(-180, Math\.min\(180, -dB \* 2\)\)/));
+ok("full-range gyro mapping scaled by the Tilt degrees dial", has(js, /Math\.max\(-amp, Math\.min\(amp, dG \* factor\)\)/) && has(js, /Math\.max\(-amp, Math\.min\(amp, -dB \* factor\)\)/));
 ok("old ±35 clamp × 0.26 gain is gone", not(js, /Math\.max\(-35, Math\.min\(35,/) && not(js, /0\.26\)\.toFixed\(2\)/));
 ok("no clearing sleep() anywhere in the engine", not(js, /else sleep\(\);/));
 ok("damped rAF loop (frame-time normalized)", has(js, /1 - Math\.exp\(-dt \* 9 \* spd\)/));
 ok("park model (no clearing sleep)", not(js, /else sleep\(\);/)) && ok("park branch keeps transforms", has(js, /else rafId = 0; \/\/ park/));
-ok("desktop null orientation events ignored", has(js, /!Number\.isFinite\(e\.beta\) && !Number\.isFinite\(e\.gamma\)/));
+ok("desktop null orientation events ignored", has(js, /!Number\.isFinite\(beta\) && !Number\.isFinite\(gamma\)/));
 ok("re-calibrates on visibility return", has(js, /visibilitychange", onVis/));
 ok("responsiveness follows Animation speed", has(js, /Number\(look\.animSpd\) \|\| 100\) \/ 100/));
-ok("effect deps include animSpd", has(js, /\}, \[look\.tilt, look\.glow, look\.animSpd\]\);/));
+ok("effect deps include animSpd + tiltDeg", has(js, /\}, \[look\.tilt, look\.glow, look\.animSpd, look\.tiltDeg\]\);/));
 
 console.log("③ pointer: full range + glow preserved");
-ok("edge-to-edge = 360° mapping (px * 360)", has(js, /ptrTarget\.ry = px \* 360;/) && has(js, /ptrTarget\.rx = -py \* 360;/));
+ok("edge-to-edge maps the dialled range (px * deg)", has(js, /ptrTarget\.ry = px \* deg;/) && has(js, /ptrTarget\.rx = -py \* deg;/));
 ok("old ±9° pointer cap is gone", not(js, /px \* 9\)\.toFixed\(2\)/));
 ok("glow radial still set on hover", has(js, /setProperty\("--mx", Math\.round\(x\) \+ "px"\)/) && has(js, /setProperty\("--my", Math\.round\(y\) \+ "px"\)/));
 ok("glow-only mode still attaches pointermove", has(js, /if \(glowOn \|\| tiltOn\) document\.addEventListener\("pointermove", onMove/));
@@ -78,8 +79,8 @@ ok("cleanup sheds inline styles on managed cards", has(js, /el\.style\.removePro
 ok("all sections + kpi cards + summary panel managed", has(js, /\.content \.section, \.content \.kpi-card, \.content \.summary-panel/));
 
 console.log("⑥ the Themes toggle");
-ok("desc promises the full 360°", has(js, /up to a full 360°, calibrated to how you hold your device/));
-ok("toggle click fires the in-gesture permission ask", has(js, /window\.__phxGyro\.want = true; window\.__phxGyro\.ask\(\);/));
+ok("desc points at the Tilt degrees dial", has(js, /Dial the range with Tilt degrees below/));
+ok("toggle click fires the FORCED in-gesture ask", has(js, /window\.__phxGyro\.want = true; window\.__phxGyro\.ask\(true\);/));
 
 console.log(`\ntask285r27_unit: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);

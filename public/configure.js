@@ -249,38 +249,64 @@ const LOOK_DEFAULTS = {
   hue: 219, sat: 100, lit: 83, shift: 40, font: "phoenix", fs: 100,
   surf: "solid", rad: 10, dens: "cozy",
   aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false,
+  tiltDeg: 360, // r28 (user ask): tilt range dial — 0° = off, 360° = the full flip; default keeps r27's full range
 };
 
-// ════ r27 GYRO PERMISSION BUS — module scope, outside React ═════════════
-// WHY: the r24 runtime asked iOS DeviceOrientationEvent.requestPermission()
-// exactly once from pointerdown, set the asked-flag BEFORE the promise
-// settled and swallowed every failure with catch(() => {}) — one dismissed
-// prompt (or a gesture iOS refused to honor) silently locked the gyroscope
-// out for the whole session. "Gyroscope is not working."
-// The bus lives at module scope so it always sees REAL user gestures (the
-// Themes toggle's own click calls ask() synchronously; every later click/
-// tap while 3D tilt is on retries — throttled to one attempt per 12s after
-// a deny/failure). Chromium/Android/Firefox have no permission gate and are
-// untouched. Engine state surfaces on window.__phxGyro for probes.
+// ════ r28 GYRO PERMISSION BUS — module scope, outside React ═════════════
+// WHY (r27 field report: "Still mobile tilt is not working"): the r27 bus
+// asked on BOTH pointerdown AND click. pointerdown fires FIRST (capture), so
+// requestPermission() ran from a pointerdown gesture — which iOS does not
+// honor as an activation event — and the failure path set granted=false.
+// The REAL click that followed (~100ms later) then hit the 12-second retry
+// throttle and bailed: the one legitimate in-gesture ask NEVER ran. Tilt
+// stayed permission-less on iOS → "mobile tilt is not working".
+//  r28 rules:
+//   • ask() fires from CLICK ONLY (click is an activation event everywhere).
+//   • The enabling ask (Themes toggle) resets lastTry — never throttled.
+//   • Outcomes are distinct: "granted" / "denied" (a real prompt outcome,
+//     sticky on iOS) / null (a thrown/rejected ask = bad gesture, RETRYABLE
+//     — never recorded as a denial).
+//   • Sensor liveness (seen/src) is recorded by the engine so the Themes
+//     "Device tilt" status row can show the truth: active / permission
+//     needed / denied (with recovery steps) / no sensors. Silent failure is
+//     exactly what made this feel broken.
+// Engine state surfaces on window.__phxGyro for probes.
 if (typeof window !== "undefined" && !window.__phxGyro) {
-  window.__phxGyro = { want: false, granted: null, lastTry: 0, asks: 0 };
-  const gyroAsk = () => {
+  window.__phxGyro = {
+    want: false, granted: null, state: null, lastTry: 0, asks: 0,
+    seen: 0, src: null, // sensor liveness: last usable event ts + its source
+  };
+  const gyroAsk = (force) => {
     const G = window.__phxGyro, D = window.DeviceOrientationEvent;
     if (!G.want || !D || typeof D.requestPermission !== "function") return;
     if (G.granted === true) return;
-    if (G.granted === false && Date.now() - G.lastTry < 12000) return; // retry throttle
+    // r28: a real "denied" outcome is sticky (iOS persists it per-origin and
+    // re-asking is instant-deny anyway); a retryable failure (granted=null)
+    // waits 1.5s so document-level clicks don't spam the API.
+    if (!force && G.granted === "denied") return;
+    // retryable path (granted === null): throttle 1.5s so document clicks don't spam
+    if (!force && G.granted == null && Date.now() - G.lastTry < 1500) return;
+    if (G.state === "prompting") return;
     G.lastTry = Date.now();
     G.asks++;
+    G.state = "prompting";
     try {
       const p = D.requestPermission();
       if (p && typeof p.then === "function") {
-        p.then((res) => { G.granted = res === "granted"; }).catch(() => { G.granted = false; });
-      } else G.granted = p === "granted";
-    } catch { G.granted = false; }
+        p.then((res) => {
+          G.state = res === "granted" ? "granted" : "denied";
+          G.granted = res === "granted" ? true : "denied";
+        }).catch(() => { G.state = null; G.granted = null; }); // bad gesture — retryable
+      } else {
+        G.state = p === "granted" ? "granted" : "denied";
+        G.granted = p === "granted" ? true : "denied";
+      }
+    } catch { G.state = null; G.granted = null; } // bad gesture — retryable
   };
-  window.__phxGyro.ask = gyroAsk;
-  document.addEventListener("click", gyroAsk, { capture: true, passive: true });
-  document.addEventListener("pointerdown", gyroAsk, { capture: true, passive: true });
+  window.__phxGyro.ask = (force) => { if (force) { window.__phxGyro.lastTry = 0; } gyroAsk(force); };
+  // r28: CLICK ONLY. pointerdown was removed — it consumed the gesture on iOS
+  // and poisoned granted before the real click could ask.
+  document.addEventListener("click", () => gyroAsk(false), { capture: true, passive: true });
 }
 
 // ════ r25 RECENT CHANGES — module-level pure machinery ══════════════════
@@ -448,6 +474,10 @@ function describeChangeDiff(a, b) {
     if (Number(la.animSpd) !== Number(lb.animSpd)) msgs.push(`Animation speed: ${lb.animSpd}%`);
     if (!!la.glow !== !!lb.glow) msgs.push(lb.glow ? "Glow on" : "Glow off");
     if (!!la.tilt !== !!lb.tilt) msgs.push(lb.tilt ? "3D tilt on" : "3D tilt off");
+    // r28: finite-guarded — a snapshot without tiltDeg (raw/hand-built
+    // fixtures, legacy stored looks pre-dating the dial) must stay silent,
+    // never emit a NaN-driven "Tilt degrees" flood.
+    if (Number.isFinite(Number(la.tiltDeg)) && Number.isFinite(Number(lb.tiltDeg)) && Number(la.tiltDeg) !== Number(lb.tiltDeg)) msgs.push(Number(lb.tiltDeg) ? `Tilt degrees: ${lb.tiltDeg}°` : "Tilt degrees: off");
   }
   return msgs;
 }
@@ -546,6 +576,7 @@ function parseLookConfig(raw) {
   out.aur = Math.max(0, Math.min(100, out.aur));
   out.animSpd = Math.max(40, Math.min(220, out.animSpd));
   out.bgAng = Math.max(0, Math.min(360, out.bgAng));
+  out.tiltDeg = Math.max(0, Math.min(360, Math.round(out.tiltDeg / 5) * 5)); // r28: 0–360 in 5° steps
   return out;
 }
 const lookIsDefault = (l) => JSON.stringify(l) === JSON.stringify(LOOK_DEFAULTS);
@@ -1938,6 +1969,59 @@ function LookToggle({ label, desc, on, onChange }) {
     h("div", { className: "l" }, h("b", null, label), desc ? h("small", null, desc) : null),
     h("button", { type: "button", className: `toggle-switch${on ? " is-on" : ""}`, role: "switch", "aria-checked": on, "aria-label": label, onClick: () => onChange(!on) }));
 }
+
+// ═══ r28 DEVICE TILT STATUS ROW — the anti-silent-failure control ═══════
+// r27's field report ("Still mobile tilt is not working") was invisible to
+// the user: iOS permission outcomes, dead sensors and blocked WebViews all
+// looked identical to "tilt is on". This row polls the __phxGyro bus (600ms
+// while the Themes pane is open) and states the truth in plain words:
+//   • live (orientation or motion fallback) → green "active"
+//   • iOS permission needed → amber + an in-gesture "Allow motion access"
+//     button (requestPermission fires from THIS click)
+//   • denied → red + the exact iOS recovery steps
+//   • allowed but no data (Low Power Mode pauses sensors) / no sensors
+//     (desktop) → distinct honest messages after a 4s grace window.
+function TiltStatusRow() {
+  const [, tick] = useState(0);
+  const mountedAt = useRef(Date.now());
+  useEffect(() => {
+    const iv = window.setInterval(() => tick((n) => n + 1), 600);
+    return () => window.clearInterval(iv);
+  }, []);
+  const G = window.__phxGyro || {};
+  const D = window.DeviceOrientationEvent;
+  const permApi = !!(D && typeof D.requestPermission === "function");
+  const live = !!G.seen && (Date.now() - G.seen < 3000);
+  const old = !!G.seen; // sensors delivered at some point this session
+  const src = G.src === "motion" ? " (motion fallback)" : "";
+  if (live) {
+    return h("div", { className: "tilt-status" },
+      h("span", { className: "provider-status-dot is-up", "aria-hidden": "true" }),
+      h("small", null, `Device tilt active${src} — tilt your phone and watch the cards`));
+  }
+  if (permApi && G.granted === "denied") {
+    return h("div", { className: "tilt-status" },
+      h("span", { className: "provider-status-dot is-down", "aria-hidden": "true" }),
+      h("small", null, "Motion access was denied for this site. On iPhone/iPad: Settings → Safari → Advanced → Website Data → delete this site, reload, then allow motion."));
+  }
+  if (permApi && G.granted !== true) {
+    return h("div", { className: "tilt-status" },
+      h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
+      h("small", null, "Motion permission is needed for device tilt on iPhone/iPad."),
+      h("button", { type: "button", className: "button ghost tilt-allow", onClick: (e) => { e.stopPropagation(); try { G.ask(true); } catch {} } }, "Allow motion access"));
+  }
+  const graceOver = old || (Date.now() - mountedAt.current > 4000);
+  if (graceOver && !old) {
+    return h("div", { className: "tilt-status" },
+      h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
+      h("small", null, permApi
+        ? "Motion is allowed but no sensor data is arriving — Low Power Mode can pause motion sensors."
+        : "No motion sensors detected here — pointer and touch tilt still work."));
+  }
+  return h("div", { className: "tilt-status" },
+    h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
+    h("small", null, "Waiting for motion data…"));
+}
 function ThemesPane({ look, setLook, lookMsg, onReplay }) {
   const effThemeKey = look.theme === "auto" ? ((window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "glacier" : "oled") : look.theme;
   const effTone = effThemeKey ? LOOK_THEMES[effThemeKey].tone : (document.documentElement.dataset.theme === "light" ? "light" : "dark");
@@ -2052,13 +2136,21 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       ),
       h(LookRange, { label: "Animation speed", value: look.animSpd, min: 40, max: 220, step: 5, unit: "%", onChange: (v) => setLook({ animSpd: v }) }),
       h(LookToggle, { label: "Hover glow", desc: "A soft light follows your pointer over cards", on: look.glow, onChange: (v) => setLook({ glow: v }) }),
-      // The user's extra feature: tilt on touch AND on device tilt. r27:
-      // full 360° range + the iOS permission ask fires from THIS click (a
-      // real user gesture) via the module-scope __phxGyro bus.
-      h(LookToggle, { label: "3D tilt", desc: "Cards follow your pointer, your finger and your device's tilt (accelerometer + gyroscope) — up to a full 360°, calibrated to how you hold your device", on: look.tilt, onChange: (v) => {
+      // The user's extra feature: tilt on touch AND on device tilt. r28:
+      // the iOS permission ask fires from THIS click via __phxGyro.ask(true)
+      // (force = never throttled), and the "Tilt degrees" slider below dials
+      // the rotation range (volume-slider style, 0–360°).
+      h(LookToggle, { label: "3D tilt", desc: "Cards follow your pointer, your finger and your device's tilt (accelerometer + gyroscope) — calibrated to how you hold your device. Dial the range with Tilt degrees below.", on: look.tilt, onChange: (v) => {
         setLook({ tilt: v });
-        try { if (v && window.__phxGyro) { window.__phxGyro.want = true; window.__phxGyro.ask(); } } catch {}
+        try { if (v && window.__phxGyro) { window.__phxGyro.want = true; window.__phxGyro.ask(true); } } catch {}
       } }),
+      // r28 (user ask): "give 3D tilt degrees choose same like volume slider
+      // (more tilt or less tilt)" — the app's volume-slider row (LookRange)
+      // dials the max rotation range in degrees; 360° default = the full flip.
+      look.tilt ? h(LookRange, { label: "Tilt degrees", value: look.tiltDeg, min: 0, max: 360, step: 5, unit: "°", onChange: (v) => setLook({ tiltDeg: v }) }) : null,
+      // r28: live device-tilt status — permission state, sensor liveness and
+      // recovery steps in plain words (no more silent dead gyro).
+      look.tilt ? h(TiltStatusRow, null) : null,
     ),
   );
 }
@@ -3048,24 +3140,49 @@ function App() {
     const gyroTarget = { rx: 0, ry: 0 };
     const cur = new Map(); // el → { rx, ry }
 
-    // ── gyro: calibrated, full-range, wrap-safe ──
+    // ── gyro: calibrated, wrap-safe, range scaled by Themes "Tilt degrees" ──
     let neutral = null;
+    // r28: the range dial. 360 (default) reproduces r27 exactly (dG×2, ±180°);
+    // lower values scale BOTH axes down linearly; 0 = tilt targets stay flat.
+    const deg = Math.max(0, Math.min(360, Number(look.tiltDeg) || 0));
+    const amp = deg / 2;                       // max rotation amplitude per axis
+    const factor = deg / 180;                  // 180° of physical flip = deg of card
     const wrap180 = (d) => { d = ((d + 180) % 360 + 360) % 360 - 180; return d; };
-    const onOrient = (e) => {
+    const applyGyroAngles = (beta, gamma, src) => {
       if (!tiltOn) return;
-      if (!Number.isFinite(e.beta) && !Number.isFinite(e.gamma)) return; // desktop null events
+      if (!Number.isFinite(beta) && !Number.isFinite(gamma)) return; // desktop null events
+      const G = window.__phxGyro;
+      if (G) { G.seen = Date.now(); G.src = src; } // liveness for the status row
       if (!neutral) {
         // CALIBRATION: the first stable reading is "flat" — however the user
         // is holding the phone right now. Kills the old permanent-lean bug.
-        neutral = { beta: Number.isFinite(e.beta) ? e.beta : 45, gamma: Number.isFinite(e.gamma) ? e.gamma : 0 };
+        neutral = { beta: Number.isFinite(beta) ? beta : 45, gamma: Number.isFinite(gamma) ? gamma : 0 };
         return;
       }
-      const dG = wrap180((Number.isFinite(e.gamma) ? e.gamma : 0) - neutral.gamma);
-      const dB = wrap180((Number.isFinite(e.beta) ? e.beta : 45) - neutral.beta);
-      // ×2: 90° of physical tilt = 180° of card — a full flip sweeps 360°.
-      gyroTarget.ry = Math.max(-180, Math.min(180, dG * 2));
-      gyroTarget.rx = Math.max(-180, Math.min(180, -dB * 2));
+      const dG = wrap180((Number.isFinite(gamma) ? gamma : 0) - neutral.gamma);
+      const dB = wrap180((Number.isFinite(beta) ? beta : 45) - neutral.beta);
+      // 180° of physical tilt sweeps the full dialled range (a full flip at
+      // the 360° default = 360° of card); clamped to ±amp.
+      gyroTarget.ry = Math.max(-amp, Math.min(amp, dG * factor));
+      gyroTarget.rx = Math.max(-amp, Math.min(amp, -dB * factor));
       wake();
+    };
+    const onOrient = (e) => applyGyroAngles(e.beta, e.gamma, "orientation");
+    // r28: absolute variant — some Android/WebView builds deliver (only) the
+    // absolute event; beta/gamma are identical semantics, alpha isn't used.
+    const onOrientAbs = (e) => applyGyroAngles(e.beta, e.gamma, "orientation");
+    // r28 motion fallback: if NO orientation event ever delivers (exotic
+    // WebViews/in-app browsers), derive beta/gamma from the accelerometer —
+    // flat ≈ atan2(ay,az) ≈ 0, upright ≈ ±90. Calibration normalises the
+    // neutral hold, so platform sign quirks only risk a direction inversion
+    // on this last-resort path, never a dead tilt.
+    const onMotion = (e) => {
+      const g = e && e.accelerationIncludingGravity;
+      if (!g || !Number.isFinite(g.x) || !Number.isFinite(g.y) || !Number.isFinite(g.z)) return;
+      const R2D = 180 / Math.PI;
+      const beta = Math.atan2(g.y, g.z) * R2D;
+      const gamma = Math.atan2(g.x, g.z) * R2D;
+      applyGyroAngles(beta, gamma, "motion");
     };
     // re-calibrate when the page returns from the background (the phone may
     // have been put down in a different hold while the tab was hidden)
@@ -3085,9 +3202,10 @@ function App() {
       if (tiltOn) {
         const px = x / c.width - 0.5;   // −0.5 … 0.5 across the card
         const py = y / c.height - 0.5;
-        // FULL RANGE: edge-to-edge = 360° of rotation (±180°)
-        ptrTarget.ry = px * 360;
-        ptrTarget.rx = -py * 360;
+        // r28: edge-to-edge = the dialled "Tilt degrees" range (±amp); the
+        // 360° default keeps r27's full edge-to-edge sweep (±180°).
+        ptrTarget.ry = px * deg;
+        ptrTarget.rx = -py * deg;
         wake();
       }
     };
@@ -3157,17 +3275,33 @@ function App() {
     window.addEventListener("resize", markDirty, { passive: true });
     if (glowOn || tiltOn) document.addEventListener("pointermove", onMove, { passive: true });
     document.addEventListener("pointerleave", onLeaveWin);
-    if (tiltOn) window.addEventListener("deviceorientation", onOrient, { passive: true });
+    let motionTimer = 0, motionOn = false;
+    if (tiltOn) {
+      window.addEventListener("deviceorientation", onOrient, { passive: true });
+      window.addEventListener("deviceorientationabsolute", onOrientAbs, { passive: true });
+      // r28: if no orientation event EVER delivers (blocked WebViews), fall
+      // back to devicemotion's accelerometer so tilt still responds. Cleared
+      // the moment any orientation event marks liveness.
+      motionTimer = window.setTimeout(() => {
+        if (!(window.__phxGyro && window.__phxGyro.seen)) {
+          motionOn = true;
+          window.addEventListener("devicemotion", onMotion, { passive: true });
+        }
+      }, 1200);
+    }
 
     return () => {
       if (rafId) cancelAnimationFrame(rafId);
       if (heart) window.clearInterval(heart);
+      if (motionTimer) window.clearTimeout(motionTimer);
+      if (motionOn) window.removeEventListener("devicemotion", onMotion);
       mo.disconnect();
       document.removeEventListener("visibilitychange", onVis);
       window.removeEventListener("resize", markDirty);
       document.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerleave", onLeaveWin);
       window.removeEventListener("deviceorientation", onOrient);
+      window.removeEventListener("deviceorientationabsolute", onOrientAbs);
       root.dataset.lookTilt = "off";
       for (const el of document.querySelectorAll(MANAGED)) {
         el.style.transform = "";
@@ -3177,7 +3311,7 @@ function App() {
       }
       if (G) G.want = false;
     };
-  }, [look.tilt, look.glow, look.animSpd]);
+  }, [look.tilt, look.glow, look.animSpd, look.tiltDeg]);
 
   // ── formatter preview (debounced; server renders the real engine) ──
   async function runFormatterPreview(name, description) {
