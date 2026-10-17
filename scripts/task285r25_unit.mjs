@@ -62,12 +62,12 @@ const exposed = vm.runInContext(`
   ${subProvidersBlock}
   const providers = () => REGISTRY;
   ${r25Block}
-  ({ CHANGE_LOG_CAP, CHANGE_LOG_SHOW, CHANGE_DEBOUNCE_MS, agoLabel, changeSnapshot, describeChangeDiff, readChangeLogStore, writeChangeLogStore });
+  ({ CHANGE_LOG_CAP, CHANGE_LOG_SHOW, CHANGE_DEBOUNCE_MS, agoLabel, changeSnapshot, describeChangeDiff });
 `, sandbox);
 
 const {
   CHANGE_LOG_CAP, CHANGE_LOG_SHOW, CHANGE_DEBOUNCE_MS,
-  agoLabel, changeSnapshot, describeChangeDiff, readChangeLogStore, writeChangeLogStore,
+  agoLabel, changeSnapshot, describeChangeDiff,
 } = exposed;
 
 console.log("\n== 1. Constants (reference contract) ==");
@@ -193,15 +193,11 @@ same("3D tilt", describeChangeDiff(L(), L({ tilt: true })), ["3D tilt on"]);
 same("a LOOKS preset press (several fields) → several settled entries",
   describeChangeDiff(L(), L({ theme: "oled", font: "arctic", surf: "glass", aur: 55, glow: true })).length, 5);
 
-console.log("\n== 6. Feed store: cap + shape-gate ==");
-const entries = Array.from({ length: 12 }, (_, i) => ({ m: "Entry " + i, t: NOW - i * 1000 }));
-writeChangeLogStore(entries);
-same("cap 8 on write", readChangeLogStore().length, 8);
-same("newest first", readChangeLogStore()[0].m, "Entry 0");
-store["phoenix-changes"] = JSON.stringify([{ m: "ok", t: 1 }, { garbage: true }, null, { m: 42, t: 3 }, "junk"]);
-same("shape-gated read", readChangeLogStore(), [{ m: "ok", t: 1 }]);
-store["phoenix-changes"] = "not json";
-same("corrupt store → []", readChangeLogStore(), []);
+console.log("\n== 6. r30: the feed is MEMORY-ONLY (user: nothing survives a reload until Save) ==");
+ok("no localStorage feed machinery anywhere", !src.includes("const readChangeLogStore") && !src.includes("const writeChangeLogStore") && !src.includes("localStorage.getItem(LS.changes") && !src.includes("localStorage.setItem(LS.changes"));
+ok("feed boots empty (memory-only)", src.includes("const [changeLog, setChangeLog] = useState([]);"));
+ok("the legacy key is boot-purged", /localStorage\.removeItem\(LS\.changes\);/.test(src));
+ok("no feed write exists", !src.includes("localStorage.setItem(LS.changes"));
 
 console.log("\n== 7. Wiring contract (shipped source) ==");
 const has = (needle) => src.includes(needle);
@@ -238,8 +234,8 @@ ok("diff effect stages + debounces + re-baselines", /changePendingRef\.current =
 ok("suppress consumes flag and re-baselines", /if \(changeSuppRef\.current\) \{\s*\n\s*changeSuppRef\.current = false;\s*\n\s*changeBaselineRef\.current = snap;/.test(src));
 ok("boot guard: no diff before the registry lands", /if \(!sourcesReady \|\| !selectedSources\) return;\s*\n\s*const snap = changeSnapshot\(/.test(src));
 ok("30s ago-tick wired", has("window.setInterval(() => setAgoTick((v) => v + 1), 30000)"));
-ok("feed persists (scratch pref)", has("writeChangeLogStore(changeLog)") && has('changes: "phoenix-changes"'));
-ok("LS purge does NOT wipe the feed", !/localStorage\.removeItem\(LS\.changes\)/.test(src.split("const [theme, setTheme]")[0]));
+ok("r30: feed never persists (memory-only surface)", has('changes: "phoenix-changes"') && !has("writeChangeLogStore(changeLog)"));
+ok("r30: boot purge WIPES the legacy feed key (deliberate)", /localStorage\.removeItem\(LS\.changes\);/.test(src.split("const [theme, setTheme]")[0]));
 ok("card rows use the reference geometry (9px rows, muted right time)",
   has('padding: "9px 0", borderBottom: "1px solid var(--line)"') && has("agoLabel(entry.t)"));
 

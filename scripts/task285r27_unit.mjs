@@ -37,7 +37,7 @@ ok("module-scope __phxGyro bus exists", has(js, /window\.__phxGyro = \{\n    wan
 ok("ask() defined on the bus (force-aware)", has(js, /window\.__phxGyro\.ask = \(force\) =>/));
 ok("bus listens to CLICK ONLY in capture", has(js, /addEventListener\("click", \(\) => gyroAsk\(false\), \{ capture: true, passive: true \}\)/));
 ok("pointerdown ask REMOVED (r28 field-killer fix)", not(js, /addEventListener\("pointerdown", gyroAsk/));
-ok("deny/failure allows a throttled retry (1.5s)", has(js, /G\.granted == null && Date\.now\(\) - G\.lastTry < 1500/));
+ok("deny/failure allows a throttled retry (1.5s) — r30: undecided-only path (decided states never re-ask)", has(js, /if \(!force && Date\.now\(\) - G\.lastTry < 1500\) return;/));
 ok("no old one-shot lockout flag anywhere", not(js, /__phxGyroAsked/));
 ok("promise rejection is retryable, not a denial", has(js, /\.catch\(\(\) => \{ G\.state = null; G\.granted = null; \}\)/));
 

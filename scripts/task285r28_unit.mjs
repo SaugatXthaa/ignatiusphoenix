@@ -33,8 +33,8 @@ const not = (s, re) => !re.test(s);
 console.log("① bus: the gesture race is dead");
 ok("ask fires from CLICK only", has(js, /addEventListener\("click", \(\) => gyroAsk\(false\), \{ capture: true, passive: true \}\)/));
 ok("pointerdown no longer triggers the ask", not(js, /addEventListener\("pointerdown"/));
-ok("denied is sticky (real prompt outcome)", has(js, /if \(!force && G\.granted === "denied"\) return;/));
-ok("retryable failures throttle at 1.5s (was 12s)", has(js, /G\.granted == null && Date\.now\(\) - G\.lastTry < 1500/));
+ok("denied is sticky (real prompt outcome) — r30: recorded decisions never re-ask", has(js, /if \(G\.granted === true \|\| G\.granted === "denied"\) return;/));
+ok("retryable failures throttle at 1.5s (was 12s) — r30: undecided-only path", has(js, /if \(!force && Date\.now\(\) - G\.lastTry < 1500\) return;/));
 ok("throw/reject ⇒ retryable null, never false", has(js, /catch \{ G\.state = null; G\.granted = null; \}/));
 ok("force path resets lastTry (enabling ask never throttled)", has(js, /ask = \(force\) => \{ if \(force\) \{ window\.__phxGyro\.lastTry = 0; \} gyroAsk\(force\); \}/));
 ok("prompting state guards double-asks", has(js, /if \(G\.state === "prompting"\) return;/));
@@ -60,7 +60,7 @@ ok("slider renders only while tilt is on", has(js, /look\.tilt \? h\(LookRange, 
 ok("TiltStatusRow renders only while tilt is on", has(js, /look\.tilt \? h\(TiltStatusRow, null\) : null/));
 ok("status row polls the bus every 600ms", has(js, /tick\(\(n\) => n \+ 1\), 600\)/));
 ok("live state: green active row with source suffix", has(js, /Device tilt active\$\{src\}/));
-ok("denied state: iOS recovery steps", has(js, /Motion access was denied for this site\. On iPhone\/iPad: Settings → Safari → Advanced → Website Data/));
+ok("denied state: iOS recovery steps (r30: stays denied, device settings own the flip)", has(js, /Motion access was denied for this site\. It stays denied — no more prompts — until you re-enable it in your device settings \(iPhone\/iPad: Settings → Safari → Advanced → Website Data/));
 ok("permission-needed state: in-gesture Allow button", has(js, /onClick: \(e\) => \{ e\.stopPropagation\(\); try \{ G\.ask\(true\); \} catch \{\} \} \}, "Allow motion access"\)/));
 ok("allowed-but-silent state names Low Power Mode", has(js, /Low Power Mode can pause motion sensors/));
 ok("desktop no-sensor state is honest", has(js, /No motion sensors detected here — pointer and touch tilt still work\./));
@@ -70,7 +70,7 @@ ok("toggle desc points at the dial (r29 copy)", has(js, /dial the left\/right ra
 console.log("⑤ CSS");
 ok(".tilt-status row styles shipped", has(css, /\.tilt-status \{ display: flex; align-items: center; gap: 8px;/));
 ok("status dot + allow button styled", has(css, /\.tilt-status \.provider-status-dot \{ flex: 0 0 auto; \}/) && has(css, /\.tilt-status \.button \{ padding: 5px 12px;/));
-ok("html busters bumped (v=240 / v=189)", has(html, /configure\.css\?v=189/) && has(html, /configure\.js\?v=240/));
+ok("html busters bumped (v=241 / v=190)", has(html, /configure\.css\?v=190/) && has(html, /configure\.js\?v=241/));
 
 console.log("⑥ range math — at 360 the dial reduces EXACTLY to r27");
 // deg=360 ⇒ amp=180, factor=2, pointer px*deg=px*360 — the r27 contract.

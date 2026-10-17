@@ -138,10 +138,24 @@ const LS = {
   // our overview section … below of save configuration for new users … below
   // of install phoenix and copy addon url box for already existing users …
   // above of quick stats. Make sure it shows the exact changes of settings
-  // and options."): the device-local activity feed behind the Overview
-  // "Recent changes" card. A UI scratch pref (same class as theme/sidebar) —
-  // it survives reloads but is never part of the saved config payload.
+  // and options."): the activity feed behind the Overview "Recent changes"
+  // card. r30 (user: "don't keep any caches for new users and new
+  // configuration, don't cache or don't keep anything after user reload or
+  // closes the browser and re open again until users saves anything in the
+  // uuid account"): the feed is MEMORY-ONLY — it dies on every reload, is
+  // replaced by the SERVER ledger only for a signed-in account, and entries
+  // reach the server ONLY after a successful Save (unsaved changes are never
+  // shown again, on any device, until they are saved). The localStorage key
+  // below is legacy-only: it is purged at boot and never written.
   changes: "phoenix-changes",
+  // r30 MOTION PERMISSION MEMORY (user: "Once user allow for action motion
+  // and orientation, don't keep asking for it … make it accessible to allow
+  // and deny from the device setting"): the ONE DeviceOrientation permission
+  // decision this browser recorded. "granted" → the API is never called
+  // again (the native iOS prompt never re-appears on reloads); "denied" →
+  // same, plus the recovery copy. Re-allow/deny transitions live in DEVICE
+  // settings from then on; flowing sensor events self-heal the record.
+  motionPerm: "phoenix-motion-perm",
 };
 
 // ── Task 196 (Task 198: strictened) — the browser is NO LONGER a
@@ -159,9 +173,16 @@ const LS = {
 // UUID's saved formats into a brand-new page's Saved tab (img 5051). Both
 // libraries now ride the SAVED CONFIG (config.formatter_templates /
 // config.local_versions / config.activated_version_id) and are restored
-// ONLY by that UUID's login. What deliberately stays: the saved-accounts
-// login registry (uuid+timestamp pairs — a convenience list, applies
-// nothing) and theme/sidebar/preview UI scratch prefs.
+// ONLY by that UUID's login.
+// r30: NOTHING ELSE survives a reload either — the user's order ("don't
+// cache or don't keep anything after user reload or closes the browser and
+// re open again until users saves anything in the uuid account") makes the
+// browser memory-only for the whole configuration surface: recent-changes
+// feed, base theme, Themes look, formatter preview draft, sidebar state and
+// the legacy saved-accounts registry are purged above and never written
+// again. The ONE deliberate exception is LS.motionPerm — the device's own
+// motion-sensor permission decision (the user explicitly ordered it kept:
+// "Once user allow … don't keep asking for it").
 try {
   localStorage.removeItem(LS.config);
   localStorage.removeItem(LS.formatterDraft);
@@ -169,6 +190,19 @@ try {
   localStorage.removeItem(LS.activeVersion);
   localStorage.removeItem(LS.savedTemplates);
   localStorage.removeItem(LS.versions);
+  // r30 (user: "don't keep any caches for new users and new configuration,
+  // don't cache or don't keep anything after user reload … until users saves
+  // anything in the uuid account"): every remaining browser-survivor that
+  // could show a previous session's UNSAVED state is purged at boot.
+  // phoenix-theme is NOT purged — status.html owns that key for its own
+  // page-local light/dark toggle (the configure page no longer reads or
+  // writes it); everything below belongs to the configure page alone.
+  localStorage.removeItem(LS.changes);        // recent-changes feed (memory-only now)
+  localStorage.removeItem("phoenix-look");    // look/theme mirror (defaults every load)
+  localStorage.removeItem(LS.preview);        // formatter preview draft
+  localStorage.removeItem(LS.sidebar);        // sidebar collapse pref
+  localStorage.removeItem(LS.savedAccounts);  // dead login registry (no reader since r18)
+  localStorage.removeItem(LS.lastAccount);    // dead session-resume pointer (no reader)
 } catch {}
 
 // ════ r24 THEMES (user order: "add looks section from this website but
@@ -186,7 +220,8 @@ try {
 // addon account AND every config-version snapshot on Save, exactly like the
 // subtitle settings do; a localStorage MIRROR (a UI scratch pref, same class
 // as the theme/sidebar keys above) applies it at first paint pre-login.
-const LS_LOOK_KEY = "phoenix-look";
+// r30: the "phoenix-look" localStorage mirror is GONE (boot-purged above,
+// never written) — see the App() look state for the memory-only model.
 
 // Reference theme catalog (verbatim names/descriptions/bg/tone + the glow
 // strength multiplier the reference's aurora opacity math uses). 'phoenix'
@@ -251,6 +286,10 @@ const LOOK_DEFAULTS = {
   aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false,
   tiltDeg: 0, // r29 (user order): "Keep 3D tilt to 0 default even if users turn it" — enabling the toggle applies NO rotation until the dial is raised; r28 shipped 360 and the full-flip default surprised everyone
   lookV: 2, // r29 look-schema stamp: configs WITHOUT this key predate the 0-default and get the one-time 360→0 migration (explicit post-r29 360s are kept)
+  // r30: the dashboard's base light/dark choice rides the look JSON so it
+  // survives ONLY inside a saved configuration (Save persists, login
+  // restores) — a fresh or reloaded page always boots dark.
+  uiTheme: "dark",
 };
 // r29: the vertical (top/bottom) axis NEVER follows the 360 dial. User order:
 // "3D tilt upto 360 degree is only for right and left, for top and bottom only
@@ -282,16 +321,37 @@ if (typeof window !== "undefined" && !window.__phxGyro) {
     want: false, granted: null, state: null, lastTry: 0, asks: 0,
     seen: 0, src: null, // sensor liveness: last usable event ts + its source
   };
+  // r30 MOTION PERMISSION MEMORY: the ONE decision this browser recorded is
+  // persisted under LS.motionPerm. User order: "Once user allow for action
+  // motion and orientation, don't keep asking for it, and keep that changes,
+  // until user denied, if denied then keep that changes until user allow it,
+  // make it accessible to allow and deny from the device setting after user
+  // already allow or denied after you once asked."
+  //   • granted  → requestPermission() is NEVER called again (the native iOS
+  //     prompt from img_5198 can never re-appear on a reload); the engine's
+  //     listeners receive events directly because the origin stays allowed.
+  //   • denied   → same, plus the recovery copy; it stays denied until the
+  //     user flips the site's motion access in DEVICE settings — if they do,
+  //     sensor events start flowing on their own and the record self-heals
+  //     to granted (no prompt involved).
+  //   • no record → the first-ever ask (the Themes "Allow motion access"
+  //     button / first click while tilt is on); the outcome is recorded once.
+  try {
+    const rec = JSON.parse(localStorage.getItem(LS.motionPerm) || "null");
+    if (rec && (rec.s === "granted" || rec.s === "denied")) {
+      window.__phxGyro.granted = rec.s === "granted" ? true : "denied";
+      window.__phxGyro.state = rec.s;
+    }
+  } catch {}
+  const motionPermStore = (s) => { try { localStorage.setItem(LS.motionPerm, JSON.stringify({ s, t: Date.now() })); } catch {} };
   const gyroAsk = (force) => {
     const G = window.__phxGyro, D = window.DeviceOrientationEvent;
     if (!G.want || !D || typeof D.requestPermission !== "function") return;
-    if (G.granted === true) return;
-    // r28: a real "denied" outcome is sticky (iOS persists it per-origin and
-    // re-asking is instant-deny anyway); a retryable failure (granted=null)
-    // waits 1.5s so document-level clicks don't spam the API.
-    if (!force && G.granted === "denied") return;
-    // retryable path (granted === null): throttle 1.5s so document clicks don't spam
-    if (!force && G.granted == null && Date.now() - G.lastTry < 1500) return;
+    // r30: a recorded decision (either way) is FINAL for this browser — the
+    // API is never called again, so the native prompt can never re-appear.
+    if (G.granted === true || G.granted === "denied") return;
+    // undecided: retryable path — throttle 1.5s so document clicks don't spam
+    if (!force && Date.now() - G.lastTry < 1500) return;
     if (G.state === "prompting") return;
     G.lastTry = Date.now();
     G.asks++;
@@ -302,16 +362,21 @@ if (typeof window !== "undefined" && !window.__phxGyro) {
         p.then((res) => {
           G.state = res === "granted" ? "granted" : "denied";
           G.granted = res === "granted" ? true : "denied";
-        }).catch(() => { G.state = null; G.granted = null; }); // bad gesture — retryable
+          if (res === "granted" || res === "denied") motionPermStore(res); // r30: record the ONE decision
+        }).catch(() => { G.state = null; G.granted = null; }); // bad gesture — retryable, NOT recorded
       } else {
         G.state = p === "granted" ? "granted" : "denied";
         G.granted = p === "granted" ? true : "denied";
+        if (p === "granted" || p === "denied") motionPermStore(p);
       }
     } catch { G.state = null; G.granted = null; } // bad gesture — retryable
   };
   window.__phxGyro.ask = (force) => { if (force) { window.__phxGyro.lastTry = 0; } gyroAsk(force); };
+  // r30: the engine's self-heal path uses the same recorder (see below).
+  window.__phxGyro.store = motionPermStore;
   // r28: CLICK ONLY. pointerdown was removed — it consumed the gesture on iOS
   // and poisoned granted before the real click could ask.
+  // r30: with a recorded decision this handler returns instantly (never asks).
   document.addEventListener("click", () => gyroAsk(false), { capture: true, passive: true });
 }
 
@@ -325,26 +390,13 @@ if (typeof window !== "undefined" && !window.__phxGyro) {
 // "Theme: …"), so EVERY setting and option change is captured exactly —
 // including ones the reference never wired. Named actions (save, versions,
 // presets, import/export, reset, sign in/out) log explicitly at their press
-// points. The feed is a UI scratch pref: localStorage, cap 8, never part of
-// the saved config payload.
+// points. r30: the feed is MEMORY-ONLY (boot-purged localStorage key, never
+// written) — unsaved entries die on every reload; the durable, cross-device
+// copy is the SERVER ledger, which only receives entries after a successful
+// Save (r30 one-shot push gate).
 const CHANGE_LOG_CAP = 8;
 const CHANGE_LOG_SHOW = 5;
 const CHANGE_DEBOUNCE_MS = 700;
-
-const readChangeLogStore = () => {
-  try {
-    const raw = JSON.parse(localStorage.getItem(LS.changes) || "[]");
-    return Array.isArray(raw)
-      ? raw
-        .filter((e) => e && typeof e.m === "string" && e.m.trim() && Number.isFinite(e.t))
-        .sort((x, y) => y.t - x.t) // defensive: the feed is newest-first, whatever was stored
-        .slice(0, CHANGE_LOG_CAP)
-      : [];
-  } catch { return []; }
-};
-const writeChangeLogStore = (list) => {
-  try { localStorage.setItem(LS.changes, JSON.stringify(Array.isArray(list) ? list.slice(0, CHANGE_LOG_CAP) : [])); } catch {}
-};
 
 // The reference's relative-time wording, verbatim.
 const agoLabel = (ts) => {
@@ -2016,12 +2068,12 @@ function TiltStatusRow() {
   if (permApi && G.granted === "denied") {
     return h("div", { className: "tilt-status" },
       h("span", { className: "provider-status-dot is-down", "aria-hidden": "true" }),
-      h("small", null, "Motion access was denied for this site. On iPhone/iPad: Settings → Safari → Advanced → Website Data → delete this site, reload, then allow motion."));
+      h("small", null, "Motion access was denied for this site. It stays denied — no more prompts — until you re-enable it in your device settings (iPhone/iPad: Settings → Safari → Advanced → Website Data → delete this site, reload, then allow motion). The moment it is allowed there, tilt starts working again on its own."));
   }
   if (permApi && G.granted !== true) {
     return h("div", { className: "tilt-status" },
       h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
-      h("small", null, "Motion permission is needed for device tilt on iPhone/iPad."),
+      h("small", null, "Motion permission is needed for device tilt on iPhone/iPad — you will be asked only this once; the choice is remembered."),
       h("button", { type: "button", className: "button ghost tilt-allow", onClick: (e) => { e.stopPropagation(); try { G.ask(true); } catch {} } }, "Allow motion access"));
   }
   const graceOver = old || (Date.now() - mountedAt.current > 4000);
@@ -2029,7 +2081,7 @@ function TiltStatusRow() {
     return h("div", { className: "tilt-status" },
       h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
       h("small", null, permApi
-        ? "Motion is allowed but no sensor data is arriving — Low Power Mode can pause motion sensors."
+        ? "Motion is allowed (remembered — you will not be asked again) but no sensor data is arriving. Low Power Mode can pause motion sensors; revoking it again is done in your device settings, never here."
         : "No motion sensors detected here — pointer and touch tilt still work."));
   }
   return h("div", { className: "tilt-status" },
@@ -2063,7 +2115,7 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
             lit: dark ? 62 + Math.floor(Math.random() * 16) : 52 + Math.floor(Math.random() * 10),
           }, { ok: true, text: "Fresh random look" });
         } }, h(Dices, { size: 15 }), "Random"),
-        h("button", { className: "button ghost", type: "button", onClick: () => setLook({ ...LOOK_DEFAULTS }, { ok: true, text: "Themes reset to the PhoeniX defaults" }) }, h(RotateCcw, { size: 15 }), "Reset themes"),
+        h("button", { className: "button ghost", type: "button", onClick: () => setLook({ ...LOOK_DEFAULTS, uiTheme: look.uiTheme }, { ok: true, text: "Themes reset to the PhoeniX defaults" }) }, h(RotateCcw, { size: 15 }), "Reset themes"),
       ),
     ),
     lookMsg ? h("p", { role: "status", style: { margin: "0 0 10px", color: lookMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", fontWeight: 600 } }, lookMsg.text) : null,
@@ -2173,13 +2225,21 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
 
 // ═══════════════════════════ App ═══════════════════════════
 function App() {
-  const [theme, setTheme] = useState(() => localStorage.getItem(LS.theme) || "dark");
-  // r24 THEMES: the look state. Boots from the localStorage MIRROR (a UI
-  // scratch pref — instant first-paint application, including pre-login),
-  // but the DURABLE copy rides the saved config (config.look JSON): login
-  // restores it (applyServerConfig), Save persists it (buildConfig), and
-  // config-version activations/installs carry their own snapshot's look.
-  const [look, setLookState] = useState(() => parseLookConfig((() => { try { return localStorage.getItem(LS_LOOK_KEY); } catch { return null; } })()));
+  // r30: the base light/dark theme boots to the dark default EVERY load —
+  // memory-only, no localStorage write. A saved configuration's theme
+  // choice returns only through its saved look JSON (config.look.uiTheme)
+  // on login; unsaved theme changes die on reload like every other setting.
+  const [theme, setTheme] = useState("dark");
+  // r24 THEMES: the look state. r30 (user: "don't keep any caches for new
+  // users and new configuration, don't cache or don't keep anything after
+  // user reload or closes the browser and re open again until users saves
+  // anything in the uuid account"): the localStorage MIRROR IS GONE — every
+  // load boots the stock PhoeniX defaults, the DURABLE copy rides the saved
+  // config (config.look JSON): login restores it (applyServerConfig), Save
+  // persists it (buildConfig), and config-version activations/installs
+  // carry their own snapshot's look. Unsaved theme changes now die on
+  // reload exactly like every other unsaved setting.
+  const [look, setLookState] = useState(() => parseLookConfig(null));
   const [lookMsg, setLookMsg] = useState(null); // { ok, text } — Themes-tab status line
   const [animNonce, setAnimNonce] = useState(0); // Motion "Replay" bumps this to re-run the page animation
   // r29: the tilt engine reads tiltDeg/animSpd through this mirror instead of
@@ -2411,24 +2471,12 @@ function App() {
   const [renameDialogId, setRenameDialogId] = useState(null);
   // Task 101: formatter sub-tabs + scenario-driven preview (AIOStreams-style).
   // Task 103: one previewInput object (reference PreviewInput shape) + the
-  // "Used only" filter. Versioned localStorage restore (bump → fresh defaults).
+  // "Used only" filter. r30: the localStorage draft restore is GONE (the
+  // key is boot-purged, never written) — the preview starts at the default
+  // movie input every load, like every other unsaved surface.
   const [formatterUiTab, setFormatterUiTab] = useState("editor");
   const [previewFieldTab, setPreviewFieldTab] = useState("source");
-  const [previewInput, setPreviewInput] = useState(() => {
-    try {
-      // version 4: season-pack no longer inherits the base folderName —
-      // trusting v3 entries would resurrect the old movie folderName under
-      // the Season pack scenario.
-      const raw = JSON.parse(localStorage.getItem(LS.preview) || "null");
-      if (raw?.version === 4 && raw.input && typeof raw.input === "object") {
-        const input = { ...applyScenarioInput(raw.input.scenario || "movie"), ...raw.input };
-        input.parsed = { ...PREVIEW_PARSED_DEFAULTS, ...(raw.input.parsed || {}) };
-        input.metadata = { ...PREVIEW_METADATA_DEFAULTS, ...(raw.input.metadata || {}) };
-        return input;
-      }
-    } catch {}
-    return applyScenarioInput("movie");
-  });
+  const [previewInput, setPreviewInput] = useState(() => applyScenarioInput("movie"));
   const [onlyUsed, setOnlyUsed] = useState(false);
   const [scenarioPreview, setScenarioPreview] = useState(null);
   const scenarioPreviewTimerRef = useRef(null);
@@ -2439,12 +2487,22 @@ function App() {
   const [copyState, setCopyState] = useState("Copy Addon URL");
   const [qualityDrawerOpen, setQualityDrawerOpen] = useState(false);
   const [activeTab, setActiveTab] = useState("overview");
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(LS.sidebar) === "collapsed");
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false); // r30: memory-only (was LS.sidebar)
   const [mobileOpen, setMobileOpen] = useState(false);
 
   // ── r25 RECENT CHANGES: the feed behind the Overview card ──
-  // Boots from the localStorage scratch pref, capped at 8, newest first.
-  const [changeLog, setChangeLog] = useState(readChangeLogStore);
+  // r30 (user: "don't keep any caches for new users and new configuration,
+  // don't cache or don't keep anything after user reload or closes the
+  // browser and re open again until users saves anything in the uuid
+  // account"): the feed boots EMPTY and lives in MEMORY ONLY — a reload, a
+  // tab close or a browser restart all start a clean feed, for fresh users
+  // AND signed-in users alike. A signed-in account's durable history comes
+  // from the SERVER ledger (pulled on login and by the visibility/poll
+  // syncs), and this device's session entries reach that ledger ONLY after
+  // a successful Save opens the one-shot push gate (activityPushGateRef).
+  const [changeLog, setChangeLog] = useState([]);
+  const changeLogRef = useRef([]);              // render-out-of-band mirror for the sync path
+  const activityPushGateRef = useRef(false);    // r30: one-shot — opened by a successful Save, closed after its push lands
   const changeBaselineRef = useRef(null);   // last snapshot the diff compared against
   const changePendingRef = useRef(null);    // latest snapshot during a debounce window
   const changeTimerRef = useRef(null);      // the 700ms quiet-window timer
@@ -2462,8 +2520,10 @@ function App() {
     changeSuppRef.current = true;
     if (changeTimerRef.current) { window.clearTimeout(changeTimerRef.current); changeTimerRef.current = null; }
   }
-  // Persist the feed (a UI scratch pref — same class as theme/sidebar).
-  useEffect(() => { writeChangeLogStore(changeLog); }, [changeLog]);
+  // r30: the feed lives in MEMORY only — no localStorage write, no reload
+  // survivor (the old writeChangeLogStore effect is gone). The ref mirrors
+  // the state so the sync path can read it outside the render closure.
+  useEffect(() => { changeLogRef.current = changeLog; }, [changeLog]);
   // 30s tick so "just now" ages into "5m ago" without user interaction.
   useEffect(() => {
     if (!changeLog.length) return undefined;
@@ -2492,7 +2552,11 @@ function App() {
     if (!cred?.uuid || !cred.password) return;
     S.busy = true;
     try {
-      const push = readChangeLogStore().slice(0, CHANGE_LOG_CAP);
+      // r30: push ONLY through the one-shot save gate — a successful Save
+      // opens it, this push drains it. Unsaved session entries never reach
+      // the server ledger, so they can never re-appear on another device or
+      // after a reload ("don't show any changes … until users saves").
+      const push = activityPushGateRef.current ? changeLogRef.current.slice(0, CHANGE_LOG_CAP) : [];
       const res = await fetchResilient(`/api/activity/${encodeURIComponent(cred.uuid)}`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password: cred.password, push }),
@@ -2508,8 +2572,12 @@ function App() {
           : null;
         if (merged) setChangeLog((prev) => (activitySame(prev, merged) ? prev : merged));
         S.lastAt = Date.now();
+        // r30: the gate is ONE-SHOT — the save's entries are now on the
+        // server (deduped by the UNIQUE store), so close it: later unsaved
+        // edits stay local until the NEXT successful Save reopens it.
+        activityPushGateRef.current = false;
       }
-    } catch { /* offline — the local scratch feed stays */ }
+    } catch { /* offline — the local memory feed stays; the gate stays open for a retry */ }
     S.busy = false;
     if (S.rerun) { S.rerun = false; scheduleActivitySync(1200); }
   }, []);
@@ -2520,12 +2588,14 @@ function App() {
     if (S.timer) return; // already scheduled (coalesces bursts)
     S.timer = window.setTimeout(() => { S.timer = null; void syncChangeLogNow(); }, delay);
   }, [syncChangeLogNow]);
-  // The feed changed → push it (coalesced). A sync that lands a REMOTE entry
-  // re-fires this once; the follow-up sync sees an identical feed and
-  // converges without another write.
+  // r30: the save-gate drain. A successful Save opens activityPushGateRef
+  // AND schedules this sync; the effect covers the same drain if any other
+  // path re-fires first. Without the gate open, feed changes NEVER push —
+  // pulls (server → device) still run on the visibility/poll schedule so
+  // other devices' saved entries and the addon's provider events arrive.
   useEffect(() => {
-    if (!changeLog.length) return;
-    scheduleActivitySync(2500);
+    if (!changeLog.length || !activityPushGateRef.current) return;
+    scheduleActivitySync(800);
   }, [changeLog, scheduleActivitySync]);
   // Poll while visible: other devices' entries + the addon's provider
   // events (stream-count shifts, health flips) arrive without local edits.
@@ -3093,20 +3163,21 @@ function App() {
   }, [activeTab]);
 
   // ── theme ──
+  // r30: memory-only — the dataset/meta effect stays, the localStorage
+  // write is GONE (status.html owns the phoenix-theme key for its own page;
+  // the configure page no longer touches it).
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#101114" : "#f4f6fa");
-    localStorage.setItem(LS.theme, theme);
   }, [theme]);
 
   // ── r24 THEMES: apply the look to the DOM on every change ──
   // The look engine owns the CSS custom properties; the dashboard's own
   // theme state stays the BASE (look.theme null → the stock palette exactly).
-  // The mirror write is a UI scratch pref (same class as LS.theme) so a
-  // reload applies the look at first paint, before any login.
+  // r30: the localStorage mirror write is GONE — the look lives in memory
+  // until Save (config.look) or login (applyServerConfig) makes it durable.
   useEffect(() => {
     applyLookToDom(look, theme);
-    try { localStorage.setItem(LS_LOOK_KEY, JSON.stringify(look)); } catch {}
   }, [look, theme]);
 
   // r27 TILT ENGINE — full rewrite of the r24 runtime (user: "Gyroscope is
@@ -3189,6 +3260,13 @@ function App() {
       if (!tiltOn) return;
       if (!Number.isFinite(beta) && !Number.isFinite(gamma)) return; // desktop null events
       const G = window.__phxGyro;
+      // r30 self-heal: sensor events FLOWING is the device's own truth. If
+      // the user re-allowed motion for this site in DEVICE settings after a
+      // denial, events start arriving with no prompt anywhere — upgrade the
+      // stale denied record to granted so the status row and future loads
+      // reflect the device's decision ("make it accessible to allow and deny
+      // from the device setting").
+      if (G && G.granted === "denied") { G.granted = true; G.state = "granted"; if (G.store) G.store("granted"); }
       if (G) { G.seen = Date.now(); G.src = src; } // liveness for the status row
       const liveDeg = Math.max(0, Math.min(360, Number(lookDynRef.current.tiltDeg) || 0));
       const amp = liveDeg / 2;                  // max LEFT/RIGHT amplitude
@@ -3727,11 +3805,8 @@ function App() {
   }
 
   // ── Task 103: scenario-driven preview (reference PreviewInput shape) ──
-  // Persist the edited preview input (bump the stored version when the shape
-  // changes — stale entries fall back to the default movie input).
-  useEffect(() => {
-    try { localStorage.setItem(LS.preview, JSON.stringify({ version: 4, input: previewInput })); } catch {}
-  }, [previewInput]);
+  // r30: the localStorage persist is GONE (memory-only surface — the draft
+  // dies on reload like every other unsaved state).
   function updatePreview(partial) {
     setPreviewInput((prev) => ({ ...prev, ...partial }));
   }
@@ -4000,7 +4075,10 @@ function App() {
     // every config version carries its own look and a version gear
     // activation restores it — the user's "sync perfectly after saving the
     // configuration for main addons and other config version".
-    config.look = JSON.stringify(look);
+    // r30: the base light/dark choice rides the same JSON (uiTheme from the
+    // live theme state, not the possibly-stale look mirror) — saved configs
+    // restore it on login; fresh/reloaded pages boot dark until then.
+    config.look = JSON.stringify({ ...look, uiTheme: theme });
     return config;
   }
 
@@ -4040,22 +4118,13 @@ function App() {
     if (password) void flushPendingAccountSave(uuid, password);
   }
   // Task 194: local record of every configuration this browser saved or
-  // loaded — the durable copies live in the Neon database under their own
-  // UUIDs; this is the browser-side registry ("save in local AND server").
-  function rememberSavedAccount(uuid) {
-    try {
-      const raw = JSON.parse(localStorage.getItem(LS.savedAccounts) || "[]");
-      const next = Array.isArray(raw) ? raw.filter((e) => e && e.uuid !== uuid) : [];
-      next.push({ uuid, at: Date.now() });
-      while (next.length > 50) next.shift();
-      localStorage.setItem(LS.savedAccounts, JSON.stringify(next));
-      // Task 285 r14: the session-resume pointer — a reload of this page with
-      // no active session re-asks for THIS uuid's password instead of silently
-      // starting a fresh configuration (the user's exact report). Cleared only
-      // by the account's DELETE (lastRememberedAccountUuid falls back to the
-      // savedAccounts tail for browsers that predate this key).
-      localStorage.setItem(LS.lastAccount, String(uuid));
-    } catch {}
+  // loaded — r30: RETIRED. The registry had no reader since the r18
+  // session-resume removal, and the user's "don't keep anything until the
+  // user saves in the uuid account" order makes browser-side account
+  // trails unwanted. The keys are boot-purged; the delete-account flow
+  // still clears them for legacy browsers.
+  function rememberSavedAccount() {
+    /* r30: intentional no-op — the saved-accounts registry is gone. */
   }
   function copyPlain(text, field) {
     // Task 285 r11 (user: "sometimes I can't copy both uuid and install url
@@ -4314,6 +4383,9 @@ function App() {
         if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
         if (Number(j.configVersion)) serverConfigVersionRef.current = Number(j.configVersion);
         clearPendingAccountSave();
+        // r30: the recovered save is a real save — its entries may push.
+        activityPushGateRef.current = true;
+        scheduleActivitySync(800);
         const landed = j.subtitleState || null;
         if (landed) serverSubStateRef.current = landed;
         setSavedBaseline(stableConfigJson(entry.config));
@@ -4493,6 +4565,10 @@ function App() {
         ? ` Subtitles: ${sent.keys} provider key${sent.keys === 1 ? "" : "s"} · primary ${sent.primary.join(", ") || "none"} · secondary ${sent.secondary.join(", ") || "none"} · dual ${sent.dual ? "ON" : "off"}.`
         : "";
       logChange("Saved configuration to server"); // r25 Recent changes
+      // r30: THIS save's session entries (the changes it covers + this line)
+      // may now reach the server ledger — open the one-shot push gate.
+      activityPushGateRef.current = true;
+      scheduleActivitySync(800);
       setAccountMsg({ kind: "ok", text: `Configuration saved — every device using this UUID is up to date.${subSummary}` });
       setChipNote({ kind: "ok", text: "Saved ✓" });
       if (subSaveWarnRef.current) { setAccountMsg({ kind: "warn", text: subSaveWarnRef.current }); subSaveWarnRef.current = null; }
@@ -4532,6 +4608,9 @@ function App() {
       // applyVersionFollow below, so the Sync card must compare against
       // what actually landed on the server.
       accountApplyAuth(j.userUUID, pw1);
+      // r30: account CREATION is itself a save — this session's entries (the
+      // changes the new account was created from) may reach the ledger.
+      activityPushGateRef.current = true;
       setSavedBaseline(stableConfigJson(config));
       // Task 285 r4: the freshly created account's server copy is exactly
       // this payload — baseline the banner compare against it too.
@@ -4835,7 +4914,17 @@ function App() {
     pendingHintActivateRef.current = null; // Task 241: no add-gesture survives sign-out
     mainDraftBeforeActivationRef.current = null; // Task 240: the main bytes belonged to that session
     setSavedBaseline(null);
+    // r30: the Themes look and the base theme belonged to the signed-in
+    // session's view — sign-out returns them to the stock defaults too
+    // (nothing config-derived survives in the browser).
+    setLook({ ...LOOK_DEFAULTS });
+    setTheme("dark");
     setAccountTick((t) => t + 1);
+    // r30: the feed's entries belonged to that account/session — clear it;
+    // the "Signed out" line below becomes the fresh feed's only entry, and
+    // the push gate closes (nothing unsaved may reach the server).
+    setChangeLog([]);
+    activityPushGateRef.current = false;
     logChange("Signed out"); // r25 Recent changes (reference wording)
     setAccountMsg({ kind: "ok", text: "Signed out — this page is back to the default configuration. The saved configuration stays on the server; installed addons keep working." });
   }
@@ -5695,17 +5784,14 @@ function App() {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(j?.error || `Delete failed (${res.status}).`);
-      // The account is gone server-side: forget the local registry entry and
-      // return the page to a clean anonymous default (accountSignOut's reset).
-      try {
-        const raw = JSON.parse(localStorage.getItem(LS.savedAccounts) || "[]");
-        localStorage.setItem(LS.savedAccounts, JSON.stringify(raw.filter((e) => e && e.uuid !== uuid)));
-      } catch {}
+      // The account is gone server-side: forget the LEGACY local registry
+      // keys (r30: boot-purged anyway — these lines only serve browsers that
+      // still carried them) and return the page to a clean anonymous default
+      // (accountSignOut's reset).
+      try { localStorage.removeItem(LS.savedAccounts); } catch {}
       // Task 285 r14: the deleted account must not come back as a
       // reload-resume prompt — clear the pointer when it names this uuid.
-      try {
-        if (String(localStorage.getItem(LS.lastAccount) || "") === uuid) localStorage.removeItem(LS.lastAccount);
-      } catch {}
+      try { localStorage.removeItem(LS.lastAccount); } catch {}
       accountSignOut();
       setDeleteFinalOpen(false); setDeletePw(""); setDeleteAddonPw("");
       setAccountMsg({ kind: "ok", text: "Account permanently deleted — your saved configuration and every setting were removed from the server." });
@@ -6258,9 +6344,12 @@ function App() {
     }
     setQualityLimits(limits);
     // r24 THEMES: a saved config's look restores on every load/activation
-    // path (login, version activate, gear deep link) — the durable copy owns
-    // the mirror.
-    setLook(parseLookConfig(config.look));
+    // path (login, version activate, gear deep link) — the durable copy is
+    // the saved config. r30: the base light/dark choice rides the same JSON
+    // (uiTheme) and restores with it; everything else stays memory-only.
+    const restoredLook = parseLookConfig(config.look);
+    setLook(restoredLook);
+    if (restoredLook.uiTheme === "light" || restoredLook.uiTheme === "dark") setTheme(restoredLook.uiTheme);
     // Task 198: the login path restores THIS uuid's libraries from its saved
     // config — formatter templates, config versions and the activated marker
     // all come from the server (Neon), never from localStorage. Legacy
@@ -6364,7 +6453,7 @@ function App() {
             h("span", { className: "brand-subtitle" }, "Source control"),
           ),
         ),
-        h("button", { className: "collapse-btn", onClick: () => { if (window.innerWidth <= 980) { setMobileOpen((v) => !v); } else { setSidebarCollapsed((v) => !v); localStorage.setItem(LS.sidebar, !sidebarCollapsed ? "collapsed" : "expanded"); } }, "aria-label": sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar", title: sidebarCollapsed ? "Expand" : "Collapse" },
+        h("button", { className: "collapse-btn", onClick: () => { if (window.innerWidth <= 980) { setMobileOpen((v) => !v); } else { setSidebarCollapsed((v) => !v); } }, "aria-label": sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar", title: sidebarCollapsed ? "Expand" : "Collapse" },
           h(Menu, { size: 16 }),
         ),
       ),
