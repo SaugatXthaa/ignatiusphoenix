@@ -211,8 +211,8 @@ const LOOK_BGS = {
   deepsea: { n: "Deep sea", img: "linear-gradient(180deg,#020617,#0a1f4a)", c: "#020617", tone: "dark" },
   ice: { n: "Ice", img: "linear-gradient(160deg,#ffffff,#d8ecfa 60%,#a9d3f0)", c: "#ffffff", tone: "light" },
 };
-// Reference accent presets (verbatim).
-const LOOK_ACCS = [["Arctic", 210, 100, 78], ["Mint", 172, 80, 68], ["Lavender", 262, 90, 80], ["Rose", 340, 90, 76], ["Amber", 38, 100, 66], ["Lime", 92, 70, 60], ["Coral", 8, 92, 68], ["Cyan", 190, 95, 62], ["Frost", 210, 18, 90]];
+// r26: the reference accent PRESETS row (LOOK_ACCS) is removed with the
+// Accent colour section (user order) — no other consumer existed.
 // Reference font catalog + our stock Inter as "phoenix".
 const LOOK_FONTS = {
   phoenix: { n: "PhoeniX", h: "'Inter'", b: "'Inter'", d: "Inter · our stock" },
@@ -238,10 +238,16 @@ const LOOKS = {
 // OUR OWN defaults — what "Reset themes" restores (the user's explicit rule:
 // "for reset use our own default themes, color, looks and everything"). theme
 // null = the stock PhoeniX design (not a reference preset).
+// r26 (user order): "Remove completely Accent colour, navigate position,
+// navigate labels from theme section" — the three UI sections are GONE. The
+// accent HSL state stays (Looks presets / Random / Reset still theme the app
+// with it); navigation position/labels are removed END TO END — no state,
+// no applier dataset, no CSS, no change-log rows. The nav renders stock:
+// top rail with labels, permanently.
 const LOOK_DEFAULTS = {
   theme: null, bg: "theme", bgA: "#0d4a63", bgB: "#06202e", bgAng: 160,
   hue: 219, sat: 100, lit: 83, shift: 40, font: "phoenix", fs: 100,
-  surf: "solid", rad: 10, dens: "cozy", navPos: "top", navLabels: true,
+  surf: "solid", rad: 10, dens: "cozy",
   aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false,
 };
 
@@ -404,8 +410,7 @@ function describeChangeDiff(a, b) {
     if (la.surf !== lb.surf) msgs.push("Surface: " + (lb.surf || "solid"));
     if (Number(la.rad) !== Number(lb.rad)) msgs.push(`Roundness: ${lb.rad}px`);
     if (la.dens !== lb.dens) msgs.push("Density: " + (lb.dens || "cozy"));
-    if (la.navPos !== lb.navPos) msgs.push("Navigation: " + (lb.navPos === "side" ? "side" : "top"));
-    if (!!la.navLabels !== !!lb.navLabels) msgs.push(lb.navLabels ? "Nav labels on" : "Nav labels off");
+    // r26: navPos/navLabels are REMOVED (no UI, no state) — never diffed.
     if (Number(la.aur) !== Number(lb.aur)) msgs.push(`Aurora glow: ${lb.aur}%`);
     if (la.anim !== lb.anim) msgs.push("Animation: " + (lb.anim || "none"));
     if (Number(la.animSpd) !== Number(lb.animSpd)) msgs.push(`Animation speed: ${lb.animSpd}%`);
@@ -425,23 +430,8 @@ function lookHsl2rgb(h, s, l) {
 }
 function lookLum(rgb) { return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255; }
 function lookRgb2hex(rgb) { return "#" + rgb.map((x) => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, "0")).join(""); }
-function lookHex2hsl(hex) {
-  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim());
-  if (!m) return null;
-  const n = parseInt(m[1], 16);
-  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
-  let h = 0;
-  if (d) {
-    if (max === r) h = ((g - b) / d) % 6;
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-  }
-  h = Math.round(((h * 60) % 360 + 360) % 360);
-  const l = (max + min) / 2;
-  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
-  return { h, s: Math.round(s * 100), l: Math.round(l * 100) };
-}
+// r26: lookHex2hsl is removed with the exact-colour picker (its only
+// consumer). lookRgb2hex/lookHsl2rgb/lookLum still power the palette engine.
 function lookHexNow(look) { return lookRgb2hex(lookHsl2rgb(look.hue, look.sat, look.lit)); }
 
 // The stock PhoeniX palettes — byte-parity with configure.css :root and
@@ -508,7 +498,6 @@ function parseLookConfig(raw) {
     else if (k === "bg") { if (v === "theme" || v === "custom" || v in LOOK_BGS) out[k] = v; }
     else if (k === "surf") { if (["glass", "solid", "outline", "liquid"].includes(v)) out[k] = v; }
     else if (k === "dens") { if (["compact", "cozy", "roomy"].includes(v)) out[k] = v; }
-    else if (k === "navPos") { if (["top", "bottom"].includes(v)) out[k] = v; }
     else if (k === "anim") { if (LOOK_ANIMS.includes(v)) out[k] = v; }
     else if (k === "bgA" || k === "bgB") { // r24 hardening: hex-only — these flow into a CSS gradient string; a crafted config must never inject declarations
       if (typeof v === "string" && /^#[0-9a-fA-F]{3,8}$/.test(v)) out[k] = v;
@@ -550,8 +539,8 @@ function applyLookToDom(look, baseTheme) {
   R.dataset.lookFont = look.font;
   R.dataset.lookAnim = look.anim;
   R.dataset.lookDens = look.dens;
-  R.dataset.lookNavpos = look.navPos;
-  R.dataset.lookNavlabels = look.navLabels ? "on" : "off";
+  // r26: look-navpos/look-navlabels are GONE with their options — the nav is
+  // permanently stock (top rail, labels on); the CSS hooks were removed.
   R.dataset.lookGlow = look.glow ? "on" : "off";
   const S = R.style;
   S.setProperty("--lk-bg", pal.bg);
@@ -1895,31 +1884,11 @@ function QualityDrawer({ open, providers: selectedProviders, qualityLimits, onCh
 // tilt). Deliberate user deltas: NO Snow card, NO Cursor card (and no goal-
 // bar style — nothing in this app renders a goal bar, and every option we
 // ship must actually work). NO cursor option box.
-function HueWheel({ hue, onHue }) {
-  const ref = useRef(null);
-  const dragging = useRef(false);
-  const apply = (clientX, clientY) => {
-    const el = ref.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const x = clientX - r.left - r.width / 2;
-    const y = clientY - r.top - r.height / 2;
-    let a = Math.atan2(x, -y) * 180 / Math.PI;
-    if (a < 0) a += 360;
-    onHue(Math.round(a) % 360);
-  };
-  return h("div", { className: "wwrap" },
-    h("div", {
-      ref, className: "wheel", role: "slider", "aria-label": "Accent hue", "aria-valuemin": 0, "aria-valuemax": 360, "aria-valuenow": hue,
-      onPointerDown: (e) => { dragging.current = true; try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} apply(e.clientX, e.clientY); },
-      onPointerMove: (e) => { if (dragging.current) apply(e.clientX, e.clientY); },
-      onPointerUp: () => { dragging.current = false; },
-      onPointerCancel: () => { dragging.current = false; },
-    }),
-    h("div", { className: "wc" }),
-    h("div", { className: "wthumb", style: { transform: `translate(-50%,-50%) rotate(${hue}deg) translateY(-73px)` } }),
-  );
-}
+// r26 (user order: "Remove completely Accent colour"): the HueWheel component
+// and the whole Accent colour section (wheel + fine tune + exact colour +
+// presets) are REMOVED from the Themes pane. The accent still exists — the
+// Looks presets / Random / Reset set its HSL — it just has no hand-tuning UI
+// anymore.
 function LookRange({ label, value, min, max, step, unit, onChange }) {
   return h("div", { className: "lk-rg-wrap" },
     h("span", { className: "lab" }, label),
@@ -1938,7 +1907,6 @@ function LookToggle({ label, desc, on, onChange }) {
     h("button", { type: "button", className: `toggle-switch${on ? " is-on" : ""}`, role: "switch", "aria-checked": on, "aria-label": label, onClick: () => onChange(!on) }));
 }
 function ThemesPane({ look, setLook, lookMsg, onReplay }) {
-  const hex = lookHexNow(look);
   const effThemeKey = look.theme === "auto" ? ((window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "glacier" : "oled") : look.theme;
   const effTone = effThemeKey ? LOOK_THEMES[effThemeKey].tone : (document.documentElement.dataset.theme === "light" ? "light" : "dark");
   const effBg = effThemeKey ? LOOK_THEMES[effThemeKey].bg : PHOENIX_PALETTE[effTone === "light" ? "light" : "dark"].bg;
@@ -1994,29 +1962,9 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       ),
     ),
 
-    // ── Accent colour ──
-    h("section", { className: "section" },
-      h("h3", { className: "lk-h3" }, "Accent colour"),
-      h("p", { className: "lk-sub" }, "Drag around the wheel, or fine tune below."),
-      h("div", { className: "wheelbox" },
-        h(HueWheel, { hue: look.hue, onHue: (v) => setLook({ hue: v }) }),
-        h("div", { style: { flex: 1, minWidth: 230 } },
-          h(LookRange, { label: "Saturation", value: look.sat, min: 0, max: 100, unit: "%", onChange: (v) => setLook({ sat: v }) }),
-          h(LookRange, { label: "Lightness", value: look.lit, min: 25, max: 92, unit: "%", onChange: (v) => setLook({ lit: v }) }),
-          h(LookRange, { label: "Gradient partner shift", value: look.shift, min: 0, max: 180, unit: "°", onChange: (v) => setLook({ shift: v }) }),
-          h("span", { className: "lab" }, "Exact colour"),
-          h("div", { className: "cr" },
-            h("input", { type: "color", value: hex, "aria-label": "Pick exact colour", onChange: (e) => { const p = lookHex2hsl(e.target.value); if (p) setLook(p); } }),
-            h("code", null, hex))),
-      ),
-      h("span", { className: "lab" }, "Presets"),
-      h("div", { className: "sws" },
-        LOOK_ACCS.map((a, i) => h("i", {
-          key: a[0], title: a[0], style: { background: `hsl(${a[1]} ${a[2]}% ${a[3]}%)` },
-          className: look.hue === a[1] && look.sat === a[2] && look.lit === a[3] ? "on" : "",
-          onClick: () => setLook({ hue: a[1], sat: a[2], lit: a[3] }),
-        }))),
-    ),
+    // r26: the Accent colour section is REMOVED (user order). hue/sat/lit/
+    // shift remain look state — presets/Random/Reset still drive them — but
+    // there is no hand-tuning UI anymore.
 
     // ── Background ──
     h("section", { className: "section" },
@@ -2057,9 +2005,8 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       h(LookRange, { label: "Corner roundness", value: look.rad, min: 6, max: 38, unit: "px", onChange: (v) => setLook({ rad: v }) }),
       h("span", { className: "lab" }, "Spacing"),
       h(LookSeg, { options: ["compact", "cozy", "roomy"], value: look.dens, onChange: (v) => setLook({ dens: v }) }),
-      h("span", { className: "lab" }, "Navigation position"),
-      h(LookSeg, { options: ["top", "bottom"], value: look.navPos, onChange: (v) => setLook({ navPos: v }) }),
-      h(LookToggle, { label: "Navigation labels", desc: "Turn off for icon only", on: look.navLabels, onChange: (v) => setLook({ navLabels: v }) }),
+      // r26 (user order): "Remove completely ... navigate position, navigate
+      // labels" — both controls are GONE. The nav is permanently stock.
     ),
 
     // ── Motion ──
@@ -2369,6 +2316,81 @@ function App() {
     const t = window.setInterval(() => setAgoTick((v) => v + 1), 30000);
     return () => window.clearInterval(t);
   }, [changeLog.length]);
+
+  // ── r26 RECENT CHANGES: CROSS-DEVICE SYNC ─────────────────────────────
+  // The card's entries now live on the SERVER (per-UUID feed + a shared
+  // server-side ledger of stream-count / provider-health events), so every
+  // device signed into the same UUID sees the same feed. Mechanics: any
+  // local change (or a poll tick / tab re-focus) POSTs the local feed to
+  // /api/activity/<uuid> { password, push } — the server stores the pushed
+  // rows (UNIQUE-deduped, capped) and answers with the MERGED top-8 feed
+  // (this device's entries + other devices' + the addon's own provider
+  // events), which becomes the local feed. Signed-out visitors keep the
+  // pre-r26 local-only behavior. Failures are silent — the scratch feed
+  // never blocks or breaks on the sync path.
+  const activityCredRef = useRef({ uuid: null, password: null }); // set by accountApplyAuth / accountSignOut
+  const activitySyncRef = useRef({ timer: null, busy: false, rerun: false, lastAt: 0 });
+  const activitySame = (a, b) => a.length === b.length && a.every((e, i) => e.t === b[i].t && e.m === b[i].m);
+  const syncChangeLogNow = useCallback(async () => {
+    const S = activitySyncRef.current;
+    if (S.busy) { S.rerun = true; return; }
+    const cred = activityCredRef.current;
+    if (!cred?.uuid || !cred.password) return;
+    S.busy = true;
+    try {
+      const push = readChangeLogStore().slice(0, CHANGE_LOG_CAP);
+      const res = await fetchResilient(`/api/activity/${encodeURIComponent(cred.uuid)}`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: cred.password, push }),
+      }, { attempts: 2, timeoutMs: 15000 }); // sync is best-effort — never linger
+      if (res.ok) {
+        const j = await res.json().catch(() => null);
+        const merged = Array.isArray(j?.entries)
+          ? j.entries
+            .filter((e) => e && typeof e.m === "string" && e.m.trim() && Number.isFinite(Number(e.t)))
+            .map((e) => ({ m: String(e.m).trim().slice(0, 200), t: Number(e.t) }))
+            .sort((a, b) => b.t - a.t)
+            .slice(0, CHANGE_LOG_CAP)
+          : null;
+        if (merged) setChangeLog((prev) => (activitySame(prev, merged) ? prev : merged));
+        S.lastAt = Date.now();
+      }
+    } catch { /* offline — the local scratch feed stays */ }
+    S.busy = false;
+    if (S.rerun) { S.rerun = false; scheduleActivitySync(1200); }
+  }, []);
+  const scheduleActivitySync = useCallback((delay = 2500) => {
+    const cred = activityCredRef.current;
+    if (!cred?.uuid || !cred.password) return; // signed out — local-only feed
+    const S = activitySyncRef.current;
+    if (S.timer) return; // already scheduled (coalesces bursts)
+    S.timer = window.setTimeout(() => { S.timer = null; void syncChangeLogNow(); }, delay);
+  }, [syncChangeLogNow]);
+  // The feed changed → push it (coalesced). A sync that lands a REMOTE entry
+  // re-fires this once; the follow-up sync sees an identical feed and
+  // converges without another write.
+  useEffect(() => {
+    if (!changeLog.length) return;
+    scheduleActivitySync(2500);
+  }, [changeLog, scheduleActivitySync]);
+  // Poll while visible: other devices' entries + the addon's provider
+  // events (stream-count shifts, health flips) arrive without local edits.
+  useEffect(() => {
+    const tick = window.setInterval(() => {
+      if (document.visibilityState === "visible") {
+        const cred = activityCredRef.current;
+        if (cred?.uuid && cred.password) void syncChangeLogNow();
+      }
+    }, 90000);
+    const onVis = () => {
+      if (document.visibilityState !== "visible") return;
+      const cred = activityCredRef.current;
+      if (cred?.uuid && cred.password) void syncChangeLogNow();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => { window.clearInterval(tick); document.removeEventListener("visibilitychange", onVis); };
+  }, [syncChangeLogNow]);
+
 
   // Real-time status for every source (monitor + passive telemetry), 30s poll
   const [statusData, setStatusData] = useState(null);
@@ -3681,6 +3703,10 @@ function App() {
   function accountApplyAuth(uuid, password) {
     accountRef.current = { uuid, sid: "u" + String(uuid).replace(/-/g, "") };
     setAccount({ uuid, password: password || "", authed: true });
+    // r26: the activity feed syncs from (and to) the server for this account
+    // — the sync path reads its credentials here, never from render state.
+    activityCredRef.current = { uuid, password: password || "" };
+    scheduleActivitySync(1200); // pull the merged feed right away
     // Task 194: the DEVICE sync id is no longer overwritten with the account
     // sid (the Task 192 behavior) — a browser can hold several saved
     // configurations, and clobbering the device id made the pre-account
@@ -4444,6 +4470,7 @@ function App() {
   function accountSignOut() {
     suppressChangeLog(); // r25: the bulk default reset is one "Signed out" entry
     accountRef.current = { uuid: null, sid: null };
+    activityCredRef.current = { uuid: null, password: null }; // r26: stop the feed sync
     accountBaseRef.current = null;
     setAccount({ uuid: "", password: "", authed: false });
     // Task 285 r14: the security-email field belongs to the signed-in account

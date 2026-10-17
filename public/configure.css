@@ -1707,6 +1707,14 @@
          to 1680px, so the Formatter sections span the same full width as
          Filtering and both breathe on large monitors. */
       .content { flex: 1; padding: 28px 24px 28px; max-width: 1680px; width: 100%; margin: 0 auto; }
+      /* r26 (user: "fix all other sections gaps too close and too far gaps"):
+         stacked section cards inside a tab pane had NO gap at all — two
+         neighbouring cards' padding merged into one lighter band and the
+         cards visually fused (the Themes pane was the worst case; the other
+         panes space via .stack grids, which this rule never touches — it
+         only matches DIRECT children of a pane wrapper). One honest 16px
+         page-background gap between every stacked card. */
+      .content > div > .section:not(:first-child) { margin-top: 16px; }
       .tab-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; flex-wrap: wrap; }
       /* Task 108: the title cell must be allowed to shrink — without
          min-width:0 the subtitle's 60ch cap (~511px) widened the cell past
@@ -2235,14 +2243,9 @@
         html[data-look-anim] .content > div > *, .look-aur i { animation: none !important; }
       }
 
-      /* navigation position (top = stock; bottom anchors the rail's items low) */
-      html[data-look-navpos="bottom"] .sidebar-nav { justify-content: flex-end; }
-      html[data-look-navpos="bottom"] .sidebar-nav .nav-label { display: none; }
-      /* navigation labels off = icon-only rail */
-      html[data-look-navlabels="off"] .nav-item span,
-      html[data-look-navlabels="off"] .nav-label,
-      html[data-look-navlabels="off"] .sidebar-brand-text,
-      html[data-look-navlabels="off"] .nav-badge { display: none; }
+      /* r26: navigation position/labels CSS hooks are REMOVED with their
+         options (user order) — the sidebar nav renders stock: top rail,
+         labels on, permanently. */
 
       /* ══════════ Themes pane controls (ported from the reference) ══════════ */
       .lk-h3 { margin: 0; font-size: 1rem; font-weight: 700; letter-spacing: -0.01em; }
@@ -2263,14 +2266,8 @@
       .thm .pv2::before { content: ""; position: absolute; left: 8px; right: 8px; bottom: 8px; height: 20px; border-radius: 7px; background: rgba(128,128,128,.22); }
       .thm b { font-size: 0.82rem; }
       .thm small { color: var(--muted); font-size: 0.68rem; margin-top: -6px; }
-      .wheelbox { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
-      .wwrap { position: relative; width: 190px; height: 190px; flex: none; }
-      .wheel { position: absolute; inset: 0; border-radius: 50%; touch-action: none; cursor: pointer; background: conic-gradient(hsl(0 100% 50%), hsl(60 100% 50%), hsl(120 100% 50%), hsl(180 100% 50%), hsl(240 100% 50%), hsl(300 100% 50%), hsl(360 100% 50%)); -webkit-mask: radial-gradient(circle, transparent 54%, #000 55%); mask: radial-gradient(circle, transparent 54%, #000 55%); }
-      .wthumb { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 2px 10px rgba(0,0,0,.5); pointer-events: none; }
-      .wc { position: absolute; left: 50%; top: 50%; width: 94px; height: 94px; margin: -47px; border-radius: 50%; background: linear-gradient(135deg, var(--accent), var(--accent-2)); box-shadow: 0 8px 30px color-mix(in srgb, var(--accent) 40%, transparent); pointer-events: none; }
-      .sws { display: flex; gap: 10px; flex-wrap: wrap; }
-      .sws i { width: 34px; height: 34px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; transition: .25s; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
-      .sws i.on { border-color: var(--text); transform: scale(1.15); }
+      /* r26: .wheelbox/.wwrap/.wheel/.wthumb/.wc (Accent colour wheel) and
+         .sws (accent presets) are removed with their sections (user order). */
       .fnt { cursor: pointer; padding: 14px; border: 2px solid transparent; text-align: left; background: var(--surface-2); color: var(--text); border-radius: 12px; transition: transform .25s var(--ease), border-color .2s; }
       .fnt.on { border-color: var(--accent); }
       .fnt:hover { transform: translateY(-3px); }
@@ -2282,11 +2279,30 @@
       .cr { display: flex; gap: 10px; align-items: center; }
       .cr .mut { color: var(--muted); font-size: 0.78rem; }
       .cr input[type="color"] { width: 44px; height: 36px; border: 0; background: none; padding: 0; border-radius: 10px; cursor: pointer; }
-      .lk-rg-wrap { display: block; margin: 0 0 4px; }
+      /* ── r26 SPACING RHYTHM (user: "fix page animation and animations
+         speeds gaps its too close to each other. Fix all other sections
+         gaps too close and too far gaps") ──
+         The Themes pane's control labels (.lab) had NO stylesheet at all —
+         bare inline spans, so "Animation speed" hugged the chip row and
+         every label floated at random distances. One rhythm for the whole
+         pane: labels breathe above their control, controls keep a small
+         tail margin, stacked section cards get a real page-background gap. */
+      .lab {
+        display: block;
+        margin: 12px 0 6px;
+        font-size: 0.82rem;
+        font-weight: 600;
+        color: var(--text);
+        line-height: 1.35;
+      }
+      .lk-h3 + .lab { margin-top: 0; }           /* label opens its section (Style) */
+      .lk-sub + .lab { margin-top: 2px; }        /* right after a section sub-line */
+      .lab + .row { margin: 2px 0 10px; }        /* Motion chip row */
+      .lk-rg-wrap { display: block; margin: 0 0 10px; }
       .lk-rg { display: flex; gap: 12px; align-items: center; }
       .lk-rg input[type="range"] { flex: 1; accent-color: var(--accent); height: 28px; }
       .lk-rg output { min-width: 52px; text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; font-size: 0.82rem; }
-      .look-seg { display: flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; flex-wrap: wrap; margin: 0 0 8px; max-width: 480px; }
+      .look-seg { display: flex; background: var(--surface-2); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 3px; flex-wrap: wrap; margin: 2px 0 12px; max-width: 480px; }
       .look-seg button { flex: 1; border: 0; background: none; color: var(--muted); font: inherit; font-weight: 700; font-size: 0.78rem; padding: 8px 12px; border-radius: 8px; cursor: pointer; white-space: nowrap; transition: .2s; }
       .look-seg button.on { background: var(--accent); color: var(--lk-on, #111827); }
       .look-sw { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--line); }

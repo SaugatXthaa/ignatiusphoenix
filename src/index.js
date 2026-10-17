@@ -134,7 +134,7 @@ import { ANIME_ONLY_SOURCE_IDS } from './utils/StreamResolver.js';
 // Task 98: same-to-same configure UI — addon config layer (URL-segment
 // decode + query normalization), real-time per-source health monitor
 // (background prober feeding /api/status), and the custom formatter engine.
-import { startSourceMonitor, getMonitorStatus, getMonitorInfo, requestForcedSweep, getMonitorHistory } from './utils/SourceMonitor.js';
+import { startSourceMonitor, getMonitorStatus, getMonitorInfo, requestForcedSweep, getMonitorHistory, setSourceEventSink } from './utils/SourceMonitor.js';
 import addonConfig from './utils/addonConfig.cjs';
 const { decodeSegment, configFromQuery, normalizeConfig, SOURCE_TAGS } = addonConfig;
 // Task 110: capability registry — single source of truth for per-source
@@ -196,7 +196,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.59';
+const VERSION = '1.9.60';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -4978,6 +4978,46 @@ app.post('/api/config/load/:userUUID', ...accountTier, async (req, res) => {
   }
 });
 
+// ── r26: RECENT CHANGES SYNC (the Overview card's cross-device feed) ───────
+// POST /api/activity/:userUUID { password, push?: [{m,t}] }
+//   • auth mirrors /api/config/load — the account password, with the
+//     trusted-device bypass (a re-opened browser on a trusted machine syncs
+//     without retyping anything);
+//   • push rows are the client's local feed — UNIQUE(uuid,t,m) +
+//     INSERT OR IGNORE makes re-pushes idempotent, capped 40/account;
+//   • the response carries the MERGED top-8 feed: this account's settings
+//     entries + the addon's own provider events (stream-count shifts,
+//     health flips) written by the source monitor — which is exactly how
+//     entries sync across devices and how non-settings events reach the
+//     card. No config data flows through this route; messages are plain
+//     strings (≤200 chars) and timestamps.
+app.post('/api/activity/:userUUID', ...accountTier, async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const { password, push } = req.body || {};
+    if (!userUUID || !userStore.isUuid(userUUID)) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    // Task 200 pattern: trust check and password verify are independent —
+    // one round trip each, run concurrently.
+    const [isTrusted, verified] = await Promise.all([
+      userStore.isUUIDTrusted(userUUID),
+      userStore.verifyPassword(userUUID, password).catch(() => false),
+    ]);
+    if (!isTrusted && !verified) return res.status(401).json({ error: 'Invalid UUID or password' });
+    let stored = 0;
+    if (Array.isArray(push) && push.length) {
+      stored = await userStore.activityAppend(userUUID, push, 'settings').catch(() => 0);
+    }
+    const entries = await userStore.activityFeed(userUUID, 8).catch(() => []);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, stored, entries, serverTime: Date.now() });
+  } catch (error) {
+    logger.error('Activity sync error:', error);
+    res.status(500).json({ error: 'Activity sync failed' });
+  }
+});
+
 // ── Task 285 r12: SAFE CREDENTIAL RESET (the forgot-password flow) ─────────
 // POST /api/credential/reset/verify { uuid, email } — Task 285 r13: the
 // USER-facing reset factor (user order verbatim: "users shall verify adding
@@ -6162,6 +6202,15 @@ app.listen(PORT, HOST, () => {
   // (one source every ~25s, playback-yielding) feeding /api/status and the
   // configure UI's per-source dots. Starts 20s after boot; see the module's
   // safety rules. PHOENIX_SOURCE_MONITOR=0 disables.
+  // r26: the monitor's probe boundary is also where the Recent changes
+  // card's provider events are born — health flips and stream-count shifts
+  // land in the userStore activity ledger (global rows) so every signed-in
+  // device sees them. Strictly fire-and-forget: a ledger hiccup can never
+  // touch a probe or any request path.
+  setSourceEventSink((evt) => {
+    userStore.activityAppendGlobal(evt?.kind === 'streams' ? 'streams' : 'health', String(evt?.m || ''))
+      .catch(() => {});
+  });
   startSourceMonitor(sources, ANIME_ONLY_SOURCE_IDS);
 
   // Task 211: bring the user store up WITH the server — the startup

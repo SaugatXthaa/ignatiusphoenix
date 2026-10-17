@@ -219,6 +219,7 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {})
   const t0 = Date.now();
   const rec = record(source.id, source.label || source.id);
   rec.lastMonitorAttempt = new Date().toISOString();
+  const statusBefore = rec.status; // r26: for the health-shift event below
   const tested = {
     id: probe.raw,
     label: probe.label,
@@ -312,6 +313,11 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {})
   rec.lastCheck = new Date().toISOString();
   rec.sweep = sweepCount;
   rec.monitorError = null;
+  // r26: provider-event emission for the Recent changes card (stream-count
+  // changes + provider-health shifts). Deliberately AFTER the record is
+  // finalized (status/streaks/history) and strictly fire-and-forget — the
+  // sink never blocks a probe, and its errors are swallowed inside emit().
+  emitSourceEvents(rec, statusBefore, tested, source);
   // Task 188: append to the long-window ring BEFORE testedMovies is rebuilt.
   // SEMANTICS SPLIT (deliberate): the ring records the RAW per-probe outcome
   // (tested.success = this probe found streams), while rec.status keeps the
@@ -333,6 +339,86 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {})
     ? [{ id: tested.id, label: tested.label, type: tested.type, streams: tested.streamCount, lastWorking: rec.lastCheck }]
     : [];
   return tested.success;
+}
+
+// ── r26: PROVIDER EVENTS for the Recent changes card ─────────────────────
+// The user: "want the card to also log stream-count changes or provider-
+// health shifts (not just settings)". The monitor is the one vantage that
+// sees every source on a fixed rhythm with a stable verdict rule, so its
+// probe boundary is where the events are born. index.js registers a sink
+// that appends to the userStore activity ledger (global rows — these events
+// are the ADDON's health, not one account's).
+//   HEALTH SHIFT — a REAL up↔down transition (the first probe after boot
+//     has statusBefore null and can never emit; restart-safe). Throttled to
+//     one entry per source per 30 min so a flapper cannot flood the feed.
+//   STREAM-COUNT SHIFT — a successful probe whose count deviates from the
+//     source's recent successful-probe median by >=35% AND >=3 streams.
+//     The median filters the per-sweep probe-title rotation noise (counts
+//     naturally vary per title); the deviation catches real degradation/
+//     recovery. Throttled to one entry per source per 6 h.
+let sourceEventSink = null;
+export function setSourceEventSink(fn) {
+  sourceEventSink = typeof fn === 'function' ? fn : null;
+}
+const HEALTH_EMIT_GAP_MS = 30 * 60 * 1000;
+const STREAMS_EMIT_GAP_MS = 6 * 60 * 60 * 1000;
+const healthEmitAt = new Map();   // sourceId -> last health entry epoch ms
+const streamsEmitAt = new Map();  // sourceId -> last streams entry epoch ms
+const streamsLastLogged = new Map(); // sourceId -> last logged count
+function shortHealthReason(rec) {
+  const e = String(rec.error || '');
+  if (rec.staticContent) return 'filtered — static content';
+  if (/timeout/i.test(e)) return 'timeout';
+  if (!e || /no results/i.test(e)) return 'no streams';
+  return e.length > 48 ? e.slice(0, 48) + '…' : e;
+}
+function median(nums) {
+  if (!nums.length) return null;
+  const s = [...nums].sort((a, b) => a - b);
+  const mid = s.length >> 1;
+  return s.length % 2 ? s[mid] : Math.round((s[mid - 1] + s[mid]) / 2);
+}
+function emitSourceEvents(rec, statusBefore, tested, source) {
+  try {
+    if (!sourceEventSink || !rec) return;
+    const name = source?.label || rec.name || rec.id;
+    const now = Date.now();
+    // health shift (up↔down only; null transitions are boot/first-probe)
+    if ((statusBefore === 'up' || statusBefore === 'down') && (rec.status === 'up' || rec.status === 'down') && rec.status !== statusBefore) {
+      const last = healthEmitAt.get(rec.id) || 0;
+      if (now - last >= HEALTH_EMIT_GAP_MS) {
+        healthEmitAt.set(rec.id, now);
+        sourceEventSink({
+          kind: 'health', sourceId: rec.id,
+          m: rec.status === 'down'
+            ? `${name} is down — ${shortHealthReason(rec)}`
+            : `${name} recovered`,
+        });
+      }
+    }
+    // stream-count shift (successful, non-static probes only — the 0↔N
+    // flips already speak through the health entries). emitSourceEvents
+    // runs BEFORE this probe lands in rec.history, so the ring holds only
+    // PRIOR samples — no slice-off of the current entry needed.
+    if (tested && tested.success && tested.streamCount > 0 && !rec.staticContent) {
+      const prior = (rec.history || []).filter((h) => h && h.v === 'up' && h.n > 0).slice(-8).map((h) => h.n);
+      const base = median(prior);
+      const n = tested.streamCount | 0;
+      const last = streamsEmitAt.get(rec.id) || 0;
+      const lastLogged = streamsLastLogged.get(rec.id);
+      if (base != null && n !== lastLogged && (now - last) >= STREAMS_EMIT_GAP_MS) {
+        const delta = Math.abs(n - base);
+        if (delta >= 3 && delta >= Math.ceil(base * 0.35)) {
+          streamsEmitAt.set(rec.id, now);
+          streamsLastLogged.set(rec.id, n);
+          sourceEventSink({
+            kind: 'streams', sourceId: rec.id,
+            m: `${name}: ${base} → ${n} streams${tested.label ? ` (${tested.label})` : ''}`,
+          });
+        }
+      }
+    }
+  } catch { /* events must never break a probe */ }
 }
 
 // Second-chance probe for accuracy: an empty first probe can be a per-title

@@ -256,6 +256,25 @@ async function createTables() {
       user_uuid TEXT NOT NULL,
       updated_at INTEGER NOT NULL
     )`,
+    // r26 — RECENT CHANGES SYNC (user: "want the card to also log
+    // stream-count changes or provider-health shifts (not just settings),
+    // and also want entries to sync across devices"). One lean table for
+    // BOTH feeds: uuid = '' marks the addon's own GLOBAL events (provider
+    // health flips, per-source stream-count shifts, emitted by the source
+    // monitor); uuid = <account uuid> marks that account's dashboard feed
+    // (settings changes pushed by the configure UI). UNIQUE (uuid, t, m) +
+    // INSERT OR IGNORE makes client re-pushes idempotent (SQLite treats NULL
+    // as distinct in UNIQUE, hence the '' sentinel, never NULL). Rows are
+    // ~150B and hard-capped per side (40 per account, 80 global, pruned on
+    // write) — the table cannot grow with traffic.
+    `CREATE TABLE IF NOT EXISTS activity_events (
+      id INTEGER PRIMARY KEY,
+      uuid TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL DEFAULT 'settings',
+      m TEXT NOT NULL,
+      t INTEGER NOT NULL,
+      UNIQUE (uuid, t, m)
+    )`,
   ];
   for (const query of queries) await runQuery(query);
   // Task 285 r13 — SECURITY EMAIL (user order: "add box for Email Address
@@ -1336,6 +1355,84 @@ function getManifestHints(userUUID) {
   return out;
 }
 
+// ── r26: ACTIVITY LEDGER (Recent changes sync + provider events) ────────────
+// Two feeds in one capped table (see the CREATE TABLE note):
+//   • per-account rows (uuid = account uuid) — the configure dashboard's
+//     "Recent changes" card pushes its settings entries here; UNIQUE
+//     (uuid,t,m) + INSERT OR IGNORE makes repeated pushes idempotent, so
+//     every device can blindly push its whole local feed.
+//   • global rows (uuid = '') — the ADDON's own events: provider health
+//     shifts and per-source stream-count changes, emitted by the source
+//     monitor (never per-user — fanning one event out to N accounts would
+//     multiply rows for zero benefit; the merged feed reads both sides).
+// Hard caps (40 per account / 80 global) are pruned on write: with ~150-byte
+// rows the table's ceiling is a few KB per account no matter how chatty the
+// dashboard or how flappy the providers. All writers are fire-and-forget
+// safe: a ledger failure must never surface into any request path.
+const ACTIVITY_PER_USER_CAP = 40;
+const ACTIVITY_GLOBAL_CAP = 80;
+function activityRowValid(e) {
+  return e && typeof e === 'object'
+    && typeof e.m === 'string' && e.m.trim().length > 0 && e.m.length <= 200
+    && Number.isFinite(Number(e.t)) && Number(e.t) > 0;
+}
+async function activityAppend(userUUID, entries, kind = 'settings') {
+  const list = Array.isArray(entries) ? entries.filter(activityRowValid).slice(0, 8) : [];
+  if (!isUuid(userUUID) || !list.length) return 0;
+  if (!(await initialize().catch(() => false))) return 0;
+  let stored = 0;
+  for (const e of list) {
+    try {
+      const r = await runQuery(
+        `INSERT OR IGNORE INTO activity_events (uuid, kind, m, t) VALUES ($1, $2, $3, $4)`,
+        [userUUID, String(kind || 'settings').slice(0, 16), String(e.m).trim(), Math.round(Number(e.t))],
+      );
+      const affected = Number(r?.rowsAffected ?? r?.changes ?? 0);
+      if (affected > 0) stored++;
+    } catch { /* one bad row never blocks the rest */ }
+  }
+  // prune this account beyond the cap (newest 40 survive)
+  try {
+    await runQuery(
+      `DELETE FROM activity_events WHERE uuid = $1 AND id NOT IN (
+         SELECT id FROM activity_events WHERE uuid = $1 ORDER BY t DESC, id DESC LIMIT $2)`,
+      [userUUID, ACTIVITY_PER_USER_CAP],
+    );
+  } catch { /* prune is best-effort */ }
+  return stored;
+}
+async function activityAppendGlobal(kind, m) {
+  const msg = String(m || '').trim().slice(0, 200);
+  if (!msg) return 0;
+  if (!(await initialize().catch(() => false))) return 0;
+  try {
+    await runQuery(
+      `INSERT OR IGNORE INTO activity_events (uuid, kind, m, t) VALUES ('', $1, $2, $3)`,
+      [String(kind || 'health').slice(0, 16), msg, Date.now()],
+    );
+    await runQuery(
+      `DELETE FROM activity_events WHERE uuid = '' AND id NOT IN (
+         SELECT id FROM activity_events WHERE uuid = '' ORDER BY t DESC, id DESC LIMIT $1)`,
+      [ACTIVITY_GLOBAL_CAP],
+    );
+    return 1;
+  } catch { return 0; }
+}
+// The merged feed the dashboard renders: this account's entries + the addon's
+// global provider events, newest first. `limit` mirrors the card's cap (8).
+async function activityFeed(userUUID, limit = 8) {
+  if (!isUuid(userUUID)) return [];
+  if (!(await initialize().catch(() => false))) return [];
+  try {
+    const result = await runQuery(
+      `SELECT kind, m, t FROM activity_events WHERE uuid = $1 OR uuid = ''
+       ORDER BY t DESC, id DESC LIMIT $2`,
+      [userUUID, Math.max(1, Math.min(40, Number(limit) || 8))],
+    );
+    return (result.rows || []).map((r) => ({ kind: r.kind, m: r.m, t: Number(r.t) }));
+  } catch { return []; }
+}
+
 // ── Task 243: durable version-sid → owner-uuid map ─────────────────────────
 // bridgeVersionsIntoStore stamps every version sid it writes with its owner
 // uuid (memory-first, throttled Neon upsert, full eager load at boot). The
@@ -1639,6 +1736,9 @@ module.exports = {
   noteManifestHit, getManifestHints,
   // Task 243: durable version-sid ownership (s-form rehydration)
   noteVersionSidOwner, getVersionSidOwner, loadVersionSidOwners,
+  // r26: activity ledger — Recent changes cross-device sync + the addon's
+  // own provider events (stream-count shifts, health flips)
+  activityAppend, activityAppendGlobal, activityFeed,
   // Task 211: compact accounts
   encryptText, decryptText, aesKey, createUserAccount, authenticateUserAccount,
   canonicalAccountConfig,

@@ -157,7 +157,10 @@ same("hearing impaired", describeChangeDiff(S({ hi: "include" }), S({ hi: "only"
 same("install platform", describeChangeDiff(S({ platform: "app" }), S({ platform: "webapp" })), ["Install platform: web app"]);
 
 console.log("\n== 5. Themes (look) diff — one entry per settled change ==");
-const L = (over) => changeSnapshot({ look: { theme: null, bg: "theme", bgA: "#0d4a63", bgB: "#06202e", bgAng: 160, hue: 219, sat: 100, lit: 83, shift: 40, font: "phoenix", fs: 100, surf: "solid", rad: 10, dens: "cozy", navPos: "top", navLabels: true, aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false, ...over } });
+// r26: navPos/navLabels are REMOVED from the look state — the L() factory
+// no longer carries them, and any legacy snapshot that still ships them
+// must produce ZERO nav diff rows (the options are gone from the UI).
+const L = (over) => changeSnapshot({ look: { theme: null, bg: "theme", bgA: "#0d4a63", bgB: "#06202e", bgAng: 160, hue: 219, sat: 100, lit: 83, shift: 40, font: "phoenix", fs: 100, surf: "solid", rad: 10, dens: "cozy", aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false, ...over } });
 same("theme select → ONLY 'Theme: <name>' (bg message folded in)",
   describeChangeDiff(L(), L({ theme: "oled" })), ["Theme: OLED black"]);
 same("theme → back to PhoeniX default", describeChangeDiff(L({ theme: "oled" }), L()), ["Theme: PhoeniX default"]);
@@ -171,8 +174,17 @@ same("text size", describeChangeDiff(L(), L({ fs: 110 })), ["Text size: 110%"]);
 same("surface", describeChangeDiff(L(), L({ surf: "glass" })), ["Surface: glass"]);
 same("roundness", describeChangeDiff(L(), L({ rad: 22 })), ["Roundness: 22px"]);
 same("density", describeChangeDiff(L(), L({ dens: "compact" })), ["Density: compact"]);
-same("nav side", describeChangeDiff(L(), L({ navPos: "side" })), ["Navigation: side"]);
-same("nav labels", describeChangeDiff(L(), L({ navLabels: false })), ["Nav labels off"]);
+// r26: the nav options are GONE — legacy snapshots carrying the old keys
+// produce no rows, and the shipped source has no nav diff lines at all.
+same("legacy navPos snapshot → no rows", describeChangeDiff(
+  { ...L(), look: { ...L().look, navPos: "bottom" } },
+  { ...L(), look: { ...L().look, navPos: "top" } }), []);
+same("legacy navLabels snapshot → no rows", describeChangeDiff(
+  { ...L(), look: { ...L().look, navLabels: false } },
+  { ...L(), look: { ...L().look, navLabels: true } }), []);
+ok("no nav diff lines in shipped source", !src.includes('Nav labels on') && !src.includes('"Navigation: "'));
+// Accent colour: the SECTION is removed but presets/Random still move the
+// HSL state — those changes stay accurately logged.
 same("aurora glow", describeChangeDiff(L(), L({ aur: 55 })), ["Aurora glow: 55%"]);
 same("animation", describeChangeDiff(L(), L({ anim: "breathe" })), ["Animation: breathe"]);
 same("animation speed", describeChangeDiff(L(), L({ animSpd: 80 })), ["Animation speed: 80%"]);
