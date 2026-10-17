@@ -62,6 +62,13 @@ check(storeSrc.includes('CREATE INDEX IF NOT EXISTS uploads_created_at_idx ON up
 check(storeSrc.includes('async function uploadsDayBytes(dayStartStr)'), '2: store exposes uploadsDayBytes');
 check(/SELECT COALESCE\(SUM\(bytes\), 0\) AS total FROM uploads WHERE created_at >= \$1/.test(storeSrc), '2: day-sum query is aggregate-only (no row payloads)');
 check(storeSrc.includes('saveUpload, getUpload, cleanupOldUploads, uploadsDayBytes,'), '2: uploadsDayBytes exported');
+// r23 follow-up: the measured durable-row limit (16MB OK / 20MB rejected) → chunked persistence
+check(storeSrc.includes('CREATE TABLE IF NOT EXISTS upload_chunks') && storeSrc.includes('PRIMARY KEY (name, part)'), '2b: upload_chunks table (part-ordered slices)');
+check(storeSrc.includes('ALTER TABLE uploads ADD COLUMN parts INTEGER DEFAULT 1'), '2b: uploads.parts idempotent migration');
+check(storeSrc.includes('UPLOAD_BLOB_CHUNK_BYTES'), '2b: chunk threshold env-tunable (default 8MB — 2× under the measured failure point)');
+check(/metadata LAST[\s\S]{0,200}INSERT INTO uploads \(name, mime, bytes, data, parts\)/.test(storeSrc), '2b: metadata row written LAST (a partial chunk write is never readable)');
+check(/rows\.length !== parts\) return null/.test(storeSrc), '2b: reassembly fails HONESTLY on a missing chunk (never truncated bytes)');
+check(storeSrc.includes("DELETE FROM upload_chunks WHERE created_at < ?"), '2b: chunk rows sweep with the same retention cutoff');
 
 // 3. config-less version rows
 check(indexSrc.includes('const versionCfg = (version.config && typeof version.config === \'object\') ? version.config : {};'), '3: version-install heal treats a missing config as {}');
@@ -217,6 +224,30 @@ const UNIFIED = 'Email address not verified with your added security email addre
   const up2Body = await j(up2.clone());
   check(up2.status === 200 && up2Body.durable === false, 'behavioral 2: budget holds across requests (per-client counter too)');
   server2.kill('SIGKILL');
+
+  // 2b. chunked persistence — REAL store round-trip (file DB, same libsql
+  // dialect): a 20MB buffer must persist through upload_chunks and read back
+  // BYTE-IDENTICAL; the legacy small path stays single-row.
+  {
+    process.env.DATABASE_URL = LOCAL_DB_URL; // the store reads env directly (no configure seam)
+    process.env.SECRET_KEY = 'task285r23-unit-secret';
+    delete process.env.TURSO_AUTH_TOKEN;
+    const store = require(repoRoot + 'src/utils/userStore.cjs');
+    const big = Buffer.alloc(20 * 1024 * 1024, 0x61);
+    big.write('\x89PNG\r\n\x1a\n', 0);
+    const name = `r23chunk-${Date.now()}.png`;
+    await store.saveUpload(name, 'image/png', big);
+    const back = await store.getUpload(name);
+    check(back && back.data && back.data.length === big.length && back.data.equals(big), 'behavioral 2b: 20MB upload persists CHUNKED and reads back byte-identical');
+    check(back && back.bytes === big.length, 'behavioral 2b: metadata bytes echo the full size (budget accounting stays logical)');
+    const small = Buffer.from('89504e470d0a1a0a', 'hex');
+    const nameS = `r23small-${Date.now()}.png`;
+    await store.saveUpload(nameS, 'image/png', small);
+    const backS = await store.getUpload(nameS);
+    check(backS && backS.data.equals(small), 'behavioral 2b: small upload stays single-row (legacy path intact)');
+    const missing = await store.getUpload('r23-nonexistent-name');
+    check(missing === null, 'behavioral 2b: unknown name → null');
+  }
 
   // cleanup scratch accounts
   await fetch(`${BASE}/api/config/delete-user/${uuid}`, { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'KeyPathR23x' }) });

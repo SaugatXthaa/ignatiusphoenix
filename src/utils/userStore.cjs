@@ -218,6 +218,20 @@ async function createTables() {
     // r23 security-audit run-1 (NV `storage-accumulation`): the daily
     // durable-bytes budget read scans TODAY's rows — keep it indexed.
     `CREATE INDEX IF NOT EXISTS uploads_created_at_idx ON uploads(created_at)`,
+    // r23 prod bounded test batch MEASURED the durable row limit: 16MB BLOB
+    // rows persist, 20MB rows FAIL (the driver/HTTP layer rejects them —
+    // saveUpload throws, the route degrades to disk-only). Uploads larger
+    // than the chunk threshold persist as CHUNK rows here (part-ordered
+    // slices, metadata written LAST so a partial write is never readable);
+    // getUpload reassembles. Chunks sweep with the same retention cutoff.
+    `CREATE TABLE IF NOT EXISTS upload_chunks (
+      name TEXT NOT NULL,
+      part INTEGER NOT NULL,
+      data BLOB NOT NULL,
+      created_at TEXT DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now')),
+      PRIMARY KEY (name, part)
+    )`,
+    `CREATE INDEX IF NOT EXISTS upload_chunks_created_at_idx ON upload_chunks(created_at)`,
     // Task 232 — INSTALL HINTS. Stremio/Nuvio never call home about installs,
     // but they DO fetch the addon's manifest (install, app start, update
     // checks) and its streams. Every such hit on an account install is a
@@ -260,6 +274,14 @@ async function createTables() {
     } catch (error) {
       if (/duplicate column/i.test(String(error?.message || error))) emailColumnsOk = true;
     }
+  }
+  // r23: uploads.parts — chunked-durable marker (1 = legacy single row, N =
+  // the upload persists as N upload_chunks rows). Same idempotent pattern.
+  try {
+    await runQuery(`ALTER TABLE uploads ADD COLUMN parts INTEGER DEFAULT 1`);
+    uploadPartsColumnOk = true;
+  } catch (error) {
+    if (/duplicate column/i.test(String(error?.message || error))) uploadPartsColumnOk = true;
   }
 }
 
@@ -693,8 +715,40 @@ async function rehydrateIntoSyncStore(userUUID) {
 // ── Task 195: durable uploads (Neon-backed, disk is only a cache) ──────────
 // saveUpload is idempotent per name (ON CONFLICT DO NOTHING — the random
 // 4-byte prefix makes collisions negligible and re-seeding harmless).
+// r23: uploads larger than UPLOAD_BLOB_CHUNK_BYTES (default 8MB — the
+// measured durable-row limit sits between 16MB (persisted) and 20MB
+// (rejected), so 8MB keeps a 2× margin) persist as part-ordered CHUNK rows
+// with the metadata row written LAST (a partial chunk write is never
+// readable — getUpload keys off the uploads row's parts marker). Chunks
+// upsert so a re-save of the same name never duplicates rows.
+let uploadPartsColumnOk = false;
+function uploadChunkBytes() {
+  const n = parseInt(process.env.UPLOAD_BLOB_CHUNK_BYTES ?? '', 10);
+  return Number.isFinite(n) && n >= 0 ? n : 8 * 1024 * 1024;
+}
 async function saveUpload(name, mime, data) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  const chunkBytes = uploadChunkBytes();
+  if (uploadPartsColumnOk && chunkBytes > 0 && data.length > chunkBytes) {
+    const parts = Math.ceil(data.length / chunkBytes);
+    for (let p = 0; p < parts; p++) {
+      const slice = data.subarray(p * chunkBytes, Math.min((p + 1) * chunkBytes, data.length));
+      await runQuery(
+        `INSERT INTO upload_chunks (name, part, data) VALUES ($1, $2, $3)
+         ON CONFLICT (name, part) DO UPDATE SET data = $3`,
+        [name, p, slice]
+      );
+    }
+    // metadata LAST — the route's serve path reads through getUpload, which
+    // only reassembles when this row exists, so a failed chunk write can
+    // never surface truncated bytes.
+    await runQuery(
+      `INSERT INTO uploads (name, mime, bytes, data, parts) VALUES ($1, $2, $3, x'', $4)
+       ON CONFLICT (name) DO NOTHING`,
+      [name, mime, data.length, parts]
+    );
+    return;
+  }
   await runQuery(
     `INSERT INTO uploads (name, mime, bytes, data) VALUES ($1, $2, $3, $4)
      ON CONFLICT (name) DO NOTHING`,
@@ -703,10 +757,23 @@ async function saveUpload(name, mime, data) {
 }
 
 // pg returns BYTEA as a Buffer — served as-is by the /public/uploads fallback.
+// r23: chunked uploads (parts > 1) reassemble from upload_chunks in part
+// order; a missing chunk (impossible via the metadata-last write order, but
+// defensive) fails the read honestly instead of serving truncated bytes.
 async function getUpload(name) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
-  const row = await getQuery('SELECT mime, bytes, data FROM uploads WHERE name = $1', [name]);
-  if (!row || !row.data) return null;
+  const row = await getQuery(`SELECT mime, bytes, data${uploadPartsColumnOk ? ', parts' : ''} FROM uploads WHERE name = $1`, [name]);
+  if (!row) return null;
+  const parts = uploadPartsColumnOk ? (Number(row.parts) || 1) : 1;
+  if (parts > 1) {
+    const result = await runQuery('SELECT part, data FROM upload_chunks WHERE name = $1 ORDER BY part ASC', [name]);
+    const rows = Array.isArray(result?.rows) ? result.rows : [];
+    if (rows.length !== parts) return null;
+    const buffers = rows.map((r) => Buffer.from(r.data || ''));
+    const data = Buffer.concat(buffers);
+    return { name, mime: row.mime, bytes: Number(row.bytes) || data.length, data };
+  }
+  if (!row.data) return null;
   return { name, mime: row.mime, bytes: row.bytes, data: row.data };
 }
 
@@ -742,6 +809,9 @@ async function cleanupOldUploads(days) {
     // cutoff in JS in the exact format the created_at defaults produce.
     const cutoff = sqlPool.nowStr(new Date(Date.now() - d * 24 * 60 * 60 * 1000));
     const result = await runQuery('DELETE FROM uploads WHERE created_at < ?', [cutoff]);
+    // r23: chunk rows sweep on the same cutoff (they carry their own
+    // created_at; orphans from a failed metadata write sweep too).
+    try { await runQuery('DELETE FROM upload_chunks WHERE created_at < ?', [cutoff]); } catch { /* pre-migration store */ }
     return result?.rowCount || 0;
   } catch { return 0; }
 }

@@ -89,11 +89,11 @@ USURL=$(printf '%s' "$US" | python3 -c 'import json,sys; print(json.load(sys.std
 ck "small upload serves back 200" "$([ "$(code "$USURL")" = "200" ] && echo 1 || echo 0)"
 
 BIG=/tmp/r23_big.png
-{ printf '\x89PNG\r\n\x1a\n'; head -c 20971520 /dev/zero | tr '\0' 'a'; } > "$BIG"
+{ printf '\x89PNG\r\n\x1a\n'; head -c 20971512 /dev/zero | tr '\0' 'a'; } > "$BIG"
 UB2=$(curl -s --max-time 300 -X POST "$BASE/api/upload?name=r23-quota-probe-20mb.png" -H 'Content-Type: application/octet-stream' --data-binary @"$BIG")
 ck "20MB upload → 200 (per-file cap accepted)" "$(has "$UB2" '"ok":true')"
 ck "20MB upload → durable:true (Turso max-BLOB/row behavior PROVEN for the worst case)" "$(has "$UB2" '"durable":true')"
-ck "20MB upload → honest bytes echo" "$(has "$UB2" '"bytes":20971528')"
+ck "20MB upload → honest bytes echo" "$(has "$UB2" '"bytes":20971520')"
 
 echo "══ cleanup ══"
 DA=$(curl -s --max-time 120 -X DELETE "$BASE/api/config/delete-user/$UA" -H 'Content-Type: application/json' -d '{"password":"NewR23!pass"}')
