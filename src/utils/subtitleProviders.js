@@ -32,6 +32,10 @@
 // language keeps 2 variants so a bad-sync track has an alternate one tap away.
 
 import { gunzipSync } from 'node:zlib';
+// r22 security-audit run-1: isPublicHttpUrl guards the lang-verify probe sink
+// (refs are server-minted but the probe must never become an SSRF primitive
+// even if a searcher upstream lies about file URLs).
+import { isPublicHttpUrl } from './egress-guard.cjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -1022,7 +1026,15 @@ async function verifyCandidateLanguages(fetcher, ctx, cands, langSet, log, { per
   if (!toProbe.length) return cands;
   const verdicts = await Promise.all(toProbe.map(async (c) => {
     try {
-      const r = await fetcher.fetchWithTimeout(ctx, new URL(c.ref.u), {
+      // r22 security-audit run-1 (ssrf-unguarded-lang-verify, sink guard):
+      // never probe a URL that is not a public http(s) target. Refs are
+      // server-minted, but the probe must not become an SSRF primitive even
+      // if a searcher upstream lies; non-public refs keep (no drop on a
+      // guard miss — the downloader's own allowlist still gates delivery).
+      let probeUrl;
+      try { probeUrl = new URL(c.ref.u); } catch { return [c, { keep: true }]; }
+      if (!isPublicHttpUrl(probeUrl)) return [c, { keep: true }];
+      const r = await fetcher.fetchWithTimeout(ctx, probeUrl, {
         timeout: LANG_VERIFY_PROBE_TIMEOUT_MS,
         headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...headers },
       });
@@ -1216,6 +1228,16 @@ async function searchNatsuki(fetcher, ctx, q, log) {
       // Task 57: the API still returns file URLs on the DEAD
       // natsuki.maybeoneday.ch domain; same files live on natsuki.hls.lol.
       const fileUrl = s.url.replace(/^https?:\/\/natsuki\.maybeoneday\.ch/i, 'https://natsuki.hls.lol');
+      // r22 security-audit run-1 (needs_validation → fixed regardless:
+      // ssrf-unguarded-lang-verify): the lang-verify probe fetched s.url with
+      // NO validation of any kind — the upstream response could point probes
+      // at loopback/RFC1918/metadata (Fetcher checks redirect hops only).
+      // Granite validates at ref creation (https + host regex) — natsuki now
+      // does too, with the SAME host family the downloader's assertAllowedUrl
+      // enforces (non-conforming rows would 404 at download anyway).
+      let fu;
+      try { fu = new URL(fileUrl); } catch { continue; }
+      if (fu.protocol !== 'https:' || !ALLOWED_HOSTS.natsuki.test(fu.hostname)) continue;
       const dedupeKey = `${code}|${fileUrl}`;
       if (seen.has(dedupeKey)) continue;
       seen.add(dedupeKey);
@@ -1629,7 +1651,18 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
       // to MAX_PAIR_ATTEMPTS ranked pairs; first matchRate >= 0.85 wins, else
       // the best matchRate seen ships.
       if (ref.p === 'dual') {
-        const pairs = [[ref.a, ref.b], ...(Array.isArray(ref.alts) ? ref.alts : [])].slice(0, MAX_PAIR_ATTEMPTS);
+        // r22 security-audit run-1 (confirmed medium: nested-dual-ref-exponential-fanout):
+        // a/b are SERVER-MINTED single refs — a nested dual inside a/b is
+        // attacker-forged and fanned out 2^depth materializations per request
+        // (measured: depth-6 → 64 leaf fetches; the 12s route race never
+        // cancels the job tree). Exactly one dual level, by construction.
+        const isNestedDual = (x) => x && typeof x === 'object' && x.p === 'dual';
+        const rawPairs = [[ref.a, ref.b], ...(Array.isArray(ref.alts) ? ref.alts : [])].slice(0, MAX_PAIR_ATTEMPTS);
+        const pairs = rawPairs.filter(([a, b]) => !isNestedDual(a) && !isNestedDual(b));
+        if (!pairs.length) {
+          mlog(`dual ref: no single-level pair (nested dual rejected) — ref ${refDesc}`);
+          return null;
+        }
         const attempted = [];
         // /subtitle-file races materialization against 12s — bound the extra
         // gate-retry downloads so a slow provider can't blow the response window.
@@ -1761,6 +1794,11 @@ export async function materializeTrack(fetcher, ctx, ref, { storeLookup, logger 
       fileInflight.delete(key);
     }
   })();
+  // r22 security-audit run-1 (subtitles-surfaces-missing-rate-tiers): the
+  // in-flight map was unbounded — every distinct forged ref minted a job
+  // entry. FIFO cap (the fileCache sibling is capped 400/64MB); evicting an
+  // IN-FLIGHT entry's dedupe key is harmless — the promise still completes.
+  if (fileInflight.size >= 200) fileInflight.delete(fileInflight.keys().next().value);
   fileInflight.set(key, job);
   return job;
 }

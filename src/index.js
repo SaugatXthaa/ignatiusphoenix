@@ -196,7 +196,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.53';
+const VERSION = '1.9.54';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -307,7 +307,7 @@ app.use((req, res, next) => {
 // routes are consumed by apps, not frames — the header is inert there).
 app.use((req, res, next) => {
   const p = req.path || req.url || '';
-  const isHtmlSurface = p === '/' || p === '/configure' || p.startsWith('/stremio/');
+  const isHtmlSurface = p === '/' || p === '/configure' || p.startsWith('/stremio/') || p === '/upload';
   if (isHtmlSurface) {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Content-Security-Policy', [
@@ -320,6 +320,11 @@ app.use((req, res, next) => {
       "font-src 'self' https://fonts.gstatic.com data:",
       "connect-src 'self' https://fonts.googleapis.com",
       "img-src 'self' data: https:",
+      // r22 security-audit run-1 (informational: configure-csp-unsafe-inline):
+      // backstops the policy — plugins + base-URI injection have no legit use
+      // on any HTML surface (status.html already shipped both).
+      "object-src 'none'",
+      "base-uri 'self'",
     ].join('; '));
   }
   next();
@@ -400,8 +405,31 @@ app.use((req, res, next) => {
 // client fetches URLs verbatim → Express 404 → the empty addon logo the user
 // reported. Normalizing silently heals ALREADY-INSTALLED addons without
 // waiting for a manifest update.
-const UPLOADS_NAME_RE = /^[a-z0-9][a-z0-9.-]{0,140}\.(png|jpg|jpeg|gif|webp)$/i;
+const UPLOADS_NAME_RE = /^[a-z0-9][a-z0-9._-]{0,140}\.(png|jpg|jpeg|gif|webp)$/i;
+// r22 security-audit run-1 (confirmed low: uploads-name-regex-underscores):
+// the class now includes "_" — the /api/upload name builder preserves
+// underscores, so underscore names used to 404 at the DB fallback after the
+// disk wipe the Task-195 durability layer exists for.
 const uploadSeedMemo = new Set();
+// r22 security-audit run-1 (confirmed medium: public-uploads-negcache-turso-flood):
+// every DB-fallback MISS paid one Turso round trip on the SHARED account
+// store, unthrottled. 60s negative memo + a small per-client serve limiter
+// (self-contained: the shared mkTier/xffClientKey helpers are defined later
+// in the module than this route — request-time references are safe).
+const uploadsServeMissMemo = new Map();
+const uploadsServeHits = new Map();
+const UPLOADS_SERVE_LIMIT = Math.max(0, parseInt(process.env.UPLOADS_SERVE_RATE_LIMIT_PER_CLIENT || '120', 10) || 120);
+const uploadsServeLimiter = (req, res, next) => {
+  if (!UPLOADS_SERVE_LIMIT) return next();
+  const ip = typeof xffClientKey === 'function' ? xffClientKey(req) : (req.ip || 'unknown');
+  const now = Date.now();
+  const hits = (uploadsServeHits.get(ip) || []).filter((t) => now - t < 60_000);
+  if (hits.length >= UPLOADS_SERVE_LIMIT) return res.status(429).json({ ok: false, error: 'too many requests — slow down' });
+  hits.push(now);
+  uploadsServeHits.set(ip, hits);
+  if (uploadsServeHits.size > 4000) uploadsServeHits.clear();
+  next();
+};
 app.get('/public/uploads/:name', (req, res, next) => {
   const name = String(req.params.name || '');
   if (!UPLOADS_NAME_RE.test(name) || !userStore.enabled() || uploadSeedMemo.has(name)) return next();
@@ -430,14 +458,21 @@ app.use('/public', express.static(join(__dirname, '..', 'public'), {
 }));
 
 // Task 195: DB fallback for uploads whose disk copy no longer exists.
-app.get('/public/uploads/:name', async (req, res) => {
+app.get('/public/uploads/:name', uploadsServeLimiter, async (req, res) => {
   const name = String(req.params.name || '');
   if (!UPLOADS_NAME_RE.test(name)) {
     return res.status(404).json({ ok: false, error: 'not found' });
   }
+  // r22: negative memo — a missing name is answered from memory for 60s.
+  const negUntil = uploadsServeMissMemo.get(name) || 0;
+  if (Date.now() < negUntil) return res.status(404).json({ ok: false, error: 'not found' });
   try {
     const up = await userStore.getUpload(name);
-    if (!up || !Buffer.isBuffer(up.data)) return res.status(404).json({ ok: false, error: 'not found' });
+    if (!up || !Buffer.isBuffer(up.data)) {
+      if (uploadsServeMissMemo.size > 2000) uploadsServeMissMemo.clear();
+      uploadsServeMissMemo.set(name, Date.now() + 60_000);
+      return res.status(404).json({ ok: false, error: 'not found' });
+    }
     res.setHeader('Content-Type', up.mime || 'application/octet-stream');
     res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
     res.setHeader('Content-Length', String(up.data.length));
@@ -981,7 +1016,14 @@ async function versionInstallMiddleware(req, res, next) {
         // as the account entry itself (a paired library PUT carries the same
         // bytes, so a re-align would be a no-op anyway; a FAILED library PUT
         // keeps the store's fresher verified bytes — Request A stays safe).
-        storeUsable = Number(existing.updatedAt) >= Number((accountEntry && accountEntry.updatedAt) || 0);
+        // r22 security-audit run-1 (confirmed high: cross-account-verified-store-write):
+        // a verified entry is now OWNER-STAMPED at the write route; an entry
+        // whose recorded owner is another account (attacker self-minted
+        // verified write under this version sid) NEVER wins — the heal
+        // re-aligns to the library embed on this hit. Entries written before
+        // the stamp existed carry no owner and keep the freshness rule.
+        const ownerOk = !existing.owner || existing.owner === uuid;
+        storeUsable = ownerOk && Number(existing.updatedAt) >= Number((accountEntry && accountEntry.updatedAt) || 0);
       } else {
         // unverified copy — usable only when it already MATCHES the library
         // embed (key-for-key; the content compare avoids a store write on
@@ -1115,7 +1157,39 @@ const SUBKEY_TEST_LIMIT_PER_CLIENT = envNum(process.env.SUBKEY_TEST_RATE_LIMIT_P
 const HINTS_LIMIT_PER_CLIENT = envNum(process.env.HINTS_RATE_LIMIT_PER_CLIENT, 30);
 const accountTier = [mkTier(ACCOUNT_LIMIT_GLOBAL, () => 'global', 'account-global'), mkTier(ACCOUNT_LIMIT_PER_CLIENT, xffClientKey, 'account-per-client')];
 const userCreateTier = [mkTier(USER_CREATE_LIMIT_GLOBAL, () => 'global', 'user-create-global'), mkTier(USER_CREATE_LIMIT_PER_CLIENT, xffClientKey, 'user-create-per-client')];
+// r22 security-audit run-1 (confirmed high/medium): the remaining unthrottled
+// compute surfaces get the same tier doctrine. All ENV-tunable, 0 disables.
+const CONFIG_SID_WRITE_LIMIT_PER_CLIENT = envNum(process.env.CONFIG_SID_RATE_LIMIT_PER_CLIENT, 30);
+const CONFIG_SID_WRITE_LIMIT_GLOBAL = envNum(process.env.CONFIG_SID_RATE_LIMIT_GLOBAL, 240);
+const CONFIG_SID_READ_LIMIT_PER_CLIENT = envNum(process.env.CONFIG_SID_READ_RATE_LIMIT_PER_CLIENT, 60);
+const CONFIG_SID_READ_LIMIT_GLOBAL = envNum(process.env.CONFIG_SID_READ_RATE_LIMIT_GLOBAL, 600);
+const configSidWriteTier = [mkTier(CONFIG_SID_WRITE_LIMIT_GLOBAL, () => 'global', 'config-sid-write-global'), mkTier(CONFIG_SID_WRITE_LIMIT_PER_CLIENT, xffClientKey, 'config-sid-write-per-client')];
+const configSidReadTier = [mkTier(CONFIG_SID_READ_LIMIT_GLOBAL, () => 'global', 'config-sid-read-global'), mkTier(CONFIG_SID_READ_LIMIT_PER_CLIENT, xffClientKey, 'config-sid-read-per-client')];
+const FORMATTER_PREVIEW_LIMIT_PER_CLIENT = envNum(process.env.FORMATTER_PREVIEW_RATE_LIMIT_PER_CLIENT, 15);
+const FORMATTER_PREVIEW_LIMIT_GLOBAL = envNum(process.env.FORMATTER_PREVIEW_RATE_LIMIT_GLOBAL, 60);
+const formatterPreviewTier = [mkTier(FORMATTER_PREVIEW_LIMIT_GLOBAL, () => 'global', 'formatter-preview-global'), mkTier(FORMATTER_PREVIEW_LIMIT_PER_CLIENT, xffClientKey, 'formatter-preview-per-client')];
+const STATUS_REFRESH_LIMIT_PER_CLIENT = envNum(process.env.STATUS_REFRESH_RATE_LIMIT_PER_CLIENT, 6);
+const statusRefreshTier = mkTier(STATUS_REFRESH_LIMIT_PER_CLIENT, xffClientKey, 'status-refresh-per-client');
+const SUBSURF_LIMIT_PER_CLIENT = envNum(process.env.SUBSURF_RATE_LIMIT_PER_CLIENT, 60);
+const SUBSURF_LIMIT_GLOBAL = envNum(process.env.SUBSURF_RATE_LIMIT_GLOBAL, 300);
+const UPLOADS_SERVE_LIMIT_PER_CLIENT = envNum(process.env.UPLOADS_SERVE_RATE_LIMIT_PER_CLIENT, 120);
+console.log(`[PhoeniX] r22 rate limits: config-sid ${CONFIG_SID_WRITE_LIMIT_PER_CLIENT}w/${CONFIG_SID_READ_LIMIT_PER_CLIENT}r per client, formatter-preview ${FORMATTER_PREVIEW_LIMIT_PER_CLIENT}/min, status-refresh ${STATUS_REFRESH_LIMIT_PER_CLIENT}/min, subsurf ${SUBSURF_LIMIT_PER_CLIENT}/min pc + ${SUBSURF_LIMIT_GLOBAL} global, uploads-serve ${UPLOADS_SERVE_LIMIT_PER_CLIENT}/min`);
 console.log(`[PhoeniX] r19 rate limits: account api ${ACCOUNT_LIMIT_PER_CLIENT}/min per client, ${ACCOUNT_LIMIT_GLOBAL}/min global; /api/user ${USER_CREATE_LIMIT_PER_CLIENT}/min per client, ${USER_CREATE_LIMIT_GLOBAL}/min global`);
+// r22 security-audit run-1 (confirmed medium: subtitles-surfaces-missing-rate-tiers):
+// /stream carries global+per-client tiers; the subtitle surfaces — 8-provider
+// search fan-out per /subtitles request, unbounded in-flight jobs per forged
+// /subtitle-file ref — carried none. Same doctrine, mounted before the route
+// definitions (prefix mounts never cross-match: '/subtitles' does not match
+// '/subtitle-file').
+if (SUBSURF_LIMIT_PER_CLIENT > 0 || SUBSURF_LIMIT_GLOBAL > 0) {
+  app.use('/subtitle-file',
+    mkTier(SUBSURF_LIMIT_GLOBAL, () => 'global', 'subtitle-file-global'),
+    mkTier(SUBSURF_LIMIT_PER_CLIENT, xffClientKey, 'subtitle-file-per-client'));
+  app.use('/subtitles',
+    mkTier(SUBSURF_LIMIT_GLOBAL, () => 'global', 'subtitles-global'),
+    mkTier(SUBSURF_LIMIT_PER_CLIENT, xffClientKey, 'subtitles-per-client'));
+  console.log(`[PhoeniX] r22 mounts: /subtitles + /subtitle-file tiers armed`);
+}
 
 // ============== MANIFEST ==============
 app.get('/manifest.json', (req, res) => {
@@ -1491,6 +1565,15 @@ app.get('/extract', async (req, res) => {
     url = new URL(rawUrl);
   } catch {
     return res.status(400).json({ error: 'Invalid url parameter' });
+  }
+  // r22 security-audit run-1 (confirmed medium: extract-entry-no-egress-guard):
+  // /extract was the ONLY relay without the entry egress check (/proxy,
+  // /range-proxy, /subfix and /debug/rawfetch all validate). Keyword-host
+  // extractors + attacker page-derived URLs could drive server-side fetches
+  // at private space with a reachability oracle. Pure check (no DNS), the
+  // same policy shape as every sibling relay's entry guard.
+  if (!isPublicHttpUrl(url)) {
+    return res.status(400).json({ error: 'Blocked: URL host is not a public address.' });
   }
 
   const index = parseInt(rawIndex);
@@ -2379,6 +2462,16 @@ app.get('/proxy', async (req, res) => {
       res.removeHeader('Content-Type');
       res.setHeader('Content-Type', 'video/mp2t');
     }
+    // r22 security-audit run-1 (confirmed medium: proxy-upstream-content-type-xss):
+    // any OTHER html/xhtml upstream response was relayed with its own CT —
+    // attacker HTML executed in this origin's browser context (no CSP on
+    // /proxy). The media-path rewrites above stay untouched; every remaining
+    // html-ish relay ships inert (octet-stream + attachment can never render).
+    const relayedCt = String(res.getHeader('Content-Type') || '').toLowerCase();
+    if (/text\/html|application\/xhtml/.test(relayedCt)) {
+      res.setHeader('Content-Type', 'application/octet-stream');
+      res.setHeader('Content-Disposition', 'attachment; filename="download.bin"');
+    }
 
     // Stream the body — pipe directly to avoid buffering in memory
     stream.pipe(res);
@@ -2738,7 +2831,15 @@ app.get('/range-proxy', async (req, res) => {
       const headCt = upstreamResp.headers['content-type'];
       upstreamStream.destroy();
       res.status(upstreamResp.statusCode);
-      if (headCt) res.setHeader('Content-Type', headCt);
+      // r22: html-ish HEAD probes ship inert too (same origin-render class).
+      if (headCt) {
+        if (/text\/html|application\/xhtml/i.test(headCt)) {
+          res.setHeader('Content-Type', 'application/octet-stream');
+          res.setHeader('Content-Disposition', 'attachment; filename="download.bin"');
+        } else {
+          res.setHeader('Content-Type', headCt);
+        }
+      }
       res.setHeader('Accept-Ranges', 'bytes');
       for (const h of ['content-length', 'content-range', 'content-disposition']) {
         if (upstreamResp.headers[h]) res.setHeader(h, upstreamResp.headers[h]);
@@ -2794,6 +2895,11 @@ app.get('/range-proxy', async (req, res) => {
       res.status(206);
       const ct2 = upstreamResp.headers['content-type'];
       if (ct2) contentType = ct2;
+      // r22: html-ish relay neutralized (see /proxy — origin-render class).
+      if (/text\/html|application\/xhtml/i.test(String(contentType))) {
+        contentType = 'application/octet-stream';
+        contentDisposition = contentDisposition || 'attachment; filename="download.bin"';
+      }
       res.setHeader('Content-Type', contentType);
       res.setHeader('Accept-Ranges', 'bytes');
       for (const h of ['content-length', 'content-range']) {
@@ -2836,6 +2942,11 @@ app.get('/range-proxy', async (req, res) => {
       res.status(200);
       const ct2 = upstreamResp.headers['content-type'];
       if (ct2) contentType = ct2;
+      // r22: html-ish relay neutralized (see /proxy — origin-render class).
+      if (/text\/html|application\/xhtml/i.test(String(contentType))) {
+        contentType = 'application/octet-stream';
+        contentDisposition = contentDisposition || 'attachment; filename="download.bin"';
+      }
       res.setHeader('Content-Type', contentType);
       if (contentDisposition) res.setHeader('Content-Disposition', contentDisposition);
       upstreamStream.pipe(res);
@@ -3695,9 +3806,11 @@ app.get('/status/data', (req, res) => {
   res.json({
     generatedAt: new Date().toISOString(),
     server: {
-      ip: watchSummary.ip || null,
-      ipSince: watchSummary.ipSince || null,
-      ipChanges: watchSummary.ipChanges || 0,
+      // r22 security-audit run-1 (confirmed low: status-data-egress-ip-disclosure):
+      // the egress IP / rotation history / precise uptime were exposed to
+      // anonymous callers on a surface NO shipped UI consumes (status page +
+      // dashboard both read /api/status). Infrastructure telemetry stripped;
+      // the operational booleans stay.
       uptimeH: Math.round(process.uptime() / 360) / 10,
       watchEnabled: watchSummary.enabled !== false,
     },
@@ -4010,7 +4123,8 @@ app.post('/api/subtitles/test-keys', mkTier(SUBKEY_TEST_LIMIT_PER_CLIENT, xffCli
 // refresh button). Kicks a fast sequential sweep (short gaps, playback-
 // yielding); statuses update per-source as probes land — the UI keeps
 // polling /api/status while `sweeping` is true.
-app.post('/api/status/refresh', (req, res) => {
+let lastForcedSweepOkAt = 0;
+app.post('/api/status/refresh', statusRefreshTier, (req, res) => {
   // Task 252 security-audit run-1 (confirmed medium): the global same-origin
   // guard passes Origin-less POSTs that merely set application/json, letting
   // any scripted client force a ~72-source sequential probe sweep. Require a
@@ -4025,7 +4139,17 @@ app.post('/api/status/refresh', (req, res) => {
   if (!originOk && !tokenOk) {
     return res.status(403).json({ error: 'Refresh requires a same-origin browser request or the operator token.' });
   }
+  // r22 security-audit run-1 (confirmed low: status-refresh-spoofable-origin):
+  // the Origin check is CSRF-only — Origin is attacker-settable outside
+  // browsers, so a loop could keep a forced sweep at 100% duty cycle.
+  // Single-flight bounds concurrency (SourceMonitor), this bounds DUTY: one
+  // accepted sweep per 3 minutes on top of the 6/min per-client tier.
+  const now = Date.now();
+  if (now - lastForcedSweepOkAt < 3 * 60 * 1000) {
+    return res.status(429).json({ error: 'A refresh sweep already ran recently — try again in a few minutes.' });
+  }
   const out = requestForcedSweep(sources, ANIME_ONLY_SOURCE_IDS);
+  if (out && out.started) lastForcedSweepOkAt = now;
   res.setHeader('Cache-Control', 'no-store');
   res.json(out);
 });
@@ -4945,7 +5069,7 @@ app.put('/api/config/update/:userUUID', ...accountTier, async (req, res) => {
 // password-gated single-field write; honest 429 keeps probes cheap).
 app.post('/api/account/security-email', async (req, res) => {
   try {
-    const { uuid, password, securityEmail } = req.body || {};
+    const { uuid, password, securityEmail, addonPassword } = req.body || {};
     if (!uuid || !userStore.isUuid(uuid)) return res.status(400).json({ error: 'Invalid UUID format' });
     if (!password) return res.status(400).json({ error: 'Password is required' });
     if (securityEmail != null && String(securityEmail).trim() !== '') {
@@ -4966,6 +5090,19 @@ app.post('/api/account/security-email', async (req, res) => {
     if (!verified) {
       logger.warn(`[security-email] failed credential check uuid=${uuid.slice(0, 8)}…`);
       return res.status(401).json({ error: 'Invalid UUID or password' });
+    }
+    // r22 security-audit run-1 (confirmed medium: security-email-missing-gate):
+    // the route's own comment claimed "addon password respected like /update"
+    // but the gate was never implemented — for UNTRUSTED accounts the addon
+    // password is the second factor, and this write re-arms the email reset
+    // path (set-email → self-reset → owner lockout). Parity restored.
+    if (userStore.isUUIDTrusted) {
+      const isTrusted = await userStore.isUUIDTrusted(uuid);
+      if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+        if (!addonPasswordMatches(addonPassword)) {
+          return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+        }
+      }
     }
     const stored = await userStore.setSecurityEmail(uuid, securityEmail != null && String(securityEmail).trim() !== '' ? securityEmail : null);
     logger.info(`[security-email] ${stored ? 'updated' : 'cleared'} for uuid=${uuid.slice(0, 8)}… (value never logged)`);
@@ -5338,7 +5475,7 @@ app.post('/api/user', ...userCreateTier, async (req, res) => {
 function isAccountSegmentSid(sid) {
   return /^u[0-9a-f]{32}$/i.test(String(sid || ''));
 }
-app.post('/api/config/:sid', async (req, res) => {
+app.post('/api/config/:sid', ...configSidWriteTier, async (req, res) => {
   const sid = req.params.sid;
   if (isAccountSegmentSid(configSync.normaliseSid(sid) || sid)) {
     return res.status(403).json({ ok: false, error: 'Account configurations are protected — use /api/config/update/<uuid> with the account password.' });
@@ -5357,6 +5494,7 @@ app.post('/api/config/:sid', async (req, res) => {
   // by the version-install path on its next hit — an all-on POST on a
   // 7-source version can no longer stick (the sticky-poison leak class).
   let verified = false;
+  let verifiedOwner = null;
   const authUuid = typeof body.auth_uuid === 'string' ? body.auth_uuid.trim() : '';
   const authPassword = typeof body.auth_password === 'string' ? body.auth_password : '';
   if (authUuid || authPassword) {
@@ -5372,7 +5510,18 @@ app.post('/api/config/:sid', async (req, res) => {
       try {
         const proved = await userStore.verifyUserGetConfigAndHash(authUuid, authPassword);
         if (!proved) return res.status(401).json({ ok: false, error: 'Invalid account verification.' });
+        // r22 security-audit run-1 (confirmed high: cross-account-verified-store-write):
+        // proving ANY account must not grant verified authority over THIS sid.
+        // The owner map (Task 243) knows which account a version sid belongs
+        // to; a write under someone else's version sid is refused outright —
+        // otherwise the attacker's fresh verified:true entry would defeat the
+        // Task-242 heal (it trusts verified writes on freshness alone).
+        const sidOwner = await userStore.getVersionSidOwner(payloadSid).catch(() => null);
+        if (sidOwner && sidOwner !== authUuid) {
+          return res.status(403).json({ ok: false, error: 'This configuration version belongs to another account.' });
+        }
         verified = true;
+        verifiedOwner = authUuid;
       } catch {
         return res.status(503).json({ ok: false, error: 'User accounts are unavailable.' });
       }
@@ -5385,14 +5534,17 @@ app.post('/api/config/:sid', async (req, res) => {
   const payload = { ...body };
   delete payload.auth_uuid;
   delete payload.auth_password;
-  payload.sync_id = configSync.normaliseSid(sid) || sid;
-  const out = configSync.setConfig(sid, payload, { verified });
+  const payloadSid = configSync.normaliseSid(sid) || sid;
+  payload.sync_id = payloadSid;
+  // r22: the verified write is STAMPED with the verifying uuid — the heal
+  // (versionInstallMiddleware) only trusts owner-matching verified entries.
+  const out = configSync.setConfig(sid, payload, { verified, owner: verifiedOwner });
   if (!out.ok) return res.status(400).json(out);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ ok: true, sid: out.sid, verified, entries: configSync.stats().entries });
 });
 
-app.get('/api/config/:sid', (req, res) => {
+app.get('/api/config/:sid', ...configSidReadTier, (req, res) => {
   const sid = configSync.normaliseSid(req.params.sid);
   if (!sid) return res.status(400).json({ ok: false, error: 'invalid sync id' });
   if (isAccountSegmentSid(sid)) {
@@ -5401,7 +5553,22 @@ app.get('/api/config/:sid', (req, res) => {
   const config = configSync.getConfig(sid);
   if (!config) return res.status(404).json({ ok: false, error: 'unknown sync id' });
   res.setHeader('Cache-Control', 'no-store');
-  res.json({ ok: true, sid, config });
+  // r22 security-audit run-1 (confirmed medium: sid-holder-reads-api-keys):
+  // the inherited *_api_key VALUES rode version store entries and were
+  // echoed verbatim to any sid holder (install URLs are share artifacts and
+  // /api/install-hints enumerates version ids). The codebase's own doctrine
+  // is count-only echoes — key VALUES resolve server-side at materialization
+  // and the dashboard restores them via the password-verified account load.
+  const REDACTED_KEY_RE = /^(subsource|subdl|wyzie|jimaku)_api_key$/;
+  const redactKeyValues = (node) => {
+    if (!node || typeof node !== 'object') return node;
+    for (const k of Object.keys(node)) {
+      if (REDACTED_KEY_RE.test(k) && node[k]) node[k] = '';
+      else if (node[k] && typeof node[k] === 'object') redactKeyValues(node[k]);
+    }
+    return node;
+  };
+  res.json({ ok: true, sid, config: redactKeyValues(JSON.parse(JSON.stringify(config))) });
 });
 
 // ──────────── Task 128: image-upload pipeline ────────────
@@ -5424,17 +5591,25 @@ function uploadSniff(buf) {
   if (buf.length >= 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
   return null;
 }
-app.post('/api/upload', express.raw({ type: '*/*', limit: '20mb' }), async (req, res) => {
-  // r19 audit fix (F8): the limiter keyed on the LEFTMOST XFF entry —
-  // attacker-chosen, rotation-bypassable (exactly the Task-254 class). The
-  // hardened xffClientKey walker (right-to-left, private/infra skipped) is
-  // the shared key now; the raw cap matches UPLOAD_MAX_BYTES (20mb).
+// r22 security-audit run-1 (confirmed medium: upload-raw-buffer-before-limiter):
+// the 30/10min check ran INSIDE the handler — AFTER express.raw had already
+// buffered the whole 20MB body, so even 429'd requests paid the allocation
+// (~20-25 concurrent 20MB bodies ≈ transient 400-500MB on the 512MB tier).
+// The limiter is now middleware BEFORE the body parser.
+const uploadRateLimiter = (req, res, next) => {
   const ip = xffClientKey(req);
   const now = Date.now();
   const hits = (uploadHits.get(ip) || []).filter((t) => now - t < 10 * 60 * 1000);
   if (hits.length >= 30) return res.status(429).json({ ok: false, error: 'too many uploads from this IP — try again later' });
   hits.push(now);
   uploadHits.set(ip, hits);
+  next();
+};
+app.post('/api/upload', uploadRateLimiter, express.raw({ type: '*/*', limit: '20mb' }), async (req, res) => {
+  // r19 audit fix (F8): the limiter keyed on the LEFTMOST XFF entry —
+  // attacker-chosen, rotation-bypassable (exactly the Task-254 class). The
+  // hardened xffClientKey walker (right-to-left, private/infra skipped) is
+  // the shared key now; the raw cap matches UPLOAD_MAX_BYTES (20mb).
   const buf = Buffer.isBuffer(req.body) ? req.body : null;
   if (!buf || !buf.length) return res.status(400).json({ ok: false, error: 'empty body — send the raw image bytes' });
   if (buf.length > UPLOAD_MAX_BYTES) return res.status(413).json({ ok: false, error: 'image is larger than 20 MB' });
@@ -5465,7 +5640,7 @@ app.get('/upload', (req, res) => {
   res.sendFile(join(__dirname, '..', 'public', 'upload.html'));
 });
 
-app.post('/api/formatter-preview', (req, res) => {
+app.post('/api/formatter-preview', formatterPreviewTier, (req, res) => {
   const nameTemplate = typeof req.body?.name === 'string' ? req.body.name.slice(0, 20000) : '';
   const descriptionTemplate = typeof req.body?.description === 'string' ? req.body.description.slice(0, 20000) : '';
   let source = FORMATTER_SAMPLES;

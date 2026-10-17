@@ -445,8 +445,21 @@ export async function extractSubtitleFromZip(zipBuf) {
     // r19 audit fix: bounded decompression — a zip bomb must yield null (→
     // honest empty), not OOM the 512MB tier. fflate's filter receives the
     // UNCOMPRESSED size per entry; anything over 8MB is skipped outright.
+    // r22 security-audit run-1 (needs_validation → fixed regardless:
+    // subtitle-file-zip-aggregate-unzip): the PER-ENTRY cap alone let N×8MB
+    // entries inflate together (verifier measured 162KB zip → 160MB resident
+    // synchronously). Aggregate budget: once 16MB of declared output is
+    // admitted, later entries are skipped (the pickers need ONE good text
+    // file — 16MB is ~15× the largest legit subtitle).
+    let admittedBytes = 0;
     entries = unzipSync(new Uint8Array(zipBuf), {
-      filter: (f) => (f.originalSize == null || f.originalSize <= 8 * 1024 * 1024),
+      filter: (f) => {
+        const size = f.originalSize == null ? 0 : f.originalSize;
+        if (size > 8 * 1024 * 1024) return false;
+        if (admittedBytes + size > 16 * 1024 * 1024) return false;
+        admittedBytes += size;
+        return true;
+      },
     });
   } catch { return null; }
   const files = Object.entries(entries)

@@ -6,6 +6,11 @@ import * as cheerio from 'cheerio';
 import { NotFoundError } from '../error/index.js';
 import { Format } from '../types.js';
 import { extractUrlFromPacked, guessHeightFromPlaylist } from '../utils/index.js';
+// r22 security-audit run-1: the page-derived playlist URL must pass the same
+// egress policy as the shared transport before this extractor's raw probe
+// fetch touches it (the probe used plain undici fetch — outside Fetcher's
+// guards entirely).
+import { isPublicHttpUrl } from '../utils/egress-guard.cjs';
 import { Extractor } from './Extractor.js';
 
 // Task 189: capped probe read — see VidKing.js probeHeadText. The
@@ -58,6 +63,13 @@ export class SuperVideo extends Extractor {
     }
 
     const playlistUrl = extractUrlFromPacked(html, [/sources:\[{file:"(.*?)"/]);
+    // r22 security-audit run-1 (extract-entry-no-egress-guard, sink class):
+    // the derived URL comes from the (attacker-influenceable) page — apply the
+    // shared egress policy BEFORE the raw probe fetch (the packed payload was
+    // proven able to name arbitrary https URLs, incl. internal hosts).
+    let probeUrlObj;
+    try { probeUrlObj = new URL(playlistUrl); } catch { throw new NotFoundError(); }
+    if (!isPublicHttpUrl(probeUrlObj)) throw new NotFoundError();
     const playlistHeaders = { Referer: 'https://supervideo.cc/' };
 
     // Liveness gate: the supervideo HLS edge (hfs*.serversicuro.cc)

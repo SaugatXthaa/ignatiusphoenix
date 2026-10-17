@@ -122,7 +122,7 @@ function migrateFormatterServerTag(config) {
   return config;
 }
 
-function setConfig(sid, config, { verified = false, updatedAt = null } = {}) {
+function setConfig(sid, config, { verified = false, updatedAt = null, owner = null } = {}) {
   loadFromDisk();
   const id = normaliseSid(sid);
   if (!id) return { ok: false, error: 'invalid sync id (4-48 chars, letters/digits/-/_)' };
@@ -134,8 +134,12 @@ function setConfig(sid, config, { verified = false, updatedAt = null } = {}) {
   }
   if (!entries.has(id) && entries.size >= MAX_ENTRIES) {
     // Map iterates insertion-order → oldest entry evicted
+    // r22 security-audit run-1: the eviction must also clear lastWriteAt —
+    // that map was never evicted and grew unboundedly under sid churn
+    // (second unbounded map, findings: configsync-bootstrap-seed-unbounded-store).
     const oldest = entries.keys().next().value;
     entries.delete(oldest);
+    lastWriteAt.delete(oldest);
   }
   entries.delete(id); // re-insert so this sid becomes the newest
   // Task 242: callers may pin the entry's store timestamp (the account
@@ -143,7 +147,10 @@ function setConfig(sid, config, { verified = false, updatedAt = null } = {}) {
   // fresher than the user's own verified writes). lastWriteAt stays "now" —
   // it drives the stream route's no-store freshness, not the heal.
   const writeAt = Number.isFinite(Number(updatedAt)) && Number(updatedAt) > 0 ? Number(updatedAt) : Date.now();
-  entries.set(id, { config: migrateFormatterServerTag(config), updatedAt: writeAt, verified: verified === true });
+  // r22 security-audit run-1 (cross-account-verified-store-write): verified
+  // entries carry the verifying account uuid — the version-install heal only
+  // trusts owner-matching verified writes (absent owner = legacy entry).
+  entries.set(id, { config: migrateFormatterServerTag(config), updatedAt: writeAt, verified: verified === true, ...(owner ? { owner: String(owner) } : {}) });
   lastWriteAt.set(id, Date.now());
   schedulePersist();
   return { ok: true, sid: id };
@@ -166,7 +173,8 @@ function getEntry(sid) {
   const id = normaliseSid(sid);
   if (!id) return null;
   const e = entries.get(id);
-  return e ? { config: e.config, updatedAt: e.updatedAt, verified: e.verified === true } : null;
+  // r22: owner rides the projection — the version-install heal reads it.
+  return e ? { config: e.config, updatedAt: e.updatedAt, verified: e.verified === true, ...(e.owner ? { owner: e.owner } : {}) } : null;
 }
 
 // Task 166: how long ago the config for this sid was last WRITTEN (ms), or
@@ -239,6 +247,20 @@ function seedFromBootstrap(sid, rawConfig) {
   if (/^u[0-9a-f]{32}$/i.test(id)) return null;
   if (!Object.keys(rawConfig).length) return null; // unconfigured install — nothing to seed
   if (entries.has(id)) return null; // a real snapshot exists — never clobber
+  // r22 security-audit run-1 (confirmed high: configsync-bootstrap-seed-unbounded-store):
+  // the seed path bypassed BOTH bounds setConfig enforces — an anonymous
+  // /<segment>/manifest.json with a z-segment (inflateRawSync yields MBs from
+  // an ~11KB URL, measured) grew the heap without limit and kept every seed
+  // forever (LRU bypass measured at 1101 entries). Enforce the exact same
+  // per-entry size cap + oldest-entry eviction here. A too-large bootstrap is
+  // REJECTED (null) — the install still works via its embedded passthrough,
+  // only the store shortcut is skipped.
+  if (Buffer.byteLength(JSON.stringify(rawConfig)) > MAX_CONFIG_BYTES) return null;
+  if (entries.size >= MAX_ENTRIES) {
+    const oldest = entries.keys().next().value;
+    entries.delete(oldest);
+    lastWriteAt.delete(oldest);
+  }
   const { newSourcesForSnapshot } = require('./sourceRegistry.cjs');
   const cfg = { ...rawConfig };
   // Task 225: the bootstrap seed is a STORE WRITE too — the server-tag

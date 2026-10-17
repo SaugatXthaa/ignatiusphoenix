@@ -6,10 +6,20 @@ import { URL } from 'url';
 import { Mutex, Semaphore, withTimeout } from 'async-mutex';
 import { CookieJar } from 'tough-cookie';
 import { BlockedError, HttpError, NotFoundError, TimeoutError, TooManyRequestsError, TooManyTimeoutsError } from '../error/index.js';
-import { isPrivateHost, assertPublicDns } from './egress-guard.cjs';
+import { isPrivateHost, isPublicHttpUrl, assertPublicDns } from './egress-guard.cjs';
 import { BlockedReason } from '../types.js';
 
 const DEFAULT_USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+// r22 security-audit run-1 (confirmed high: fetcher-upstream-buffer-uncapped):
+// every Fetcher body accumulation (success, 4xx, and the handleErrorResponse
+// success path) was byte-UNCAPPED — one anonymous relay request pointed at a
+// large/slow-drip upstream could OOM the 512MB instance (the only timeout is
+// a socket-INACTIVITY timer, and the /proxy 12MB refusal fired only AFTER
+// full accumulation). Cap at the same 12MB the bounded-read/PROXY_BUFFER_CAP
+// doctrine already uses — the verifier confirmed NO current consumer
+// legitimately fetches more (playlists/keys/pages/subtitles are all ≤8MB
+// classes).
+const FETCHER_BODY_CAP = 12 * 1024 * 1024;
 
 export class Fetcher {
   constructor(logger) {
@@ -74,6 +84,19 @@ export class Fetcher {
 
   async getFinalRedirectUrl(ctx, url, options = {}, maxCount = 10, count = 0) {
     if (count >= maxCount) return url;
+    // r22 security-audit run-1 (confirmed medium: ssrf-redirect-resolver): the
+    // Task 253/265 per-hop guards were added to fetchWithTimeout's redirect
+    // handling but never to this resolver — it followed attacker-chosen
+    // Location hops with zero policy. Mirror the same checks here: private
+    // hosts are refused (return the last public url) and NAME hops get the
+    // shared DNS re-check; other DNS failures are not a block (the hop's own
+    // connection fails honestly — shared egress-guard semantics).
+    if (isPrivateHost(url.hostname)) return url;
+    try {
+      await assertPublicDns(url.hostname);
+    } catch (dnsErr) {
+      if (dnsErr?.code === 'EGRESS_PRIVATE') return url;
+    }
     const response = await this.queuedFetch(ctx, url, { ...options, method: 'HEAD', maxRedirects: 0 });
     if (response.status >= 300 && response.status < 400 && response.headers.location) {
       return this.getFinalRedirectUrl(ctx, new URL(response.headers.location, url.href), options, maxCount, count + 1);
@@ -127,7 +150,13 @@ export class Fetcher {
     }
     // Success (shouldn't reach here normally)
     const chunks = [];
-    res.on('data', c => chunks.push(c));
+    let handleErrBytes = 0;
+    res.on('data', (c) => {
+      // r22: same bounded accumulation as the main paths.
+      handleErrBytes += c.length;
+      if (handleErrBytes <= FETCHER_BODY_CAP) chunks.push(c);
+      else res.destroy();
+    });
     res.on('end', () => {
       resolve({
         status: res.statusCode,
@@ -140,6 +169,16 @@ export class Fetcher {
 
   async fetchWithTimeout(ctx, url, options = {}) {
     const timeout = options.timeout ?? this.DEFAULT_TIMEOUT;
+    // r22 security-audit run-1 (confirmed medium: extract-entry-no-egress-guard):
+    // the shared transport NEVER checked the ENTRY hop (redirect hops only) —
+    // /extract plus every keyword-host extractor could drive the first fetch
+    // at loopback/RFC1918/metadata literals with no policy at all. The entry
+    // check is pure (no DNS — name-shaped hosts pass, exactly like every
+    // other relay's entry guard); name-resolves-private stays the documented
+    // DNS-rebinding accepted-risk (redirect hops still get assertPublicDns).
+    if (!isPublicHttpUrl(url)) {
+      throw Object.assign(new Error(`EGRESS_PRIVATE: entry host ${url.hostname} is not a public http(s) target`), { code: 'EGRESS_PRIVATE' });
+    }
     const cfDetectedAt = this.cfProtectedDomains.get(url.hostname);
     if (cfDetectedAt && Date.now() - cfDetectedAt < this.CF_DOMAIN_CACHE_TTL) {
       // Task 167: self-heal probe-through — once per CF_PROBE_INTERVAL, let
@@ -361,7 +400,13 @@ export class Fetcher {
         // Error status
         if (res.statusCode >= 400) {
           const chunks = [];
-          res.on('data', c => chunks.push(c));
+          let errBytes = 0;
+          res.on('data', (c) => {
+            // r22: bounded even on the discard path — the body is never used.
+            errBytes += c.length;
+            if (errBytes <= FETCHER_BODY_CAP) chunks.push(c);
+            else res.destroy();
+          });
           res.on('end', () => {
             reject(new HttpError(url, res.statusCode, res.statusMessage, res.headers));
           });
@@ -370,7 +415,21 @@ export class Fetcher {
 
         // Success — collect body
         const chunks = [];
-        res.on('data', c => chunks.push(c));
+        let bodyBytes = 0;
+        res.on('data', (c) => {
+          // r22: counting-destroyer cap — destroy mid-body instead of
+          // accumulating unbounded (bounded-read.cjs doctrine, finally wired
+          // into the shared transport).
+          bodyBytes += c.length;
+          if (bodyBytes > FETCHER_BODY_CAP) {
+            res.destroy();
+            const err = new Error(`EGRESS_PAYLOAD_TOO_LARGE: upstream body exceeded ${FETCHER_BODY_CAP} bytes from ${url.hostname}`);
+            err.code = 'EGRESS_PAYLOAD_TOO_LARGE';
+            reject(err);
+            return;
+          }
+          chunks.push(c);
+        });
         res.on('end', () => {
           // A clean 2xx proves the host is not hard-blocking us — reset the
           // Task 166 repeated-challenge counter so one flaky challenge can

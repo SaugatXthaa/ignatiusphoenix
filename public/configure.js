@@ -29,8 +29,8 @@
 // inside), served compressed+cached like every other asset — the whole graph
 // is one HTTP/2 origin the page is already connected to. Same library, same
 // version, same API; the import URLs are the only change.
-import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs?v=229";
-import { createRoot } from "./vendor/react-dom-client.mjs?v=229";
+import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs?v=230";
+import { createRoot } from "./vendor/react-dom-client.mjs?v=230";
 
 const h = React.createElement;
 
@@ -4803,6 +4803,42 @@ function App() {
     // bytes. Switching versions keeps the ORIGINAL main snapshot.
     if (!versionFollowArmed) mainDraftBeforeActivationRef.current = buildConfig();
     applyServerConfig(appliedConfig);
+    // r22 security-audit run-1 (sid-holder-reads-api-keys): the store GET now
+    // redacts provider key VALUES. The WYSIWYG activation needs them live in
+    // the Subtitles tab — restore from the password-verified account load
+    // (the same authority that authored them), so a subsequent "Save this
+    // change" can never strip the account's keys out of the version snapshot.
+    // Best-effort: if the account session is unavailable the inputs stay
+    // blank and the user re-enters keys — never a broken save, only an
+    // explicit one.
+    if (storeReadOk && accountRef.current?.uuid && account.password) {
+      try {
+        const keyRescue = await Promise.race([
+          fetchResilient(`/api/config/load/${encodeURIComponent(accountRef.current.uuid)}`, {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: account.password }),
+          }).then((r) => (r.ok ? r.json().catch(() => null) : null)).catch(() => null),
+          new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
+        ]);
+        const kc = keyRescue && typeof keyRescue.config === "object" ? keyRescue.config : null;
+        if (kc) {
+          const rescued = {
+            subsource: typeof kc.subsource_api_key === "string" ? kc.subsource_api_key : "",
+            subdl: typeof kc.subdl_api_key === "string" ? kc.subdl_api_key : "",
+            wyzie: typeof kc.wyzie_api_key === "string" ? kc.wyzie_api_key : "",
+            jimaku: typeof kc.jimaku_api_key === "string" ? kc.jimaku_api_key : "",
+          };
+          if (rescued.subsource || rescued.subdl || rescued.wyzie || rescued.jimaku) {
+            setSubKeys((prev) => ({
+              subsource: prev.subsource || rescued.subsource,
+              subdl: prev.subdl || rescued.subdl,
+              wyzie: prev.wyzie || rescued.wyzie,
+              jimaku: prev.jimaku || rescued.jimaku,
+            }));
+          }
+        }
+      } catch { /* keys stay blank — an explicit re-entry or account load covers it */ }
+    }
     // Task 285 r6: the version's own snapshot is now BOTH the screen and the
     // unsaved-banner baseline — activating a version whose subtitles differ
     // from main no longer shows a false "NOT saved yet" (the banner compares

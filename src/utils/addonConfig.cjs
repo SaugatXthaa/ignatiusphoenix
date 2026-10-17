@@ -132,14 +132,19 @@ function decodeSegment(segment) {
   try {
     if (segment.startsWith('z') || segment.startsWith('Z')) {
       const b64 = segment.slice(1).replace(/-/g, '+').replace(/_/g, '/');
-      const json = zlib.inflateRawSync(Buffer.from(b64, 'base64')).toString('utf8');
+      // r22 security-audit run-1 (configsync-bootstrap-seed-unbounded-store):
+      // inflateRawSync without maxOutputLength inflated an ~11KB URL segment
+      // into an 8MB config object (measured: 78MB RSS delta per request).
+      // Legit configs are ≤64KB by the API contract — a 1MB output cap is
+      // ~15× headroom; exceeding it throws into the existing catch → null.
+      const json = zlib.inflateRawSync(Buffer.from(b64, 'base64'), { maxOutputLength: 1024 * 1024 }).toString('utf8');
       const parsed = JSON.parse(json);
       return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
     }
     if (segment.startsWith('h') || segment.startsWith('H')) {
       const hex = segment.slice(1).toLowerCase();
       if (!/^[0-9a-f]*$/.test(hex) || hex.length % 2 !== 0) return null;
-      const json = zlib.inflateRawSync(Buffer.from(hex, 'hex')).toString('utf8');
+      const json = zlib.inflateRawSync(Buffer.from(hex, 'hex'), { maxOutputLength: 1024 * 1024 }).toString('utf8');
       const parsed = JSON.parse(json);
       return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : null;
     }

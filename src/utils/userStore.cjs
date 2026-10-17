@@ -531,7 +531,11 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
     const compact = await getCompactRow(userUUID);
     if (compact) {
       let compactOk = false;
-      try { compactOk = bcrypt.compareSync(String(password), compact.password_hash); } catch { compactOk = false; }
+      // r22 security-audit run-1 (confirmed high: sync-bcrypt-unthrottled):
+      // the synchronous compare blocked the event loop for the full bcrypt(10)
+      // cost on every wrong password (measured 70ms dev-core; the repo's own
+      // note prices 1-2s on the 0.1-CPU tier). The async form yields the loop.
+      try { compactOk = await bcrypt.compare(String(password), compact.password_hash); } catch { compactOk = false; }
       if (compactOk) {
         const compactConfig = decodeCompactConfig(compact);
         let config = null;
@@ -549,7 +553,8 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
   const compact = await getCompactRow(userUUID);
   if (!compact) return null;
   let compactOk = false;
-  try { compactOk = bcrypt.compareSync(String(password), compact.password_hash); } catch { compactOk = false; }
+  // r22: async compare — same sync→async conversion as the v2-row fallback.
+  try { compactOk = await bcrypt.compare(String(password), compact.password_hash); } catch { compactOk = false; }
   if (!compactOk) return null;
   const compactConfig = decodeCompactConfig(compact);
   if (!compactConfig) return null;

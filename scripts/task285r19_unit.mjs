@@ -103,10 +103,10 @@ check(gateSrc.includes('while (verdicts.size > 2048) verdicts.delete(verdicts.ke
 check(provSrc.includes('gunzipSync(buf, { maxOutputLength: 8 * 1024 * 1024 })'), 'engine: download gunzip is bounded (gzip-bomb class)');
 check(osubSrc.includes('gunzipSync(raw, { maxOutputLength: 8 * 1024 * 1024 })'), 'osub: download gunzip is bounded');
 check(osubSrc.includes('const DL_CACHE_BYTES = 64 * 1024 * 1024;'), 'osub: dlCache carries a 64MB byte budget');
-check(provSrc.includes('if (ref.p === \'dual\') {\n        const pairs'), 'engine: dual materialization now rides fileCache/fileInflight (cached + deduped)');
+check(provSrc.includes('if (ref.p === \'dual\') {') && provSrc.includes('fileInflight.set(key, job)'), 'engine: dual materialization rides fileCache/fileInflight (cached + deduped; r22 nested-dual cap inside)');
 check(provSrc.includes('const shipBytes = Buffer.byteLength(shipVtt, \'utf8\');'), 'engine: cache accounting uses Buffer.byteLength (CJK undercount)');
 check(provSrc.includes("cues = cues.filter((c) => !osub.OS_AD_RE.test(c.text || ''));"), 'engine: the OS watermark strip is universal (keyed providers too)');
-check(read('src/utils/subtitleText.js').includes('f.originalSize == null || f.originalSize <= 8 * 1024 * 1024'), 'subtitleText: zip extraction is bounded (zip-bomb class)');
+check(read('src/utils/subtitleText.js').includes('if (size > 8 * 1024 * 1024) return false;') && read('src/utils/subtitleText.js').includes('16 * 1024 * 1024'), 'subtitleText: zip extraction bounded per-entry + aggregate (r22 zip-bomb class)');
 check(read('src/utils/subtitleText.js').includes('\\bvis(it|ta)\\\\s+[a-z0-9.-]+'), 'subtitleText: the visit-ad regex requires a domain token (legit dialogue survives)');
 check(read('src/utils/subSanitize.cjs').includes('[\\s\\u00a0])+$'), '/subfix: entity-whitespace-only blocks are dropped');
 check(read('src/source/CineWave.js').includes('let yearMismatch = false;'), 'CineWave: the year-mismatch filter actually skips streams now (was a no-op)');

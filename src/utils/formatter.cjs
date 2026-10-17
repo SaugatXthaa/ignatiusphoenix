@@ -746,6 +746,19 @@ function parseTool(src, pos) {
 
 // text nodes: literal backslash-n becomes a real newline at render time
 function parseTemplate(src) {
+  // r22 security-audit run-1 (confirmed high: formatter-template-quadratic-parse-dos):
+  // the unmatched-'{' failure path below is Θ(n²) on '}'-free templates
+  // (measured 121.7ms @20k chars; 16 parses ≈ 1.9s per max-shape anonymous
+  // preview request). Two linear bounds, byte-identical for real templates
+  // (all legit templates are <1KB; the addonConfig save cap is 20000):
+  //   1. the parse input is capped at 4096 chars — longer inputs are
+  //      truncation-garbage by definition, and the per-card /stream parse
+  //      stays bounded for a saved junk template;
+  //   2. the closing-probe window is 2048 chars — spans beyond it are prose
+  //      by definition (real tokens are <200 chars), so the per-char probe is
+  //      O(window) instead of O(remaining).
+  const PROBE_WINDOW = 2048;
+  if (src.length > 4096) src = src.slice(0, 4096);
   const nodes = [];
   let i = 0;
   let text = '';
@@ -774,7 +787,9 @@ function parseTemplate(src) {
     // broken spans — no closing brace, empty prop ('{stream.}'), or an
     // unclosed argument paren — render as LITERAL text there (prose rule /
     // modifier-arguments class), never as markers.
-    const closing = src.indexOf('}', i);
+    const closing = src.length - i <= PROBE_WINDOW + 1
+      ? src.indexOf('}', i)
+      : (() => { const rel = src.slice(i + 1, i + 1 + PROBE_WINDOW).indexOf('}'); return rel === -1 ? -1 : i + 1 + rel; })();
     const inner = closing === -1 ? src.slice(i + 1) : src.slice(i + 1, closing);
     const bracesClosed = closing !== -1;
     const propWellFormed = /^\s*(?:stream|addon|service|metadata|user|config|debug|tools)\.[A-Za-z_]/i.test(inner);

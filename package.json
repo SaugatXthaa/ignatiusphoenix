@@ -1,7 +1,7 @@
 {
   "name": "phoenix",
   "version": "4.0.0",
-  "description": "PhoeniX — Nuvio/Stremio streaming addon (WebStreamrMBG port)",
+  "description": "PhoeniX \u2014 Nuvio/Stremio streaming addon (WebStreamrMBG port)",
   "main": "src/index.js",
   "type": "module",
   "engines": {
@@ -21,7 +21,6 @@
     "crypto-js": "^4.2.0",
     "express": "^4.21.1",
     "express-rate-limit": "^7.4.1",
-    "fast-levenshtein": "^3.0.0",
     "fflate": "^0.8.3",
     "got-scraping": "^4.2.1",
     "header-generator": "^2.1.54",
