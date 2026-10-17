@@ -65,13 +65,15 @@ ck "verify follows the corrected email" "$(has "$RV2" '"ok":true')"
 RV3=$(code -X POST "$B/api/credential/reset/verify" -H 'Content-Type: application/json' -d "{\"uuid\":\"$UUID\",\"email\":\"local.user@example.com\"}")
 ck "old email now REJECTED (403, got $RV3)" "$([ "$RV3" = "403" ] && echo 1 || echo 0)"
 
-# no-email account → 409; unknown uuid → 404; key path intact.
+# r23: no-email account and unknown uuid share the ONE unified 403 shape (no oracle); key path intact.
 C2=$(curl -s -X POST "$B/api/user" -H 'Content-Type: application/json' -d "{\"password\":\"$PW\",\"config\":{\"note\":\"no-email\"}}")
 UUID2=$(printf '%s' "$C2" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("uuid",""))' 2>/dev/null)
 NV=$(curl -s -X POST "$B/api/credential/reset/verify" -H 'Content-Type: application/json' -d "{\"uuid\":\"$UUID2\",\"email\":\"x@y.test\"}")
-ck "no-email account → 409 honest message" "$(has "$NV" 'No security email is set on this account')"
+ck "no-email account → unified 403 + exact text (r23, was 409)" "$(has "$NV" 'Email address not verified with your added security email address')"
 UV=$(code -X POST "$B/api/credential/reset/verify" -H 'Content-Type: application/json' -d '{"uuid":"00000000-0000-4000-8000-000000000000","email":"x@y.test"}')
-ck "unknown uuid → 404 (got $UV)" "$([ "$UV" = "404" ] && echo 1 || echo 0)"
+ck "unknown uuid → unified 403 (r23, was 404) (got $UV)" "$([ "$UV" = "403" ] && echo 1 || echo 0)"
+NVA=$(curl -s -X POST "$B/api/credential/reset/verify" -H 'Content-Type: application/json' -d '{"uuid":"00000000-0000-4000-8000-000000000000","email":"x@y.test"}')
+if [ "$(has "$NV" 'Email address not verified with your added security email address')" = "1" ] && [ "$(has "$NVA" 'Email address not verified with your added security email address')" = "1" ]; then ck "no-email and unknown-uuid 403 bodies are IDENTICAL (zero oracle)" 1; else ck "no-email and unknown-uuid 403 bodies are IDENTICAL (zero oracle)" 0; fi
 WK=$(code -X POST "$B/api/credential/reset" -H 'Content-Type: application/json' -d "{\"uuid\":\"$UUID\",\"newPassword\":\"Whatever9x\",\"resetKey\":\"totally-wrong\"}")
 ck "owner key path intact: wrong key → 403 (got $WK)" "$([ "$WK" = "403" ] && echo 1 || echo 0)"
 RK=$(curl -s -X POST "$B/api/credential/reset" -H 'Content-Type: application/json' -d "{\"uuid\":\"$UUID2\",\"newPassword\":\"KeyPath7k1q\",\"resetKey\":\"local-e2e-key\"}")

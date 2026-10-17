@@ -20,7 +20,7 @@
 //  13. /status/data ip strip; /status/refresh tier + 3min cooldown
 //  14. security-email addon-password gate (route parity with /update)
 //  15. CSP object-src/base-uri; /upload joins the HTML-surface set
-//  16. fast-levenshtein removed; version 1.9.54; buster v=230 coupling
+//  16. fast-levenshtein removed; version + buster v=N coupling (version-agnostic, r23 sweep)
 //
 // Run: node scripts/task285r22_unit.mjs   (offline + loopback-only probes)
 import { readFileSync } from 'node:fs';
@@ -137,13 +137,14 @@ await t('A15 client: activation key rescue from the password-verified account lo
   assert.match(jsSrc, /keyRescue/);
   assert.match(jsSrc, /prev\.subsource \|\| rescued\.subsource/);
 });
-await t('A16 supply chain + identity: fast-levenshtein gone; 1.9.54; v=230 coupling intact', () => {
+await t('A16 supply chain + identity: fast-levenshtein gone; version + vendor v=N coupling intact (version-agnostic per the r20 rule)', () => {
   assert.equal(pkg.dependencies['fast-levenshtein'], undefined);
-  assert.match(indexSrc, /const VERSION = '1\.9\.54';/);
-  assert.match(htmlSrc, /configure\.js\?v=230/);
-  assert.equal((jsSrc.match(/v=230/g) || []).length, 2, 'react + react-dom-client vendor pins');
+  assert.match(indexSrc, /const VERSION = '1\.9\.\d+';/);
+  const vb = htmlSrc.match(/configure\.js\?v=(\d+)/);
+  assert.ok(vb, 'html carries a configure.js v=N buster');
+  assert.equal((jsSrc.match(new RegExp(`v=${vb[1]}`, 'g')) || []).length, 2, 'react + react-dom-client vendor pins (same v=N)');
   const rdm = readFileSync(new URL('../public/vendor/react-dom.mjs', import.meta.url), 'utf8');
-  assert.equal((rdm.match(/v=230/g) || []).length, 1, 'react-dom.mjs react import pin');
+  assert.equal((rdm.match(new RegExp(`v=${vb[1]}`, 'g')) || []).length, 1, 'react-dom.mjs react import pin (same v=N — the dual-React coupling)');
 });
 
 // ─── B. BEHAVIORAL (offline / loopback only) ────────────────────────────────

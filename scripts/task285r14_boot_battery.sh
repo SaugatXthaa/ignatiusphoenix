@@ -125,7 +125,7 @@ SE3=$(curl -s -X POST "http://127.0.0.1:$PORT/api/account/security-email" -H 'Co
 ck "security-email: empty → cleared (securityEmail:null)" "$(has "$SE3" '"securityEmail":null')"
 
 RV2=$(curl -s -X POST "http://127.0.0.1:$PORT/api/credential/reset/verify" -H 'Content-Type: application/json' -d "{\"uuid\":\"$UUID2\",\"email\":\"boot.user@r14.test\"}" -o /dev/null -w '%{http_code}')
-ck "cleared email → verify honestly refuses (got $RV2)" "$([ "$RV2" = "409" ] && echo 1 || echo 0)"
+ck "cleared email → verify honestly refuses (unified 403, r23 — was 409) (got $RV2)" "$([ "$RV2" = "403" ] && echo 1 || echo 0)"
 
 DEL=$(curl -s -X DELETE "http://127.0.0.1:$PORT/api/config/delete-user/$UUID2" -H 'Content-Type: application/json' -d "{\"password\":\"$PW\"}")
 ck "cleanup: scratch account deleted" "$(has "$DEL" '"success":true')"

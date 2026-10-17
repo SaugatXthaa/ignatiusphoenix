@@ -2,7 +2,7 @@
 // a canned fake fetcher (all providers are key-gated, so the transport is
 // stubbed, everything above it — search → ranking → dual ref build →
 // materialize → vendored repo merge — runs for real).
-import { fetchProviderSubtitles, materializeTrack, encodeTrackRef, decodeTrackRef, rememberSubKeys } from '/home/z/my-project/phoenix-analysis/src/utils/subtitleProviders.js';
+import { fetchProviderSubtitles, materializeTrack, encodeTrackRef, decodeTrackRef, rememberSubKeys } from '/home/z/my-project/phoenix-fix/src/utils/subtitleProviders.js';
 
 const EN_SRT = `1
 00:00:01,000 --> 00:00:03,000

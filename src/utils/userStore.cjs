@@ -215,6 +215,9 @@ async function createTables() {
       data BLOB NOT NULL,
       created_at TEXT DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
     )`,
+    // r23 security-audit run-1 (NV `storage-accumulation`): the daily
+    // durable-bytes budget read scans TODAY's rows — keep it indexed.
+    `CREATE INDEX IF NOT EXISTS uploads_created_at_idx ON uploads(created_at)`,
     // Task 232 — INSTALL HINTS. Stremio/Nuvio never call home about installs,
     // but they DO fetch the addon's manifest (install, app start, update
     // checks) and its streams. Every such hit on an account install is a
@@ -705,6 +708,24 @@ async function getUpload(name) {
   const row = await getQuery('SELECT mime, bytes, data FROM uploads WHERE name = $1', [name]);
   if (!row || !row.data) return null;
   return { name, mime: row.mime, bytes: row.bytes, data: row.data };
+}
+
+// r23 security-audit run-1 (NV `storage-accumulation`, owner decision
+// executed): durable upload bytes accumulated in the operator's Turso DB
+// with NO aggregate cap — retention bounds AGE (14 days) but not VOLUME, and
+// the audit's worst case (~30 × 20MB every 10 min per client ≈ 864GB/day)
+// would fill the Turso Free plan's 5GB total storage in minutes. The
+// /api/upload route now enforces per-client and global DAILY durable
+// budgets; this is its accounting read — the sum of bytes already persisted
+// TODAY (UTC, same string format the created_at defaults produce). The
+// schema adds uploads_created_at_idx so the scan stays bounded, and the
+// call site is rate-limited (30/10min/client) so the extra query can never
+// become a load lever. Throws on DB failure so the caller falls back to its
+// existing disk-only durable:false contract.
+async function uploadsDayBytes(dayStartStr) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  const row = await getQuery('SELECT COALESCE(SUM(bytes), 0) AS total FROM uploads WHERE created_at >= $1', [dayStartStr]);
+  return Number(row?.total) || 0;
 }
 
 // Task 252 security-audit run-1 (confirmed medium): uploads used to persist
@@ -1372,7 +1393,7 @@ module.exports = {
   saveUserConfig, getUserConfig, getUser, verifyPassword,
   trustUUID, isUUIDTrusted, untrustUUID, deleteUserByUuid,
   sidForUuid, isUuid, rehydrateIntoSyncStore,
-  saveUpload, getUpload, cleanupOldUploads,
+  saveUpload, getUpload, cleanupOldUploads, uploadsDayBytes,
   // Task 232: install hints
   noteInstallHit, getInstallHints, HINT_MAIN,
   // Task 241: manifest-gesture hints (the ADD/re-install signal)

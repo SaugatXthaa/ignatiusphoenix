@@ -29,8 +29,8 @@
 // inside), served compressed+cached like every other asset — the whole graph
 // is one HTTP/2 origin the page is already connected to. Same library, same
 // version, same API; the import URLs are the only change.
-import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs?v=230";
-import { createRoot } from "./vendor/react-dom-client.mjs?v=230";
+import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs?v=231";
+import { createRoot } from "./vendor/react-dom-client.mjs?v=231";
 
 const h = React.createElement;
 
@@ -6609,8 +6609,11 @@ function App() {
         // Success shows the FRESH install URL — every previously installed
         // addon URL stops authenticating by design (a reset also revokes
         // leaked addon URLs). Accounts WITHOUT a security email can't use
-        // this flow (honest 409 from the server) — the owner's
-        // CREDENTIAL_RESET_KEY path stays available for those.
+        // this flow (r23: the server answers the SAME unified 403 text for
+        // unknown uuid / no-email / mismatch — one failure shape, zero
+        // enumeration oracle; the honest no-email note below is static
+        // client-side text) — the owner's CREDENTIAL_RESET_KEY path stays
+        // available for those.
         resetOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget && !resetBusy) setResetOpen(false); } },
           h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "reset-modal-title", style: { maxWidth: "460px" } },
             h("div", { className: "install-modal-header" },

@@ -96,20 +96,27 @@ check(storeSrc.includes('let emailColumnsOk = false;'), 'store: emailColumnsOk g
     const mismatch = await mk(async () => 'user@example.com')('00000000-0000-4000-8000-000000000000', 'other@example.com');
     check(mismatch && mismatch.ok === false && mismatch.reason === 'mismatch', 'verify: wrong email → mismatch (route maps to the user\'s exact 403 text)');
     const noEmail = await mk(async () => null)('00000000-0000-4000-8000-000000000000', 'user@example.com');
-    check(noEmail && noEmail.ok === false && noEmail.reason === 'no-email', 'verify: account without a stored email → no-email (route 409)');
+    check(noEmail && noEmail.ok === false && noEmail.reason === 'no-email', 'verify: account without a stored email → no-email (route collapses to the unified 403, r23)');
     const malformed = await mk(async () => 'user@example.com')('00000000-0000-4000-8000-000000000000', 'not-an-email');
     check(malformed && malformed.ok === false && malformed.reason === 'mismatch', 'verify: malformed candidate can never match');
 
     // ── 2. SERVER markers ──
     check(indexSrc.includes("app.post('/api/credential/reset/verify'"), 'server: verify route registered');
     check(indexSrc.includes("CREDENTIAL_RESET_VERIFY_ERROR = 'Email address not verified with your added security email address.'"), 'server: the user\'s EXACT mismatch error text');
-    check(indexSrc.includes('CREDENTIAL_RESET_NOEMAIL_ERROR') && indexSrc.includes('No security email is set on this account'), 'server: honest no-email error');
+    // r23 (NV `email-sole-reset-factor`, owner decision): the 404/409 oracle
+    // classes are GONE — the no-email constant + text and the existence
+    // pre-check no longer exist; all no-go classes share the one 403 shape.
+    check(!indexSrc.includes('CREDENTIAL_RESET_NOEMAIL_ERROR') && !indexSrc.includes('No security email is set on this account'), 'r23: the no-email 409 constant + text are GONE (no email-set-state oracle)');
+    check(!/res\.status\(409\)\.json\(\{ error: CREDENTIAL_RESET_/.test(indexSrc), 'r23: no 409 class remains in the reset/verify routes');
     check((indexSrc.match(/Email address not verified with your added security email address\./g) || []).length >= 2, 'server: exact text in BOTH the error constant and the route doc');
     check(/app\.post\('\/api\/credential\/reset\/verify'[\s\S]*?credentialResetRateLimit\(ip\)/.test(indexSrc), 'server: verify route is rate-limited (shared reset throttle)');
-    check(/app\.post\('\/api\/credential\/reset\/verify'[\s\S]*?'No account found for that UUID'/.test(indexSrc), 'server: verify 404s unknown uuids');
-    check(/app\.post\('\/api\/credential\/reset\/verify'[\s\S]*?res\.status\(409\)\.json\(\{ error: CREDENTIAL_RESET_NOEMAIL_ERROR \}\)/.test(indexSrc), 'server: verify maps no-email → 409');
-    check(/app\.post\('\/api\/credential\/reset\/verify'[\s\S]*?res\.status\(403\)\.json\(\{ error: CREDENTIAL_RESET_VERIFY_ERROR \}\)/.test(indexSrc), 'server: verify maps mismatch → 403 exact text');
     check(/app\.post\('\/api\/credential\/reset\/verify'[\s\S]*?userStore\.isUuid\(String\(uuid \|\| ''\)\)/.test(indexSrc), 'server: verify validates uuid format');
+    check(!indexSrc.slice(indexSrc.indexOf("app.post('/api/credential/reset/verify'"), indexSrc.indexOf("app.post('/api/credential/reset'")).includes('No account found for that UUID'), 'r23: verify no longer 404s unknown uuids (unified 403 — no uuid-existence oracle)');
+    {
+      const verifyRoute = indexSrc.slice(indexSrc.indexOf("app.post('/api/credential/reset/verify'"), indexSrc.indexOf("app.post('/api/credential/reset'"));
+      check(verifyRoute.includes('return res.status(403).json({ error: CREDENTIAL_RESET_VERIFY_ERROR });') && !verifyRoute.includes('getUserConfig'), 'r23: verify maps EVERY no-go class to the one 403 (no existence pre-check)');
+    }
+    check(/app\.post\('\/api\/credential\/reset\/verify'[\s\S]*?res\.status\(403\)\.json\(\{ error: CREDENTIAL_RESET_VERIFY_ERROR \}\)/.test(indexSrc), 'server: verify maps mismatch → 403 exact text');
 
     // reset route: email factor + re-verify + key path intact
     check(indexSrc.includes("const { uuid, newPassword, resetKey, email } = req.body || {};"), 'server: reset route accepts the email factor');
@@ -121,7 +128,7 @@ check(storeSrc.includes('let emailColumnsOk = false;'), 'store: emailColumnsOk g
 
     // creation paths carry the optional email
     check(/app\.post\('\/api\/config\/save'[\s\S]*?userStore\.saveUserConfig\(userUUID, passwordHash, configWithTimestamp, securityEmailNorm\)/.test(indexSrc), 'server: /api/config/save persists securityEmailNorm');
-    check(/app\.post\('\/api\/user'[\s\S]*?userStore\.createUserAccount\(password, config, securityEmailNorm\)/.test(indexSrc), 'server: /api/user persists securityEmailNorm');
+    check(/app\.post\('\/api\/user'[\s\S]*?userStore\.createUserAccount\(password, configForCreate, securityEmailNorm\)/.test(indexSrc), 'server: /api/user persists securityEmailNorm (r23: configForCreate carries the shaped library)');
     check((indexSrc.match(/Invalid security email format/g) || []).length >= 2, 'server: both creation routes 400 invalid emails');
 
     // v2-only accounts (dashboard /api/config/save creation) MUST be resettable:

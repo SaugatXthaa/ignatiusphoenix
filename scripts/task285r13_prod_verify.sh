@@ -6,7 +6,7 @@
 #   B. The user's spec, live:
 #      create WITH email (dashboard path) → WRONG email 403 with the user's
 #      EXACT text → RIGHT email (case/space variant) 200 → account WITHOUT
-#      email gets the honest 409 → reset with {uuid,newPassword,email} →
+#      email gets the unified 403 (r23) → reset with {uuid,newPassword,email} →
 #      old password DEAD → new password signs in, config verbatim → fresh
 #      enc-URL gate 200 → factor validation → owner key path intact → cleanup.
 # ck convention: second arg MUST be literally 1 (pass) or 0 (fail).
@@ -60,15 +60,17 @@ ck "wrong email status = 403 (got $WVC)" "$([ "$WVC" = "403" ] && echo 1 || echo
 RV=$(curl -s --max-time 90 -X POST "$BASE/api/credential/reset/verify" -H 'Content-Type: application/json' -d "{\"uuid\":\"$UUID\",\"email\":\"  r13.user@example.com  \"}")
 ck "right email (case/space variant) → ok:true" "$(has "$RV" '"ok":true')"
 
-# 5. unknown uuid → 404; account WITHOUT email → 409 honest message.
+# 5. r23: unknown uuid and no-email account share the ONE unified 403 shape.
 UV=$(code -X POST "$BASE/api/credential/reset/verify" -H 'Content-Type: application/json' -d '{"uuid":"00000000-0000-4000-8000-000000000000","email":"x@y.test"}')
-ck "unknown uuid → 404 (got $UV)" "$([ "$UV" = "404" ] && echo 1 || echo 0)"
+ck "unknown uuid → unified 403 (r23, was 404) (got $UV)" "$([ "$UV" = "403" ] && echo 1 || echo 0)"
 CREATE2=$(curl -s --max-time 90 -X POST "$BASE/api/user" -H 'Content-Type: application/json' \
   -d "{\"password\":\"$PW\",\"config\":{\"note\":\"r13 no-email scratch\"}}")
 UUID2=$(printf '%s' "$CREATE2" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("uuid",""))' 2>/dev/null)
 [ -n "$UUID2" ] && ck "scratch B created WITHOUT email" 1 || ck "scratch B created WITHOUT email" 0
 NV=$(curl -s --max-time 90 -X POST "$BASE/api/credential/reset/verify" -H 'Content-Type: application/json' -d "{\"uuid\":\"$UUID2\",\"email\":\"anything@nowhere.test\"}")
-ck "no-email account → 409 honest message" "$(has "$NV" 'No security email is set on this account')"
+ck "no-email account → unified 403 + exact text (r23, was 409)" "$(has "$NV" 'Email address not verified with your added security email address')"
+NVA=$(curl -s --max-time 90 -X POST "$BASE/api/credential/reset/verify" -H 'Content-Type: application/json' -d '{"uuid":"00000000-0000-4000-8000-000000000000","email":"x@y.test"}')
+if [ "$(has "$NV" 'Email address not verified with your added security email address')" = "1" ] && [ "$(has "$NVA" 'Email address not verified with your added security email address')" = "1" ]; then ck "no-email and unknown-uuid 403 bodies are IDENTICAL (zero oracle, r23)" 1; else ck "no-email and unknown-uuid 403 bodies are IDENTICAL (zero oracle, r23)" 0; fi
 
 # 6. THE RESET — { uuid, newPassword, email } (no key; the owner env is irrelevant here).
 RESET=$(curl -s --max-time 90 -X POST "$BASE/api/credential/reset" -H 'Content-Type: application/json' \

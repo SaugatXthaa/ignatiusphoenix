@@ -55,7 +55,7 @@ fi
 R=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" -X POST "$BASE/api/credential/reset/verify" -H "Content-Type: application/json" -d '{"uuid":"not-a-uuid","email":"probe@example.com"}')
 ck "credential reset gate armed (malformed uuid → 400, got $R)" "$([ "$R" = "400" ] && echo 1 || echo 0)"
 R2=$(curl -s --max-time 30 -o /dev/null -w "%{http_code}" -X POST "$BASE/api/credential/reset/verify" -H "Content-Type: application/json" -d '{"uuid":"f0000000-0000-4000-8000-000000000000","email":"probe@example.com"}')
-ck "unknown uuid → 404 (got $R2)" "$([ "$R2" = "404" ] && echo 1 || echo 0)"
+ck "unknown uuid → unified 403 (r23, was 404) (got $R2)" "$([ "$R2" = "403" ] && echo 1 || echo 0)"
 
 echo
 echo "R18 PROD VERIFY: $pass pass / $fail fail"

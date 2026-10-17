@@ -196,7 +196,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.54';
+const VERSION = '1.9.55';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1002,7 +1002,19 @@ async function versionInstallMiddleware(req, res, next) {
   //     entry is re-aligned to the library embed on THIS hit. The leak dies
   //     on the addon's very next request after the deploy, with no user
   //     gesture at all.
-  if (version.config && typeof version.config === 'object') {
+  // r23 security-audit run-1 NV (`version-entry-configless-skip`, owner
+  // decision executed): a version embed lacking a usable config object used
+  // to SKIP this entire heal (and the bridge below) — an anonymous
+  // POST /api/config/:sid under such a version sid stuck PERMANENTLY. Per
+  // the audit plan the missing config is treated as storeUsable=false and
+  // re-aligned from inherited-empty: the embed reads as {} here, so the
+  // unverified compare runs against {} + the account's inherited subtitle
+  // settings and ANY store entry (anonymous poison included) that differs
+  // is re-aligned on THIS hit; an already-aligned entry stays a no-op (no
+  // hot-path write). The sid↔owner stamp now runs for config-less versions
+  // too, strengthening the r22 owner-binding guard for free.
+  const versionCfg = (version.config && typeof version.config === 'object') ? version.config : {};
+  {
     const existing = configSync.getEntry(versionSid);
     const accountEntry = configSync.getEntry(userStore.sidForUuid(uuid));
     // Task 243: this request just PROVED the sid ↔ owner pairing (the uuid's
@@ -1032,11 +1044,11 @@ async function versionInstallMiddleware(req, res, next) {
         // settings for pre-subtitle-era embeds — otherwise an inherited store
         // entry (written by the bridge) would mismatch the raw embed on every
         // hit and rewrite the store per stream request.
-        storeUsable = versionEmbedKey(existing.config) === versionEmbedKey(withInheritedSubtitleSettings(version.config, account));
+        storeUsable = versionEmbedKey(existing.config) === versionEmbedKey(withInheritedSubtitleSettings(versionCfg, account));
       }
     }
     if (!storeUsable) {
-      configSync.setConfig(versionSid, { ...withInheritedSubtitleSettings(version.config, account), sync_id: versionSid }, { verified: false });
+      configSync.setConfig(versionSid, { ...withInheritedSubtitleSettings(versionCfg, account), sync_id: versionSid }, { verified: false });
     }
   }
   req.accountUUID = uuid;
@@ -4627,13 +4639,43 @@ function accountNewerThanBase(req, stored) {
 // install does.
 const { withInheritedSubtitleSettings } = createRequire(import.meta.url)('./utils/subtitleInherit.cjs');
 
+// r23 security-audit run-1 NV (`version-entry-configless-skip`) — the
+// WRITE-side half of the fix. Every account-config write path (/save,
+// /update, /api/user) used to persist the client's local_versions VERBATIM,
+// so a legacy/foreign client could land a version row with NO config object
+// (the degenerate shape the version-install heal used to skip). The library
+// PUT already shaped entries server-side — that shaping is now ONE shared
+// helper used by ALL four write paths, so a config-less row can no longer be
+// created at all (the hit-path heal above stays as defense-in-depth for
+// rows that predate this). Identity for well-formed dashboard payloads.
+const LIB_VERSION_CAP = 20;
+const LIB_KEYS = ['formatter_templates', 'local_versions', 'activated_version_id'];
+function normalizeLocalVersionsForEmbed(rawList) {
+  const list = Array.isArray(rawList) ? rawList : [];
+  return list.slice(-LIB_VERSION_CAP).map((v) => {
+    const cfg = (v && typeof v.config === 'object' && v.config) ? { ...v.config } : {};
+    for (const k of LIB_KEYS) delete cfg[k];
+    return {
+      id: String((v && v.id) || '').slice(0, 48),
+      label: String((v && v.label) || '').slice(0, 120),
+      createdAt: String((v && v.createdAt) || '').slice(0, 40) || new Date(0).toISOString(),
+      config: cfg,
+    };
+  }).filter((v) => v.id);
+}
+
 function bridgeVersionsIntoStore(config, { keepAllVerified = false, accountWrittenAt = 0, ownerUuid = null } = {}) {
   try {
     const versions = Array.isArray(config?.local_versions) ? config.local_versions : [];
     for (const v of versions) {
-      if (!v || typeof v.config !== 'object' || !v.config) continue;
+      if (!v) continue;
       const sid = configSync.normaliseSid(v.id);
       if (!sid) continue;
+      // r23 (NV `version-entry-configless-skip`): config-less embeds no
+      // longer SKIP the bridge — {} IS the durable truth for such a version,
+      // so the store entry converges to inherited-empty exactly like any
+      // other durable write (the verified/keepAllVerified doctrine below is
+      // untouched).
       // Task 243: stamp the durable sid → owner map FIRST (even when the
       // entry below is left untouched) so an s-form request after a restart
       // can rehydrate THIS version's real snapshot instead of failing open
@@ -4660,7 +4702,8 @@ function bridgeVersionsIntoStore(config, { keepAllVerified = false, accountWritt
       // Task 285 r5: pre-subtitle-era snapshots inherit the ACCOUNT row's
       // subtitle settings at the store-write path — a version addon can never
       // again serve a subtitle-less config while the account holds keys/langs.
-      configSync.setConfig(sid, { ...withInheritedSubtitleSettings(v.config, config), sync_id: sid }, { verified: true });
+      const vCfg = (v.config && typeof v.config === 'object') ? v.config : {};
+      configSync.setConfig(sid, { ...withInheritedSubtitleSettings(vCfg, config), sync_id: sid }, { verified: true });
     }
   } catch { /* best-effort consistency — never blocks the response */ }
 }
@@ -4750,6 +4793,9 @@ app.post('/api/config/save', ...accountTier, async (req, res) => {
 
     const configWithTimestamp = { ...config, lastModified: Date.now() };
     configWithTimestamp.configVersion = Date.now();
+    // r23: server-side library shaping (see normalizeLocalVersionsForEmbed) —
+    // a client can no longer persist a config-less version row here.
+    if (config.local_versions !== undefined) configWithTimestamp.local_versions = normalizeLocalVersionsForEmbed(config.local_versions);
     const persistedConfig = await userStore.saveUserConfig(userUUID, passwordHash, configWithTimestamp, securityEmailNorm);
 
     // Task 234: embedded version snapshots ride along under their own sids —
@@ -4854,18 +4900,25 @@ app.post('/api/config/load/:userUUID', ...accountTier, async (req, res) => {
 // same email address no password required for email address, just to
 // verify"). The email is the one OPTIONALLY added at signup below the
 // confirm-password box; the check is a plain match against the stored
-// security email — no password, no key. Responses:
-//   200 { ok, uuid }                       — match, the reset may proceed
+// security email — no password, no key.
+// r23 (security-audit run-1 NV `email-sole-reset-factor`, owner decision
+// executed): the wire carries exactly ONE failure shape. The old split
+// (404 unknown uuid / 409 no-email / 403 mismatch) differentially enumerated
+// uuid existence AND email-set state; the audit plan's fix — collapse the
+// classes — is implemented here verbatim. All no-go answers are now the
+// byte-identical 403 with the user's dictated mismatch text:
+//   200 { ok, uuid } — match, the reset may proceed
 //   403 "Email address not verified with your added security email address."
-//                                          — WRONG email (the user's exact text)
-//   409 "No security email is set..."      — account never added one (the
-//     signup field is optional, so old accounts can honestly say so; those
-//     accounts reset through the owner's CREDENTIAL_RESET_KEY path instead)
-//   404 unknown uuid / 400 validation / 429 throttled / 503 store down.
-// The verify step is UX gating only — /api/credential/reset RE-CHECKS the
-// email server-side, so a skipped verify can never bypass the match.
+//                    — unknown uuid / no email on file / WRONG email (the
+//     user's exact text — same bytes for every no-go class, zero oracle)
+//   400 validation / 429 throttled / 503 store down (no per-account info).
+// The store layer still reports the INTERNAL reason ('no-email' vs
+// 'mismatch') to the log only — diagnostics without a wire oracle. The
+// verify step stays UX gating only — /api/credential/reset RE-CHECKS the
+// email server-side, so a skipped verify can never bypass the match. The
+// separate pre-verify `known` lookup is gone with the 404 class — one less
+// sequential Turso roundtrip on this path.
 const CREDENTIAL_RESET_VERIFY_ERROR = 'Email address not verified with your added security email address.';
-const CREDENTIAL_RESET_NOEMAIL_ERROR = 'No security email is set on this account — password reset by email is unavailable for it. Use the reset key or contact the addon administrator.';
 app.post('/api/credential/reset/verify', async (req, res) => {
   try {
     // r15: real-client bucket (req.ip is the shared internal hop — see the
@@ -4884,19 +4937,15 @@ app.post('/api/credential/reset/verify', async (req, res) => {
       return res.status(400).json({ error: 'Invalid email format' });
     }
     if (!userStore.enabled()) return accountStoreUnavailable(res);
-    // getUserConfig resolves ANY existing account (v2 row first, compact
-    // fallback) — null means the uuid is unknown (same 404 the reset route
-    // returns). The honesty trade is identical to that route's: the uuid
-    // rides install URLs, so a prober holding it already holds the addon URL.
-    const known = await userStore.getUserConfig(String(uuid).trim()).catch(() => null);
-    if (!known) return res.status(404).json({ error: 'No account found for that UUID' });
+    // r23: NO existence pre-check, NO per-reason wire split — unknown uuid,
+    // no-email and mismatch all collapse into the identical 403 below. The
+    // internal reason is still logged for diagnostics (server-side only).
     const verdict = await userStore.verifySecurityEmail(String(uuid).trim(), email);
     if (verdict.ok) {
       res.setHeader('Cache-Control', 'no-store');
       return res.json({ ok: true, uuid: String(uuid).trim() });
     }
-    if (verdict.reason === 'no-email') return res.status(409).json({ error: CREDENTIAL_RESET_NOEMAIL_ERROR });
-    logger.warn(`[credential-reset] email mismatch for ${String(uuid).slice(0, 8)}… from ${ip}`);
+    logger.warn(`[credential-reset] verify rejected (${verdict.reason}) for ${String(uuid).slice(0, 8)}… from ${ip}`);
     return res.status(403).json({ error: CREDENTIAL_RESET_VERIFY_ERROR });
   } catch (error) {
     const msg = String(error?.message || error);
@@ -4914,6 +4963,9 @@ app.post('/api/credential/reset/verify', async (req, res) => {
 // Task 285 r13: the SECOND authorization factor is the account's own
 // SECURITY EMAIL — { uuid, newPassword, email } (no key). The email is
 // re-checked here server-side; the verify endpoint is UX gating only.
+// r23 (NV `email-sole-reset-factor`, owner decision): the email path
+// carries the SAME single failure shape as /verify — the old 409 no-email
+// class (an email-set-state oracle) collapsed into the unified 403.
 // Effects: the account's password changes in BOTH credential stores (compact
 // bcrypt + v2 49B hash) while its settings are preserved verbatim; every
 // previously minted install URL (old PHX1) stops authenticating immediately
@@ -4957,9 +5009,10 @@ app.post('/api/credential/reset', async (req, res) => {
     } else {
       if (!userStore.enabled()) return accountStoreUnavailable(res);
       const verdict = await userStore.verifySecurityEmail(String(uuid).trim(), email);
-      if (verdict.reason === 'no-email') return res.status(409).json({ error: CREDENTIAL_RESET_NOEMAIL_ERROR });
       if (!verdict.ok) {
-        logger.warn(`[credential-reset] email mismatch for ${String(uuid).slice(0, 8)}… from ${ip}`);
+        // r23: unknown uuid / no-email / mismatch — one byte-identical 403
+        // (the internal reason rides the log, never the wire).
+        logger.warn(`[credential-reset] email reset rejected (${verdict.reason}) for ${String(uuid).slice(0, 8)}… from ${ip}`);
         return res.status(403).json({ error: CREDENTIAL_RESET_VERIFY_ERROR });
       }
     }
@@ -5028,6 +5081,9 @@ app.put('/api/config/update/:userUUID', ...accountTier, async (req, res) => {
     // AIOMetadata: update uses a slightly higher timestamp so it is always
     // distinct from a concurrent save's version.
     const configWithTimestamp = { ...config, lastModified: Date.now(), configVersion: Date.now() + 1 };
+    // r23: server-side library shaping (see normalizeLocalVersionsForEmbed) —
+    // a client can no longer persist a config-less version row here.
+    if (config.local_versions !== undefined) configWithTimestamp.local_versions = normalizeLocalVersionsForEmbed(config.local_versions);
     const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, configWithTimestamp, securityEmailNorm);
 
     // Task 200: cost downgrade for legacy cost-12 hashes — fired AFTER the
@@ -5173,20 +5229,10 @@ app.put('/api/config/library/:userUUID', ...accountTier, async (req, res) => {
 
     // Shape the library exactly like the dashboard's buildConfig() embed, with
     // defensive caps and server-side library stripping (mirror sanitizeLibraries).
-    const LIB_KEYS = ['formatter_templates', 'local_versions', 'activated_version_id'];
-    const LIB_VERSION_CAP = 20;
-    const rawList = Array.isArray(local_versions) ? local_versions : [];
-    const versions = rawList.slice(-LIB_VERSION_CAP).map((v) => {
-      const cfg = (v && typeof v.config === 'object' && v.config) ? { ...v.config } : {};
-      for (const k of LIB_KEYS) delete cfg[k];
-      const entry = {
-        id: String((v && v.id) || '').slice(0, 48),
-        label: String((v && v.label) || '').slice(0, 120),
-        createdAt: String((v && v.createdAt) || '').slice(0, 40) || new Date(0).toISOString(),
-        config: cfg,
-      };
-      return entry;
-    }).filter((v) => v.id);
+    // r23: the shaping is the SHARED normalizeLocalVersionsForEmbed helper —
+    // identical semantics to the inline version it replaces (now also used by
+    // /save, /update and /api/user).
+    const versions = normalizeLocalVersionsForEmbed(local_versions);
     const activated = (typeof activated_version_id === 'string' && activated_version_id && versions.some((v) => v.id === activated_version_id))
       ? activated_version_id
       : null;
@@ -5441,6 +5487,11 @@ app.post('/api/user', ...userCreateTier, async (req, res) => {
     if (Buffer.byteLength(JSON.stringify(config)) > 64 * 1024) {
       return res.status(400).json({ error: 'config too large (max 64KB)' });
     }
+    // r23: server-side library shaping (see normalizeLocalVersionsForEmbed) —
+    // a client can no longer persist a config-less version row at creation.
+    const configForCreate = (config.local_versions !== undefined)
+      ? { ...config, local_versions: normalizeLocalVersionsForEmbed(config.local_versions) }
+      : config;
     // Task 285 r13: OPTIONAL security email (same contract as /api/config/save
     // — validated only when provided, absent → stored as null).
     const securityEmailNorm = securityEmail != null && String(securityEmail).trim()
@@ -5450,7 +5501,7 @@ app.post('/api/user', ...userCreateTier, async (req, res) => {
       return res.status(400).json({ error: 'Invalid security email format' });
     }
     if (!userStore.enabled()) return accountStoreUnavailable(res);
-    const out = await userStore.createUserAccount(password, config, securityEmailNorm);
+    const out = await userStore.createUserAccount(password, configForCreate, securityEmailNorm);
     res.setHeader('Cache-Control', 'no-store');
     return res.json(out); // { uuid, encryptedPassword }
   } catch (error) {
@@ -5584,6 +5635,11 @@ const UPLOAD_DIR = join(__dirname, '..', 'public', 'uploads');
 const UPLOAD_MAX_BYTES = 20 * 1024 * 1024;
 const UPLOAD_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' };
 const uploadHits = new Map(); // ip -> [ms timestamps]
+// r23 (NV `storage-accumulation`): per-client DAILY durable-bytes counter —
+// keyed on the hardened xffClientKey, values { day: 'YYYY-MM-DD', bytes }.
+// Memory-only (resets on restart — the global DB-side budget is the durable
+// backstop); entries are overwritten in place when the UTC day rolls over.
+const durableDayBytes = new Map();
 function uploadSniff(buf) {
   if (buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) return 'image/png';
   if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'image/jpeg';
@@ -5632,9 +5688,54 @@ app.post('/api/upload', uploadRateLimiter, express.raw({ type: '*/*', limit: '20
   // disk write above is only the fast local cache. DB failure degrades to
   // the pre-195 behavior (disk copy works until the next deploy) and is
   // reported honestly via `durable`.
+  // r23 security-audit run-1 (NV `storage-accumulation`, owner decision
+  // executed): the durable layer had NO aggregate cap — retention bounds age
+  // (UPLOAD_RETENTION_DAYS, default 14) but not volume, and the audit's
+  // worst case (30 uploads × 20MB every 10 min per client ≈ 864GB/day)
+  // would fill the Turso Free plan's 5GB total storage in minutes. Two
+  // DAILY durable budgets now bound it (UTC day, same format the
+  // created_at defaults produce):
+  //   • UPLOAD_DURABLE_PER_CLIENT_DAY_BYTES (default 32MB) — in-memory
+  //     counter keyed on the hardened xffClientKey; resets on restart (a
+  //     backstop, not a security boundary — the global cap below survives).
+  //   • UPLOAD_DURABLE_GLOBAL_DAY_BYTES (default 128MB) — the DB's own
+  //     SUM(bytes) for today (uploads_created_at_idx keeps the read
+  //     bounded; the route is rate-limited so the extra query is never a
+  //     load lever). Survives restarts because the DATA is the counter.
+  //   Steady-state worst case = 14 × 128MB ≈ 1.8GB ≈ 36% of the Free
+  //   plan's 5GB — the config rows (KBs each) fill the rest many times
+  //   over. Over budget → the save is SKIPPED (never a 5xx): the file
+  //   still serves from the instance disk and the response honestly
+  //   reports durable:false + a durableNote. 0 disables a budget.
   let durable = false;
-  try { await userStore.saveUpload(name, mime, buf); durable = true; } catch { /* degrade to disk-only */ }
-  res.json({ ok: true, url: `${hostUrl}/public/uploads/${name}`, bytes: buf.length, type: mime, durable });
+  let durableNote;
+  {
+    const intEnv = (v, dflt) => { const n = parseInt(v ?? '', 10); return Number.isFinite(n) && n >= 0 ? n : dflt; };
+    const perClientCap = intEnv(process.env.UPLOAD_DURABLE_PER_CLIENT_DAY_BYTES, 32 * 1024 * 1024);
+    const globalCap = intEnv(process.env.UPLOAD_DURABLE_GLOBAL_DAY_BYTES, 128 * 1024 * 1024);
+    const today = new Date().toISOString().slice(0, 10);
+    if (perClientCap > 0) {
+      const client = xffClientKey(req);
+      let slot = durableDayBytes.get(client);
+      if (!slot || slot.day !== today) { slot = { day: today, bytes: 0 }; durableDayBytes.set(client, slot); }
+      if (slot.bytes + buf.length > perClientCap) {
+        durableNote = 'daily durable storage budget reached for this client — file served from the instance disk only';
+      } else {
+        slot.bytes += buf.length;
+      }
+    }
+    if (!durableNote && globalCap > 0 && userStore.enabled()) {
+      const dayStart = `${today} 00:00:00`;
+      const used = await userStore.uploadsDayBytes(dayStart).catch(() => null);
+      if (used != null && used + buf.length > globalCap) {
+        durableNote = 'daily durable storage budget reached for this deployment — file served from the instance disk only';
+      }
+    }
+    if (!durableNote) {
+      try { await userStore.saveUpload(name, mime, buf); durable = true; } catch { durableNote = 'durable store unavailable — file served from the instance disk only'; }
+    }
+  }
+  res.json({ ok: true, url: `${hostUrl}/public/uploads/${name}`, bytes: buf.length, type: mime, durable, ...(durableNote ? { durableNote } : {}) });
 });
 app.get('/upload', (req, res) => {
   res.sendFile(join(__dirname, '..', 'public', 'upload.html'));
