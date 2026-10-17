@@ -92,6 +92,8 @@ const Dices = (p) => h("svg", { viewBox: "0 0 24 24", width: p?.size || 24, heig
   h("circle", { cx: 8.5, cy: 8.5, r: 1.3, fill: "currentColor", stroke: "none" }),
   h("circle", { cx: 15.5, cy: 15.5, r: 1.3, fill: "currentColor", stroke: "none" }),
   h("circle", { cx: 12, cy: 12, r: 1.3, fill: "currentColor", stroke: "none" }));
+// r25: Recent changes card icon (lucide "history" — clock + rewind arrow).
+const HistoryIcon = (p) => _ic(["M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5", "M12 7v5l4 2"], p);
 
 // Task 196: ABSOLUTE path. The gear (Configure) deep link serves this shell
 // from /stremio/<uuid>/configure — a relative src there resolved to
@@ -132,6 +134,14 @@ const LS = {
   // here and auto-flushes on the next signed-in page open, so "typed settings
   // never reached the account row" (img_5164/5165) can never recur silently.
   pendingSave: "phoenix-pending-account-save",
+  // r25 RECENT CHANGES (user order: "add recent changes from that website in
+  // our overview section … below of save configuration for new users … below
+  // of install phoenix and copy addon url box for already existing users …
+  // above of quick stats. Make sure it shows the exact changes of settings
+  // and options."): the device-local activity feed behind the Overview
+  // "Recent changes" card. A UI scratch pref (same class as theme/sidebar) —
+  // it survives reloads but is never part of the saved config payload.
+  changes: "phoenix-changes",
 };
 
 // ── Task 196 (Task 198: strictened) — the browser is NO LONGER a
@@ -234,6 +244,176 @@ const LOOK_DEFAULTS = {
   surf: "solid", rad: 10, dens: "cozy", navPos: "top", navLabels: true,
   aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false,
 };
+
+// ════ r25 RECENT CHANGES — module-level pure machinery ══════════════════
+// Ported same-to-same from the reference page's "Recent changes" card
+// (logit() → capped feed of {m, t}; the card shows the last 5 with the
+// reference's ago() wording, or the exact empty-state sentence). Our feed is
+// FED BY A DIFF: one snapshot of every loggable setting, compared after a
+// 700ms quiet window, produces the same wording the reference logs by hand
+// ("Enabled X" / "Disabled X" / "Resolutions: …" / "Reordered providers" /
+// "Theme: …"), so EVERY setting and option change is captured exactly —
+// including ones the reference never wired. Named actions (save, versions,
+// presets, import/export, reset, sign in/out) log explicitly at their press
+// points. The feed is a UI scratch pref: localStorage, cap 8, never part of
+// the saved config payload.
+const CHANGE_LOG_CAP = 8;
+const CHANGE_LOG_SHOW = 5;
+const CHANGE_DEBOUNCE_MS = 700;
+
+const readChangeLogStore = () => {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LS.changes) || "[]");
+    return Array.isArray(raw)
+      ? raw
+        .filter((e) => e && typeof e.m === "string" && e.m.trim() && Number.isFinite(e.t))
+        .sort((x, y) => y.t - x.t) // defensive: the feed is newest-first, whatever was stored
+        .slice(0, CHANGE_LOG_CAP)
+      : [];
+  } catch { return []; }
+};
+const writeChangeLogStore = (list) => {
+  try { localStorage.setItem(LS.changes, JSON.stringify(Array.isArray(list) ? list.slice(0, CHANGE_LOG_CAP) : [])); } catch {}
+};
+
+// The reference's relative-time wording, verbatim.
+const agoLabel = (ts) => {
+  const d = Math.max(0, Math.round((Date.now() - Number(ts || 0)) / 1000));
+  return d < 5 ? "just now" : d < 60 ? d + "s ago" : d < 3600 ? Math.floor(d / 60) + "m ago" : Math.floor(d / 3600) + "h ago";
+};
+
+// Snapshot every loggable setting into a stable, comparable shape.
+function changeSnapshot(s) {
+  return {
+    sources: { ...(s.sources || {}) },
+    qualities: { ...(s.qualities || {}) },
+    limits: { ...(s.limits || {}) },
+    order: [...(s.order || [])],
+    groupBy: s.groupBy || "none",
+    sortBy: s.sortBy || "quality",
+    timeout: Number(s.timeout) || 15,
+    minGb: s.minGb == null ? "" : String(s.minGb),
+    maxGb: s.maxGb == null ? "" : String(s.maxGb),
+    noDirect: !!s.noDirect,
+    subsOff: !!s.subsOff,
+    keys: { ...(s.keys || {}) },
+    pLangs: [...(s.pLangs || [])],
+    sLangs: [...(s.sLangs || [])],
+    dual: !!s.dual,
+    types: { ...(s.types || {}) },
+    hi: s.hi || "include",
+    platform: s.platform || "app",
+    look: s.look ? JSON.parse(JSON.stringify(s.look)) : null,
+  };
+}
+
+// Diff two snapshots into human-readable change messages (reference wording).
+function describeChangeDiff(a, b) {
+  const msgs = [];
+  if (!a || !b) return msgs;
+  // Sources — the reference logs "Enabled X" / "Disabled X" per toggle.
+  const srcOn = [], srcOff = [];
+  for (const p of providers()) {
+    const was = !!(a.sources && a.sources[p.key]);
+    const now = !!(b.sources && b.sources[p.key]);
+    if (was === now) continue;
+    (now ? srcOn : srcOff).push(p.name || p.id);
+  }
+  if (srcOn.length === 1) msgs.push("Enabled " + srcOn[0]);
+  else if (srcOn.length > 1) msgs.push(`Enabled ${srcOn.length} sources`);
+  if (srcOff.length === 1) msgs.push("Disabled " + srcOff[0]);
+  else if (srcOff.length > 1) msgs.push(`Disabled ${srcOff.length} sources`);
+  // Qualities — the reference logs "Resolutions: 1080p, 4K" / "none".
+  const qChanged = qualities.some((q) => !!(a.qualities && a.qualities[q.key]) !== !!(b.qualities && b.qualities[q.key]));
+  if (qChanged) {
+    const sel = qualities.filter((q) => b.qualities && b.qualities[q.key]).map((q) => q.label);
+    msgs.push("Resolutions: " + (sel.length ? sel.join(", ") : "none"));
+  }
+  // Per-source caps.
+  const capKeys = new Set([...Object.keys(a.limits || {}), ...Object.keys(b.limits || {})]);
+  let capCount = 0;
+  for (const k of capKeys) {
+    const wa = a.limits ? a.limits[k] : undefined;
+    const wb = b.limits ? b.limits[k] : undefined;
+    if (String(wa ?? "") === String(wb ?? "")) continue;
+    capCount++;
+  }
+  if (capCount === 1) {
+    for (const k of capKeys) {
+      const wa = a.limits ? a.limits[k] : undefined;
+      const wb = b.limits ? b.limits[k] : undefined;
+      if (String(wa ?? "") === String(wb ?? "")) continue;
+      const name = (providers().find((p) => p.key === k) || {}).name || k;
+      msgs.push(wb == null || wb === "" ? `Removed cap for ${name}` : `Capped ${name} at ${wb}`);
+    }
+  } else if (capCount > 1) msgs.push("Per-source caps updated");
+  // Order — the reference logs "Reordered providers".
+  if (JSON.stringify(a.order || []) !== JSON.stringify(b.order || [])) msgs.push("Reordered providers");
+  // Grouping / sort.
+  if (a.groupBy !== b.groupBy) msgs.push("Grouping: " + (!b.groupBy || b.groupBy === "none" ? "Off" : b.groupBy));
+  if (a.sortBy !== b.sortBy) msgs.push("Sort: " + (b.sortBy || "quality"));
+  // Timeout.
+  if (Number(a.timeout) !== Number(b.timeout)) msgs.push(`Timeout: ${b.timeout}s`);
+  // File size range.
+  if (a.minGb !== b.minGb || a.maxGb !== b.maxGb) {
+    const has = (b.minGb != null && b.minGb !== "") || (b.maxGb != null && b.maxGb !== "");
+    msgs.push(has
+      ? `File size range: ${b.minGb ? b.minGb + " GB" : "no min"} – ${b.maxGb ? b.maxGb + " GB" : "no max"}`
+      : "File size range cleared");
+  }
+  // Seekability + subtitles master.
+  if (!!a.noDirect !== !!b.noDirect) msgs.push(b.noDirect ? "Non-seekable files hidden" : "Non-seekable files allowed");
+  if (!!a.subsOff !== !!b.subsOff) msgs.push(b.subsOff ? "Subtitles off" : "Subtitles on");
+  // Subtitle provider keys.
+  for (const sp of SUB_PROVIDERS_UI) {
+    const wa = String((a.keys || {})[sp.id] || "").trim();
+    const wb = String((b.keys || {})[sp.id] || "").trim();
+    if (wa === wb) continue;
+    if (!wa && wb) msgs.push(`Added ${sp.name} key`);
+    else if (wa && !wb) msgs.push(`Removed ${sp.name} key`);
+    else msgs.push(`${sp.name} key updated`);
+  }
+  // Languages / dual / types / HI / platform.
+  const langsEq = (x, y) => JSON.stringify([...(x || [])].sort()) === JSON.stringify([...(y || [])].sort());
+  if (!langsEq(a.pLangs, b.pLangs)) msgs.push("Primary languages: " + ((b.pLangs || []).join(", ") || "none"));
+  if (!langsEq(a.sLangs, b.sLangs)) msgs.push("Secondary languages: " + ((b.sLangs || []).join(", ") || "none"));
+  if (!!a.dual !== !!b.dual) msgs.push(b.dual ? "Dual subtitles on" : "Dual subtitles off");
+  const tKeys = ["translated", "retail", "machine", "forced"];
+  if (tKeys.some((k) => !!(a.types || {})[k] !== !!(b.types || {})[k])) {
+    const on = tKeys.filter((k) => (b.types || {})[k]);
+    msgs.push("Subtitle types: " + (on.length ? on.join(", ") : "none"));
+  }
+  if (a.hi !== b.hi) msgs.push("Hearing impaired: " + (b.hi || "include"));
+  if (a.platform !== b.platform) msgs.push("Install platform: " + (b.platform === "webapp" ? "web app" : "app"));
+  // Themes (look) — the reference logs "Theme: <name>" on theme select; the
+  // other look fields get one message per settled change (the 700ms debounce
+  // collapses slider drags into a single entry). Guarded: a missing look on
+  // either side (never in this app — parseLookConfig always fills defaults)
+  // must yield NO look entries, not a NaN-comparison flood.
+  if (a.look && b.look) {
+    const la = a.look, lb = b.look;
+    const themeChanged = (la.theme || null) !== (lb.theme || null);
+    if (themeChanged) msgs.push("Theme: " + (lb.theme ? ((LOOK_THEMES[lb.theme] || {}).n || lb.theme) : "PhoeniX default"));
+    else if (la.bg !== lb.bg) msgs.push("Background: " + (lb.bg === "custom" ? "custom gradient" : lb.bg === "theme" ? "theme" : ((LOOK_BGS[lb.bg] || {}).n || lb.bg)));
+    if (la.bgA !== lb.bgA || la.bgB !== lb.bgB || Number(la.bgAng) !== Number(lb.bgAng)) msgs.push("Background gradient updated");
+    if (Number(la.hue) !== Number(lb.hue)) msgs.push(`Accent hue: ${lb.hue}°`);
+    if (Number(la.sat) !== Number(lb.sat) || Number(la.lit) !== Number(lb.lit)) msgs.push("Accent colour adjusted");
+    if (Number(la.shift) !== Number(lb.shift)) msgs.push(`Gradient partner shift: ${lb.shift}°`);
+    if (la.font !== lb.font) msgs.push("Font: " + ((LOOK_FONTS[lb.font] || {}).n || lb.font || "PhoeniX"));
+    if (Number(la.fs) !== Number(lb.fs)) msgs.push(`Text size: ${lb.fs}%`);
+    if (la.surf !== lb.surf) msgs.push("Surface: " + (lb.surf || "solid"));
+    if (Number(la.rad) !== Number(lb.rad)) msgs.push(`Roundness: ${lb.rad}px`);
+    if (la.dens !== lb.dens) msgs.push("Density: " + (lb.dens || "cozy"));
+    if (la.navPos !== lb.navPos) msgs.push("Navigation: " + (lb.navPos === "side" ? "side" : "top"));
+    if (!!la.navLabels !== !!lb.navLabels) msgs.push(lb.navLabels ? "Nav labels on" : "Nav labels off");
+    if (Number(la.aur) !== Number(lb.aur)) msgs.push(`Aurora glow: ${lb.aur}%`);
+    if (la.anim !== lb.anim) msgs.push("Animation: " + (lb.anim || "none"));
+    if (Number(la.animSpd) !== Number(lb.animSpd)) msgs.push(`Animation speed: ${lb.animSpd}%`);
+    if (!!la.glow !== !!lb.glow) msgs.push(lb.glow ? "Glow on" : "Glow off");
+    if (!!la.tilt !== !!lb.tilt) msgs.push(lb.tilt ? "3D tilt on" : "3D tilt off");
+  }
+  return msgs;
+}
 
 // ── color helpers (ported: hsl2rgb / luminance / hex conversions) ──
 function lookHsl2rgb(h, s, l) {
@@ -2161,6 +2341,35 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => localStorage.getItem(LS.sidebar) === "collapsed");
   const [mobileOpen, setMobileOpen] = useState(false);
 
+  // ── r25 RECENT CHANGES: the feed behind the Overview card ──
+  // Boots from the localStorage scratch pref, capped at 8, newest first.
+  const [changeLog, setChangeLog] = useState(readChangeLogStore);
+  const changeBaselineRef = useRef(null);   // last snapshot the diff compared against
+  const changePendingRef = useRef(null);    // latest snapshot during a debounce window
+  const changeTimerRef = useRef(null);      // the 700ms quiet-window timer
+  const changeSuppRef = useRef(false);      // an explicit action swallowed the next diff
+  const [agoTick, setAgoTick] = useState(0); // refreshes the relative times every 30s
+  const logChange = useCallback((m) => {
+    const msg = String(m || "").trim();
+    if (!msg) return;
+    setChangeLog((prev) => [{ m: msg, t: Date.now() }, ...prev].slice(0, CHANGE_LOG_CAP));
+  }, []);
+  // An explicit action (login restore, activation, preset, reset, sign-out…)
+  // owns the change it makes — cancel any pending diff and swallow the next
+  // comparison so the restore's bulk state writes never flood the feed.
+  function suppressChangeLog() {
+    changeSuppRef.current = true;
+    if (changeTimerRef.current) { window.clearTimeout(changeTimerRef.current); changeTimerRef.current = null; }
+  }
+  // Persist the feed (a UI scratch pref — same class as theme/sidebar).
+  useEffect(() => { writeChangeLogStore(changeLog); }, [changeLog]);
+  // 30s tick so "just now" ages into "5m ago" without user interaction.
+  useEffect(() => {
+    if (!changeLog.length) return undefined;
+    const t = window.setInterval(() => setAgoTick((v) => v + 1), 30000);
+    return () => window.clearInterval(t);
+  }, [changeLog.length]);
+
   // Real-time status for every source (monitor + passive telemetry), 30s poll
   const [statusData, setStatusData] = useState(null);
   const [statusRefreshing, setStatusRefreshing] = useState(false);
@@ -2866,6 +3075,7 @@ function App() {
   // {stream.fullTitle}) which the resolver renders from the REAL native
   // builders, byte-exact with the pre-UI look.
   function handleUseDefaultFormatter() {
+    logChange("Format reset to default"); // r25 Recent changes
     setFormatterName(DEFAULT_FORMATTER_TEMPLATES.name);
     setFormatterDescription(DEFAULT_FORMATTER_TEMPLATES.description);
     setCommittedFormatter({ name: DEFAULT_FORMATTER_TEMPLATES.name, description: DEFAULT_FORMATTER_TEMPLATES.description }); // Task 170: Default IS a press — it applies
@@ -2880,6 +3090,7 @@ function App() {
   function applyFormatterPreset(presetKey) {
     const preset = FORMATTER_PRESETS[presetKey];
     if (!preset) return;
+    logChange(`Format preset: ${preset.label || presetKey}`); // r25 Recent changes
     setFormatterName(preset.name);
     setFormatterDescription(preset.description);
     setCommittedFormatter({ name: preset.name, description: preset.description }); // Task 170: a preset chip IS a press — it applies
@@ -3048,6 +3259,7 @@ function App() {
       if (entry) {
         persistTemplates(savedTemplates.map((t) => (t.id === renameDialogId ? { ...t, label } : t)));
         setTemplateLibraryMsg(`Renamed "${entry.label}" to "${label}".`);
+        logChange(`Renamed format to "${label}"`); // r25 Recent changes
       }
       setRenameDialogId(null);
       setSaveDialogOpen(false);
@@ -3067,6 +3279,7 @@ function App() {
     setCommittedFormatter({ name: formatterName, description: formatterDescription }); // Task 170: Save-new IS the press that makes this pair live
     setSaveDialogOpen(false);
     setFormatterUiTab("saved");
+    logChange(`Saved format "${label}"`); // r25 Recent changes
     setTemplateLibraryMsg(`Saved "${label}" — applied and selected in your saved formats.`);
   }
   // Task 169: "Save modified" — the editor pair was loaded from a saved
@@ -3094,6 +3307,7 @@ function App() {
     setFormatterImportOk(true);
     setFormatterImportMsg(`Updated "${entry.label}" — your modified templates are saved in that format.`);
     setTemplateLibraryMsg(`Updated "${entry.label}" with your modified templates.`);
+    logChange(`Updated format "${entry.label}"`); // r25 Recent changes
     // Task 196: no store POST here — the updated committed pair is a config
     // change like any other; it reaches the server only via Save
     // Configuration.
@@ -3109,6 +3323,7 @@ function App() {
     rememberEditingSaved(id); // Task 169: this saved format now owns the editor's pair
     setEditorBaseline({ name: entry.name || "", description: entry.description || "" });
     scheduleFormatterPreview({ name: entry.name || "", description: entry.description || "" });
+    logChange(`Applied format "${entry.label}"`); // r25 Recent changes
     setTemplateLibraryMsg(`Applied "${entry.label}" — this format is now active.`);
   }
   function deleteTemplate(id) {
@@ -3873,6 +4088,7 @@ function App() {
         const ok = await applyVersionFollow(follow);
         const label = version.label || "version";
         if (ok) {
+          logChange(`Saved into "${label}"`); // r25 Recent changes
           setAccountMsg({ kind: "ok", text: `Saved into "${label}" — its addon now serves exactly these settings. Your main configuration was not changed.` });
           setChipNote({ kind: "ok", text: `Saved into ${label} ✓` });
         } else {
@@ -3930,6 +4146,7 @@ function App() {
       const subSummary = sent.keys || sent.primary.length || sent.secondary.length || sent.dual
         ? ` Subtitles: ${sent.keys} provider key${sent.keys === 1 ? "" : "s"} · primary ${sent.primary.join(", ") || "none"} · secondary ${sent.secondary.join(", ") || "none"} · dual ${sent.dual ? "ON" : "off"}.`
         : "";
+      logChange("Saved configuration to server"); // r25 Recent changes
       setAccountMsg({ kind: "ok", text: `Configuration saved — every device using this UUID is up to date.${subSummary}` });
       setChipNote({ kind: "ok", text: "Saved ✓" });
       if (subSaveWarnRef.current) { setAccountMsg({ kind: "warn", text: subSaveWarnRef.current }); subSaveWarnRef.current = null; }
@@ -3975,6 +4192,7 @@ function App() {
       serverSubStateRef.current = subStateFromConfigMap(config);
       if (follow) applyVersionFollow(follow);
       setPwDialogOpen(false); setPw1(""); setPw2(""); setPwEmail("");
+      logChange("Created account — configuration saved"); // r25 Recent changes
       setAccountMsg({ kind: "ok", text: "Configuration saved to the server under a fresh UUID. Store the UUID and password somewhere safe — you need both to get back in." });
       if (subSaveWarnRef.current) { subSaveWarnRef.current = null; } // fresh UUID has no keys yet — the Subtitles tab copy covers it
     } catch (e) { setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) }); }
@@ -4109,6 +4327,7 @@ function App() {
       // lit a false "Unsaved changes" on every fresh login (img 5060).
       pendingBaselineRef.current = true;
       setSavedBaseline(stableConfigJson(restoreConfig || {}));
+      logChange("Signed in"); // r25 Recent changes (the restore itself is suppressed)
       setLoginOpen(false); setLoginPw("");
       setAccountMsg({ kind: "ok", text: mainGearDeepLink
         ? "Configuration loaded — this gear belongs to your main PhoeniX addon, so your MAIN configuration is active. Each config version keeps its own settings on its own addon's gear."
@@ -4223,6 +4442,7 @@ function App() {
     window.setTimeout(() => setResetUrlCopied(false), 1400);
   }
   function accountSignOut() {
+    suppressChangeLog(); // r25: the bulk default reset is one "Signed out" entry
     accountRef.current = { uuid: null, sid: null };
     accountBaseRef.current = null;
     setAccount({ uuid: "", password: "", authed: false });
@@ -4269,6 +4489,7 @@ function App() {
     mainDraftBeforeActivationRef.current = null; // Task 240: the main bytes belonged to that session
     setSavedBaseline(null);
     setAccountTick((t) => t + 1);
+    logChange("Signed out"); // r25 Recent changes (reference wording)
     setAccountMsg({ kind: "ok", text: "Signed out — this page is back to the default configuration. The saved configuration stays on the server; installed addons keep working." });
   }
   // ── Task 195: auto-open the Load Saved Configuration dialog on a gear deep
@@ -4282,6 +4503,50 @@ function App() {
     openLogin(urlConfigUuid);
     setLoginUuidLocked(true);
   }, [sourcesReady]);
+
+  // ── r25 RECENT CHANGES: the diff engine ──
+  // Runs after every commit. While the page boots (registry still loading) it
+  // only re-baselines — the boot's null→all-on registry flip is not a user
+  // change. A suppress flag (set by named actions) re-baselines silently.
+  // Otherwise the latest snapshot is staged and a 700ms quiet window diffs
+  // baseline-vs-latest ONCE, so typing, dragging sliders and rapid toggles
+  // each produce exactly one settled entry.
+  useEffect(() => {
+    if (!sourcesReady || !selectedSources) return;
+    const snap = changeSnapshot({
+      sources: selectedSources,
+      qualities: selectedQualities,
+      limits: qualityLimits,
+      order: providerOrder,
+      groupBy, sortBy,
+      timeout: maxTimeout,
+      minGb: minSizeGb, maxGb: maxSizeGb,
+      noDirect: disableDirect,
+      subsOff: subtitlesDisabled,
+      keys: subKeys,
+      pLangs: subPrimaryLangs, sLangs: subSecondaryLangs,
+      dual: subDual, types: subTypes, hi: subHi, platform: subPlatform,
+      look,
+    });
+    if (changeSuppRef.current) {
+      changeSuppRef.current = false;
+      changeBaselineRef.current = snap;
+      changePendingRef.current = null;
+      return;
+    }
+    if (!changeBaselineRef.current) { changeBaselineRef.current = snap; return; }
+    changePendingRef.current = snap;
+    if (changeTimerRef.current) return;
+    changeTimerRef.current = window.setTimeout(() => {
+      changeTimerRef.current = null;
+      const next = changePendingRef.current;
+      const prev = changeBaselineRef.current;
+      changePendingRef.current = null;
+      if (!next || !prev) return;
+      changeBaselineRef.current = next;
+      for (const m of describeChangeDiff(prev, next)) logChange(m);
+    }, CHANGE_DEBOUNCE_MS);
+  });
 
   // ── Task 285 r18 (user order): LOGIN GATE SCOPE — the login prompt exists
   // ONLY when the URL carries a uuid (the gear deep link above). A plain
@@ -4445,7 +4710,12 @@ function App() {
   function toggleSource(key) {
     setSelectedSources((value) => ({ ...value, [key]: !value[key] }));
   }
-  function applyPreset(ids) {
+  // r25: presets log like the reference ("<Preset> (N sources)") and own
+  // their bulk flip — the diff is suppressed for this press.
+  function applyPreset(ids, presetLabel) {
+    suppressChangeLog();
+    const count = providers().filter((p) => ids.includes(p.id)).length;
+    logChange(presetLabel ? `${presetLabel} (${count} source${count === 1 ? "" : "s"})` : `Preset applied (${count} source${count === 1 ? "" : "s"})`);
     const next = {};
     for (const provider of providers()) next[provider.key] = ids.includes(provider.id);
     setSelectedSources(next);
@@ -4454,6 +4724,8 @@ function App() {
     return providers().every(({ id, key }) => Boolean(selectedSources?.[key]) === preset.ids.includes(id));
   }
   function clearAll() {
+    suppressChangeLog(); // the action's own message covers the bulk reset (r25)
+    logChange("Cleared all sources");
     const noSources = {};
     for (const provider of providers()) noSources[provider.key] = false;
     const noQualities = {};
@@ -4875,6 +5147,7 @@ function App() {
       a.click();
       a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+      logChange("Exported configuration"); // r25 Recent changes
       setImpexMsg({ ok: true, text: impexExcludeApiKeys
         ? `Exported ${versions.length} version${versions.length === 1 ? "" : "s"}, ${templates.length} format${templates.length === 1 ? "" : "s"} and every setting — API keys were excluded.`
         : `Full configuration exported (API keys included) — ${versions.length} version${versions.length === 1 ? "" : "s"}, ${templates.length} format${templates.length === 1 ? "" : "s"}.` });
@@ -4892,6 +5165,7 @@ function App() {
   // never arms the version-follow (Task 236 gate — an import is not an
   // activation gesture).
   function importConfigurationData(data, sourceLabel) {
+    suppressChangeLog(); // r25: the applied import is one "Imported" entry
     if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Not a PhoeniX configuration file");
     const hasConfigKey = !!(data.config && typeof data.config === "object" && !Array.isArray(data.config));
     const config = hasConfigKey ? data.config : data;
@@ -4928,6 +5202,7 @@ function App() {
     const versions = Array.isArray(config.local_versions) ? config.local_versions.length : 0;
     const templates = Array.isArray(config.formatter_templates) ? config.formatter_templates.length : 0;
     const keysNote = keysExcluded ? " API keys were not in the file — re-enter them after import." : "";
+    logChange("Imported configuration"); // r25 Recent changes
     setImpexMsg({ ok: true, text: `Imported from ${sourceLabel}: ${versions} version${versions === 1 ? "" : "s"}, ${templates} format${templates === 1 ? "" : "s"} and every setting.${mismatch ? ` (File was exported from v${fileVersion}; this addon runs v${addonVersion} — check your settings.)` : ""}${keysNote} Press Save Configuration to store it on the server.` });
   }
   function importConfigurationFile() {
@@ -5006,6 +5281,7 @@ function App() {
     setResetConfirmOpen(true);
   }
   function confirmResetConfiguration() {
+    suppressChangeLog(); // r25: the bulk default reset is one "Reset" entry
     setResetConfirmOpen(false);
     // Same reset shape as accountSignOut's "back to the default
     // configuration" block, minus the session teardown — Reset keeps the
@@ -5042,6 +5318,7 @@ function App() {
     // the next signed-in open.
     clearPendingAccountSave();
     setAccountTick((t) => t + 1);
+    logChange("Reset to defaults"); // r25 Recent changes
     setImpexMsg({ ok: true, text: "Configuration reset to defaults. Press Save Configuration to publish the reset to your saved configuration on the server — or Load your saved configuration to get everything back." });
   }
   function requestDeleteAccount() {
@@ -5128,6 +5405,7 @@ function App() {
         void persistLibraryToServer(next, activatedVersionId).then((ok) => {
           if (!ok) setVersionError("Renamed here — press Save Configuration to store the new name on the server copy too.");
         });
+        logChange(`Renamed version to "${label}"`); // r25 Recent changes
       }
       setVersionRenameId(null);
       setVersionDialogOpen(false);
@@ -5162,6 +5440,7 @@ function App() {
     void persistLibraryToServer([...localVersions, version], activatedVersionId).then((ok) => {
       if (!ok) setVersionError("Saved here — press Save Configuration to store this version on the server copy too.");
     });
+    logChange(`Saved a config version "${label}"`); // r25 Recent changes (reference wording)
     setVersionDialogOpen(false);
   }
   function installVersionLink(id) {
@@ -5332,6 +5611,7 @@ function App() {
   const activationChainRef = useRef(Promise.resolve());
   async function resolveAndActivateVersion(keyRaw, { fromDeepLink } = {}) {
     const run = async () => {
+    suppressChangeLog(); // r25: the snapshot restore is one "Activated" entry
     const key = String(keyRaw || "").trim().toLowerCase();
     if (!key) return false;
     const labelKey = urlVersionLabel ? String(urlVersionLabel).trim().toLowerCase() : "";
@@ -5416,6 +5696,7 @@ function App() {
               wyzie: prev.wyzie || rescued.wyzie,
               jimaku: prev.jimaku || rescued.jimaku,
             }));
+            suppressChangeLog(); // r25: the rescue belongs to the activation entry
           }
         }
       } catch { /* keys stay blank — an explicit re-entry or account load covers it */ }
@@ -5427,6 +5708,7 @@ function App() {
     versionSubBaselineRef.current = { ...versionSubBaselineRef.current, [version.id]: subStateFromConfigMap(appliedConfig) };
     setVersionFollowArmed(true); // Task 236: a real activation gesture arms the draft-follow
     setActivatedVersionId(version.id);
+    logChange(`Activated "${version.label}"`); // r25 Recent changes (reference wording)
     if (fromDeepLink) setVersionNote({ text: `Opened from the "${version.label}" addon — its saved settings are now the active draft.`, at: Date.now() });
     return true;
     };
@@ -5445,6 +5727,7 @@ function App() {
     const mainBytes = mainDraftBeforeActivationRef.current;
     clearActivatedVersion();
     if (mainBytes && typeof mainBytes === "object") applyServerConfig(mainBytes);
+    logChange(`Deactivated "${label}"`); // r25 Recent changes
     setVersionNote({ text: `Deactivated "${label}" — the editor is back to your main configuration. Save Configuration stores changes into it. The version keeps serving its own saved settings.`, at: Date.now() });
     const uuid = accountRef.current?.uuid;
     if (uuid) {
@@ -5505,6 +5788,7 @@ function App() {
     manifestPath(updated.config)
       .then((path) => versionUrlsRef.current.set(version.id, new URL(path, window.location.origin).href))
       .catch(() => {});
+    logChange(`Saved changes into "${version.label}"`); // r25 Recent changes
     setSavedVersionFlash(id);
     window.setTimeout(() => setSavedVersionFlash((current) => (current === id ? null : current)), 2200);
   }
@@ -5518,6 +5802,7 @@ function App() {
     if (!versionDeleteConfirm) return;
     const delId = versionDeleteConfirm.id;
     const delLabel = versionDeleteConfirm.label;
+    logChange(`Deleted "${delLabel}"`); // r25 Recent changes
     const nextActivated = activatedVersionId === delId ? null : activatedVersionId;
     // Task 131: deleting the ACTIVE version clears the Activated marker too.
     if (activatedVersionId === delId) clearActivatedVersion();
@@ -5541,6 +5826,7 @@ function App() {
   // snapshot restores SETTINGS, never wipes your library.
   function applyServerConfig(config, opts = {}) {
     if (!config || typeof config !== "object") return;
+    suppressChangeLog(); // r25: restores (login/activation/import/deactivate) are never per-setting entries
     const sources = {};
     for (const provider of providers()) {
       sources[provider.key] = config[provider.key] === "on" || config[provider.key] === true;
@@ -5917,6 +6203,30 @@ function App() {
                   ),
                 ),
               ) : null,
+              // ── r25: Recent changes (ported same-to-same from the reference
+              // page's overview) — sits BELOW Save Configuration for fresh
+              // (no-uuid) visitors, BELOW the Install PhoeniX + Copy Addon URL
+              // box once a UUID session exists, and ALWAYS above Quick stats.
+              // Rows are the exact changes of settings and options: a diff of
+              // every loggable setting (700ms settled) + named action presses,
+              // capped at 8 with the last 5 shown, relative times exactly like
+              // the reference's ago() ("just now" → "5m ago" → "3h ago").
+              h("section", { className: "section", "data-recent-changes": "1" },
+                h("div", { className: "section-header" },
+                  h("h3", { className: "section-title" }, h(HistoryIcon, { size: 14 }), "Recent changes"),
+                  changeLog.length ? h("span", { className: "section-meta" }, `${changeLog.length} recent`) : null,
+                ),
+                changeLog.length ? h("div", { style: { marginTop: "8px" } },
+                  changeLog.slice(0, CHANGE_LOG_SHOW).map((entry, i) => h("div", {
+                    key: `${entry.t}-${i}`,
+                    style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "14px", padding: "9px 0", borderBottom: "1px solid var(--line)" },
+                  },
+                    h("span", { style: { minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } }, entry.m),
+                    h("span", { className: "mut", style: { flex: "none", fontSize: "0.8rem" } }, agoLabel(entry.t)),
+                  )),
+                ) : h("p", { style: { margin: 0, padding: "8px 0", color: "var(--muted)", fontSize: "0.86rem" } },
+                  "Nothing yet. Change a source or a setting and it shows up here."),
+              ),
               h("section", { className: "section" },
                 h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(SlidersHorizontal, { size: 14 }), "Quick stats")),
                 h("div", { style: { display: "grid", gap: "8px", fontSize: "0.88rem", color: "var(--muted)" } },
@@ -5947,7 +6257,7 @@ function App() {
               h("span", { className: "section-meta" }, `${selectedProviderCount} selected`),
             ),
             h("div", { className: "preset-bar" },
-              presets().map((preset) => h("button", { key: preset.id, className: `preset-chip${isPresetActive(preset) ? " is-active" : ""}`, title: `${preset.ids.length} source${preset.ids.length === 1 ? "" : "s"}${typeof preset.match === "function" ? " — follows the registry tags, so new matching sources join automatically" : ""}`, onClick: () => applyPreset(preset.ids) }, preset.label)),
+              presets().map((preset) => h("button", { key: preset.id, className: `preset-chip${isPresetActive(preset) ? " is-active" : ""}`, title: `${preset.ids.length} source${preset.ids.length === 1 ? "" : "s"}${typeof preset.match === "function" ? " — follows the registry tags, so new matching sources join automatically" : ""}`, onClick: () => applyPreset(preset.ids, preset.label) }, preset.label)),
             ),
             h("div", { className: "provider-grid" },
               providers().map((provider) => h(ProviderCard, {
