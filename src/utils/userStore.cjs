@@ -1510,9 +1510,17 @@ async function storageMaintenance({ full = false } = {}) {
   const wasteRatio = pages && pages.bytes > 0 ? pages.free / pages.bytes : 0;
   const wantFull = full || wasteRatio > 0.10;
   if (wantFull) {
-    const t0 = Date.now();
-    try { await runQuery('VACUUM'); steps.push(`vacuum=${Date.now() - t0}ms`); }
-    catch (e) { steps.push('vacuum=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
+    // r24: ONE warm retry — a first VACUUM over a large file can hit a
+    // driver/server statement window; a retry on the warmed connection has
+    // measured through locally. lastVacuumNote records WHY when both skip.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const t0 = Date.now();
+      try { await runQuery('VACUUM'); steps.push(`vacuum=${Date.now() - t0}ms${attempt ? '(retry)' : ''}`); break; }
+      catch (e) {
+        lastVacuumNote = String(e?.message || e).slice(0, 200);
+        if (attempt === 1) steps.push('vacuum=skip');
+      }
+    }
   } else {
     steps.push(`vacuum=deferred(waste ${(wasteRatio * 100).toFixed(1)}%)`);
   }
@@ -1535,6 +1543,15 @@ async function storageMaintenance({ full = false } = {}) {
   catch (e) { steps.push('wal=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
   pages = await readPages();
   return { ok: true, steps: steps.join(' '), bytes: pages?.bytes ?? null, free: pages?.free ?? null };
+}
+
+// r24: READ-ONLY storage status for health/debug — never triggers a vacuum
+// (a debug route must not become a vacuum lever).
+async function storageStatus() {
+  try {
+    const row = await getQuery('SELECT page_count*page_size AS bytes, freelist_count*page_size AS free FROM pragma_page_count(), pragma_page_size(), pragma_freelist_count()');
+    return { bytes: row ? Number(row.bytes) || 0 : null, free: row ? Number(row.free) || 0 : null, lastVacuumNote: lastVacuumNote || null };
+  } catch { return { bytes: null, free: null, lastVacuumNote: lastVacuumNote || null }; }
 }
 
 // ── diagnostics for /debug/userstore ────────────────────────────────────────
@@ -1586,6 +1603,9 @@ async function health() {
     } catch { info.accountsMirrored = null; }
     info.secretKey = !!aesKey();
     info.lastError = null;
+    // r24: storage-hygiene diagnostics — READ-ONLY (bytes/free + why a vacuum
+    // was last skipped). Never triggers maintenance from a debug route.
+    info.storageStatus = await storageStatus();
   } catch (error) {
     info.lastError = String(error?.message || error).slice(0, 200);
   }
@@ -1616,6 +1636,6 @@ module.exports = {
   // Task 285 r14: account-settings security-email write/clear
   setSecurityEmail,
   // r24: storage footprint (one-glance DB size) + free-page reclamation
-  dbStats, storageMaintenance, purgeProbeUploads,
+  dbStats, storageMaintenance, storageStatus, purgeProbeUploads,
   REHYDRATE_BUDGET_MS,
 };
