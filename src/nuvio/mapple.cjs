@@ -69,157 +69,39 @@ const MASTER_TIMEOUT_MS = 10000;
 const POW_BUDGET_MS = 4000; // PoW difficulty 18 ≈ 262k compressions ≈ <1s in V8
 
 // ─── SHA-256 proof-of-work (ported verbatim from the site bundle) ────────────
-const SHA256_K = new Int32Array([
-  1116352408, 1899447441, 3049323471, 3921009573, 961987163, 1508970993, 2453635748, 2870763221,
-  3624381080, 310598401, 607225278, 1426881987, 1925078388, 2162078206, 2614888103, 3248222580,
-  3835390401, 4022224774, 264347078, 604807628, 770255983, 1249150122, 1555081692, 1996064986,
-  2554220882, 2821834349, 2952996808, 3210313671, 3336571891, 3584528711, 113926993, 338241895,
-  666307205, 773529912, 1294757372, 1396182291, 1695183700, 1986661051, 2177026350, 2456956037,
-  2730485921, 2820302411, 3259730800, 3345764771, 3516065817, 3600352804, 4094571909, 275423344,
-  430227734, 506948616, 659060556, 883997877, 958139571, 1322822218, 1537002063, 1747873779,
-  1955562222, 2024104815, 2227730452, 2361852424, 2428436474, 2756734187, 3204031479, 3329325298,
-]);
-const SHA256_IS = new Int32Array([
-  1779033703, 3144134277, 1013904242, 2773480762, 1359893119, 2600822924, 528734635, 1541459225,
-]);
+// ─── SHA-256 proof-of-work (site bundle logic; Node-native crypto) ───────────
+// The site hand-rolls SHA-256 because browsers lack a sync bulk-hash primitive.
+// Node has crypto — the hand-rolled port was MEASURED diverging from real
+// sha256 (prod v1.9.70: mapple answered {"success":false,"error":"Invalid
+// solution"}; task288_sha_verify cross-check failed on every vector), so the
+// solver now hashes with node:crypto and checks the SAME leading-zero-bits
+// predicate on the real digest bytes.
+const crypto = require('crypto');
 
-function sha256Compress(state, schedule, data, offset) {
-  let i, pos, a, b, c, d, e, f, g, h, temp1, sum0, sum1, choice, majority, w15, w2;
-  for (i = 0; i < 16; i++) {
-    pos = offset + i * 4;
-    schedule[i] = (data[pos] << 24) | (data[pos + 1] << 16) | (data[pos + 2] << 8) | data[pos + 3];
-  }
-  for (i = 16; i < 64; i++) {
-    w15 = schedule[i - 15];
-    w2 = schedule[i - 2];
-    schedule[i] = (schedule[i - 16] + (((w15 >>> 7) | (w15 << 25)) ^ ((w15 >>> 18) | (w15 << 14)) ^ (w15 >>> 3)) +
-      schedule[i - 7] + (((w2 >>> 17) | (w2 << 15)) ^ ((w2 >>> 19) | (w2 << 13)) ^ (w2 >>> 10))) | 0;
-  }
-  a = state[0]; b = state[1]; c = state[2]; d = state[3];
-  e = state[4]; f = state[5]; g = state[6]; h = state[7];
-  for (i = 0; i < 64; i += 8) {
-    sum1 = (((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7)));
-    choice = (e & f) ^ (~e & g);
-    temp1 = (h + sum1 + choice + SHA256_K[i] + schedule[i]) | 0;
-    sum0 = (((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10)));
-    majority = (a & b) ^ (a & c) ^ (b & c);
-    d = (d + temp1) | 0;
-    h = (temp1 + sum0 + majority) | 0;
-
-    sum1 = (((d >>> 6) | (d << 26)) ^ ((d >>> 11) | (d << 21)) ^ ((d >>> 25) | (d << 7)));
-    choice = (d & e) ^ (~d & f);
-    temp1 = (g + sum1 + choice + SHA256_K[i + 1] + schedule[i + 1]) | 0;
-    sum0 = (((h >>> 2) | (h << 30)) ^ ((h >>> 13) | (h << 19)) ^ ((h >>> 22) | (h << 10)));
-    majority = (h & a) ^ (h & b) ^ (a & b);
-    c = (c + temp1) | 0;
-    g = (temp1 + sum0 + majority) | 0;
-
-    sum1 = (((c >>> 6) | (c << 26)) ^ ((c >>> 11) | (c << 21)) ^ ((c >>> 25) | (c << 7)));
-    choice = (c & d) ^ (~c & e);
-    temp1 = (f + sum1 + choice + SHA256_K[i + 2] + schedule[i + 2]) | 0;
-    sum0 = (((g >>> 2) | (g << 30)) ^ ((g >>> 13) | (g << 19)) ^ ((g >>> 22) | (g << 10)));
-    majority = (g & h) ^ (g & a) ^ (h & a);
-    b = (b + temp1) | 0;
-    f = (temp1 + sum0 + majority) | 0;
-
-    sum1 = (((b >>> 6) | (b << 26)) ^ ((b >>> 11) | (b << 21)) ^ ((b >>> 25) | (b << 7)));
-    choice = (b & c) ^ (~b & d);
-    temp1 = (e + sum1 + choice + SHA256_K[i + 3] + schedule[i + 3]) | 0;
-    sum0 = (((f >>> 2) | (f << 30)) ^ ((f >>> 13) | (f << 19)) ^ ((f >>> 22) | (f << 10)));
-    majority = (f & g) ^ (f & h) ^ (g & h);
-    a = (a + temp1) | 0;
-    e = (temp1 + sum0 + majority) | 0;
-
-    sum1 = (((a >>> 6) | (a << 26)) ^ ((a >>> 11) | (a << 21)) ^ ((a >>> 25) | (a << 7)));
-    choice = (a & b) ^ (~a & c);
-    temp1 = (d + sum1 + choice + SHA256_K[i + 4] + schedule[i + 4]) | 0;
-    sum0 = (((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10)));
-    majority = (a & b) ^ (a & c) ^ (b & c);
-    d = (d + temp1) | 0;
-    h = (temp1 + sum0 + majority) | 0;
-
-    sum1 = (((h >>> 6) | (h << 26)) ^ ((h >>> 11) | (h << 21)) ^ ((h >>> 25) | (h << 7)));
-    choice = (h & a) ^ (~h & b);
-    temp1 = (c + sum1 + choice + SHA256_K[i + 5] + schedule[i + 5]) | 0;
-    sum0 = (((b >>> 2) | (b << 30)) ^ ((b >>> 13) | (b << 19)) ^ ((b >>> 22) | (b << 10)));
-    majority = (b & c) ^ (b & d) ^ (c & d);
-    e = (e + temp1) | 0;
-    a = (temp1 + sum0 + majority) | 0;
-
-    sum1 = (((g >>> 6) | (g << 26)) ^ ((g >>> 11) | (g << 21)) ^ ((g >>> 25) | (g << 7)));
-    choice = (g & h) ^ (~g & a);
-    temp1 = (b + sum1 + choice + SHA256_K[i + 6] + schedule[i + 6]) | 0;
-    sum0 = (((c >>> 2) | (c << 30)) ^ ((c >>> 13) | (c << 19)) ^ ((c >>> 22) | (c << 10)));
-    majority = (c & d) ^ (c & e) ^ (d & e);
-    f = (f + temp1) | 0;
-    b = (temp1 + sum0 + majority) | 0;
-
-    sum1 = (((f >>> 6) | (f << 26)) ^ ((f >>> 11) | (f << 21)) ^ ((f >>> 25) | (f << 7)));
-    choice = (f & g) ^ (~f & h);
-    temp1 = (a + sum1 + choice + SHA256_K[i + 7] + schedule[i + 7]) | 0;
-    sum0 = (((b >>> 2) | (b << 30)) ^ ((b >>> 13) | (b << 19)) ^ ((b >>> 22) | (b << 10)));
-    majority = (a & b) ^ (a & c) ^ (b & c);
-    e = (e + temp1) | 0;
-    a = (temp1 + sum0 + majority) | 0;
-  }
-  state[0] = (state[0] + a) | 0; state[1] = (state[1] + b) | 0;
-  state[2] = (state[2] + c) | 0; state[3] = (state[3] + d) | 0;
-  state[4] = (state[4] + e) | 0; state[5] = (state[5] + f) | 0;
-  state[6] = (state[6] + g) | 0; state[7] = (state[7] + h) | 0;
-}
-
-function hasLeadingZeroBits(state, requiredBits) {
+function hasLeadingZeroBits(digest, requiredBits) {
   let remaining = requiredBits;
-  for (let i = 0; i < 8; i++) {
+  for (let i = 0; i < digest.length; i++) {
+    const b = digest[i];
     if (remaining <= 0) return true;
-    if (state[i] === 0) { remaining -= 32; continue; }
-    return Math.clz32(state[i]) >= remaining;
+    if (b === 0) { remaining -= 8; continue; }
+    return (Math.clz32(b) - 24) >= remaining;
   }
-  return true;
+  return remaining <= 0;
 }
 
-// Deadline-bounded variant of the site's solver — checks the clock every 8192
-// nonces so a pathological difficulty can never eat the whole client budget.
+// Deadline-bounded scan — identical digit-order to the site solver (1-digit
+// nonces first, then 2-digit, …) so our first valid nonce matches the site's
+// own choice; checks the clock every 8192 nonces.
 function solveProofOfWork(challenge, difficulty, deadlineMs) {
-  const prefix = new TextEncoder().encode(String(challenge));
-  const prefixLength = prefix.length;
-  const state = new Int32Array(8);
-  const midState = new Int32Array(8);
-  const schedule = new Int32Array(64);
-  const firstDynamicBlock = Math.floor(prefixLength / 64);
+  const prefix = String(challenge);
   const t0 = Date.now();
-
   for (let digits = 1; digits <= 8; digits++) {
     const rangeStart = digits === 1 ? 0 : Math.pow(10, digits - 1);
     const rangeEnd = Math.min(Math.pow(10, digits), 20000000);
-    const messageLength = prefixLength + digits;
-    const paddedLength = Math.ceil((messageLength + 9) / 64) * 64;
-    const buffer = new Uint8Array(paddedLength);
-    buffer.set(prefix, 0);
-    buffer[messageLength] = 128;
-    const bitLength = messageLength * 8;
-    buffer[paddedLength - 4] = (bitLength >>> 24) & 255;
-    buffer[paddedLength - 3] = (bitLength >>> 16) & 255;
-    buffer[paddedLength - 2] = (bitLength >>> 8) & 255;
-    buffer[paddedLength - 1] = bitLength & 255;
-
-    midState.set(SHA256_IS);
-    for (let block = 0; block < firstDynamicBlock; block++) {
-      sha256Compress(midState, schedule, buffer, block * 64);
-    }
-
     for (let nonce = rangeStart; nonce < rangeEnd; nonce++) {
       if ((nonce & 8191) === 0 && deadlineMs && Date.now() - t0 > deadlineMs) return null;
-      let remainder = nonce;
-      for (let pos = messageLength - 1; pos >= prefixLength; pos--) {
-        buffer[pos] = 48 + (remainder % 10);
-        remainder = (remainder / 10) | 0;
-      }
-      state.set(midState);
-      for (let offset = firstDynamicBlock * 64; offset < paddedLength; offset += 64) {
-        sha256Compress(state, schedule, buffer, offset);
-      }
-      if (hasLeadingZeroBits(state, difficulty)) return String(nonce);
+      const h = crypto.createHash('sha256').update(prefix + String(nonce)).digest();
+      if (hasLeadingZeroBits(h, difficulty)) return String(nonce);
     }
   }
   return null;
@@ -737,7 +619,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
 module.exports = {
   getStreams,
   // exported for unit tests
-  solveProofOfWork, sha256Compress, hasLeadingZeroBits, parseMaster, resolvePlaylistUrl,
+  solveProofOfWork, hasLeadingZeroBits, parseMaster, resolvePlaylistUrl,
   resolutionLabel, qualityRank, isPlaceholderSegmentUrl, treeHasPlaceholderSegments,
   wrapSubUrl, BASE_URL, SERVERS, PLAYBACK_HEADERS,
 };
