@@ -197,7 +197,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.66';
+const VERSION = '1.9.67';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -2123,7 +2123,19 @@ app.get('/proxy', async (req, res) => {
             return res.status(502).send('Upstream served non-media content (decoy)');
           }
         }
-        if (isHls && isAtlanticPayload && /atlantic\.st\/test-video\//i.test(body)) {
+        // Task 287: the splash class ROTATED — decayed aphrodite/helios payload
+        // trees now serve real-FFmpeg-TS splash segments from
+        //   https://atlantic.st/edge-<hex>/a11/seg_v720_000.ts
+        // (the "don't use Cloudflare VPN / Brave browser" ad the user reports;
+        // the tree validates as perfectly-formed HLS — only the segment URL
+        // betrays it). Scan for the whole placeholder family: the old
+        // /test-video/ path, the new /edge-<hex>/ path, and ANY atlantic.st
+        // origin reference in a segment/URI position (real trees reference
+        // only the payload CDNs — transcode.cfd / totallyacdn / hls.lol /
+        // workers.dev — never the site origin).
+        if (isHls && isAtlanticPayload &&
+            (/atlantic\.st\/(?:edge-[0-9a-f]{6,}\/|test-video\/)/i.test(body) ||
+             /\/edge-[0-9a-f]{6,}\//i.test(body))) {
           logger.error(`[${ADDON_NAME}] proxy placeholder guard: splash tree for ${targetUrl.hostname}`);
           const fresh = await atlanticReresolve(req);
           if (fresh) return res.redirect(302, fresh);
@@ -2147,6 +2159,19 @@ app.get('/proxy', async (req, res) => {
           // Task 285 r20: propagate the subtitle-sanitize marker through the
           // whole declared-subtitle subtree (media playlist → .vtt segments).
           if (req.query.subsan === '1') hlsExtra.subsan = '1';
+          // Task 287: Atlantic ares cards — propagate the play-time re-resolve
+          // eligibility onto every rewritten child. The payload-tree DECAY lives
+          // in the CHILDREN (the master stays a valid m3u8 while its child
+          // payloads flip to the atlantic.st/edge-<hex> splash), so the child
+          // fetch is where the placeholder guard fires — and without these
+          // params atlanticReresolve() bails (ares!=='1') leaving the player a
+          // bare 502. With them, the child-level catch 302s the player to a
+          // fresh card (ar=1 bounds the chain to one re-resolve).
+          if (req.query.ares === '1') {
+            hlsExtra.ares = '1';
+            if (req.query.aretry) hlsExtra.aretry = String(req.query.aretry);
+            if (req.query.ar) hlsExtra.ar = String(req.query.ar);
+          }
           const rewritten = rewriteM3u8Urls(body, targetUrl, rawReferer, req,
             Object.keys(hlsExtra).length ? hlsExtra : undefined);
           res.status(200);

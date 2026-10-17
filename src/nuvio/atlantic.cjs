@@ -570,30 +570,51 @@ function isMuxedVariants(parsed) {
 //   https://atlantic.st/test-video/seg_NNN.ts
 // (480 × 8.33s segments, 60:02 total — the "disable Warp VPN" splash the user
 // screenshotted). Structural checks pass; only the segment URL betrays it.
-// Reject a child whose first segment (a) lives under a /test-video/ path or
-// (b) points at the atlantic.st site origin instead of a real CDN —
+// Reject a child whose segments (a) live under a /test-video/ path or
+// (b) point at the atlantic.st site origin instead of a real CDN —
 // placeholders self-host on the site origin, real media never does.
+// Task 287: the splash ROTATED again — the decayed-tree class now serves
+//   https://atlantic.st/edge-<hex>/a11/seg_v720_000.ts
+// (real FFmpeg TS bytes — the "don't use Cloudflare VPN / Brave browser" ad
+// the user reports), through an OTHERWISE-VALID totallyacdn payload child.
+// The old first-segment-only check missed two things: (1) the /edge-<hex>/
+// path class, (2) trees where a LATER segment line is the splash. The scan
+// now covers every segment line and the /edge-<hex>/ path pattern.
+function treeHasPlaceholderSegments(body, baseUrl) {
+  const lines = String(body || '').split('\n');
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (!l || l.startsWith('#')) continue;
+    let abs = l;
+    if (!/^https?:\/\//i.test(abs)) {
+      try { abs = new URL(l, baseUrl || undefined).href; } catch { continue; }
+    }
+    if (isPlaceholderSegmentUrl(abs)) return true;
+  }
+  return false;
+}
+
 async function validatePlaylistChild(url, fetcher, ctx) {
   const r = await ftext(url, { headers: HEADERS, fetcher, ctx, attempts: 1, tag: 'child' });
   if (!r.ok) return false;
   if (!r.data.startsWith('#EXTM3U')) return false;
-  stashValidatedBody(url, r.data); // Task 153: hand the validated body to /proxy
+  // Task 287: full-tree scan BEFORE stashing — a stashed body must never be
+  // the splash (the proxy serves it verbatim on the play-time cache hit).
+  if (treeHasPlaceholderSegments(r.data, url)) return false;
   const segLine = r.data.split('\n').map(l => l.trim()).find(l => l && !l.startsWith('#'));
   if (!segLine) return false;
-  if (/\/test-video\//i.test(segLine)) return false;
-  try {
-    const segHost = new URL(segLine, url).hostname.toLowerCase();
-    if (/(^|\.)atlantic\.st$/i.test(segHost)) return false;
-  } catch { /* relative parse failure — leave to the magic probe */ }
+  stashValidatedBody(url, r.data); // Task 153: hand the validated body to /proxy
   return true;
 }
 
 // Task 146 placeholder-segment detector — shared by the flat-playlist paths.
 // The aphrodite/flat trees serve a real-TS placeholder (magic probe PASSES):
 // only the URL betrays it (atlantic.st origin, /test-video/ path).
+// Task 287: /edge-<hex>/ added — the current splash path class.
 function isPlaceholderSegmentUrl(u) {
   if (!u) return true;
   if (/\/test-video\//i.test(u)) return true;
+  if (/\/edge-[0-9a-f]{6,}\//i.test(u)) return true;
   try {
     const h = new URL(u).hostname.toLowerCase();
     if (/(^|\.)atlantic\.st$/i.test(h)) return true;
@@ -850,7 +871,8 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
             .map(l => l.trim()).find(l => l && !l.startsWith('#'));
           let segUrl = null;
           try { if (firstSeg) segUrl = new URL(firstSeg, artemisMaster.url).href; } catch { segUrl = null; }
-          const segOk = !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
+          // Task 287: full-tree placeholder scan (not just the first segment)
+          const segOk = !treeHasPlaceholderSegments(flatBody, artemisMaster.url) && !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
           console.log(`[Atlantic] artemis media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
           if (segOk) {
             push(artemisMaster.url, 'Auto', `${artemisMaster.server} — Auto`);
@@ -879,7 +901,8 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
           .map(l => l.trim()).find(l => l && !l.startsWith('#'));
         let segUrl = null;
         try { if (firstSeg) segUrl = new URL(firstSeg, aphroditeMaster.url).href; } catch { segUrl = null; }
-        const segOk = !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
+        // Task 287: full-tree placeholder scan (not just the first segment)
+        const segOk = !treeHasPlaceholderSegments(aphroditeMaster.body, aphroditeMaster.url) && !isPlaceholderSegmentUrl(segUrl) && (segUrl ? await withDeadline(probeSegmentMagic(segUrl)) : false);
         console.log(`[Atlantic] aphrodite media-playlist validation: ${segOk ? 'ok' : 'FAIL'} +${Date.now() - t0}ms`);
         if (segOk) {
           push(aphroditeMaster.url, 'Auto', 'Aphrodite — Auto');
@@ -900,4 +923,6 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
   }
 }
 
-module.exports = { getStreams, gateReset, takeValidatedBody };
+// Task 287: treeHasPlaceholderSegments/isPlaceholderSegmentUrl exported for
+// unit tests + the play-time proxy guard's documentation value (pure helpers).
+module.exports = { getStreams, gateReset, takeValidatedBody, treeHasPlaceholderSegments, isPlaceholderSegmentUrl };
