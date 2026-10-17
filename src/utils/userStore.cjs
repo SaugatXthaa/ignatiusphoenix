@@ -1537,7 +1537,7 @@ async function loadVersionSidOwners() {
 // so a churn-heavy table (stream_cache inserts/expiries) leaves the file at its
 // high-water mark even when the live data is tiny. Rows are counted per table
 // so the operator sees WHO owns the bytes.
-const DB_TABLES = ['user_configs', 'trusted_uuids', 'users', 'uploads', 'upload_chunks', 'install_hints', 'version_sids'];
+const DB_TABLES = ['user_configs', 'trusted_uuids', 'users', 'uploads', 'upload_chunks', 'install_hints', 'version_sids', 'activity_events'];
 
 async function dbStats() {
   if (!(await initialize())) return null;
