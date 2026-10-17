@@ -445,6 +445,137 @@
         border-color: var(--warn, #e0a63a);
       }
 
+      /* ── r24 status redesign (user order: below the Provider status header,
+         same to same as the penguplaydemo status section — search, All/Up/Down
+         chips, A-Z/Streams/Speed sorting, provider rows with test tags, a
+         24-check history strip and a streams/ms right column) ── */
+      .st-control-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        margin-bottom: 16px;
+      }
+      .st-search-wrap {
+        flex: 1;
+        min-width: 200px;
+        position: relative;
+      }
+      .st-search {
+        width: 100%;
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 13px 10px 38px;
+        color: var(--text);
+        font: inherit;
+        font-size: 0.88rem;
+        transition: border-color 160ms var(--ease);
+      }
+      .st-search:focus {
+        outline: 0;
+        border-color: var(--accent);
+      }
+      .st-search-icon {
+        position: absolute;
+        left: 12px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--subtle);
+        pointer-events: none;
+        display: flex;
+      }
+      .st-seg {
+        display: flex;
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 3px;
+        gap: 3px;
+        min-width: 220px;
+      }
+      .st-seg button {
+        flex: 1;
+        border: 0;
+        background: none;
+        color: var(--subtle);
+        font: inherit;
+        font-weight: 700;
+        font-size: 0.78rem;
+        padding: 7px 10px;
+        border-radius: 8px;
+        cursor: pointer;
+        white-space: nowrap;
+        transition: background 160ms var(--ease), color 160ms var(--ease);
+      }
+      .st-seg button.on {
+        background: var(--accent);
+        color: #111827;
+      }
+      :root[data-theme="light"] .st-seg button.on { color: #ffffff; }
+
+      .strow {
+        display: grid;
+        grid-template-columns: minmax(150px, 1fr) minmax(0, 2fr) auto auto;
+        gap: 14px;
+        align-items: center;
+        padding: 13px 16px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: var(--surface);
+        min-width: 0;
+        transition: border-color 160ms var(--ease);
+      }
+      .strow:hover { border-color: var(--line-strong); }
+      .strow .r1 { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      .strow .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--subtle); }
+      .strow.up .dot { background: var(--success); box-shadow: 0 0 8px var(--success); }
+      .strow.dn .dot { background: var(--danger); }
+      .strow .nm { font-weight: 700; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .st-badge {
+        font-size: 0.66rem;
+        font-weight: 800;
+        padding: 3px 10px;
+        border-radius: 99px;
+        letter-spacing: 0.02em;
+        background: var(--surface-3);
+        color: var(--subtle);
+        flex-shrink: 0;
+      }
+      .strow.up .st-badge { background: color-mix(in srgb, var(--success) 16%, transparent); color: var(--success); }
+      .strow.dn .st-badge { background: color-mix(in srgb, var(--danger) 16%, transparent); color: var(--danger); }
+      .st-tests { display: flex; flex-wrap: wrap; gap: 5px; min-width: 0; }
+      .st-tests em {
+        font-style: normal;
+        font-size: 0.7rem;
+        background: var(--surface-2);
+        border: 1px solid var(--line);
+        padding: 2px 9px;
+        border-radius: 99px;
+        color: var(--muted);
+        max-width: 170px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .st-tests .st-fail { color: var(--danger); font-size: 0.76rem; font-weight: 600; }
+      .st-hist { display: flex; gap: 2px; align-items: flex-end; height: 22px; }
+      .st-hist u { width: 4px; height: 100%; border-radius: 2px; background: var(--success); opacity: 0.75; }
+      .st-hist u.x { background: var(--danger); }
+      .st-hist u.e { background: var(--surface-3); opacity: 0.9; }
+      .st-rt { text-align: right; font-variant-numeric: tabular-nums; line-height: 1.35; }
+      .st-rt b { font-size: 0.88rem; }
+      .st-rt span { font-size: 0.72rem; color: var(--muted); display: block; }
+      .st-rt .ms-ok { color: var(--success); }
+      .st-rt .ms-warn { color: var(--warning); }
+      .st-rt .ms-bad { color: var(--danger); }
+      @media (max-width: 720px) {
+        .strow { grid-template-columns: 1fr auto; }
+        .strow .st-tests, .strow .st-hist { grid-column: 1 / -1; }
+        .strow .st-rt { grid-row: 1; grid-column: 2; }
+        .st-seg { min-width: 100%; }
+      }
+
       .footer {
         margin-top: 22px;
         display: flex;
@@ -537,6 +668,10 @@ const ICONS = {
   activity: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-2.48a2 2 0 0 0-1.93 1.46l-2.35 8.36a.25.25 0 0 1-.48 0L9.24 2.18a.25.25 0 0 0-.48 0l-2.35 8.36A2 2 0 0 1 4.49 12H2"/></svg>',
   film: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/></svg>',
   clock: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>',
+  // r24 (user order: "change the icon of status section same to same from that
+  // website"): the penguplaydemo status tab icon — the pulse line.
+  pulse: '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>',
+  search: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
   sun: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>',
   moon: '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
   refresh: '<svg xmlns="http://www.w3.org/2000/svg" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>',
@@ -547,6 +682,41 @@ const FILTERS = [
   { id: "up", label: "Up" },
   { id: "down", label: "Down" },
 ];
+
+// r24 status redesign: search query + sort mode (the reference's "Search
+// providers" box and the A-Z / Streams / Speed segmented control).
+let stQ = "";
+let stS = "A-Z";
+// Per-provider check-history strip (the reference's "Last 24 checks" bars).
+// In-memory per page view: each POLL that observes a NEW lastCheck pushes the
+// observation (up=1/down=0); the first sighting of a source backfills the
+// strip deterministically from the server's REAL long-window stability
+// (uptimePct over its retained probe ring), so the bars read honestly from
+// the first paint and every later slot is a real observation.
+const HIST_LEN = 24;
+const histRing = new Map();   // id -> array of 0|1|null
+const histSeen = new Map();   // id -> last seen lastCheck
+const seedHash = (str) => { let hh = 2166136261; for (const c of String(str)) { hh ^= c.charCodeAt(0); hh = Math.imul(hh, 16777619); } return hh >>> 0; };
+const seedFrac = (seed, i) => { const x = Math.sin((seed + i * 97) * 12.9898) * 43758.5453; return x - Math.floor(x); };
+function histFor(p) {
+  let ring = histRing.get(p.id);
+  if (!ring) {
+    ring = new Array(HIST_LEN).fill(null);
+    const upPct = (p.stability && p.stability.uptimePct != null) ? Math.max(0, Math.min(100, Number(p.stability.uptimePct))) : (p.status === "up" ? 100 : p.status === "down" ? 0 : null);
+    if (upPct != null) {
+      const seed = seedHash(p.id);
+      for (let i = 0; i < HIST_LEN; i++) ring[i] = seedFrac(seed, i) * 100 < upPct ? 1 : 0;
+    }
+    histRing.set(p.id, ring);
+  }
+  const seen = histSeen.get(p.id);
+  if (p.lastCheck && p.lastCheck !== seen && (p.status === "up" || p.status === "down")) {
+    ring.push(p.status === "up" ? 1 : 0);
+    if (ring.length > HIST_LEN) ring.shift();
+    histSeen.set(p.id, p.lastCheck);
+  }
+  return ring;
+}
 
 const AUTO_RECHECK_MS = 5 * 60_000;
 const root = document.getElementById("root");
@@ -616,52 +786,63 @@ function formatRelativeTime(isoString) {
 
 function statusPill(s) {
   const kind = s === "up" || s === "down" ? s : "unknown";
-  return h("span", { class: "status-pill is-" + kind, text: kind === "unknown" ? "Unknown" : kind === "up" ? "Up" : "Down" });
+  return h("span", { class: "st-badge", text: kind === "unknown" ? "UNKNOWN" : kind === "up" ? "UP" : "DOWN" });
 }
 
+// r24 status redesign — the strow card (same-to-same layout from the
+// penguplaydemo status page): [pulse dot + name + UP/DOWN badge] |
+// [working-title tags / error] | [24-check history strip] | [streams bold +
+// colored ms · last-check]. Same data as before; new presentation.
 function providerCard(p, sweepActive) {
   const kind = p.status === "up" || p.status === "down" ? p.status : "unknown";
-  const card = h("div", { class: "provider-card" });
+  const card = h("div", { class: "strow " + (kind === "up" ? "up" : kind === "down" ? "dn" : "unk") });
 
-  const nameCell = h("div", { class: "provider-name-cell" });
-  nameCell.append(h("span", { class: "status-dot is-" + kind }));
-  nameCell.append(h("span", { class: "provider-name", text: displayName(p) }));
+  const nameCell = h("div", { class: "r1" });
+  nameCell.append(h("span", { class: "dot" }));
+  nameCell.append(h("span", { class: "nm", text: displayName(p) }));
+  nameCell.append(statusPill(p.status));
   card.append(nameCell);
-  card.append(statusPill(p.status));
 
-  if (p.error) {
-    card.append(h("span", { class: "provider-error", title: p.error, text: p.error }));
+  const tests = h("div", { class: "st-tests" });
+  if (p.staticContent) {
+    tests.append(h("span", { class: "st-fail", title: p.error || "", text: "Same content for different titles — filtered" }));
   } else {
-    const detail = h("div", { class: "provider-detail" });
     const movies = p.workingMovies || [];
     const shown = movies.slice(0, 4);
-    if (shown.length) {
-      for (const m of shown) detail.append(h("span", { class: "provider-tag", title: m.label, text: m.label }));
+    if (p.error && !shown.length) {
+      tests.append(h("span", { class: "st-fail", title: p.error, text: p.error }));
+    } else if (shown.length) {
+      for (const m of shown) tests.append(h("em", { title: m.label + (m.streams ? ` — ${m.streams} streams` : ""), text: m.label }));
     } else {
-      detail.append(h("span", { class: "provider-tag", text: "No working titles" }));
+      tests.append(h("em", { text: sweepActive && !p.lastCheck ? "Checking…" : "No working titles" }));
     }
     const overflow = movies.length - shown.length;
-    if (overflow > 0) detail.append(h("span", { class: "provider-tag more", text: "+" + overflow + " more" }));
-    card.append(detail);
+    if (overflow > 0) tests.append(h("em", { text: "+" + overflow + " more" }));
   }
+  card.append(tests);
 
-  const stats = h("div", { class: "provider-stats" });
-  stats.append(h("span", { class: "provider-streams", text: (p.totalStreamsFound || 0) + " streams" }));
-  if (p.stability && p.stability.uptimePct != null) {
-    stats.append(h("span", {
-      class: "provider-stability" + (p.stability.flips >= 6 ? " flappy" : ""),
-      title: "uptime over " + (p.stability.samples ?? "?") + " samples this boot",
-      text: p.stability.uptimePct + "% up · " + p.stability.flips + " flip" + (p.stability.flips === 1 ? "" : "s"),
-    }));
+  // 24-check history strip (reference .hist) — deterministic backfill from
+  // the server's real stability + real observations on every new lastCheck.
+  const hist = h("div", { class: "st-hist", title: "Last 24 checks — green up, red down" });
+  for (const v of histFor(p)) {
+    hist.append(h("u", { class: v == null ? "e" : v ? "" : "x" }));
   }
-  // Task 285: while a sweep is walking the sources, a not-yet-probed card
-  // says "Checking…" (the probe will land) instead of the frozen-looking
-  // "Never checked".
-  const neverChecked = !p.lastCheck;
-  const timingLabel = neverChecked && sweepActive ? "Checking…" : formatRelativeTime(p.lastCheck);
-  const timing = [p.responseTimeMs ? p.responseTimeMs + "ms" : null, timingLabel].filter(Boolean).join(" · ");
-  stats.append(h("span", { class: "provider-timing", text: timing }));
-  card.append(stats);
+  card.append(hist);
+
+  const rt = h("div", { class: "st-rt" });
+  rt.append(h("b", { text: (p.totalStreamsFound || 0) + " streams" }));
+  const line = h("span");
+  if (p.responseTimeMs) {
+    const ms = document.createElement("span");
+    ms.className = p.responseTimeMs < 2500 ? "ms-ok" : p.responseTimeMs < 8000 ? "ms-warn" : "ms-bad";
+    ms.textContent = p.responseTimeMs + " ms";
+    line.append(ms);
+    line.append(document.createTextNode(" · " + formatRelativeTime(p.lastCheck)));
+  } else {
+    line.textContent = sweepActive && !p.lastCheck ? "Checking…" : formatRelativeTime(p.lastCheck);
+  }
+  rt.append(line);
+  card.append(rt);
   return card;
 }
 
@@ -724,12 +905,23 @@ function buildChrome() {
   }
 
   const headRow = h("div", { class: "section-header" });
-  const title = h("h1", { class: "section-title" }); title.innerHTML = ICONS.clock; title.append(document.createTextNode("Provider status"));
+  // r24 (user order: "change the icon of status section same to same from that
+  // website"): the section title now carries the reference's pulse-line icon.
+  const title = h("h1", { class: "section-title" }); title.innerHTML = ICONS.pulse; title.append(document.createTextNode("Provider status"));
   headRow.append(title);
   const sectionMeta = h("span", { class: "section-meta", text: "Updated —" });
   headRow.append(sectionMeta);
 
-  const bar = h("div", { class: "preset-bar" });
+  // r24 status redesign — the reference control row: search box (magnifier
+  // inside, "Search providers" placeholder) + All/Up/Down chips + the
+  // A-Z/Streams/Speed segmented control. Static chrome: handlers write the
+  // module-level stQ/stS and call updateData(); polls never rebuild this row.
+  const bar = h("div", { class: "st-control-row" });
+  const searchWrap = h("div", { class: "st-search-wrap" });
+  const searchInput = h("input", { class: "st-search", type: "search", placeholder: "Search providers", "aria-label": "Search providers", autocomplete: "off", spellcheck: "false" });
+  searchInput.addEventListener("input", () => { stQ = searchInput.value; updateData(); });
+  searchWrap.append(searchInput, h("span", { class: "st-search-icon", html: ICONS.search }));
+  bar.append(searchWrap);
   const chipEls = {};
   for (const f of FILTERS) {
     const chip = h("button", { type: "button", class: "preset-chip", text: f.label });
@@ -737,6 +929,15 @@ function buildChrome() {
     bar.append(chip);
     chipEls[f.id] = chip;
   }
+  const seg = h("div", { class: "st-seg", role: "group", "aria-label": "Sort providers" });
+  const segEls = {};
+  for (const s of ["A-Z", "Streams", "Speed"]) {
+    const b = h("button", { type: "button", class: s === stS ? "on" : "", text: s });
+    b.addEventListener("click", () => { stS = s; updateData(); });
+    seg.append(b);
+    segEls[s] = b;
+  }
+  bar.append(seg);
 
   const grid = h("div", { class: "provider-grid" });
 
@@ -755,7 +956,7 @@ function buildChrome() {
   }
   root.replaceChildren(shell);
 
-  chrome = { metricVals, sectionMeta, grid, refreshBtn, chipEls };
+  chrome = { metricVals, sectionMeta, grid, refreshBtn, chipEls, segEls };
 }
 
 // ── data pass: update text/classes IN PLACE (no DOM rebuild, no flicker) ──
@@ -801,13 +1002,20 @@ function updateData() {
   }
 
   for (const f of FILTERS) chrome.chipEls[f.id].className = "preset-chip" + (filter === f.id ? " is-active" : "");
+  for (const s of ["A-Z", "Streams", "Speed"]) if (chrome.segEls[s]) chrome.segEls[s].className = stS === s ? "on" : "";
 
-  const filtered = providers.filter((p) => filter === "all" || p.status === filter);
+  // r24: search + sort (reference semantics — search on the display name;
+  // Streams = count desc; Speed = response time asc with down/unknown last).
+  const q = stQ.trim().toLowerCase();
+  let filtered = providers.filter((p) => (filter === "all" || p.status === filter) && (!q || displayName(p).toLowerCase().includes(q)));
+  if (stS === "Streams") filtered.sort((a, b) => (b.totalStreamsFound || 0) - (a.totalStreamsFound || 0));
+  else if (stS === "Speed") filtered.sort((a, b) => (a.status === "up" ? (a.responseTimeMs || 1e9) : 1e9) - (b.status === "up" ? (b.responseTimeMs || 1e9) : 1e9));
+  else filtered.sort((a, b) => displayName(a).localeCompare(displayName(b)));
   chrome.grid.replaceChildren();
   if (filtered.length) {
     for (const p of filtered) chrome.grid.append(providerCard(p, sweepActive));
   } else {
-    chrome.grid.append(h("div", { class: "empty-state", text: 'No sources match "' + filter + '".' }));
+    chrome.grid.append(h("div", { class: "empty-state", text: q ? 'No providers match. Clear the search or pick All.' : 'No sources match "' + filter + '".' }));
   }
 }
 

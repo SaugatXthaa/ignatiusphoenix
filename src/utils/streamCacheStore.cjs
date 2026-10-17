@@ -38,6 +38,23 @@
 //  - Env kill-switch: STREAM_CACHE_DB=0 disables everything (no pool).
 //  - Shares DATABASE_URL with userStore but uses its OWN small pool so
 //    account auth latency can never be coupled to cache traffic.
+// r24 (user order: "check why the database is consuming a lot of space while
+// I'm the only one user … make it use extremely less storage, so more users
+// can create login auth"): THIS table was the space hog. Every /stream round
+// (including anonymous ones) persisted up to ~70 gzip'd card bundles per
+// title with a 12h TTL and cleanup ran only every 24h — a single evening of
+// browsing (or one series' episodes, each its own content_key) inserted
+// hundreds of rows, and SQLite's file never SHRINKS on DELETE (free pages
+// linger until a vacuum), so the Turso file sat at its high-water mark while
+// the live data was tiny. Fixes, all env-tunable:
+//   • TTL cap 12h → 90min (STREAM_CACHE_TTL_MS) — the cache only needs to
+//     outlive a restart/idle window, not half a day.
+//   • Row ceiling (STREAM_CACHE_MAX_ROWS, default 2500) — cleanup deletes
+//     oldest-beyond-cap rows, so even sustained traffic is bounded
+//     (2500 × ~40KB gzip ≈ worst-case ~100MB, typically far less).
+//   • Cleanup cadence 24h → 30min, paired with userStore.storageMaintenance
+//     (incremental vacuum) so freed pages actually leave the file.
+//   • stats() carries rowsCount for the /api/status db block.
 // Task 273: dual-mode via src/utils/sqlPool.cjs — Task 274 (user order:
 // "No need for neon remove it completely") stripped the Postgres path:
 // Turso libSQL is the only driver. $n/BYTEA-era SQL passes through the
@@ -191,6 +208,15 @@ async function loadBundle(type, id, timeoutMs = 2500) {
   }
 }
 
+// r24: persisted-TTL ceiling — 90min default (was 12h). The bundle cache only
+// needs to bridge restarts/idle spin-downs; hours of extra freshness bought
+// nothing but storage. Env-tunable; 5min floor so a too-low env can't thrash.
+const PERSIST_TTL_CAP_MS = Math.max(5 * 60_000, Number(process.env.STREAM_CACHE_TTL_MS) || 90 * 60_000);
+// r24: the durable table's row ceiling. Oldest-beyond-cap rows are deleted by
+// cleanupExpired, so worst-case durable bytes stay bounded regardless of
+// traffic volume.
+const MAX_ROWS = Math.max(200, Number(process.env.STREAM_CACHE_MAX_ROWS) || 2500);
+
 // Fire-and-forget batched write. entries: Array<{sourceId, cards, ts, ttl}>.
 // Never throws; never awaited by the resolver.
 async function saveEntries(type, id, entries) {
@@ -201,7 +227,7 @@ async function saveEntries(type, id, entries) {
     if (en.cards.length > 400) continue; // sane row cap
     const data = serializeCards(en.cards);
     if (!data || !data.length) continue;
-    const ttl = Math.max(60000, Math.min(Number(en.ttl) || 43200000, 43200000));
+    const ttl = Math.max(60000, Math.min(Number(en.ttl) || PERSIST_TTL_CAP_MS, PERSIST_TTL_CAP_MS));
     rows.push([keyOf(type, id), en.sourceId, data, Number(en.ts) || Date.now(), ttl]);
   }
   if (!rows.length) return;
@@ -244,6 +270,9 @@ function stats() {
     hydrates: state.hydrates,
     hydrateHits: state.hydrateHits,
     lastWriteAt: state.lastWriteAt,
+    // r24: durable-row visibility for the /api/status db block.
+    maxRows: MAX_ROWS,
+    ttlCapMs: PERSIST_TTL_CAP_MS,
   };
 }
 
@@ -264,13 +293,35 @@ function warm() {
 // storage without bound. Mirrors userStore.cleanupOldUploads: called at boot
 // and on a 24h interval from src/index.js. Best-effort: failures are swallowed
 // (the read path already filters expired rows, so a skipped purge is harmless).
+async function rowsCount() {
+  if (!enabled()) return null;
+  if (!(await initialize().catch(() => false))) return null;
+  try {
+    const r = await state.pool.query('SELECT COUNT(*)::int AS count FROM stream_cache');
+    return Number(r.rows?.[0]?.count) || 0;
+  } catch { return null; }
+}
+
 async function cleanupExpired() {
   if (!enabled()) return 0;
   if (!(await initialize().catch(() => false))) return 0;
+  let purged = 0;
   try {
     const r = await state.pool.query('DELETE FROM stream_cache WHERE ts + ttl_ms < $1', [Date.now()]);
-    return r.rowCount || 0;
-  } catch { return 0; }
+    purged += r.rowCount || 0;
+  } catch { /* read path already filters expired rows */ }
+  // r24: enforce the row ceiling — delete every row EXCEPT the newest
+  // MAX_ROWS (rowid NOT IN newest-N), so even sustained traffic stays
+  // bounded. The inner SELECT scans the PK index ordered by ts; on a table
+  // already under the cap it short-circuits to a trivial NOT IN match.
+  try {
+    const r2 = await state.pool.query(
+      `DELETE FROM stream_cache WHERE rowid NOT IN (
+         SELECT rowid FROM stream_cache ORDER BY ts DESC LIMIT ${MAX_ROWS} )`
+    );
+    purged += r2.rowCount || 0;
+  } catch { /* ceiling enforcement is best-effort */ }
+  return purged;
 }
 
-module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, reviveCards, warm, cleanupExpired };
+module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, reviveCards, warm, cleanupExpired, rowsCount };

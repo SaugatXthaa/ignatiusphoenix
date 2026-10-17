@@ -12,3 +12,4 @@ scripts/task64/
 .neon
 .env.local
 scripts/task200_test_account.json.fresh
+public/uploads/

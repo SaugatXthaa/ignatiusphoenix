@@ -1,0 +1,1472 @@
+{
+ "at": "2026-10-17T08:32:58.926Z",
+ "sources": {
+  "vidsrcsbs": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 3,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "watchseries": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 11,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 11,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 11,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "necro": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 5,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 5,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 5,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "vidfast": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "vegamovies": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "cinewave": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 39,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 29,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 27,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "moviebox": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 4,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "primeshows": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 52,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 52,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 52,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "vidlink2": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 4,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 1
+  },
+  "verhdlink": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 6,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 6,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "animeflix": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "anikoto": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 2,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "anipm": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 2,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "anibd": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "2dhive": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 2,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "anidoor": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 4,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 4,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "anikage": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 4,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "animegg": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 8,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 6,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "peckle": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 0
+  },
+  "acermovies": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "hianime": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 2,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "cineby": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "animekai": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "playimdb": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 3,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "animo": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 0
+  },
+  "movieblast": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 4,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "videasy": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 3,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "uhdmovies": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 4,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 4,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "streamxtv": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 12,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 4,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 4,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "anikototv": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 2,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "pantyflix": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 8,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 7,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "itachi": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 1
+  },
+  "hindmovie": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 2,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "desiflix": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 4,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 3,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "animesdigital": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 1
+  },
+  "dexter": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "movix": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 7,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 9,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "hindmoviez": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 1
+  },
+  "animesuge": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 2,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "imdbplay": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 3,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "animotvslash": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 6,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "rogmovies": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 0
+  },
+  "anichan": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 0
+  },
+  "fourkhdhubone": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 6,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 5,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 4,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "rivestream": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 8,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 10,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 5,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "cinejoyaio": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 3,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "nikastream": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "bollyflix": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 0
+  },
+  "cinebyrocks": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "persianstremio": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 16,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 9,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "hdhub4uv2": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 6,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 6,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 21,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "stellar": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 20,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 18,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 14,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "movieshuntv2": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 5,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 5,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "katdrama": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 4,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 1
+  },
+  "moviesdrivev2": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 8,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 7,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 5,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "animecube": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 0
+  },
+  "moviesmod": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "animelover": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "toonworld4all": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 3,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 1
+  },
+  "vegamovies2": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 0
+  },
+  "cinehdplus": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "vidzee": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 2,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "vixsrc": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "cinelite": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 4,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 2,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "videasyto": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 3,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "allwish": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 2,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "gogoanime": {
+   "probes": [
+    {
+     "label": "Frieren S2E1",
+     "count": 2,
+     "error": null
+    },
+    {
+     "label": "Sword S2E2",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 2
+  },
+  "castle": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 3,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 4,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "anisnatch": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 0,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 0
+  },
+  "vidy": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 21,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 16,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 20,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "devideosrc": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 4,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 5,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "atlantic": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 1,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 0,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 1,
+     "error": null
+    }
+   ],
+   "staticContent": {
+    "a": "Inception",
+    "b": "Breaking Bad S1E1",
+    "via": "url-path-set",
+    "counts": [
+     1,
+     1
+    ]
+   },
+   "delivered": 2
+  },
+  "framextv": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 12,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 9,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 2,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  },
+  "nxsha": {
+   "probes": [
+    {
+     "label": "Inception",
+     "count": 7,
+     "error": null
+    },
+    {
+     "label": "Dune 2",
+     "count": 7,
+     "error": null
+    },
+    {
+     "label": "Breaking Bad S1E1",
+     "count": 8,
+     "error": null
+    }
+   ],
+   "staticContent": null,
+   "delivered": 3
+  }
+ },
+ "staticContent": [
+  {
+   "id": "atlantic",
+   "a": "Inception",
+   "b": "Breaking Bad S1E1",
+   "via": "url-path-set",
+   "counts": [
+    1,
+    1
+   ]
+  }
+ ],
+ "probeTitles": [
+  "Inception",
+  "Dune 2",
+  "Breaking Bad S1E1",
+  "Frieren S2E1",
+  "Sword S2E2"
+ ],
+ "flagged": 1
+}

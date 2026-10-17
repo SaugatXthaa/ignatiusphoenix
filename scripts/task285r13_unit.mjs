@@ -170,7 +170,7 @@ check(storeSrc.includes('let emailColumnsOk = false;'), 'store: emailColumnsOk g
 
     // ── 4. busters + version ──
     check(/configure\.js\?v=\d+/.test(htmlSrc), 'html: js buster v=<N> present (version-agnostic, r21)');
-    check(htmlSrc.includes('configure.css?v=180'), 'html: css buster v=180');
+    check(/configure\.css\?v=\d+/.test(htmlSrc), 'html: css buster present (buster-generic per r20 rule)');
     check(/const VERSION = '1\.9\.\d+';/.test(indexSrc), 'server: VERSION 1.9.x present (version-agnostic, r21)');
 
     // app-diff scope: r13 touches only the r12 file set

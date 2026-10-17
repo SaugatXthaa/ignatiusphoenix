@@ -124,7 +124,7 @@ const xffFn = grabArrow(indexSrc, 'xffClientKey', 'index.js');
 }
 
 // ── 5. Busters + VERSION + r12/r13/r14 regression markers ──
-check(htmlSrc.includes('/public/configure.css?v=180'), 'busters: css v=180');
+check(/configure.css\?v=\d+/.test(htmlSrc), 'busters: css buster present (buster-generic per r20 rule)');
 // r21: version-agnostic pins (r20 rule — stale exact pins fail every future release)
 check(/\/public\/configure\.js\?v=\d+/.test(htmlSrc), 'busters: js v=<N> present (version-agnostic)');
 check(/const VERSION = '1\.9\.\d+';/.test(indexSrc), 'version: 1.9.x present (version-agnostic)');
@@ -139,10 +139,13 @@ check(indexSrc.includes("app.post('/api/credential/reset'") && indexSrc.includes
 // r16–r19 rounds (keyless layers, security audit, subtitle hardening,
 // dead-code sweep). The pin now asserts the CURRENT expected set; anything
 // ADDED beyond it in a future round should be examined, not silenced.
+// r24 additions (examined): public/configure.css (Themes look layer),
+// src/utils/SourceMonitor.js (static-content fingerprints) and
+// src/utils/streamCacheStore.cjs (durable-cache row ceiling + TTL cap) — all user-ordered.
 const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' })
   .trim().split('\n').filter(Boolean).sort();
 const appDiff = diffStat.filter((f) => !f.startsWith('scripts/') && fs.existsSync(new URL('../' + f, import.meta.url).pathname)); // r19: deleted files (dead-code sweep) are no longer part of the shipped scope
-const R19_EXPECTED_SCOPE = ['memory.md', 'package-lock.json', 'package.json', 'public/configure.html', 'public/configure.js', 'public/logo.png', 'public/status.html', 'public/vendor/BUSTER.md', 'public/vendor/react-dom-client.mjs', 'public/vendor/react-dom.mjs', 'public/vendor/react.mjs', 'public/vendor/scheduler.mjs', 'rules.md', 'src/extractor/ExtractorRegistry.js', 'src/extractor/HubCloud.js', 'src/extractor/HubExtractor.js', 'src/extractor/SuperVideo.js', 'src/index.js', 'src/nuvio/4khdhub_one.cjs', 'src/source/AnimeLover.js', 'src/source/CineLite.js', 'src/source/CineWave.js', 'src/source/Gogo.js', 'src/source/NikaStream.js', 'src/utils/Fetcher.js', 'src/utils/StreamResolver.js', 'src/utils/addonConfig.cjs', 'src/utils/configSync.cjs', 'src/utils/formatter.cjs', 'src/utils/metaProbe.js', 'src/utils/opensubtitlesXmlRpc.cjs', 'src/utils/sourceRegistry.cjs', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subSanitize.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs'];
+const R19_EXPECTED_SCOPE = ['memory.md', 'package-lock.json', 'package.json', 'public/configure.css', 'public/configure.html', 'public/configure.js', 'public/logo.png', 'public/status.html', 'public/vendor/BUSTER.md', 'public/vendor/react-dom-client.mjs', 'public/vendor/react-dom.mjs', 'public/vendor/react.mjs', 'public/vendor/scheduler.mjs', 'rules.md', 'src/extractor/ExtractorRegistry.js', 'src/extractor/HubCloud.js', 'src/extractor/HubExtractor.js', 'src/extractor/SuperVideo.js', 'src/index.js', 'src/nuvio/4khdhub_one.cjs', 'src/source/AnimeLover.js', 'src/source/CineLite.js', 'src/source/CineWave.js', 'src/source/Gogo.js', 'src/source/NikaStream.js', 'src/utils/Fetcher.js', 'src/utils/SourceMonitor.js', 'src/utils/StreamResolver.js', 'src/utils/addonConfig.cjs', 'src/utils/configSync.cjs', 'src/utils/formatter.cjs', 'src/utils/metaProbe.js', 'src/utils/opensubtitlesXmlRpc.cjs', 'src/utils/sourceRegistry.cjs', 'src/utils/sqlPool.cjs', 'src/utils/streamCacheStore.cjs', 'src/utils/streamGate.cjs', 'src/utils/subSanitize.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs'];
 check(JSON.stringify(appDiff) === JSON.stringify(R19_EXPECTED_SCOPE),
   `app diff scope: r19 expected set (got: ${appDiff.join(', ')})`);
 

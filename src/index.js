@@ -196,7 +196,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.55';
+const VERSION = '1.9.56';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1078,8 +1078,19 @@ userStore.loadVersionSidOwners().then((n) => {
 streamCacheStore.cleanupExpired().then((n) => { if (n) logger.log(`[${ADDON_NAME}] stream-cache retention: purged ${n} expired row(s)`); }).catch(() => {});
 // Task 252: uploads retention cleanup — boot + every 24h (UPLOAD_RETENTION_DAYS, default 14).
 userStore.cleanupOldUploads().then((n) => { if (n) logger.log(`[${ADDON_NAME}] upload retention: purged ${n} old row(s)`); }).catch(() => {});
-setInterval(() => { userStore.cleanupOldUploads().catch(() => {}); }, 24 * 60 * 60 * 1000).unref();
-setInterval(() => { streamCacheStore.cleanupExpired().catch(() => {}); }, 24 * 60 * 60 * 1000).unref();
+// r24 (user order: "make it use extremely less storage"): the sweeps above DELETE rows, but
+// SQLite/libSQL never SHRINKS the file on delete — freed pages linger until a vacuum hands
+// them back, so the Turso file sat at its high-water mark while live data was tiny (the
+// "why is the DB big with one user" answer, together with the stream_cache churn now capped
+// at 2500 rows / 90min TTL). Boot runs ONE full VACUUM (reclaim + arm auto_vacuum=INCREMENTAL);
+// every later sweep pair (every 30min) runs the cheap incremental vacuum + WAL truncate.
+// All best-effort inside storageMaintenance — a driver without a pragma just logs once.
+userStore.storageMaintenance({ full: true }).then((r) => { if (r?.ok) logger.log(`[${ADDON_NAME}] storage maintenance (boot): ${r.steps}`); }).catch(() => {});
+const storageSweep = async () => {
+  try { await Promise.all([userStore.cleanupOldUploads(), streamCacheStore.cleanupExpired()]); } catch { }
+  try { const r = await userStore.storageMaintenance({ full: false }); if (r?.ok) logger.log(`[${ADDON_NAME}] storage maintenance: ${r.steps}`); } catch { }
+};
+setInterval(() => { storageSweep().catch(() => {}); }, 30 * 60 * 1000).unref();
 
 // ============== TASK 252: EGRESS-ABUSE RATE LIMITS ==============
 // Security-audit run-1 (confirmed high: unauth-stream-sweep-amplification):
@@ -1475,6 +1486,27 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     const wanted = new Set(normalizedAddonConfig.sourceIds);
     const filtered = sources.filter(s => wanted.has(s.id));
     if (filtered.length) activeSources = filtered;
+  }
+
+  // r24 STATIC-CONTENT GATE (user order: "every source check with multiple
+  // movies/series/animes to confirm some doesn't have same specific content,
+  // before returning results"): the SourceMonitor fingerprints every probe's
+  // result set; a source that returned the SAME result set for two DIFFERENT
+  // probe titles is serving title-unrelated content (the measured Castle
+  // class) and is removed from THIS round before any scrape runs. The flag
+  // auto-clears the moment a later probe proves per-title variety again, so
+  // a recovered source rejoins without a restart. In-memory read — zero I/O
+  // on the hot path.
+  {
+    const monitorNow = getMonitorStatus();
+    const staticIds = new Set(Object.values(monitorNow.providers || {}).filter(p => p && p.staticContent).map(p => p.id));
+    if (staticIds.size) {
+      const unflagged = activeSources.filter(s => !staticIds.has(s.id));
+      if (unflagged.length && unflagged.length < activeSources.length) {
+        logger.log(`[${ADDON_NAME}] static-content gate: skipping ${activeSources.length - unflagged.length} flagged source(s) this round (${[...staticIds].join(',')})`);
+        activeSources = unflagged;
+      }
+    }
   }
 
   try {
@@ -4220,8 +4252,37 @@ app.get('/api/status', (req, res) => {
     // the configure UI's refresh button polls this to know when to stop.
     sweeping: monitor.sweeping,
     version: VERSION,
+    // r24 (user order: "run the console SQL in NEEDS-VALIDATION.md for a
+    // one-glance DB size"): the pragma_page_count/readout surfaced here.
+    // Refreshed on a 5-minute timer (see refreshDbBlockCache) so the 30s
+    // status polls never add per-poll round trips. Only metadata (bytes,
+    // row counts) — no user content, no emails, no config bodies.
+    db: dbBlockCache.value,
   });
 });
+// r24: 5-minute cache for the /api/status db size block (see the route note).
+const dbBlockCache = { at: 0, value: null };
+async function refreshDbBlockCache() {
+  const now = Date.now();
+  if (dbBlockCache.value && now - dbBlockCache.at < 5 * 60 * 1000) return dbBlockCache.value;
+  const stats = await userStore.dbStats().catch(() => null);
+  const scRows = await streamCacheStore.rowsCount().catch(() => null);
+  dbBlockCache.value = {
+    bytes: stats?.bytes ?? null,
+    freeBytes: stats?.freeBytes ?? null,
+    pageSize: stats?.pageSize ?? null,
+    pages: stats?.pages ?? null,
+    uploadsBytes: stats?.uploadsBytes ?? null,
+    streamCacheRows: scRows ?? stats?.streamCacheRows ?? null,
+    streamCacheMaxRows: streamCacheStore.stats().maxRows ?? null,
+    tables: stats?.tables ?? {},
+    measuredAt: new Date().toISOString(),
+  };
+  dbBlockCache.at = now;
+  return dbBlockCache.value;
+}
+refreshDbBlockCache().catch(() => {});
+setInterval(() => { refreshDbBlockCache().catch(() => {}); }, 5 * 60 * 1000).unref();
 
 // Source registry for the configure UI — ids, labels, content types and the
 // curated display tags. The page's provider order + provider cards read this.
@@ -5695,24 +5756,27 @@ app.post('/api/upload', uploadRateLimiter, express.raw({ type: '*/*', limit: '20
   // would fill the Turso Free plan's 5GB total storage in minutes. Two
   // DAILY durable budgets now bound it (UTC day, same format the
   // created_at defaults produce):
-  //   • UPLOAD_DURABLE_PER_CLIENT_DAY_BYTES (default 32MB) — in-memory
-  //     counter keyed on the hardened xffClientKey; resets on restart (a
-  //     backstop, not a security boundary — the global cap below survives).
-  //   • UPLOAD_DURABLE_GLOBAL_DAY_BYTES (default 128MB) — the DB's own
-  //     SUM(bytes) for today (uploads_created_at_idx keeps the read
-  //     bounded; the route is rate-limited so the extra query is never a
-  //     load lever). Survives restarts because the DATA is the counter.
-  //   Steady-state worst case = 14 × 128MB ≈ 1.8GB ≈ 36% of the Free
-  //   plan's 5GB — the config rows (KBs each) fill the rest many times
-  //   over. Over budget → the save is SKIPPED (never a 5xx): the file
-  //   still serves from the instance disk and the response honestly
-  //   reports durable:false + a durableNote. 0 disables a budget.
+  //   • UPLOAD_DURABLE_PER_CLIENT_DAY_BYTES (default 8MB — r24 tightened
+  //     from 32MB; user order: "make it use extremely less storage") —
+  //     in-memory counter keyed on the hardened xffClientKey; resets on
+  //     restart (a backstop, not a security boundary — the global cap below
+  //     survives).
+  //   • UPLOAD_DURABLE_GLOBAL_DAY_BYTES (default 32MB — r24 tightened from
+  //     128MB) — the DB's own SUM(bytes) for today (uploads_created_at_idx
+  //     keeps the read bounded; the route is rate-limited so the extra
+  //     query is never a load lever). Survives restarts because the DATA is
+  //     the counter.
+  //   Steady-state worst case = 14 × 32MB ≈ 448MB ≈ 9% of the Free plan's
+  //   5GB — and the r24 vacuum cadence keeps freed pages OUT of the billed
+  //   file. Over budget → the save is SKIPPED (never a 5xx): the file still
+  //   serves from the instance disk and the response honestly reports
+  //   durable:false + a durableNote. 0 disables a budget.
   let durable = false;
   let durableNote;
   {
     const intEnv = (v, dflt) => { const n = parseInt(v ?? '', 10); return Number.isFinite(n) && n >= 0 ? n : dflt; };
-    const perClientCap = intEnv(process.env.UPLOAD_DURABLE_PER_CLIENT_DAY_BYTES, 32 * 1024 * 1024);
-    const globalCap = intEnv(process.env.UPLOAD_DURABLE_GLOBAL_DAY_BYTES, 128 * 1024 * 1024);
+    const perClientCap = intEnv(process.env.UPLOAD_DURABLE_PER_CLIENT_DAY_BYTES, 8 * 1024 * 1024);
+    const globalCap = intEnv(process.env.UPLOAD_DURABLE_GLOBAL_DAY_BYTES, 32 * 1024 * 1024);
     const today = new Date().toISOString().slice(0, 10);
     if (perClientCap > 0) {
       const client = xffClientKey(req);

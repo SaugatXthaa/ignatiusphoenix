@@ -1401,6 +1401,83 @@ async function loadVersionSidOwners() {
   } catch { versionSidsEagerLoaded = false; return 0; }
 }
 
+// ── r24 STORAGE FOOTPRINT (user order: "check why the database is consuming
+// a lot of space while I'm the only one user … make it use extremely less
+// storage") ─────────────────────────────────────────────────────────────────
+// The NEEDS-VALIDATION console SQL (`SELECT page_count*page_size …`) surfaced
+// as a one-glance API readout. page_count/page_size/freelist_count answer the
+// "why is it big" question directly: freelist_count is the RECLAIMABLE part —
+// SQLite never shrinks the file on DELETE until a vacuum reclaims those pages,
+// so a churn-heavy table (stream_cache inserts/expiries) leaves the file at its
+// high-water mark even when the live data is tiny. Rows are counted per table
+// so the operator sees WHO owns the bytes.
+const DB_TABLES = ['user_configs', 'trusted_uuids', 'users', 'uploads', 'upload_chunks', 'install_hints', 'version_sids'];
+
+async function dbStats() {
+  if (!(await initialize())) return null;
+  const out = { bytes: null, pageSize: null, pages: null, freePages: null, freeBytes: null, tables: {}, uploadsBytes: null, streamCacheRows: null };
+  try {
+    const page = await getQuery('SELECT page_count*page_size AS bytes, page_count AS pages, page_size AS psz, freelist_count AS freePages FROM pragma_page_count(), pragma_page_size(), pragma_freelist_count()');
+    if (page) {
+      out.bytes = Number(page.bytes) || 0;
+      out.pages = Number(page.pages) || 0;
+      out.pageSize = Number(page.psz) || 0;
+      out.freePages = Number(page.freePages) || 0;
+      out.freeBytes = out.freePages * out.pageSize;
+    }
+  } catch { /* pragma table-functions unavailable on this driver */ }
+  for (const t of DB_TABLES) {
+    try {
+      const row = await getQuery(`SELECT COUNT(*)::int AS count FROM ${t}`);
+      out.tables[t] = row ? Number(row.count) : null;
+    } catch { out.tables[t] = null; }
+  }
+  try {
+    const row = await getQuery('SELECT COUNT(*)::int AS count FROM stream_cache');
+    out.streamCacheRows = row ? Number(row.count) : null;
+  } catch { /* table may not exist yet */ }
+  try {
+    const u = await getQuery('SELECT COALESCE(SUM(bytes),0) AS total FROM uploads');
+    out.uploadsBytes = Number(u?.total) || 0;
+  } catch { /* ignore */ }
+  return out;
+}
+
+// Reclaim free pages so the FILE (what the Turso plan bills) tracks the LIVE
+// data instead of the historical high-water mark. Sequence:
+//   1. `PRAGMA auto_vacuum = INCREMENTAL` — arms incremental mode. On a
+//      non-empty DB created without it, the pragma is accepted but only takes
+//      effect after the VACUUM in step 2 rebuilds the file (documented SQLite
+//      behavior), so the pair is idempotent and safe to run every boot.
+//   2. `VACUUM` — full rebuild. Cheap on a small DB; this is the one-time
+//      reclamation. libSQL supports VACUUM.
+//   3. `PRAGMA incremental_vacuum` — hands back free-list pages incrementally
+//      (cheap, runs after retention sweeps rather than a daily full rebuild).
+//   4. `PRAGMA wal_checkpoint(TRUNCATE)` — keeps the write-ahead log from
+//      lingering at its largest size.
+// EVERY step is best-effort: any error (driver without that pragma, network
+// blip, read-only moment) is logged once and swallowed — storage hygiene can
+// never break boot or a request.
+let lastVacuumNote = '';
+async function storageMaintenance({ full = false } = {}) {
+  if (!state.pool) {
+    if (!(await initialize().catch(() => false))) return { ok: false, reason: 'store unavailable' };
+  }
+  const steps = [];
+  try { await runQuery('PRAGMA auto_vacuum = INCREMENTAL'); steps.push('auto_vacuum=ok'); }
+  catch (e) { steps.push('auto_vacuum=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
+  if (full) {
+    const t0 = Date.now();
+    try { await runQuery('VACUUM'); steps.push(`vacuum=${Date.now() - t0}ms`); }
+    catch (e) { steps.push('vacuum=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
+  }
+  try { await runQuery('PRAGMA incremental_vacuum(256)'); steps.push('incr_vacuum=ok'); }
+  catch (e) { steps.push('incr_vacuum=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
+  try { await runQuery('PRAGMA wal_checkpoint(TRUNCATE)'); steps.push('wal=ok'); }
+  catch (e) { steps.push('wal=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
+  return { ok: true, steps: steps.join(' ') };
+}
+
 // ── diagnostics for /debug/userstore ────────────────────────────────────────
 async function health() {
   if (!enabled()) {
@@ -1479,5 +1556,7 @@ module.exports = {
   normalizeSecurityEmail, getSecurityEmail, verifySecurityEmail,
   // Task 285 r14: account-settings security-email write/clear
   setSecurityEmail,
+  // r24: storage footprint (one-glance DB size) + free-page reclamation
+  dbStats, storageMaintenance,
   REHYDRATE_BUDGET_MS,
 };

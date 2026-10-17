@@ -29,8 +29,8 @@
 // inside), served compressed+cached like every other asset — the whole graph
 // is one HTTP/2 origin the page is already connected to. Same library, same
 // version, same API; the import URLs are the only change.
-import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs?v=231";
-import { createRoot } from "./vendor/react-dom-client.mjs?v=231";
+import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs?v=234";
+import { createRoot } from "./vendor/react-dom-client.mjs?v=234";
 
 const h = React.createElement;
 
@@ -78,6 +78,20 @@ const AlertTriangleIcon = (p) => _ic(["m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2
 const LinkIcon = (p) => _ic(["M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71", "M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"], p);
 const FileTextIcon = (p) => _ic(["M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7z", "M14 2v4a2 2 0 0 0 2 2h4", "M10 9H8", "M16 13H8", "M16 17H8"], p);
 const TrashIcon = (p) => _ic(["M3 6h18", "M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6", "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2", "M10 11v6", "M14 11v6"], p);
+// r24 Themes icons: the reference's status pulse (nav Status tab) + palette
+// (Themes tab) + dice (Random) — stroke shells with filled dots where the
+// reference fills them.
+const ActivityPulse = (p) => _ic(["M3 12h4l3-8 4 16 3-8h4"], p);
+const LookIcon = (p) => h("svg", { viewBox: "0 0 24 24", width: p?.size || 24, height: p?.size || 24, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+  h("path", { d: "M12 3a9 9 0 1 0 0 18c1.4 0 2-1 1.6-2-.5-1.3.3-2.5 1.7-2.5H17a4 4 0 0 0 4-4C21 6.6 17 3 12 3z" }),
+  h("circle", { cx: 7.5, cy: 11, r: 1.2, fill: "currentColor", stroke: "none" }),
+  h("circle", { cx: 10, cy: 7.5, r: 1.2, fill: "currentColor", stroke: "none" }),
+  h("circle", { cx: 15, cy: 7.5, r: 1.2, fill: "currentColor", stroke: "none" }));
+const Dices = (p) => h("svg", { viewBox: "0 0 24 24", width: p?.size || 24, height: p?.size || 24, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
+  h("rect", { x: 3, y: 3, width: 18, height: 18, rx: 4 }),
+  h("circle", { cx: 8.5, cy: 8.5, r: 1.3, fill: "currentColor", stroke: "none" }),
+  h("circle", { cx: 15.5, cy: 15.5, r: 1.3, fill: "currentColor", stroke: "none" }),
+  h("circle", { cx: 12, cy: 12, r: 1.3, fill: "currentColor", stroke: "none" }));
 
 // Task 196: ABSOLUTE path. The gear (Configure) deep link serves this shell
 // from /stremio/<uuid>/configure — a relative src there resolved to
@@ -146,6 +160,248 @@ try {
   localStorage.removeItem(LS.savedTemplates);
   localStorage.removeItem(LS.versions);
 } catch {}
+
+// ════ r24 THEMES (user order: "add looks section from this website but
+// rename it to themes … make it look and add same to same without modifying
+// and changing anything. Only add extra feature that i mentioned. Also don't
+// add snows and snows option") ═══════════════════════════════════════════
+// Ported same-to-same from the reference page's Look section (theme grid,
+// accent hue wheel + fine tune + presets, backgrounds + custom gradient +
+// aurora glow, typography, style surfaces/roundness/spacing/nav, motion
+// animations/glow/3D-tilt), with the user's two DELIBERATE deltas: no Snow
+// card and no Cursor card (and no goal-bar style — this app has no goal
+// bar). "Random" replaces "Surprise me" (user rename); "Reset themes"
+// restores OUR OWN PhoeniX defaults (this dashboard's stock design). Every
+// setting rides the saved config (config.look JSON) so it syncs to the main
+// addon account AND every config-version snapshot on Save, exactly like the
+// subtitle settings do; a localStorage MIRROR (a UI scratch pref, same class
+// as the theme/sidebar keys above) applies it at first paint pre-login.
+const LS_LOOK_KEY = "phoenix-look";
+
+// Reference theme catalog (verbatim names/descriptions/bg/tone + the glow
+// strength multiplier the reference's aurora opacity math uses). 'phoenix'
+// (our stock design, theme:null in state) is prepended in the UI grid.
+const LOOK_THEMES = {
+  oled: { n: "OLED black", d: "Pure black, saves battery", bg: "#000000", tone: "dark", k: 1 },
+  graphite: { n: "Graphite", d: "Soft dark grey, not OLED", bg: "#17191f", tone: "dark", k: 0.8 },
+  midnight: { n: "Midnight", d: "Deep navy", bg: "#070d1f", tone: "dark", k: 1.1 },
+  aurora: { n: "Aurora", d: "Animated colour curtains", bg: "#04100f", tone: "dark", k: 1.7 },
+  blizzard: { n: "Blizzard", d: "Frozen night blue", bg: "#0a1a2f", tone: "dark", k: 1 },
+  glacier: { n: "Glacier", d: "Icy light blue", bg: "#e4f0fa", tone: "light", k: 1.1 },
+  snow: { n: "Snow white", d: "Clean white", bg: "#ffffff", tone: "light", k: 0.6 },
+};
+// Reference background overrides (verbatim).
+const LOOK_BGS = {
+  black: { n: "Solid black", img: "#000", c: "#000", tone: "dark" },
+  grey: { n: "Dark grey", img: "#1c1e24", c: "#1c1e24", tone: "dark" },
+  white: { n: "Solid white", img: "#fff", c: "#fff", tone: "light" },
+  arctic: { n: "Arctic", img: "linear-gradient(160deg,#06202e,#0d4a63 55%,#1b86a3)", c: "#06202e", tone: "dark" },
+  auroraG: { n: "Aurora", img: "linear-gradient(160deg,#04140f,#0d3b3a 40%,#3a1f6b)", c: "#04140f", tone: "dark" },
+  sunset: { n: "Sunset", img: "linear-gradient(160deg,#2a0f2e,#7a2850 55%,#e0705a)", c: "#2a0f2e", tone: "dark" },
+  deepsea: { n: "Deep sea", img: "linear-gradient(180deg,#020617,#0a1f4a)", c: "#020617", tone: "dark" },
+  ice: { n: "Ice", img: "linear-gradient(160deg,#ffffff,#d8ecfa 60%,#a9d3f0)", c: "#ffffff", tone: "light" },
+};
+// Reference accent presets (verbatim).
+const LOOK_ACCS = [["Arctic", 210, 100, 78], ["Mint", 172, 80, 68], ["Lavender", 262, 90, 80], ["Rose", 340, 90, 76], ["Amber", 38, 100, 66], ["Lime", 92, 70, 60], ["Coral", 8, 92, 68], ["Cyan", 190, 95, 62], ["Frost", 210, 18, 90]];
+// Reference font catalog + our stock Inter as "phoenix".
+const LOOK_FONTS = {
+  phoenix: { n: "PhoeniX", h: "'Inter'", b: "'Inter'", d: "Inter · our stock" },
+  arctic: { n: "Arctic", h: "'Sora'", b: "'Manrope'", d: "Sora + Manrope" },
+  rounded: { n: "Rounded", h: "'Fredoka'", b: "'Nunito'", d: "Fredoka + Nunito" },
+  clean: { n: "Clean", h: "'Figtree'", b: "'Figtree'", d: "Figtree" },
+  soft: { n: "Soft", h: "'Outfit'", b: "'DM Sans'", d: "Outfit + DM Sans" },
+  tech: { n: "Tech", h: "'Space Grotesk'", b: "'DM Sans'", d: "Space Grotesk + DM Sans" },
+  system: { n: "System", h: "system-ui", b: "system-ui", d: "Your device font" },
+};
+// Reference page animations (verbatim keyframe names; CSS below).
+const LOOK_ANIMS = ["none", "breathe", "slide", "pop", "blur", "fade"];
+// Reference Looks presets — snow/cursor/goal keys dropped (features the user
+// excluded); the small line under each swatch shows theme · font.
+const LOOKS = {
+  "Arctic night": { theme: "oled", bg: "theme", hue: 210, sat: 100, lit: 78, shift: 55, font: "arctic", surf: "glass", rad: 22, dens: "cozy", aur: 55, anim: "breathe", glow: true },
+  "Glacier day": { theme: "glacier", bg: "theme", hue: 205, sat: 90, lit: 58, shift: 40, font: "clean", surf: "liquid", rad: 26, dens: "cozy", aur: 70, anim: "breathe", glow: true },
+  "Aurora dream": { theme: "aurora", bg: "theme", hue: 160, sat: 85, lit: 66, shift: 95, font: "soft", surf: "liquid", rad: 28, dens: "roomy", aur: 80, anim: "blur", glow: true },
+  "Midnight neon": { theme: "midnight", bg: "theme", hue: 278, sat: 95, lit: 76, shift: 70, font: "tech", surf: "liquid", rad: 20, dens: "cozy", aur: 75, anim: "pop", glow: true },
+  "Blizzard": { theme: "blizzard", bg: "theme", hue: 195, sat: 95, lit: 74, shift: 50, font: "arctic", surf: "glass", rad: 22, dens: "cozy", aur: 40, anim: "slide", glow: true },
+  "Minimal mono": { theme: "graphite", bg: "theme", hue: 210, sat: 12, lit: 90, shift: 20, font: "clean", surf: "outline", rad: 12, dens: "compact", aur: 8, anim: "fade", glow: false },
+};
+// OUR OWN defaults — what "Reset themes" restores (the user's explicit rule:
+// "for reset use our own default themes, color, looks and everything"). theme
+// null = the stock PhoeniX design (not a reference preset).
+const LOOK_DEFAULTS = {
+  theme: null, bg: "theme", bgA: "#0d4a63", bgB: "#06202e", bgAng: 160,
+  hue: 219, sat: 100, lit: 83, shift: 40, font: "phoenix", fs: 100,
+  surf: "solid", rad: 10, dens: "cozy", navPos: "top", navLabels: true,
+  aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false,
+};
+
+// ── color helpers (ported: hsl2rgb / luminance / hex conversions) ──
+function lookHsl2rgb(h, s, l) {
+  s /= 100; l /= 100;
+  const k = (n) => (n + h / 30) % 12;
+  const a = s * Math.min(l, 1 - l);
+  const f = (n) => l - a * Math.max(-1, Math.min(k(n) - 3, Math.min(9 - k(n), 1)));
+  return [Math.round(255 * f(0)), Math.round(255 * f(8)), Math.round(255 * f(4))];
+}
+function lookLum(rgb) { return (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255; }
+function lookRgb2hex(rgb) { return "#" + rgb.map((x) => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, "0")).join(""); }
+function lookHex2hsl(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || "").trim());
+  if (!m) return null;
+  const n = parseInt(m[1], 16);
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+  }
+  h = Math.round(((h * 60) % 360 + 360) % 360);
+  const l = (max + min) / 2;
+  const s = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  return { h, s: Math.round(s * 100), l: Math.round(l * 100) };
+}
+function lookHexNow(look) { return lookRgb2hex(lookHsl2rgb(look.hue, look.sat, look.lit)); }
+
+// The stock PhoeniX palettes — byte-parity with configure.css :root and
+// [data-theme="light"] so look-at-defaults renders EXACTLY the current
+// design (user rule: Reset = our own defaults, no visual change).
+const PHOENIX_PALETTE = {
+  dark: { bg: "#101114", surface: "#17191f", surface2: "#20232b", surface3: "#292d37", text: "#f4f7fb", muted: "#a7afbd", subtle: "#7f8897", line: "#343a46", lineStrong: "#4e5668", accent: "#a9c2ff", accent2: "#c8d6f5", on: "#111827" },
+  light: { bg: "#f4f6fa", surface: "#ffffff", surface2: "#edf1f7", surface3: "#e4eaf3", text: "#151821", muted: "#5d6675", subtle: "#7b8493", line: "#d5dce8", lineStrong: "#aeb8ca", accent: "#6f8fd8", accent2: "#8da4dc", on: "#ffffff" },
+};
+// Derive the full palette for a reference theme + accent HSL. Dark tones use
+// the reference's fixed ink colors; light tones the reference's light ink;
+// surfaces are mixed off the theme bg. `mix` = linear sRGB mix (0..1 toward
+// white), good enough without color-mix in JS.
+const mix = (hex, toWhite, amt) => {
+  const n = parseInt(hex.slice(1), 16);
+  const ch = [n >> 16 & 255, n >> 8 & 255, n & 255].map((c) => Math.round(c + (toWhite ? 255 - c : -c) * amt));
+  return "#" + ch.map((c) => c.toString(16).padStart(2, "0")).join("");
+};
+function lookPaletteFor(look, baseTheme) {
+  if (!look.theme) {
+    const p = PHOENIX_PALETTE[baseTheme === "light" ? "light" : "dark"];
+    // Byte-parity at the stock accent: when the HSL sliders sit at our
+    // defaults the STOCK accent hex wins (hsl2rgb rounding would drift
+    // #a9c2ff → #a8c7ff). Touch any slider and the computed accent takes
+    // over.
+    const stockAcc = look.hue === LOOK_DEFAULTS.hue && look.sat === LOOK_DEFAULTS.sat && look.lit === LOOK_DEFAULTS.lit;
+    const stockShift = look.shift === LOOK_DEFAULTS.shift;
+    return {
+      ...p,
+      accent: stockAcc ? p.accent : lookHexNow(look),
+      accent2: (stockAcc && stockShift) ? p.accent2 : lookRgb2hex(lookHsl2rgb((look.hue + look.shift) % 360, look.sat, look.lit)),
+    };
+  }
+  const th = LOOK_THEMES[look.theme] || LOOK_THEMES.oled;
+  const dark = th.tone === "dark";
+  const bg = th.bg;
+  const accent = lookRgb2hex(lookHsl2rgb(look.hue, look.sat, look.lit));
+  const accent2 = lookRgb2hex(lookHsl2rgb((look.hue + look.shift) % 360, look.sat, look.lit));
+  return dark ? {
+    bg, surface: mix(bg, true, 0.055), surface2: mix(bg, true, 0.10), surface3: mix(bg, true, 0.16),
+    text: "#eef5ff", muted: "#8e9bb5", subtle: "#71809c",
+    line: "rgba(238,245,255,0.14)", lineStrong: "rgba(238,245,255,0.30)",
+    accent, accent2, on: lookLum(lookHsl2rgb(look.hue, look.sat, look.lit)) > 0.42 ? "#06101f" : "#ffffff",
+  } : {
+    bg, surface: mix(bg, true, 0.5), surface2: mix(bg, true, 0.25), surface3: mix(bg, false, 0.06),
+    text: "#0b1a2e", muted: "#566a87", subtle: "#68789a",
+    line: "rgba(11,26,46,0.16)", lineStrong: "rgba(11,26,46,0.34)",
+    accent, accent2, on: lookLum(lookHsl2rgb(look.hue, look.sat, look.lit)) > 0.42 ? "#06101f" : "#ffffff",
+  };
+}
+
+function parseLookConfig(raw) {
+  const out = { ...LOOK_DEFAULTS };
+  let o = raw;
+  if (typeof raw === "string") { try { o = JSON.parse(raw); } catch { return out; } }
+  if (!o || typeof o !== "object") return out;
+  for (const k of Object.keys(LOOK_DEFAULTS)) {
+    if (!(k in o)) continue;
+    const d = LOOK_DEFAULTS[k], v = o[k];
+    if (typeof d === "boolean") { if (typeof v === "boolean") out[k] = v; }
+    else if (typeof d === "number") { const n = Number(v); if (Number.isFinite(n)) out[k] = n; }
+    else if (k === "theme") { if (v === null || v in LOOK_THEMES) out.theme = v; }
+    else if (k === "font") { if (v in LOOK_FONTS) out[k] = v; }
+    else if (k === "bg") { if (v === "theme" || v === "custom" || v in LOOK_BGS) out[k] = v; }
+    else if (k === "surf") { if (["glass", "solid", "outline", "liquid"].includes(v)) out[k] = v; }
+    else if (k === "dens") { if (["compact", "cozy", "roomy"].includes(v)) out[k] = v; }
+    else if (k === "navPos") { if (["top", "bottom"].includes(v)) out[k] = v; }
+    else if (k === "anim") { if (LOOK_ANIMS.includes(v)) out[k] = v; }
+    else { if (typeof v === "string" && v.length < 16) out[k] = v; }
+  }
+  // numeric ranges
+  out.hue = ((Math.round(out.hue) % 360) + 360) % 360;
+  out.sat = Math.max(0, Math.min(100, out.sat));
+  out.lit = Math.max(25, Math.min(92, out.lit));
+  out.shift = Math.max(0, Math.min(180, out.shift));
+  out.fs = Math.max(88, Math.min(125, out.fs));
+  out.rad = Math.max(6, Math.min(38, out.rad));
+  out.aur = Math.max(0, Math.min(100, out.aur));
+  out.animSpd = Math.max(40, Math.min(220, out.animSpd));
+  out.bgAng = Math.max(0, Math.min(360, out.bgAng));
+  return out;
+}
+const lookIsDefault = (l) => JSON.stringify(l) === JSON.stringify(LOOK_DEFAULTS);
+
+// ── the DOM applier — mirrors the reference applyLook() ──
+// Sets the --lk-* custom properties + data attributes the look CSS layer
+// keys on. At OUR defaults every var equals the stock palette, so the page
+// renders pixel-identically to the pre-Themes design.
+function applyLookToDom(look, baseTheme) {
+  const R = document.documentElement;
+  // tone resolution: reference preset tone wins; else the dashboard's own
+  // dark/light state; "auto" follows the device (reference eff()).
+  let themeKey = look.theme;
+  if (themeKey === "auto") themeKey = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "glacier" : "oled";
+  const th = themeKey ? LOOK_THEMES[themeKey] : null;
+  // The dashboard's own theme engine still drives data-theme (native inputs,
+  // color-scheme, the status embed). A look preset implies its tone.
+  const wantedTheme = th ? th.tone : baseTheme;
+  if (R.dataset.theme !== wantedTheme) R.dataset.theme = wantedTheme;
+  const pal = lookPaletteFor({ ...look, theme: themeKey }, baseTheme);
+  R.dataset.look = "on";
+  R.dataset.lookSurf = look.surf;
+  R.dataset.lookFont = look.font;
+  R.dataset.lookAnim = look.anim;
+  R.dataset.lookDens = look.dens;
+  R.dataset.lookNavpos = look.navPos;
+  R.dataset.lookNavlabels = look.navLabels ? "on" : "off";
+  R.dataset.lookGlow = look.glow ? "on" : "off";
+  const S = R.style;
+  S.setProperty("--lk-bg", pal.bg);
+  S.setProperty("--lk-surface", pal.surface);
+  S.setProperty("--lk-surface-2", pal.surface2);
+  S.setProperty("--lk-surface-3", pal.surface3);
+  S.setProperty("--lk-text", pal.text);
+  S.setProperty("--lk-muted", pal.muted);
+  S.setProperty("--lk-subtle", pal.subtle);
+  S.setProperty("--lk-line", pal.line);
+  S.setProperty("--lk-line-strong", pal.lineStrong);
+  S.setProperty("--lk-accent", pal.accent);
+  S.setProperty("--lk-accent-2", pal.accent2);
+  S.setProperty("--lk-on", pal.on);
+  S.setProperty("--lk-radius", look.rad + "px");
+  const pads = { compact: [12, 10], cozy: [16, 12], roomy: [22, 18] }[look.dens] || [16, 12];
+  S.setProperty("--lk-pad", pads[0] + "px");
+  S.setProperty("--lk-gap", pads[1] + "px");
+  S.setProperty("--lk-fs", String(look.fs));
+  const F = LOOK_FONTS[look.font] || LOOK_FONTS.phoenix;
+  S.setProperty("--lk-font-head", F.h + ",system-ui,sans-serif");
+  S.setProperty("--lk-font-body", F.b + ",system-ui,sans-serif");
+  S.setProperty("--lk-accent-hue", String(look.hue));
+  S.setProperty("--lk-anim-spd", String(100 / look.animSpd));
+  S.setProperty("--lk-aur", look.aur === 0 ? "0" : String(Math.min(0.7, (look.aur / 100) * 0.34 * (th ? th.k : 1))));
+  // body-level background (theme default / preset gradient / custom)
+  let bgImg = pal.bg, bgc = pal.bg;
+  if (look.bg === "custom") { bgc = look.bgA; bgImg = `linear-gradient(${look.bgAng}deg,${look.bgA},${look.bgB})`; }
+  else if (look.bg !== "theme" && LOOK_BGS[look.bg]) { bgc = LOOK_BGS[look.bg].c; bgImg = LOOK_BGS[look.bg].img; }
+  S.setProperty("--lk-bgimg", bgImg);
+  S.setProperty("--lk-bgc", bgc);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bgc);
+}
 
 // ── Task 198: library transport helpers ──
 // LIB_KEYS are the library fields embedded in the SAVED config payload.
@@ -1448,9 +1704,216 @@ function QualityDrawer({ open, providers: selectedProviders, qualityLimits, onCh
   );
 }
 
+// ═══════════════════════════ r24 THEMES PANE ═══════════════════════════
+// The reference page's Look section, renamed Themes, ported same-to-same in
+// structure and order — header (Random + Reset) → Looks presets → Theme →
+// Accent colour (hue wheel + fine tune + presets) → Background (+ aurora) →
+// Typography → Style → Motion (page animation + speed + hover glow + 3D
+// tilt). Deliberate user deltas: NO Snow card, NO Cursor card (and no goal-
+// bar style — nothing in this app renders a goal bar, and every option we
+// ship must actually work). NO cursor option box.
+function HueWheel({ hue, onHue }) {
+  const ref = useRef(null);
+  const dragging = useRef(false);
+  const apply = (clientX, clientY) => {
+    const el = ref.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const x = clientX - r.left - r.width / 2;
+    const y = clientY - r.top - r.height / 2;
+    let a = Math.atan2(x, -y) * 180 / Math.PI;
+    if (a < 0) a += 360;
+    onHue(Math.round(a) % 360);
+  };
+  return h("div", { className: "wwrap" },
+    h("div", {
+      ref, className: "wheel", role: "slider", "aria-label": "Accent hue", "aria-valuemin": 0, "aria-valuemax": 360, "aria-valuenow": hue,
+      onPointerDown: (e) => { dragging.current = true; try { e.currentTarget.setPointerCapture(e.pointerId); } catch {} apply(e.clientX, e.clientY); },
+      onPointerMove: (e) => { if (dragging.current) apply(e.clientX, e.clientY); },
+      onPointerUp: () => { dragging.current = false; },
+      onPointerCancel: () => { dragging.current = false; },
+    }),
+    h("div", { className: "wc" }),
+    h("div", { className: "wthumb", style: { transform: `translate(-50%,-50%) rotate(${hue}deg) translateY(-73px)` } }),
+  );
+}
+function LookRange({ label, value, min, max, step, unit, onChange }) {
+  return h("div", { className: "lk-rg-wrap" },
+    h("span", { className: "lab" }, label),
+    h("div", { className: "lk-rg" },
+      h("input", { type: "range", min, max, step: step || 1, value, "aria-label": label, onChange: (e) => onChange(Number(e.target.value)) }),
+      h("output", null, `${value}${unit || ""}`)));
+}
+function LookSeg({ options, value, onChange, labels }) {
+  return h("div", { className: "look-seg" },
+    options.map((o) => h("button", { key: o, type: "button", className: value === o ? "on" : "", onClick: () => onChange(o) },
+      (labels && labels[o]) || (o === "none" ? "None" : o[0].toUpperCase() + o.slice(1)))));
+}
+function LookToggle({ label, desc, on, onChange }) {
+  return h("div", { className: "look-sw" },
+    h("div", { className: "l" }, h("b", null, label), desc ? h("small", null, desc) : null),
+    h("button", { type: "button", className: `toggle-switch${on ? " is-on" : ""}`, role: "switch", "aria-checked": on, "aria-label": label, onClick: () => onChange(!on) }));
+}
+function ThemesPane({ look, setLook, lookMsg, onReplay }) {
+  const hex = lookHexNow(look);
+  const effThemeKey = look.theme === "auto" ? ((window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "glacier" : "oled") : look.theme;
+  const effTone = effThemeKey ? LOOK_THEMES[effThemeKey].tone : (document.documentElement.dataset.theme === "light" ? "light" : "dark");
+  const effBg = effThemeKey ? LOOK_THEMES[effThemeKey].bg : PHOENIX_PALETTE[effTone === "light" ? "light" : "dark"].bg;
+  const bgs = [
+    ["theme", "Theme default", effBg],
+    ...Object.entries(LOOK_BGS).map(([k, v]) => [k, v.n, v.img]),
+    ["custom", "Custom gradient", `linear-gradient(${look.bgAng}deg,${look.bgA},${look.bgB})`],
+  ];
+  const themeEntries = [[null, { n: "PhoeniX", d: "Our own default" }], ...Object.entries(LOOK_THEMES), ["auto", { n: "Auto", d: "Follows your device" }]];
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  return h("div", null,
+    h("div", { className: "tab-head" },
+      h("div", null, h("h2", null, "Themes"), h("p", null, "Make PhoeniX yours. Everything here changes the whole app instantly and syncs on Save.")),
+      h("div", { className: "tab-actions" },
+        h("button", { className: "button ghost", type: "button", onClick: () => {
+          const theme = pick(Object.keys(LOOK_THEMES));
+          const dark = LOOK_THEMES[theme].tone === "dark";
+          setLook({
+            theme, bg: "theme",
+            hue: Math.floor(Math.random() * 360), sat: 70 + Math.floor(Math.random() * 30), shift: 30 + Math.floor(Math.random() * 100),
+            font: pick(Object.keys(LOOK_FONTS).filter((k) => k !== "phoenix")), surf: pick(["glass", "solid", "outline", "liquid"]),
+            rad: 12 + Math.floor(Math.random() * 22), dens: pick(["compact", "cozy", "roomy"]), aur: 20 + Math.floor(Math.random() * 65),
+            anim: pick(["breathe", "slide", "pop", "blur"]), glow: Math.random() > 0.3,
+            lit: dark ? 62 + Math.floor(Math.random() * 16) : 52 + Math.floor(Math.random() * 10),
+          }, { ok: true, text: "Fresh random look" });
+        } }, h(Dices, { size: 15 }), "Random"),
+        h("button", { className: "button ghost", type: "button", onClick: () => setLook({ ...LOOK_DEFAULTS }, { ok: true, text: "Themes reset to the PhoeniX defaults" }) }, h(RotateCcw, { size: 15 }), "Reset themes"),
+      ),
+    ),
+    lookMsg ? h("p", { role: "status", style: { margin: "0 0 10px", color: lookMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", fontWeight: 600 } }, lookMsg.text) : null,
+
+    // ── Looks presets (one tap sets theme, accent, font, surfaces together) ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Looks"),
+      h("p", { className: "lk-sub" }, "One tap sets theme, accent, font and surfaces together."),
+      h("div", { className: "lk-grid lk-grid-3" },
+        Object.entries(LOOKS).map(([n, l]) => h("button", { key: n, className: "lk", type: "button", onClick: () => setLook({ ...LOOK_DEFAULTS, ...l }, { ok: true, text: n + " look applied" }) },
+          h("div", { className: "sw3", style: { background: `linear-gradient(90deg,hsl(${l.hue} ${l.sat}% ${l.lit}%),hsl(${(l.hue + l.shift) % 360} ${l.sat}% ${l.lit}%))` } }),
+          h("b", null, n),
+          h("small", null, `${LOOK_THEMES[l.theme].n} · ${LOOK_FONTS[l.font].n}`))),
+      ),
+    ),
+
+    // ── Theme grid ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Theme"),
+      h("p", { className: "lk-sub" }, look.bg !== "theme" ? "A background override is on. Picking a theme switches the background back to the theme." : "Dark, light, or animated."),
+      h("div", { className: "lk-grid lk-grid-4" },
+        themeEntries.map(([k, t]) => h("button", { key: k || "phoenix", className: `thm${look.theme === k ? " on" : ""}`, type: "button", onClick: () => setLook({ theme: k, bg: "theme" }) },
+          h("div", { className: "pv2", style: { background: k === "auto" ? "linear-gradient(90deg,#000 50%,#e4f0fa 50%)" : (k ? t.bg : PHOENIX_PALETTE.dark.bg) } }),
+          h("b", null, t.n),
+          h("small", null, t.d))),
+      ),
+    ),
+
+    // ── Accent colour ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Accent colour"),
+      h("p", { className: "lk-sub" }, "Drag around the wheel, or fine tune below."),
+      h("div", { className: "wheelbox" },
+        h(HueWheel, { hue: look.hue, onHue: (v) => setLook({ hue: v }) }),
+        h("div", { style: { flex: 1, minWidth: 230 } },
+          h(LookRange, { label: "Saturation", value: look.sat, min: 0, max: 100, unit: "%", onChange: (v) => setLook({ sat: v }) }),
+          h(LookRange, { label: "Lightness", value: look.lit, min: 25, max: 92, unit: "%", onChange: (v) => setLook({ lit: v }) }),
+          h(LookRange, { label: "Gradient partner shift", value: look.shift, min: 0, max: 180, unit: "°", onChange: (v) => setLook({ shift: v }) }),
+          h("span", { className: "lab" }, "Exact colour"),
+          h("div", { className: "cr" },
+            h("input", { type: "color", value: hex, "aria-label": "Pick exact colour", onChange: (e) => { const p = lookHex2hsl(e.target.value); if (p) setLook(p); } }),
+            h("code", null, hex))),
+      ),
+      h("span", { className: "lab" }, "Presets"),
+      h("div", { className: "sws" },
+        LOOK_ACCS.map((a, i) => h("i", {
+          key: a[0], title: a[0], style: { background: `hsl(${a[1]} ${a[2]}% ${a[3]}%)` },
+          className: look.hue === a[1] && look.sat === a[2] && look.lit === a[3] ? "on" : "",
+          onClick: () => setLook({ hue: a[1], sat: a[2], lit: a[3] }),
+        }))),
+    ),
+
+    // ── Background ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Background"),
+      h("p", { className: "lk-sub" }, "Solid colours, gradients, or your own."),
+      h("div", { className: "lk-grid lk-grid-4" },
+        bgs.map(([k, n, img]) => h("button", {
+          key: k, type: "button", className: `bgo${look.bg === k ? " on" : ""}`,
+          style: { background: img, color: (k === "theme" ? effTone : (LOOK_BGS[k] ? LOOK_BGS[k].tone : "dark")) === "light" ? "#0b1a2e" : "#fff" },
+          onClick: () => setLook({ bg: k }),
+        }, n))),
+      look.bg === "custom" ? h("div", { className: "row", style: { marginTop: 14 } },
+        h("div", { className: "cr" }, h("input", { type: "color", value: look.bgA, "aria-label": "Gradient start", onChange: (e) => setLook({ bgA: e.target.value }) }), h("span", { className: "mut" }, "Start")),
+        h("div", { className: "cr" }, h("input", { type: "color", value: look.bgB, "aria-label": "Gradient end", onChange: (e) => setLook({ bgB: e.target.value }) }), h("span", { className: "mut" }, "End")),
+        h("div", { style: { flex: 1, minWidth: 180 } }, h(LookRange, { label: "Angle", value: look.bgAng, min: 0, max: 360, unit: "°", onChange: (v) => setLook({ bgAng: v }) })),
+      ) : null,
+      h(LookRange, { label: "Aurora glow", value: look.aur, min: 0, max: 100, unit: "%", onChange: (v) => setLook({ aur: v }) }),
+    ),
+
+    // ── Typography ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Typography"),
+      h("p", { className: "lk-sub" }, "Headings and body text."),
+      h("div", { className: "lk-grid lk-grid-3" },
+        Object.entries(LOOK_FONTS).map(([k, f]) => h("button", { key: k, type: "button", className: `fnt${look.font === k ? " on" : ""}`, onClick: () => setLook({ font: k }) },
+          h("div", { className: "fh", style: { fontFamily: f.h + ",system-ui" } }, "Cold streams"),
+          h("div", { className: "fbd", style: { fontFamily: f.b + ",system-ui" } }, "Warm playback for every screen."),
+          h("div", { className: "nm" }, `${f.n} · ${f.d}`))),
+      ),
+      h(LookRange, { label: "Text size", value: look.fs, min: 88, max: 125, unit: "%", onChange: (v) => setLook({ fs: v }) }),
+    ),
+
+    // ── Style ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Style"),
+      h("span", { className: "lab" }, "Surfaces"),
+      h(LookSeg, { options: ["glass", "solid", "outline", "liquid"], value: look.surf, onChange: (v) => setLook({ surf: v }) }),
+      h(LookRange, { label: "Corner roundness", value: look.rad, min: 6, max: 38, unit: "px", onChange: (v) => setLook({ rad: v }) }),
+      h("span", { className: "lab" }, "Spacing"),
+      h(LookSeg, { options: ["compact", "cozy", "roomy"], value: look.dens, onChange: (v) => setLook({ dens: v }) }),
+      h("span", { className: "lab" }, "Navigation position"),
+      h(LookSeg, { options: ["top", "bottom"], value: look.navPos, onChange: (v) => setLook({ navPos: v }) }),
+      h(LookToggle, { label: "Navigation labels", desc: "Turn off for icon only", on: look.navLabels, onChange: (v) => setLook({ navLabels: v }) }),
+    ),
+
+    // ── Motion ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Motion"),
+      h("p", { className: "lk-sub" }, "How pages and cards arrive."),
+      h("span", { className: "lab" }, "Page animation"),
+      h("div", { className: "row" },
+        LOOK_ANIMS.map((k) => h("button", { key: k, type: "button", className: `lk-chip${look.anim === k ? " on" : ""}`, onClick: () => setLook({ anim: k }) }, k === "none" ? "None" : k[0].toUpperCase() + k.slice(1))),
+        h("button", { type: "button", className: "lk-chip", onClick: onReplay }, h(RotateCcw, { size: 13 }), " Replay"),
+      ),
+      h(LookRange, { label: "Animation speed", value: look.animSpd, min: 40, max: 220, step: 5, unit: "%", onChange: (v) => setLook({ animSpd: v }) }),
+      h(LookToggle, { label: "Hover glow", desc: "A soft light follows your pointer over cards", on: look.glow, onChange: (v) => setLook({ glow: v }) }),
+      // The user's extra feature: tilt on touch AND on device tilt.
+      h(LookToggle, { label: "3D tilt", desc: "Cards lean towards your pointer, your finger and your device's tilt (accelerometer + gyroscope)", on: look.tilt, onChange: (v) => setLook({ tilt: v }) }),
+    ),
+  );
+}
+
 // ═══════════════════════════ App ═══════════════════════════
 function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem(LS.theme) || "dark");
+  // r24 THEMES: the look state. Boots from the localStorage MIRROR (a UI
+  // scratch pref — instant first-paint application, including pre-login),
+  // but the DURABLE copy rides the saved config (config.look JSON): login
+  // restores it (applyServerConfig), Save persists it (buildConfig), and
+  // config-version activations/installs carry their own snapshot's look.
+  const [look, setLookState] = useState(() => parseLookConfig((() => { try { return localStorage.getItem(LS_LOOK_KEY); } catch { return null; } })()));
+  const [lookMsg, setLookMsg] = useState(null); // { ok, text } — Themes-tab status line
+  const [animNonce, setAnimNonce] = useState(0); // Motion "Replay" bumps this to re-run the page animation
+  const setLook = useCallback((next, msg) => {
+    setLookState((prev) => {
+      const v = typeof next === "function" ? next(prev) : { ...prev, ...next };
+      return parseLookConfig(JSON.stringify(v));
+    });
+    if (msg !== undefined) setLookMsg(msg);
+  }, []);
   const [sourcesReady, setSourcesReady] = useState(false);
 
   // Task 196: the live configuration ALWAYS boots to the addon's DEFAULTS —
@@ -2238,6 +2701,114 @@ function App() {
     localStorage.setItem(LS.theme, theme);
   }, [theme]);
 
+  // ── r24 THEMES: apply the look to the DOM on every change ──
+  // The look engine owns the CSS custom properties; the dashboard's own
+  // theme state stays the BASE (look.theme null → the stock palette exactly).
+  // The mirror write is a UI scratch pref (same class as LS.theme) so a
+  // reload applies the look at first paint, before any login.
+  useEffect(() => {
+    applyLookToDom(look, theme);
+    try { localStorage.setItem(LS_LOOK_KEY, JSON.stringify(look)); } catch {}
+  }, [look, theme]);
+
+  // r24 THEMES: the tilt + hover-glow pointer/gyroscope runtime.
+  //  • pointermove — the reference's exact contract: every card hover sets
+  //    --mx/--my (the glow's radial follows the pointer), and when 3D tilt is
+  //    ON cards narrower than 900px lean towards the pointer
+  //    (perspective 800px, ±9°, scale 1.02). Touch-dragging over a card fires
+  //    pointermove the same way — that IS the reference's touch tilt.
+  //  • deviceorientation (THE USER'S NEW FEATURE) — the phone's gyroscope +
+  //    accelerometer lean the visible cards while the DEVICE tilts: gamma
+  //    (left/right) → rotateY, (beta−45°) (front/back, 45° = a normal hold)
+  //    → rotateX. rAF-throttled; applied to the viewport-visible sections;
+  //    iOS 13+ requires the requestPermission() gesture grant (asked on the
+  //    first pointerdown).
+  useEffect(() => {
+    const root = document.documentElement;
+    let lastCard = null;
+    let gyroTarget = null;
+    let rafPending = 0;
+    let latestOrient = null;
+    const visibleLean = () => {
+      rafPending = 0;
+      if (!latestOrient) return;
+      const gamma = Math.max(-35, Math.min(35, latestOrient.gamma ?? 0));
+      const beta = Math.max(-35, Math.min(35, (latestOrient.beta ?? 45) - 45));
+      const ry = (gamma * 0.26).toFixed(2);
+      const rx = (-beta * 0.26).toFixed(2);
+      const t = `perspective(800px) rotateY(${ry}deg) rotateX(${rx}deg) scale(1.02)`;
+      // Lean every section of the active pane that is actually on screen —
+      // the "the whole page leans with my phone" feel, bounded to visible
+      // nodes so off-screen work never runs.
+      const nodes = document.querySelectorAll(".content .section, .content .kpi-card, .content .summary-panel");
+      for (const el of nodes) {
+        const r = el.getBoundingClientRect();
+        if (r.bottom < -80 || r.top > window.innerHeight + 80 || r.width === 0) continue;
+        if (el === lastCard) continue; // pointer/touch tilt owns the touched card
+        el.style.transform = t;
+      }
+      if (gyroTarget && !lastCard) gyroTarget.style.transform = t;
+    };
+    const clearLean = () => {
+      for (const el of document.querySelectorAll(".content .section, .content .kpi-card, .content .summary-panel")) {
+        if (el !== lastCard) el.style.transform = "";
+      }
+    };
+    const onMove = (e) => {
+      const k = e.target && e.target.closest ? e.target.closest(".section, .summary-panel, .kpi-card") : null;
+      if (lastCard && lastCard !== k) { lastCard.style.transform = ""; lastCard = null; }
+      if (!k) return;
+      const r = k.getBoundingClientRect();
+      k.style.setProperty("--mx", (e.clientX - r.left) + "px");
+      k.style.setProperty("--my", (e.clientY - r.top) + "px");
+      // (The reference guarded tilt to cards narrower than 900px; our content
+      // column runs wider, and the user's order is "3D tilt works completely"
+      // — so every card leans, pointer AND touch AND gyro.)
+      if (look.tilt) {
+        const px = (e.clientX - r.left) / r.width - 0.5;
+        const py = (e.clientY - r.top) / r.height - 0.5;
+        k.style.transform = `perspective(800px) rotateY(${(px * 9).toFixed(2)}deg) rotateX(${(-py * 9).toFixed(2)}deg) scale(1.02)`;
+        lastCard = k;
+        gyroTarget = k;
+      }
+    };
+    const onDown = (e) => {
+      const k = e.target && e.target.closest ? e.target.closest(".section, .summary-panel, .kpi-card") : null;
+      if (k) gyroTarget = k;
+      // iOS 13+ DeviceOrientation needs an explicit user-gesture permission
+      // grant; ask once per session on the first card touch (harmless no-op
+      // on Android/desktop where the event just fires).
+      try {
+        if (look.tilt && typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function" && !window.__phxGyroAsked) {
+          window.__phxGyroAsked = true;
+          DeviceOrientationEvent.requestPermission().catch(() => {});
+        }
+      } catch {}
+    };
+    const onOrient = (e) => {
+      if (!look.tilt) return;
+      latestOrient = e;
+      if (!rafPending) rafPending = requestAnimationFrame(visibleLean);
+    };
+    if (look.glow || look.tilt) {
+      document.addEventListener("pointermove", onMove, { passive: true });
+      document.addEventListener("pointerdown", onDown, { passive: true });
+    }
+    if (look.tilt) window.addEventListener("deviceorientation", onOrient, { passive: true });
+    return () => {
+      document.removeEventListener("pointermove", onMove);
+      document.removeEventListener("pointerdown", onDown);
+      window.removeEventListener("deviceorientation", onOrient);
+      if (rafPending) cancelAnimationFrame(rafPending);
+      if (lastCard) lastCard.style.transform = "";
+      clearLean();
+      for (const el of document.querySelectorAll(".section, .summary-panel, .kpi-card")) {
+        el.style.removeProperty("--mx");
+        el.style.removeProperty("--my");
+      }
+    };
+  }, [look.tilt, look.glow]);
+
   // ── formatter preview (debounced; server renders the real engine) ──
   async function runFormatterPreview(name, description) {
     // Task 102: empty templates still fetch — the server renders the sample
@@ -2863,6 +3434,13 @@ function App() {
       config: stripLibraries(v.config || {}),
     }));
     if (activatedVersionId) config.activated_version_id = activatedVersionId;
+    // r24 THEMES: the look rides the saved config (single compact JSON key,
+    // emitted ALWAYS so a cleared/reset look is an explicit value, not an
+    // ambiguity). Version snapshots include it (stripLibraries keeps it), so
+    // every config version carries its own look and a version gear
+    // activation restores it — the user's "sync perfectly after saving the
+    // configuration for main addons and other config version".
+    config.look = JSON.stringify(look);
     return config;
   }
 
@@ -5043,6 +5621,10 @@ function App() {
       }
     }
     setQualityLimits(limits);
+    // r24 THEMES: a saved config's look restores on every load/activation
+    // path (login, version activate, gear deep link) — the durable copy owns
+    // the mirror.
+    setLook(parseLookConfig(config.look));
     // Task 198: the login path restores THIS uuid's libraries from its saved
     // config — formatter templates, config versions and the activated marker
     // all come from the server (Neon), never from localStorage. Legacy
@@ -5079,7 +5661,12 @@ function App() {
     // button and the language/dual settings. The master switch lives at the
     // TOP of the Sources tab (renamed from the old Playback "Hide subtitles").
     { id: "subtitles", label: "Subtitles", icon: CaptionsIcon, badge: null },
-    { id: "status", label: "Status", icon: Gauge, badge: null },
+    // r24 THEMES (user order): the reference page's Look section, renamed
+    // Themes, as its own tab right before Status.
+    { id: "themes", label: "Themes", icon: LookIcon, badge: null },
+    // r24 (user order: "change the icon of status section same to same from
+    // that website"): the Status tab now carries the reference's pulse icon.
+    { id: "status", label: "Status", icon: ActivityPulse, badge: null },
     { id: "account", label: "Account", icon: Settings2, badge: localVersions.length ? String(localVersions.length) : null },
   ];
 
@@ -5123,10 +5710,14 @@ function App() {
     : tabId === "filtering" ? "Filesize bounds & stream filters"
     : tabId === "formatter" ? "Templates, saved formats & live preview"
     : tabId === "playback" ? "Grouping & timeouts"
+    : tabId === "themes" ? "Looks, colors & motion"
     : tabId === "status" ? "Provider health"
     : "Versions & session";
 
   return h("div", { className: `app-layout${sidebarCollapsed ? " is-collapsed" : ""}` },
+    // r24 THEMES: the aurora glow layer (fixed, behind everything; opacity
+    // driven by --lk-aur, 0 = invisible at our defaults).
+    h("div", { className: "look-aur", "aria-hidden": "true" }, h("i"), h("i"), h("i")),
     // ── sidebar ──
     h("aside", { className: `sidebar${mobileOpen ? " is-open" : ""}` },
       h("div", { className: "sidebar-head" },
@@ -5203,7 +5794,19 @@ function App() {
           ),
         ),
         h("div", { className: "top-actions" },
-          IconButton({ label: theme === "dark" ? "Use light mode" : "Use dark mode", onClick: () => setTheme(theme === "dark" ? "light" : "dark"), children: theme === "dark" ? h(Sun, { size: 18 }) : h(Moon, { size: 18 }) }),
+          // r24 THEMES: quickTheme — when a look preset is active the toggle
+          // switches between the last dark/light PRESETS (the reference's
+          // behavior); on the stock design it keeps the plain dark/light flip.
+          IconButton({
+            label: theme === "dark" ? "Use light mode" : "Use dark mode",
+            onClick: () => {
+              if (look.theme) {
+                const effTone = (LOOK_THEMES[look.theme === "auto" ? ((window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "glacier" : "oled") : look.theme] || LOOK_THEMES.oled).tone;
+                setLook({ theme: effTone === "dark" ? "glacier" : "oled" }, { ok: true, text: (effTone === "dark" ? "Light" : "Dark") + " preset on" });
+              } else setTheme(theme === "dark" ? "light" : "dark");
+            },
+            children: theme === "dark" ? h(Sun, { size: 18 }) : h(Moon, { size: 18 }),
+          }),
           IconButton({ label: sweepRunning ? "Live re-check running…" : "Refresh status (live re-check of every source)", onClick: forceRefreshStatus, spinning: statusRefreshing || sweepRunning, disabled: sweepRunning, children: h(Zap, { size: 17 }) }),
           // Task 194: same-to-same with the reference header — Log in (→]) opens
           // the Load Saved Configuration dialog; an open session switches it to Sign out.
@@ -5212,7 +5815,7 @@ function App() {
             : IconButton({ label: "Log in with a saved configuration's UUID + password", onClick: () => openLogin(""), children: h(LogInIcon, { size: 17 }) }),
         ),
       ),
-      h("div", { className: "content" },
+      h("div", { className: "content", key: `pane-${activeTab}-${animNonce}`, "data-look-anim": look.anim },
 
         activeTab === "overview" ? h("div", null,
           h("div", { className: "kpi-grid" },
@@ -6094,6 +6697,9 @@ function App() {
             ),
           ),
         ) : null,
+
+        // r24 THEMES pane (the reference Look section, renamed).
+        activeTab === "themes" ? h(ThemesPane, { look, setLook, lookMsg, onReplay: () => setAnimNonce((v) => v + 1) }) : null,
 
         activeTab === "status" ? h("div", null,
           h("div", { className: "tab-head" },

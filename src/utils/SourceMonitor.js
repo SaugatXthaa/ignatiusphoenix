@@ -153,6 +153,68 @@ function record(id, name) {
   return r;
 }
 
+// r24 (user order: "every source check with multiple movies/series/animes to
+// confirm some doesn't have same specific content, before returning results"):
+// STATIC-CONTENT fingerprint. A source that returns the SAME set of streams
+// no matter which title is requested (the Castle wrong-content class) is
+// worthless and must never reach the player. Each successful probe computes a
+// content-identity fingerprint over the result set:
+//   • name-fp — the sorted, normalized set of card titles/descriptions
+//     (signed/dynamic URLs rotate per request, but a wrong source always
+//     labels its cards with the SAME movie's name);
+//   • url-fp — the sorted URL IDENTITIES: host + path + normalized query
+//     (rotating token/expires/sig params stripped, our own /proxy wrappers
+//     unwrapped to the inner url). Genuine per-title results carry per-title
+//     payloads; a wrong/static source re-serves byte-identical URLs.
+// When the fingerprint equals the one recorded for a DIFFERENT probe title,
+// the source is flagged staticContent: the probe counts as a failure (down,
+// honest error text) and the flag rides /api/status + the resolver gate so
+// the player-facing rounds skip it until a later probe proves per-title
+// variety again (the flag auto-clears on the next differing fingerprint).
+// URL identity = host + path + NORMALIZED QUERY (rotating params stripped),
+// and our own /proxy?±wrappers are unwrapped to the INNER url first — the
+// r24 audit measured the false-positive class (stellar/atlantic/animelover
+// all serve per-title payloads through a generic gateway PATH; path-only
+// matching flagged them wrongly), so the payload travels with the identity
+// while tokens/expires/sig rotate away.
+const FP_STRIP_PARAMS = new Set(['token', 'expires', 'expire', 'sig', 'signature', 'key', 'auth', 'authorization', 'ts', 'time', 'nonce', 'e', 'exp', 'hdnts']);
+function fpUrlIdentity(u) {
+  try {
+    let uu = (u instanceof URL) ? u : new URL(String(u));
+    if (!/^https?:$/.test(uu.protocol)) return null;
+    // unwrap OUR OWN proxy wrappers — the inner url is the content identity
+    if ((uu.pathname === '/proxy' || uu.pathname === '/range-proxy' || uu.pathname.startsWith('/reanime-proxy')) && uu.searchParams.get('url')) {
+      uu = new URL(uu.searchParams.get('url'));
+    }
+    const params = [...uu.searchParams.entries()]
+      .filter(([k]) => !FP_STRIP_PARAMS.has(k.toLowerCase()))
+      .map(([k, v]) => `${k}=${v}`)
+      .sort();
+    return uu.host + uu.pathname.replace(/\/+$/, '') + (params.length ? `?${params.join('&')}` : '');
+  } catch { return null; }
+}
+function contentFingerprint(results) {
+  if (!Array.isArray(results) || !results.length) return null;
+  const names = [];
+  const paths = [];
+  for (const r of results.slice(0, 60)) {
+    const nm = String(r?.name || r?.title || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    const ds = String(r?.description || '').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (nm) names.push(nm);
+    if (nm && ds && ds !== nm) names.push(ds);
+    const id = fpUrlIdentity(r?.url || r?.externalUrl || null);
+    if (id) paths.push(id);
+  }
+  if (!names.length && !paths.length) return null;
+  const hash = (arr) => {
+    const s = [...new Set(arr)].sort().join('\u0001');
+    let h = 5381;
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return 'h' + (h >>> 0).toString(36);
+  };
+  return { name: names.length ? hash(names) : null, path: paths.length ? hash(paths) : null };
+}
+
 async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {}) {
   const t0 = Date.now();
   const rec = record(source.id, source.label || source.id);
@@ -197,9 +259,30 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {})
       rec.totalStreamsFound = n;
       rec.responseTimeMs = dt;
       if (n > 0) {
-        rec.error = null;
-        rec.status = 'up';
-        rec.upStreak++; rec.downStreak = 0;
+        // r24 STATIC-CONTENT GATE (user order — see contentFingerprint above):
+        // the same result set for a DIFFERENT probe title means the source is
+        // serving title-unrelated content — record it as a failure, flag the
+        // record, and let the resolver/status gate on the flag. Auto-clears
+        // on the first later probe whose fingerprint differs.
+        const fp = contentFingerprint(results);
+        const prev = rec.contentFp;
+        const sameAsBefore = fp && prev && (prev.title !== tested.label) && (
+          (fp.name && prev.fp.name && fp.name === prev.fp.name) ||
+          (fp.path && prev.fp.path && fp.path === prev.fp.path));
+        if (sameAsBefore) {
+          rec.staticContent = true;
+          rec.status = 'down';
+          rec.error = 'Same content returned for different titles — results filtered';
+          rec.downStreak++; rec.upStreak = 0;
+          tested.success = false;
+          tested.error = 'static-content (same result set for two titles)';
+        } else {
+          rec.staticContent = false;
+          rec.error = null;
+          rec.status = 'up';
+          rec.upStreak++; rec.downStreak = 0;
+          if (fp) rec.contentFp = { fp, title: tested.label };
+        }
       } else {
         rec.downStreak++; rec.upStreak = 0;
         // Task 174: ONE empty sweep = 2 probe titles tried. A catalog gap
@@ -432,6 +515,9 @@ export function getMonitorStatus() {
       lastMonitorAttempt: r.lastMonitorAttempt,
       upStreak: r.upStreak,
       downStreak: r.downStreak,
+      // r24: static-content flag (same result set across different titles) —
+      // surfaced to /api/status + the resolver gate.
+      staticContent: !!r.staticContent,
       stability: summarizeHistory(r.history),
     };
   }
