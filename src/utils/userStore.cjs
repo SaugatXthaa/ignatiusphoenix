@@ -1495,16 +1495,46 @@ async function storageMaintenance({ full = false } = {}) {
   const steps = [];
   try { await runQuery('PRAGMA auto_vacuum = INCREMENTAL'); steps.push('auto_vacuum=ok'); }
   catch (e) { steps.push('auto_vacuum=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
-  if (full) {
+  // Adaptive rebuild: a full VACUUM at boot, AND in the 30-min sweeps WHENEVER
+  // waste exceeds 10% of the file (measured prod case: 93MB free of 119MB).
+  // incremental_vacuum is a NO-OP until a rebuild arms auto_vacuum, so the
+  // adaptive VACUUM is what makes reclamation actually happen regardless of
+  // arming state; it only runs when there is real waste to reclaim.
+  const readPages = async () => {
+    try {
+      const row = await getQuery('SELECT page_count*page_size AS bytes, freelist_count*page_size AS free FROM pragma_page_count(), pragma_page_size(), pragma_freelist_count()');
+      return row ? { bytes: Number(row.bytes) || 0, free: Number(row.free) || 0 } : null;
+    } catch { return null; }
+  };
+  let pages = await readPages();
+  const wasteRatio = pages && pages.bytes > 0 ? pages.free / pages.bytes : 0;
+  const wantFull = full || wasteRatio > 0.10;
+  if (wantFull) {
     const t0 = Date.now();
     try { await runQuery('VACUUM'); steps.push(`vacuum=${Date.now() - t0}ms`); }
     catch (e) { steps.push('vacuum=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
+  } else {
+    steps.push(`vacuum=deferred(waste ${(wasteRatio * 100).toFixed(1)}%)`);
   }
-  try { await runQuery('PRAGMA incremental_vacuum(256)'); steps.push('incr_vacuum=ok'); }
-  catch (e) { steps.push('incr_vacuum=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
+  // Effect-aware drain (works once auto_vacuum is armed): each incremental
+  // pass must SHRINK page_count — stop the moment it stops shrinking, capped
+  // at 40 passes of 4096 pages so a stuck pragma can never loop forever.
+  try {
+    let drained = 0;
+    for (let i = 0; i < 40; i++) {
+      const before = await readPages();
+      if (!before || before.free <= 4096) break;
+      await runQuery('PRAGMA incremental_vacuum(4096)');
+      const after = await readPages();
+      if (!after || after.bytes >= before.bytes) break;
+      drained += before.bytes - after.bytes;
+    }
+    if (drained > 0) steps.push(`drained=${(drained / 1024 / 1024).toFixed(1)}MB`);
+  } catch (e) { steps.push('drain=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
   try { await runQuery('PRAGMA wal_checkpoint(TRUNCATE)'); steps.push('wal=ok'); }
   catch (e) { steps.push('wal=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
-  return { ok: true, steps: steps.join(' ') };
+  pages = await readPages();
+  return { ok: true, steps: steps.join(' '), bytes: pages?.bytes ?? null, free: pages?.free ?? null };
 }
 
 // ── diagnostics for /debug/userstore ────────────────────────────────────────

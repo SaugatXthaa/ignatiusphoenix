@@ -50,7 +50,7 @@ t('A6 dbStats streamCacheRows 0', stats.streamCacheRows === 0, stats.streamCache
 const m1 = await userStore.storageMaintenance({ full: true });
 t('A7 storageMaintenance full: vacuum ran', m1.ok && /(^|\s)vacuum=\d+ms/.test(m1.steps) && m1.steps.includes('auto_vacuum=ok') && m1.steps.includes('wal=ok'), m1.steps);
 const m2 = await userStore.storageMaintenance({ full: false });
-t('A8 storageMaintenance incremental: no full vacuum', m2.ok && /(^|\s)vacuum=/.test(m2.steps) === false && m2.steps.includes('incr_vacuum=ok'), m2.steps);
+t('A8 storageMaintenance incremental: vacuum deferred at low waste', m2.ok && /vacuum=deferred/.test(m2.steps) && m2.steps.includes('wal=ok'), m2.steps);
 
 // A9. data survives a VACUUM (rebuild is lossless). saveUpload(name, mime, data).
 await userStore.saveUpload('r24-unit.txt', 'text/plain', Buffer.from('hello r24'));
