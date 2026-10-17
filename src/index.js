@@ -197,7 +197,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.65';
+const VERSION = '1.9.66';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -4099,10 +4099,24 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
       const raceTimedOut = engineResult ? 0 : 1;
       const engineLogs = engineResult?.logs || [];
       const lastLog = engineLogs.length ? engineLogs[engineLogs.length - 1] : '';
+      // Task 286: per-keyed-provider outcome summary — the old header only
+      // exposed the LAST engine log (the candidates/tracks summary), so a
+      // keyed provider answering 403 "not_authorized" (SubDL free-tier quota,
+      // measured live) or a cooled-down provider was invisible: keys=4 with
+      // zero keyed tracks and no why. kp= carries counts + the honest cause
+      // per provider (never key material).
+      const kp = Object.entries(engineResult?.perProvider || {})
+        .map(([pid, s]) => {
+          if (s?.authCooldownMin) return `${pid}:cool${s.authCooldownMin}m(${String(s.note || 'auth').replace(/[^a-z_0-9 ]/gi, '').slice(0, 24)})`;
+          if (s?.error) return `${pid}:ERR${String(s.error).replace(/[^a-z_0-9 ]/gi, '').slice(0, 24)}`;
+          return `${pid}:${Number(s?.candidates) || 0}c`;
+        })
+        .join(',');
       res.setHeader('X-Phoenix-Subs-Debug', [
         `keys=${keyCount}`, `primary=${langsP}`, `secondary=${langsS}`, `dual=${dualOn ? 1 : 0}`,
         `tracks=${out.length}`, `dualTracks=${out.filter((t) => String(t.lang || '').includes('+') || /dual/i.test(t.label || '')).length}`,
         `raceTimeout=${raceTimedOut}`,
+        kp ? `kp=${kp}` : null,
         lastLog ? `last=${String(lastLog).replace(/[^\x20-\x7E]/g, ' ').slice(0, 100)}` : null,
       ].filter(Boolean).join('; '));
     } catch { /* diagnostics never break the response */ }

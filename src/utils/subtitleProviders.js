@@ -479,24 +479,48 @@ const UA_PHOENIX = 'PhoeniX Stremio Addon (github.com/SaugatXthaa/ignatiusphoeni
 async function searchSubsource(fetcher, ctx, q, log) {
   const key = q.keys.subsource_api_key;
   if (!key || !q.imdbId) return [];
+  // Task 286: skip while an auth-class failure (401/403) has this key cooled
+  // down — the honest log replaces a guaranteed-401 upstream round.
+  const cool = authBlocked('subsource', key);
+  if (cool) { log(`subsource: auth-fail cooldown ${Math.ceil(cool / 60000)}m left (${authCooldown.get('subsource')?.reason || 'auth'})`); return []; }
   const headers = { 'X-API-Key': key, 'User-Agent': UA_PHOENIX, Accept: 'application/json' };
   const sUrl = `https://api.subsource.net/api/v1/movies/search?searchType=imdb&imdb=${encodeURIComponent(q.imdbId)}`;
   let movieId = null;
   try {
     const r = await fget(fetcher, ctx, sUrl, { headers });
-    if (r.status !== 200) { log(`subsource search HTTP ${r.status}`); return []; }
+    if (r.status !== 200) {
+      if (r.status === 401 || r.status === 403) {
+        authFail('subsource', key, `HTTP ${r.status}`);
+        log(`subsource auth rejected (HTTP ${r.status}) — cooldown 20m`);
+      } else log(`subsource search HTTP ${r.status}`);
+      return [];
+    }
+    authClear('subsource');
     const j = JSON.parse(r.body);
     const rows = Array.isArray(j?.data) ? j.data : [];
     const exact = rows.find((m) => String(m?.imdbId || '').toLowerCase() === String(q.imdbId).toLowerCase());
     const chosen = exact || rows[0];
     if (!chosen?.movieId) { log('subsource: no movie match'); return []; }
     movieId = chosen.movieId;
-  } catch (e) { log(`subsource search fail: ${e?.message || e}`); return []; }
+  } catch (e) {
+    // Task 286: the Fetcher REJECTS 4xx with HttpError (no message) — the
+    // old catch printed a bare "Error" and the 401/403 never surfaced.
+    const st = e?.status ?? e?.statusCode;
+    if (st === 401 || st === 403) {
+      authFail('subsource', key, `HTTP ${st}`);
+      log(`subsource auth rejected (HTTP ${st}) — cooldown 20m`);
+    } else log(`subsource search fail: ${st ? `HTTP ${st}` : e?.message || e?.code || e}`);
+    return [];
+  }
 
   const listUrl = `https://api.subsource.net/api/v1/subtitles?movieId=${encodeURIComponent(movieId)}&sort=rating&limit=100`;
   try {
     const r = await fget(fetcher, ctx, listUrl, { headers });
-    if (r.status !== 200) { log(`subsource list HTTP ${r.status}`); return []; }
+    if (r.status !== 200) {
+      if (r.status === 401 || r.status === 403) { authFail('subsource', key, `HTTP ${r.status}`); log(`subsource auth rejected (HTTP ${r.status}) — cooldown 20m`); }
+      else log(`subsource list HTTP ${r.status}`);
+      return [];
+    }
     const j = JSON.parse(r.body);
     const rows = Array.isArray(j?.data) ? j.data : [];
     const out = [];
@@ -519,7 +543,12 @@ async function searchSubsource(fetcher, ctx, q, log) {
       });
     }
     return out;
-  } catch (e) { log(`subsource list fail: ${e?.message || e}`); return []; }
+  } catch (e) {
+    const st = e?.status ?? e?.statusCode;
+    if (st === 401 || st === 403) { authFail('subsource', key, `HTTP ${st}`); log(`subsource auth rejected (HTTP ${st}) — cooldown 20m`); }
+    else log(`subsource list fail: ${st ? `HTTP ${st}` : e?.message || e?.code || e}`);
+    return [];
+  }
 }
 
 // 2) SubDL — 1-call: /subtitles?imdb_id=tt… (community-verified shape).
@@ -543,6 +572,11 @@ function subdlWantedName(code) {
 async function searchSubdl(fetcher, ctx, q, log) {
   const key = q.keys.subdl_api_key;
   if (!key || !q.imdbId) return [];
+  // Task 286: auth-fail cooldown — a 403 "not_authorized" (the measured
+  // free-tier-quota-exhausted shape, identical to a revoked key) skips the
+  // upstream round for 20m instead of burning a search per request.
+  const cool = authBlocked('subdl', key);
+  if (cool) { log(`subdl: auth-fail cooldown ${Math.ceil(cool / 60000)}m left (${authCooldown.get('subdl')?.reason || 'auth'})`); return []; }
   const params = new URLSearchParams({
     api_key: key,
     imdb_id: q.imdbId,
@@ -561,7 +595,14 @@ async function searchSubdl(fetcher, ctx, q, log) {
   const url = `https://api.subdl.com/api/v1/subtitles?${params.toString()}`;
   try {
     let r = await fget(fetcher, ctx, url, { headers: { 'User-Agent': UA_PHOENIX, Accept: 'application/json' } });
-    if (r.status !== 200) { log(`subdl HTTP ${r.status}`); return []; }
+    if (r.status !== 200) {
+      if (r.status === 401 || r.status === 403) {
+        authFail('subdl', key, `HTTP ${r.status} not_authorized`);
+        log(`subdl auth rejected (HTTP ${r.status} — key rejected or free-tier quota: 2000 searches / 50 downloads per day) — cooldown 20m`);
+      } else log(`subdl HTTP ${r.status}`);
+      return [];
+    }
+    authClear('subdl');
     let j = JSON.parse(r.body);
     if (wantedNames.length && j?.status === true && Array.isArray(j?.subtitles) && !j.subtitles.length) {
       // Task 277 zero-fallback: the scoped filter matched nothing subdl
@@ -570,11 +611,23 @@ async function searchSubdl(fetcher, ctx, q, log) {
       const plain = new URLSearchParams(params);
       plain.delete('languages');
       r = await fget(fetcher, ctx, `https://api.subdl.com/api/v1/subtitles?${plain.toString()}`, { headers: { 'User-Agent': UA_PHOENIX, Accept: 'application/json' } });
-      if (r.status !== 200) { log(`subdl fallback HTTP ${r.status}`); return []; }
+      if (r.status !== 200) {
+        if (r.status === 401 || r.status === 403) { authFail('subdl', key, `HTTP ${r.status} not_authorized`); log(`subdl auth rejected (HTTP ${r.status}) — cooldown 20m`); }
+        else log(`subdl fallback HTTP ${r.status}`);
+        return [];
+      }
       j = JSON.parse(r.body);
       log('subdl: languages-scoped empty → paramless fallback');
     }
-    if (j?.status !== true || !Array.isArray(j?.subtitles)) { log('subdl: not authorized or empty'); return []; }
+    if (j?.status !== true || !Array.isArray(j?.subtitles)) {
+      // Task 286: SubDL answers 200 + status:false for some rejections —
+      // name the not_authorized class honestly instead of "not authorized or empty".
+      if (String(j?.error || '') === 'not_authorized') {
+        authFail('subdl', key, 'HTTP not_authorized');
+        log(`subdl auth rejected (not_authorized — key rejected or free-tier quota: 2000 searches / 50 downloads per day) — cooldown 20m`);
+      } else log(`subdl: empty/unauthorized (error=${String(j?.error || 'none').slice(0, 40)})`);
+      return [];
+    }
     const out = [];
     for (const row of j.subtitles) {
       const code = subsourceNameToCode(row.lang) || String(row.lang || '').toLowerCase();
@@ -599,13 +652,24 @@ async function searchSubdl(fetcher, ctx, q, log) {
       });
     }
     return out;
-  } catch (e) { log(`subdl fail: ${e?.message || e}`); return []; }
+  } catch (e) {
+    const st = e?.status ?? e?.statusCode;
+    if (st === 401 || st === 403) {
+      authFail('subdl', key, `HTTP ${st} not_authorized`);
+      log(`subdl auth rejected (HTTP ${st} — key rejected or free-tier quota: 2000 searches / 50 downloads per day) — cooldown 20m`);
+    } else log(`subdl fail: ${st ? `HTTP ${st}` : e?.message || e?.code || e}`);
+    return [];
+  }
 }
 
 // 3) Wyzie — 1-call /search (id=tt… or tmdb numeric; language=ISO codes).
 async function searchWyzie(fetcher, ctx, q, log) {
   const key = q.keys.wyzie_api_key;
   if (!key) return [];
+  // Task 286: auth-fail cooldown (measured prod answer for a bad key: JSON
+  // 403 {"code":403,"message":"Invalid API key"}).
+  const cool = authBlocked('wyzie', key);
+  if (cool) { log(`wyzie: auth-fail cooldown ${Math.ceil(cool / 60000)}m left (${authCooldown.get('wyzie')?.reason || 'auth'})`); return []; }
   const params = new URLSearchParams({ id: q.imdbId || String(q.tmdbId || ''), key });
   if (!q.imdbId && q.tmdbId) params.set('id', String(q.tmdbId));
   if (!params.get('id')) return [];
@@ -615,7 +679,14 @@ async function searchWyzie(fetcher, ctx, q, log) {
   const url = `https://sub.wyzie.io/search?${params.toString()}`;
   try {
     const r = await fget(fetcher, ctx, url, { headers: { 'User-Agent': UA_PHOENIX, Accept: 'application/json' } });
-    if (r.status !== 200) { log(`wyzie HTTP ${r.status}`); return []; }
+    if (r.status !== 200) {
+      if (r.status === 401 || r.status === 403) {
+        authFail('wyzie', key, `HTTP ${r.status} invalid-key`);
+        log(`wyzie auth rejected (HTTP ${r.status} — invalid or expired key) — cooldown 20m`);
+      } else log(`wyzie HTTP ${r.status}`);
+      return [];
+    }
+    authClear('wyzie');
     const j = JSON.parse(r.body);
     const rows = Array.isArray(j) ? j : (Array.isArray(j?.results) ? j.results : []);
     const out = [];
@@ -642,7 +713,14 @@ async function searchWyzie(fetcher, ctx, q, log) {
       });
     }
     return out;
-  } catch (e) { log(`wyzie fail: ${e?.message || e}`); return []; }
+  } catch (e) {
+    const st = e?.status ?? e?.statusCode;
+    if (st === 401 || st === 403) {
+      authFail('wyzie', key, `HTTP ${st} invalid-key`);
+      log(`wyzie auth rejected (HTTP ${st} — invalid or expired key) — cooldown 20m`);
+    } else log(`wyzie fail: ${st ? `HTTP ${st}` : e?.message || e?.code || e}`);
+    return [];
+  }
 }
 
 // 4) Jimaku — anime-focused; tmdb:tv/movie search first, then anilist_id,
@@ -716,11 +794,18 @@ export function jimakuFileLang(name) {
 async function searchJimaku(fetcher, ctx, q, log) {
   const key = q.keys.jimaku_api_key;
   if (!key || !q.tmdbId) return [];
+  // Task 286: auth-fail cooldown (measured prod answer for a bad key: JSON
+  // 401 {"error":"unauthorized","code":7}).
+  const cool = authBlocked('jimaku', key);
+  if (cool) { log(`jimaku: auth-fail cooldown ${Math.ceil(cool / 60000)}m left (${authCooldown.get('jimaku')?.reason || 'auth'})`); return []; }
   const headers = { Authorization: key, 'User-Agent': UA_PHOENIX, Accept: 'application/json' };
   const wantMovie = q.type !== 'tv';
 
   const entryOk = (e) => e && e.id != null && (Boolean(e.flags?.movie) === wantMovie || e.flags?.movie == null);
   const pickEntry = (rows) => rows.find(entryOk) || rows[0] || null;
+  // Task 286: an AUTH-CLASS answer (401/403) kills the whole ladder — every
+  // rung re-sends the same rejected key, and the old behavior fell through
+  // to the misleading "no entry for tmdb/anilist/title" summary log.
 
   // Ladder rung 1 — tmdb_id (documented key; works for entries that carry one).
   const tmdbArg = wantMovie ? `movie:${q.tmdbId}` : `tv:${q.tmdbId}`;
@@ -728,12 +813,25 @@ async function searchJimaku(fetcher, ctx, q, log) {
   try {
     const r = await fget(fetcher, ctx, `https://jimaku.cc/api/entries/search?tmdb_id=${encodeURIComponent(tmdbArg)}`, { headers });
     if (r.status === 200) {
+      authClear('jimaku');
       const rows = JSON.parse(r.body);
       if (Array.isArray(rows) && rows.length) entry = pickEntry(rows);
+    } else if (r.status === 401 || r.status === 403) {
+      authFail('jimaku', key, `HTTP ${r.status}`);
+      log(`jimaku auth rejected (HTTP ${r.status} — invalid or expired key) — cooldown 20m, ladder skipped`);
+      return [];
     } else {
       log(`jimaku search HTTP ${r.status}`);
     }
-  } catch (e) { log(`jimaku search fail: ${e?.message || e}`); }
+  } catch (e) {
+    const st = e?.status ?? e?.statusCode;
+    if (st === 401 || st === 403) {
+      authFail('jimaku', key, `HTTP ${st}`);
+      log(`jimaku auth rejected (HTTP ${st} — invalid or expired key) — cooldown 20m, ladder skipped`);
+      return [];
+    }
+    log(`jimaku search fail: ${st ? `HTTP ${st}` : e?.message || e?.code || e}`);
+  }
 
   // Ladder rungs 2+3 (only when tmdb missed — measured the common case for
   // anime): resolve the title's AniList media and query Jimaku by anilist_id;
@@ -786,12 +884,16 @@ async function searchJimaku(fetcher, ctx, q, log) {
     }
   }
 
-  if (!entry?.id) { log('jimaku: no entry for tmdb/anilist/title'); return []; }
+  if (!entry?.id) { log('jimaku: no entry for tmdb/anilist/title (auth-class failures above skip the ladder)'); return []; }
 
   try {
     const epQ = q.type === 'tv' ? `?episode=${encodeURIComponent(q.episode || 1)}` : '';
     const r = await fget(fetcher, ctx, `https://jimaku.cc/api/entries/${encodeURIComponent(entry.id)}/files${epQ}`, { headers });
-    if (r.status !== 200) { log(`jimaku files HTTP ${r.status}`); return []; }
+    if (r.status !== 200) {
+      if (r.status === 401 || r.status === 403) { authFail('jimaku', key, `HTTP ${r.status}`); log(`jimaku auth rejected (HTTP ${r.status}) — cooldown 20m`); }
+      else log(`jimaku files HTTP ${r.status}`);
+      return [];
+    }
     const files = JSON.parse(r.body);
     if (!Array.isArray(files)) return [];
     const out = [];
@@ -1507,6 +1609,48 @@ const ENV_KEY_FIELDS = Object.freeze({
   wyzie: 'WYZIE_API_KEY',
   jimaku: 'JIMAKU_API_KEY',
 });
+
+// ─── Task 286: keyed-provider auth-failure cooldown ──────────────────────
+// MEASURED (prod + sandbox, 2026-10-18): a SubDL key whose UI Test verdict
+// was "Valid" answered `403 {"error":"not_authorized"}` (SubDL's own JSON,
+// every TLS fingerprint) hours later — the free tier is 2,000 searches /
+// 50 downloads PER DAY (subdl.com/developers) and the engine fires a keyed
+// search on EVERY /stream + /subtitles request. Re-hammering a rejected key
+// burns any remaining quota and adds dead latency to every round, and the
+// HttpError catch logged only "subdl fail: Error" (HttpError carries no
+// message) so the real cause was invisible. Auth-class answers (401/403)
+// now put the PROVIDER on a short cooldown: searches skip it with an honest
+// log until the cooldown lapses. The cooldown is KEY-SCOPED (length + tail
+// fingerprint) — pasting a different key re-arms instantly, and a successful
+// Test verdict clears it.
+const AUTH_COOLDOWN_MS = 20 * 60 * 1000;
+const authCooldown = new Map(); // providerId → { kt, until, reason }
+function keyFingerprint(key) { return `${String(key || '').length}:${String(key || '').slice(-6)}`; }
+function authBlocked(providerId, key) {
+  const e = authCooldown.get(providerId);
+  if (!e) return null;
+  if (e.kt !== keyFingerprint(key)) { authCooldown.delete(providerId); return null; } // key changed → re-arm
+  const left = e.until - Date.now();
+  if (left <= 0) { authCooldown.delete(providerId); return null; }
+  return left;
+}
+function authFail(providerId, key, reason) {
+  authCooldown.set(providerId, { kt: keyFingerprint(key), until: Date.now() + AUTH_COOLDOWN_MS, reason: String(reason || '').slice(0, 60) });
+}
+function authClear(providerId) { authCooldown.delete(providerId); }
+export function _resetAuthCooldownForTest() { authCooldown.clear(); }
+// Status hook for the /subtitles debug header + tests: per-provider cooldown
+// state (booleans + minutes, never key material).
+export function authCooldownState(keys) {
+  const out = {};
+  for (const p of SUB_PROVIDERS) {
+    const key = keys?.[p.configKey];
+    if (!key) continue;
+    const left = authBlocked(p.id, key);
+    if (left) out[p.id] = { cooldownMin: Math.ceil(left / 60000), reason: authCooldown.get(p.id)?.reason || '' };
+  }
+  return out;
+}
 let _envKeysCache = null;
 let _envKeysCacheAt = 0;
 function envProviderKeys() {
@@ -1868,7 +2012,12 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
 
   const fp = [opts.imdbId || opts.tmdbId || '', opts.type || 'movie', opts.season || 0, opts.episode || 0,
     wanted.join(','), opts.dual ? 'd1' : 'd0', subPrefs.hi, [...subPrefs.typeSet].sort().join('+'),
-    Object.keys(keys).sort().map((k) => `${k[0]}:${keys[k].length}`).join('|'),
+    // Task 286: the fingerprint now includes the key TAIL (still no key
+    // material in track URLs — this fp only lives in the in-memory search
+    // cache) — the old first-char+length pair collided when a dead key was
+    // replaced by a same-length fix, pinning the failed provider set in the
+    // cache for up to 6h after the user corrected the key.
+    Object.keys(keys).sort().map((k) => `${k[0]}:${keys[k].length}:${keys[k].slice(-4)}`).join('|'),
     // r19: the toggle (keyed on/off) and the serving HOST now namespace the
     // fingerprint too — the toggle changes the provider set (audit finding),
     // and track URLs are absolute (trackUrlFor), so an install reached via
@@ -1912,6 +2061,20 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       ...active.map((p) => SEARCHERS[p.id](fetcher, ctx, q, log)),
       ...KEYLESS_SEARCHERS.map((run) => run(fetcher, ctx, q, log)),
     ]);
+    // Task 286: per-provider outcome summary — rides the result so the
+    // /subtitles debug header can show WHY a keyed provider contributed
+    // nothing (auth cooldown / upstream error / zero candidates) instead of
+    // only the last engine log. Counts only — never key material.
+    const perProvider = {};
+    let keyedAuthIssue = false;
+    active.forEach((p, i) => {
+      const s = settled[i];
+      const cands = s.status === 'fulfilled' && Array.isArray(s.value) ? s.value.length : 0;
+      const cool = authBlocked(p.id, keys[p.configKey]);
+      if (cool) { keyedAuthIssue = true; perProvider[p.id] = { candidates: cands, authCooldownMin: Math.ceil(cool / 60000), note: authCooldown.get(p.id)?.reason || 'auth' }; }
+      else if (s.status === 'rejected') { perProvider[p.id] = { candidates: 0, error: String(s.reason?.status ?? s.reason?.message ?? 'error').slice(0, 40) }; }
+      else perProvider[p.id] = { candidates: cands };
+    });
     const candidates = [];
     for (const s of settled) {
       if (s.status === 'fulfilled' && Array.isArray(s.value)) candidates.push(...s.value);
@@ -2020,8 +2183,14 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     }
     log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length + KEYLESS_SEARCHERS.length} provider(s)`);
 
-    const result = { tracks: tracks.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs };
-    if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: tracks.length >= 8 });
+    // Task 286: the result carries the per-provider outcome summary for the
+    // /subtitles debug header. A round where any keyed provider was auth-
+    // cooled or rejected caps the cache at the POOR ttl (10min) — a 6h rich
+    // pin would outlive both the cooldown AND a same-length key fix, serving
+    // keyless-only sets long after the real cause healed.
+    const result = { tracks: tracks.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs, perProvider, keyedAuthIssue };
+    const richOk = tracks.length >= 8 && !keyedAuthIssue;
+    if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: richOk });
     else searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false });
     return result;
   })();
@@ -2049,28 +2218,35 @@ export async function testSubKey(fetcher, ctx, providerId, key) {
       case 'subsource': {
         const r = await fget(fetcher, ctx, 'https://api.subsource.net/api/v1/movies/search?searchType=text&q=inception',
           { headers: { ...headers, 'X-API-Key': k } });
-        if (r.status === 200) return finish(true, 'Key accepted by SubSource');
-        if (r.status === 401 || r.status === 403) return finish(false, `SubSource rejected the key (HTTP ${r.status})`);
+        if (r.status === 200) { authClear('subsource'); return finish(true, 'Key accepted by SubSource'); }
+        if (r.status === 401 || r.status === 403) { authFail('subsource', k, `HTTP ${r.status} (test)`); return finish(false, `SubSource rejected the key (HTTP ${r.status})`); }
         return finish(false, `SubSource responded HTTP ${r.status}`);
       }
       case 'subdl': {
         const r = await fget(fetcher, ctx, 'https://api.subdl.com/api/v1/subtitles?api_key=' + encodeURIComponent(k) + '&imdb_id=tt0111161&type=movie',
           { headers });
         const body = (() => { try { return JSON.parse(r.body); } catch { return {}; } })();
-        if (r.status === 200 && body?.status === true) return finish(true, 'Key accepted by SubDL');
-        if (body?.error === 'not_authorized' || r.status === 403) return finish(false, 'SubDL rejected the key (not authorized)');
+        if (r.status === 200 && body?.status === true) { authClear('subdl'); return finish(true, 'Key accepted by SubDL'); }
+        // Task 286: name the measured not_authorized class + the daily quota
+        // (subdl.com/developers: free = 2,000 searches / 50 downloads per
+        // day) — a key that tested Valid hours earlier can exhaust it and
+        // answer exactly this, which read as "the addon lost my key".
+        if (body?.error === 'not_authorized' || r.status === 403) {
+          authFail('subdl', k, `HTTP ${r.status} not_authorized (test)`);
+          return finish(false, 'SubDL rejected the key (not authorized) — key invalid or the free tier is out (2,000 searches / 50 downloads per day, resets daily)');
+        }
         return finish(false, `SubDL responded HTTP ${r.status}`);
       }
       case 'wyzie': {
         const r = await fget(fetcher, ctx, 'https://sub.wyzie.io/search?id=tt0111161&key=' + encodeURIComponent(k), { headers });
-        if (r.status === 200) return finish(true, 'Key accepted by Wyzie');
-        if (r.status === 401) return finish(false, 'Wyzie rejected the key (401)');
+        if (r.status === 200) { authClear('wyzie'); return finish(true, 'Key accepted by Wyzie'); }
+        if (r.status === 401 || r.status === 403) { authFail('wyzie', k, `HTTP ${r.status} (test)`); return finish(false, 'Wyzie rejected the key (invalid or expired — get a free key at sub.wyzie.io)'); }
         return finish(false, `Wyzie responded HTTP ${r.status}`);
       }
       case 'jimaku': {
         const r = await fget(fetcher, ctx, 'https://jimaku.cc/api/entries/search?query=naruto', { headers: { ...headers, Authorization: k } });
-        if (r.status === 200) return finish(true, 'Key accepted by Jimaku');
-        if (r.status === 401 || r.status === 403) return finish(false, `Jimaku rejected the key (HTTP ${r.status})`);
+        if (r.status === 200) { authClear('jimaku'); return finish(true, 'Key accepted by Jimaku'); }
+        if (r.status === 401 || r.status === 403) { authFail('jimaku', k, `HTTP ${r.status} (test)`); return finish(false, `Jimaku rejected the key (HTTP ${r.status})`); }
         return finish(false, `Jimaku responded HTTP ${r.status}`);
       }
       default:
@@ -2079,9 +2255,13 @@ export async function testSubKey(fetcher, ctx, providerId, key) {
   } catch (e) {
     // Fetcher 4xx answers arrive as HttpError (status on e, empty message) —
     // a 401/403 IS the provider's live "invalid key" verdict, not a network
-    // failure. Map it honestly.
+    // failure. Map it honestly (and arm the engine's auth cooldown so the
+    // rejected key stops burning upstream rounds until re-armed).
     const status = e?.status ?? e?.statusCode;
-    if (status === 401 || status === 403) return finish(false, `${pn} rejected the key (HTTP ${status})`);
+    if (status === 401 || status === 403) {
+      authFail(providerId, k, `HTTP ${status} (test)`);
+      return finish(false, `${pn} rejected the key (HTTP ${status})`);
+    }
     if (status === 429) return finish(false, `${pn} rate-limited the test (HTTP 429) — try again shortly`);
     return finish(false, `Network error: ${e?.message || e?.code || (status ? `HTTP ${status}` : String(e?.name || e))}`);
   }
