@@ -3567,14 +3567,18 @@ app.get('/debug/subs', async (req, res) => {
     // breakdown answered 0/0/0 forever (diagnosability lie: /debug/subs
     // looked dead while the keyless layer delivered). The track URL embeds
     // the ref (decodeTrackRef) whose `p` IS the provider — count by that.
+    // NOTE trackUrlFor appends .vtt (the /subtitle-file route strips it) —
+    // the extraction must strip it too or decodeTrackRef answers null.
+    const refProviderOf = (u) => {
+      try {
+        const m = String(u || '').match(/\/subtitle-file\/([^/?#]+?)(?:\.vtt)?(?:[?#].*)?$/);
+        return m ? String(decodeTrackRef(m[1])?.p || 'unknown') : 'unknown';
+      } catch { return 'unknown'; }
+    };
     const byProvider = {};
     if (Array.isArray(subs)) {
       for (const s of subs) {
-        let p = 'unknown';
-        try {
-          const m = String(s.url || '').match(/\/subtitle-file\/([^/?#]+)/);
-          if (m) p = String(decodeTrackRef(m[1])?.p || 'unknown');
-        } catch { /* unparseable ref → unknown bucket */ }
+        const p = refProviderOf(s.url);
         byProvider[p] = (byProvider[p] || 0) + 1;
       }
     }
@@ -3590,7 +3594,7 @@ app.get('/debug/subs', async (req, res) => {
         langName: s.langName,
         label: s.label,
         dual: Boolean(s.dual),
-        provider: (() => { try { const m = String(s.url || '').match(/\/subtitle-file\/([^/?#]+)/); return m ? String(decodeTrackRef(m[1])?.p || 'unknown') : 'unknown'; } catch { return 'unknown'; } })(),
+        provider: refProviderOf(s.url),
         url: String(s.url).slice(0, 90),
       })) : [],
     });
