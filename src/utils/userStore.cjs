@@ -816,6 +816,30 @@ async function cleanupOldUploads(days) {
   } catch { return 0; }
 }
 
+// r24: purge THIS workstream's own probe artifacts ahead of retention — the
+// r23/r24 quota-probe uploads carry documented self-cleaning name prefixes;
+// they were ~60MB of the measured 114MB prod DB. Deletes the uploads rows
+// (and their chunk rows) for every given prefix, best-effort, returning the
+// count. OWNER uploads never match these prefixes.
+async function purgeProbeUploads(prefixes) {
+  if (!Array.isArray(prefixes) || !prefixes.length) return 0;
+  if (!(await initialize())) return 0;
+  let total = 0;
+  for (const p of prefixes) {
+    const safe = String(p).replace(/[^a-z0-9-]/gi, '');
+    if (!safe) continue;
+    try {
+      const names = await runQuery('SELECT name FROM uploads WHERE name LIKE ?', [`${safe}%`]);
+      const list = Array.isArray(names?.rows) ? names.rows.map(r => r.name) : [];
+      for (const name of list) {
+        try { await runQuery('DELETE FROM uploads WHERE name = ?', [name]); total++; } catch { }
+        try { await runQuery('DELETE FROM upload_chunks WHERE name = ?', [name]); } catch { }
+      }
+    } catch { }
+  }
+  return total;
+}
+
 // ── Task 211: COMPACT USER ACCOUNTS (user-ordered spec) ────────────────────
 // A second, minimal account system alongside user_configs (legacy layer stays
 // untouched): single `users` table, bcrypt(10) password hashes, config stored
@@ -1557,6 +1581,6 @@ module.exports = {
   // Task 285 r14: account-settings security-email write/clear
   setSecurityEmail,
   // r24: storage footprint (one-glance DB size) + free-page reclamation
-  dbStats, storageMaintenance,
+  dbStats, storageMaintenance, purgeProbeUploads,
   REHYDRATE_BUDGET_MS,
 };

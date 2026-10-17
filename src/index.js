@@ -196,7 +196,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.56';
+const VERSION = '1.9.57';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1088,6 +1088,14 @@ userStore.cleanupOldUploads().then((n) => { if (n) logger.log(`[${ADDON_NAME}] u
 userStore.storageMaintenance({ full: true }).then((r) => { if (r?.ok) logger.log(`[${ADDON_NAME}] storage maintenance (boot): ${r.steps}`); }).catch(() => {});
 const storageSweep = async () => {
   try { await Promise.all([userStore.cleanupOldUploads(), streamCacheStore.cleanupExpired()]); } catch { }
+  // r24: purge THIS session's own r23/r24 quota-probe artifacts ahead of
+  // retention (they were the audit's bounded test batch — documented
+  // self-cleaning names; ~60MB of the measured 114MB DB). Owner uploads are
+  // untouched — the prefix belongs to this workstream's probes.
+  try {
+    const pu = await userStore.purgeProbeUploads(['r23-quota-probe-', 'r24-quota-probe-']);
+    if (pu) logger.log(`[${ADDON_NAME}] probe-artifact purge: removed ${pu} upload row(s)`);
+  } catch { }
   try { const r = await userStore.storageMaintenance({ full: false }); if (r?.ok) logger.log(`[${ADDON_NAME}] storage maintenance: ${r.steps}`); } catch { }
 };
 setInterval(() => { storageSweep().catch(() => {}); }, 30 * 60 * 1000).unref();
@@ -4225,6 +4233,9 @@ app.get('/api/status', (req, res) => {
     // egress-watch verdicts override for the two actively-watched gates
     const w = watchVerdictFor(s.id, watchSummary);
     if (w) status = w.cls === 'delivering' ? 'up' : (m?.status === 'down' ? 'down' : status);
+    // r24: static-content flag rides the merged provider object (the monitor
+    // computes it; the status consumers — status.html cards + the audit —
+    // read it from HERE).
     providers[s.id] = {
       id: s.id,
       name: s.label || s.id,
@@ -4237,6 +4248,7 @@ app.get('/api/status', (req, res) => {
       responseTimeMs,
       monitorError: m?.monitorError || null,
       lastMonitorAttempt: m?.lastMonitorAttempt || null,
+      staticContent: !!(m && m.staticContent),
       // Task 197: long-window stability (uptime% + flip count over the
       // retained probe-history ring). Null until the monitor has samples.
       stability: m?.stability || null,
