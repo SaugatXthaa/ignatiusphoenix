@@ -29,8 +29,8 @@
 // inside), served compressed+cached like every other asset — the whole graph
 // is one HTTP/2 origin the page is already connected to. Same library, same
 // version, same API; the import URLs are the only change.
-import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs?v=234";
-import { createRoot } from "./vendor/react-dom-client.mjs?v=234";
+import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs?v=235";
+import { createRoot } from "./vendor/react-dom-client.mjs?v=235";
 
 const h = React.createElement;
 
@@ -330,7 +330,10 @@ function parseLookConfig(raw) {
     else if (k === "dens") { if (["compact", "cozy", "roomy"].includes(v)) out[k] = v; }
     else if (k === "navPos") { if (["top", "bottom"].includes(v)) out[k] = v; }
     else if (k === "anim") { if (LOOK_ANIMS.includes(v)) out[k] = v; }
-    else { if (typeof v === "string" && v.length < 16) out[k] = v; }
+    else if (k === "bgA" || k === "bgB") { // r24 hardening: hex-only — these flow into a CSS gradient string; a crafted config must never inject declarations
+      if (typeof v === "string" && /^#[0-9a-fA-F]{3,8}$/.test(v)) out[k] = v;
+    }
+    else { if (typeof v === "string" && v.length < 16 && /^[A-Za-z0-9_.-]*$/.test(v)) out[k] = v; }
   }
   // numeric ranges
   out.hue = ((Math.round(out.hue) % 360) + 360) % 360;

@@ -129,7 +129,7 @@ const vendBust = bust(vendSrc, /react\.mjs\?v=(\d+)/);
 const cssBust = bust(htmlSrc, /configure\.css\?v=(\d+)/);
 t('D1 buster coupling: html.js == js.import == vendor', htmlJsBust === jsBust && vendBust === jsBust, `${htmlJsBust}/${jsBust}/${vendBust}`);
 t('D2 css buster differs from js buster (independent files)', !!cssBust, cssBust);
-t('D3 VERSION bumped to 1.9.56', idxSrc.includes("const VERSION = '1.9.56';"), 'version');
+t('D3 VERSION at 1.9.58 (r24b hardening + probe purge)', idxSrc.includes("const VERSION = '1.9.58';"), 'version');
 t('D4 status.html: pulse icon + search + seg + strow', (() => {
   const s = fs.readFileSync(`${repoRoot}/public/status.html`, 'utf8');
   return s.includes('M3 12h4l3-8 4 16 3-8h4') && s.includes('st-search') && s.includes('st-seg') && s.includes('"strow "') && s.includes('Search providers');
