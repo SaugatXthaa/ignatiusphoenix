@@ -110,6 +110,7 @@ import {
   testSubKey, rememberSubKeys, SUB_PROVIDERS, SUB_LANGUAGES, subtitleFailReasons,
   KEYLESS_PROVIDER_IDS,
   SUB_LANG_BY_CODE,
+  envProviderKeysArmed,
 } from './utils/subtitleProviders.js';
 // (reanimeSegmentKey import REMOVED Task 264 with the /reanime-proxy route.)
 // Task 54: playback-priority gate — /proxy + /range-proxy raise it while
@@ -196,7 +197,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.64';
+const VERSION = '1.9.65';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -3561,18 +3562,37 @@ app.get('/debug/subs', async (req, res) => {
     const subs = engineOut ? engineOut.tracks : null;
     const engineLogs = engineOut?.logs || [];
     const dt = Date.now() - t0;
+    // Task 285b: the old byProvider filtered track ids by the RETIRED gr-/nk-/
+    // sc- prefixes — the Task-266 engine pushes `phoenix-N` ids, so the
+    // breakdown answered 0/0/0 forever (diagnosability lie: /debug/subs
+    // looked dead while the keyless layer delivered). The track URL embeds
+    // the ref (decodeTrackRef) whose `p` IS the provider — count by that.
+    const byProvider = {};
+    if (Array.isArray(subs)) {
+      for (const s of subs) {
+        let p = 'unknown';
+        try {
+          const m = String(s.url || '').match(/\/subtitle-file\/([^/?#]+)/);
+          if (m) p = String(decodeTrackRef(m[1])?.p || 'unknown');
+        } catch { /* unparseable ref → unknown bucket */ }
+        byProvider[p] = (byProvider[p] || 0) + 1;
+      }
+    }
     res.json({
       tmdbId, imdbId: imdbIdOut, type, season, episode,
       durationMs: dt,
       timedOut: subs === null,
       count: Array.isArray(subs) ? subs.length : 0,
-      byProvider: {
-        granite: Array.isArray(subs) ? subs.filter(s => String(s.id).startsWith('gr-')).length : 0,
-        natsuki: Array.isArray(subs) ? subs.filter(s => String(s.id).startsWith('nk-')).length : 0,
-        subtitlecat: Array.isArray(subs) ? subs.filter(s => String(s.id).startsWith('sc-')).length : 0,
-      },
+      byProvider,
       lastEngineLog: engineLogs.length ? String(engineLogs[engineLogs.length - 1]).slice(0, 160) : null,
-      sample: Array.isArray(subs) ? subs.slice(0, 6).map(s => ({ lang: s.lang, url: String(s.url).slice(0, 90) })) : [],
+      sample: Array.isArray(subs) ? subs.slice(0, 6).map(s => ({
+        lang: s.lang,
+        langName: s.langName,
+        label: s.label,
+        dual: Boolean(s.dual),
+        provider: (() => { try { const m = String(s.url || '').match(/\/subtitle-file\/([^/?#]+)/); return m ? String(decodeTrackRef(m[1])?.p || 'unknown') : 'unknown'; } catch { return 'unknown'; } })(),
+        url: String(s.url).slice(0, 90),
+      })) : [],
     });
   } catch (e) {
     res.json({ error: e?.message || String(e) });
@@ -4281,6 +4301,13 @@ app.get('/api/status', (req, res) => {
     // status polls never add per-poll round trips. Only metadata (bytes,
     // row counts) — no user content, no emails, no config bodies.
     db: dbBlockCache.value,
+    // Task 285b: whether the OWNER's env fallback keys are armed (the r18
+    // free SubDL/Wyzie underlay). Boolean PRESENCE per provider — never the
+    // key material — so the deployment owner can see at a glance whether the
+    // keyed layer actually contributes on zero-key installs (an unarmed
+    // underlay is invisible in every other surface: installs without pasted
+    // keys just silently search the keyless layer only).
+    subtitleEnvKeys: envProviderKeysArmed(),
   });
 });
 // r24: 5-minute cache for the /api/status db size block (see the route note).

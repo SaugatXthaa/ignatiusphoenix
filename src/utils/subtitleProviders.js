@@ -1526,6 +1526,15 @@ function envProviderKeys() {
 // Test hook: the 30s cache is correct for production (env is boot-fixed)
 // but tests set env vars mid-process — they must force a re-read.
 export function _resetEnvKeysCacheForTest() { _envKeysCache = null; _envKeysCacheAt = 0; }
+// Task 285b: /api/status surfaces WHETHER the owner's env fallback keys are
+// armed (boolean presence per provider — never the material). Exported so the
+// status route reads the same 30s-cached view the search path uses.
+export function envProviderKeysArmed() {
+  const env = envProviderKeys();
+  const out = {};
+  for (const pid of Object.keys(ENV_KEY_FIELDS)) out[pid] = Boolean(env[`${pid}_api_key`]);
+  return out;
+}
 
 function assertAllowedUrl(provider, url) {
   let u;

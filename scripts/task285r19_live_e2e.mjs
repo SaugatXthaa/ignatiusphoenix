@@ -4,7 +4,7 @@
 //     /subtitles AND on /stream cards — the toggle now gates ONLY the four
 //     keyed providers, the keyless layers answer regardless.
 //   • the r18 baseline (toggle ON) is unchanged.
-//   • deployment identity: 1.9.51, buster v=227, no setResumeLogin in the
+//   • deployment identity: the current 1.9.x line (version-agnostic, 285b), no setResumeLogin in the
 //     served bundle, security headers present, x-powered-by gone, compression
 //     active, /debug/subs alive again.
 // Run: node scripts/task285r19_live_e2e.mjs   (boots + kills its own server)
@@ -68,7 +68,10 @@ try {
 
   // ── deployment identity + security ──
   const health = await (await fetch(`${BASE}/health`)).json();
-  ck(`/health reports 1.9.51 (got ${health.version})`, health.version === '1.9.51');
+  // Task 285b: version-agnostic per the r21 housekeeping rule (the suite pins
+  // the CURRENT release line, not the historical 1.9.51 — the pin rotted and
+  // failed on every later deploy while the contract stayed green).
+  ck(`/health reports a 1.9.x version (got ${health.version})`, /^1\.9\.\d+$/.test(String(health.version)));
 
   const homeRes = await fetch(`${BASE}/`);
   const homeHeaders = homeRes.headers;

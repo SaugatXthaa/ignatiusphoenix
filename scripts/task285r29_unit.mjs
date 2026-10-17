@@ -115,7 +115,7 @@ check('episodes cache present', /episodesCache/.test(animoSrc) && /EPISODES_TTL/
 check('search cache present', /searchCache/.test(animoSrc) && /SEARCH_TTL/.test(animoSrc));
 
 console.log('\n== 8. Version + busters bumped in the same release ==');
-check('addon VERSION 1.9.64', /const VERSION = '1\.9\.64';/.test(readFileSync(new URL('../src/index.js', import.meta.url), 'utf8')));
+check('addon VERSION 1.9.65', /const VERSION = '1\.9\.65';/.test(readFileSync(new URL('../src/index.js', import.meta.url), 'utf8')));
 check('configure.html serves v=241 js / v=190 css', /configure\.css\?v=190/.test(html) && /configure\.js\?v=241/.test(html));
 
 console.log(`\n${'='.repeat(52)}\ntask285r29_unit: ${pass} pass, ${fail} fail\n`);
