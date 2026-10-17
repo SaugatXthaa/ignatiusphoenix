@@ -2314,6 +2314,11 @@
       .lk-chip.on { background: var(--accent); color: var(--lk-on, #111827); border-color: transparent; }
       .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
       .mut { color: var(--muted); }
+      /* r27: the 3D-tilt engine writes transforms per-frame (rAF + damping).
+         A CSS transition on the same property fought every write (lag +
+         spring overshoot = the old "not smooth / not working" feel), so
+         transform is NO LONGER transitioned here; surface changes still
+         animate border/background. */
       html[data-look] .section, html[data-look] .kpi-card, html[data-look] .summary-panel {
-        transition: transform .35s cubic-bezier(.3,1.4,.5,1), border-color .3s, background .4s;
+        transition: border-color .3s, background .4s;
       }

@@ -251,6 +251,38 @@ const LOOK_DEFAULTS = {
   aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false,
 };
 
+// ════ r27 GYRO PERMISSION BUS — module scope, outside React ═════════════
+// WHY: the r24 runtime asked iOS DeviceOrientationEvent.requestPermission()
+// exactly once from pointerdown, set the asked-flag BEFORE the promise
+// settled and swallowed every failure with catch(() => {}) — one dismissed
+// prompt (or a gesture iOS refused to honor) silently locked the gyroscope
+// out for the whole session. "Gyroscope is not working."
+// The bus lives at module scope so it always sees REAL user gestures (the
+// Themes toggle's own click calls ask() synchronously; every later click/
+// tap while 3D tilt is on retries — throttled to one attempt per 12s after
+// a deny/failure). Chromium/Android/Firefox have no permission gate and are
+// untouched. Engine state surfaces on window.__phxGyro for probes.
+if (typeof window !== "undefined" && !window.__phxGyro) {
+  window.__phxGyro = { want: false, granted: null, lastTry: 0, asks: 0 };
+  const gyroAsk = () => {
+    const G = window.__phxGyro, D = window.DeviceOrientationEvent;
+    if (!G.want || !D || typeof D.requestPermission !== "function") return;
+    if (G.granted === true) return;
+    if (G.granted === false && Date.now() - G.lastTry < 12000) return; // retry throttle
+    G.lastTry = Date.now();
+    G.asks++;
+    try {
+      const p = D.requestPermission();
+      if (p && typeof p.then === "function") {
+        p.then((res) => { G.granted = res === "granted"; }).catch(() => { G.granted = false; });
+      } else G.granted = p === "granted";
+    } catch { G.granted = false; }
+  };
+  window.__phxGyro.ask = gyroAsk;
+  document.addEventListener("click", gyroAsk, { capture: true, passive: true });
+  document.addEventListener("pointerdown", gyroAsk, { capture: true, passive: true });
+}
+
 // ════ r25 RECENT CHANGES — module-level pure machinery ══════════════════
 // Ported same-to-same from the reference page's "Recent changes" card
 // (logit() → capped feed of {m, t}; the card shows the last 5 with the
@@ -2020,8 +2052,13 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       ),
       h(LookRange, { label: "Animation speed", value: look.animSpd, min: 40, max: 220, step: 5, unit: "%", onChange: (v) => setLook({ animSpd: v }) }),
       h(LookToggle, { label: "Hover glow", desc: "A soft light follows your pointer over cards", on: look.glow, onChange: (v) => setLook({ glow: v }) }),
-      // The user's extra feature: tilt on touch AND on device tilt.
-      h(LookToggle, { label: "3D tilt", desc: "Cards lean towards your pointer, your finger and your device's tilt (accelerometer + gyroscope)", on: look.tilt, onChange: (v) => setLook({ tilt: v }) }),
+      // The user's extra feature: tilt on touch AND on device tilt. r27:
+      // full 360° range + the iOS permission ask fires from THIS click (a
+      // real user gesture) via the module-scope __phxGyro bus.
+      h(LookToggle, { label: "3D tilt", desc: "Cards follow your pointer, your finger and your device's tilt (accelerometer + gyroscope) — up to a full 360°, calibrated to how you hold your device", on: look.tilt, onChange: (v) => {
+        setLook({ tilt: v });
+        try { if (v && window.__phxGyro) { window.__phxGyro.want = true; window.__phxGyro.ask(); } } catch {}
+      } }),
     ),
   );
 }
@@ -2945,103 +2982,202 @@ function App() {
     try { localStorage.setItem(LS_LOOK_KEY, JSON.stringify(look)); } catch {}
   }, [look, theme]);
 
-  // r24 THEMES: the tilt + hover-glow pointer/gyroscope runtime.
-  //  • pointermove — the reference's exact contract: every card hover sets
-  //    --mx/--my (the glow's radial follows the pointer), and when 3D tilt is
-  //    ON cards narrower than 900px lean towards the pointer
-  //    (perspective 800px, ±9°, scale 1.02). Touch-dragging over a card fires
-  //    pointermove the same way — that IS the reference's touch tilt.
-  //  • deviceorientation (THE USER'S NEW FEATURE) — the phone's gyroscope +
-  //    accelerometer lean the visible cards while the DEVICE tilts: gamma
-  //    (left/right) → rotateY, (beta−45°) (front/back, 45° = a normal hold)
-  //    → rotateX. rAF-throttled; applied to the viewport-visible sections;
-  //    iOS 13+ requires the requestPermission() gesture grant (asked on the
-  //    first pointerdown).
+  // r27 TILT ENGINE — full rewrite of the r24 runtime (user: "Gyroscope is
+  // not working fix it and also make 3D tilt can rotate upto 360 degree
+  // smoothly for all settings and sections").
+  //  WHAT WAS BROKEN:
+  //   • gyro — no calibration ((beta−45°) hardcoded, so a normally-held phone
+  //     started permanently leaned), gamma≈0 for the common upright-rotate
+  //     motion, and the ±35°×0.26 mapping peaked at ±9.1° — effectively dead;
+  //     plus the one-shot silent iOS permission ask (see the __phxGyro bus).
+  //   • range/smoothness — pointer tilt capped at ±9°, and the
+  //     `html[data-look]` CSS rule transitioned `transform .35s spring` on
+  //     every managed card, fighting the per-frame writes (lag + overshoot).
+  //  WHAT THE ENGINE DOES:
+  //   • FULL 360° RANGE — pointer edge-to-edge across a card maps to ±180°
+  //     (360° of travel); the device maps pitch/roll ×2 from a CALIBRATED
+  //     neutral (the first reading after activation = however you hold the
+  //     phone → a 90° physical tilt = 180° of card, a full flip = 360°).
+  //   • SMOOTH — one rAF loop, frame-time-normalized exponential damping
+  //     (responsiveness scales with Themes "Animation speed"), no CSS
+  //     transition on transform anymore.
+  //   • ALL SECTIONS — every `.section`, `.kpi-card` and `.summary-panel` of
+  //     the active pane leans; a MutationObserver re-scans on pane switches.
+  //   • CHEAP — rects cached in DOCUMENT coordinates (zero layout reads per
+  //     frame), visible-only writes, `will-change` only on actively-tilting
+  //     nodes, and the loop SLEEPS whenever every card is settled at rest.
   useEffect(() => {
+    const G = window.__phxGyro;
+    const tiltOn = !!look.tilt, glowOn = !!look.glow;
+    if (G) G.want = tiltOn;
+    if (!tiltOn && !glowOn) return;
     const root = document.documentElement;
-    let lastCard = null;
-    let gyroTarget = null;
-    let rafPending = 0;
-    let latestOrient = null;
-    const visibleLean = () => {
-      rafPending = 0;
-      if (!latestOrient) return;
-      const gamma = Math.max(-35, Math.min(35, latestOrient.gamma ?? 0));
-      const beta = Math.max(-35, Math.min(35, (latestOrient.beta ?? 45) - 45));
-      const ry = (gamma * 0.26).toFixed(2);
-      const rx = (-beta * 0.26).toFixed(2);
-      const t = `perspective(800px) rotateY(${ry}deg) rotateX(${rx}deg) scale(1.02)`;
-      // Lean every section of the active pane that is actually on screen —
-      // the "the whole page leans with my phone" feel, bounded to visible
-      // nodes so off-screen work never runs.
-      const nodes = document.querySelectorAll(".content .section, .content .kpi-card, .content .summary-panel");
-      for (const el of nodes) {
+    root.dataset.lookTilt = tiltOn ? "on" : "off";
+    const MANAGED = ".content .section, .content .kpi-card, .content .summary-panel";
+
+    // ── card registry: rects cached in document coords (refreshed lazily) ──
+    let cards = [];
+    let rectsDirty = true;
+    const refreshRects = () => {
+      rectsDirty = false;
+      const sy = window.scrollY, vh = window.innerHeight;
+      cards = [];
+      for (const el of document.querySelectorAll(MANAGED)) {
         const r = el.getBoundingClientRect();
-        if (r.bottom < -80 || r.top > window.innerHeight + 80 || r.width === 0) continue;
-        if (el === lastCard) continue; // pointer/touch tilt owns the touched card
-        el.style.transform = t;
-      }
-      if (gyroTarget && !lastCard) gyroTarget.style.transform = t;
-    };
-    const clearLean = () => {
-      for (const el of document.querySelectorAll(".content .section, .content .kpi-card, .content .summary-panel")) {
-        if (el !== lastCard) el.style.transform = "";
+        if (!r.width && !r.height) continue;
+        cards.push({ el, top: r.top + sy, bottom: r.bottom + sy, left: r.left, width: r.width, height: r.height });
       }
     };
-    const onMove = (e) => {
-      const k = e.target && e.target.closest ? e.target.closest(".section, .summary-panel, .kpi-card") : null;
-      if (lastCard && lastCard !== k) { lastCard.style.transform = ""; lastCard = null; }
-      if (!k) return;
-      const r = k.getBoundingClientRect();
-      k.style.setProperty("--mx", (e.clientX - r.left) + "px");
-      k.style.setProperty("--my", (e.clientY - r.top) + "px");
-      // (The reference guarded tilt to cards narrower than 900px; our content
-      // column runs wider, and the user's order is "3D tilt works completely"
-      // — so every card leans, pointer AND touch AND gyro.)
-      if (look.tilt) {
-        const px = (e.clientX - r.left) / r.width - 0.5;
-        const py = (e.clientY - r.top) / r.height - 0.5;
-        k.style.transform = `perspective(800px) rotateY(${(px * 9).toFixed(2)}deg) rotateX(${(-py * 9).toFixed(2)}deg) scale(1.02)`;
-        lastCard = k;
-        gyroTarget = k;
+    // pointer path may touch a card the registry hasn't seen yet (pane just
+    // swapped) — measure once and patch it in rather than missing the lean
+    const rectOf = (el) => {
+      let c = null;
+      for (const x of cards) if (x.el === el) { c = x; break; }
+      if (!c) {
+        const r = el.getBoundingClientRect();
+        c = { el, top: r.top + window.scrollY, bottom: r.bottom + window.scrollY, left: r.left, width: r.width, height: r.height };
+        cards.push(c);
       }
+      return c;
     };
-    const onDown = (e) => {
-      const k = e.target && e.target.closest ? e.target.closest(".section, .summary-panel, .kpi-card") : null;
-      if (k) gyroTarget = k;
-      // iOS 13+ DeviceOrientation needs an explicit user-gesture permission
-      // grant; ask once per session on the first card touch (harmless no-op
-      // on Android/desktop where the event just fires).
-      try {
-        if (look.tilt && typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function" && !window.__phxGyroAsked) {
-          window.__phxGyroAsked = true;
-          DeviceOrientationEvent.requestPermission().catch(() => {});
-        }
-      } catch {}
-    };
+
+    // ── targets + per-card current angles ──
+    let pointerCard = null;
+    let lastPointerAt = 0;
+    const ptrTarget = { rx: 0, ry: 0 };
+    const gyroTarget = { rx: 0, ry: 0 };
+    const cur = new Map(); // el → { rx, ry }
+
+    // ── gyro: calibrated, full-range, wrap-safe ──
+    let neutral = null;
+    const wrap180 = (d) => { d = ((d + 180) % 360 + 360) % 360 - 180; return d; };
     const onOrient = (e) => {
-      if (!look.tilt) return;
-      latestOrient = e;
-      if (!rafPending) rafPending = requestAnimationFrame(visibleLean);
+      if (!tiltOn) return;
+      if (!Number.isFinite(e.beta) && !Number.isFinite(e.gamma)) return; // desktop null events
+      if (!neutral) {
+        // CALIBRATION: the first stable reading is "flat" — however the user
+        // is holding the phone right now. Kills the old permanent-lean bug.
+        neutral = { beta: Number.isFinite(e.beta) ? e.beta : 45, gamma: Number.isFinite(e.gamma) ? e.gamma : 0 };
+        return;
+      }
+      const dG = wrap180((Number.isFinite(e.gamma) ? e.gamma : 0) - neutral.gamma);
+      const dB = wrap180((Number.isFinite(e.beta) ? e.beta : 45) - neutral.beta);
+      // ×2: 90° of physical tilt = 180° of card — a full flip sweeps 360°.
+      gyroTarget.ry = Math.max(-180, Math.min(180, dG * 2));
+      gyroTarget.rx = Math.max(-180, Math.min(180, -dB * 2));
+      wake();
     };
-    if (look.glow || look.tilt) {
-      document.addEventListener("pointermove", onMove, { passive: true });
-      document.addEventListener("pointerdown", onDown, { passive: true });
-    }
-    if (look.tilt) window.addEventListener("deviceorientation", onOrient, { passive: true });
+    // re-calibrate when the page returns from the background (the phone may
+    // have been put down in a different hold while the tab was hidden)
+    const onVis = () => { if (!document.hidden) neutral = null; };
+    document.addEventListener("visibilitychange", onVis);
+
+    // ── pointer: glow radial + FULL-RANGE tilt target ──
+    const onMove = (e) => {
+      lastPointerAt = performance.now();
+      const k = e.target && e.target.closest ? e.target.closest(".section, .summary-panel, .kpi-card") : null;
+      pointerCard = k;
+      if (!k) return;
+      const c = rectOf(k);
+      const x = e.clientX - c.left, y = e.clientY - (c.top - window.scrollY);
+      k.style.setProperty("--mx", Math.round(x) + "px");
+      k.style.setProperty("--my", Math.round(y) + "px");
+      if (tiltOn) {
+        const px = x / c.width - 0.5;   // −0.5 … 0.5 across the card
+        const py = y / c.height - 0.5;
+        // FULL RANGE: edge-to-edge = 360° of rotation (±180°)
+        ptrTarget.ry = px * 360;
+        ptrTarget.rx = -py * 360;
+        wake();
+      }
+    };
+    const onLeaveWin = () => { pointerCard = null; if (tiltOn) wake(); };
+
+    // ── the loop: damped approach, visible-only, parks when settled ──
+    // Park (stop scheduling) instead of a clearing sleep(): cards whose
+    // TARGET is nonzero (pointer parked at a card edge / phone held tilted)
+    // must HOLD their lean; the per-card settle branch above clears styles
+    // only when both target and angle are at rest.
+    let rafId = 0, lastFrame = 0, heart = 0;
+    const setT = (el, rx, ry) => {
+      el.style.transform = `perspective(800px) rotateY(${ry.toFixed(2)}deg) rotateX(${rx.toFixed(2)}deg) scale(1.02)`;
+    };
+    const frame = (now) => {
+      rafId = 0;
+      const dt = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 0.016;
+      lastFrame = now;
+      // responsiveness follows the Themes "Animation speed" setting (40–220%)
+      const spd = Math.max(0.6, Math.min(1.8, (Number(look.animSpd) || 100) / 100));
+      const k = 1 - Math.exp(-dt * 9 * spd);
+      const sy = window.scrollY, vh = window.innerHeight, nowMs = performance.now();
+      let energy = 0;
+      for (const c of cards) {
+        const vis = c.bottom > sy - 90 && c.top < sy + vh + 90;
+        if (!vis) {
+          if (c.el.style.transform) c.el.style.transform = "";
+          if (c.el.style.willChange) c.el.style.willChange = "";
+          cur.delete(c.el);
+          continue;
+        }
+        const isPtr = c.el === pointerCard && (nowMs - lastPointerAt) < 400;
+        const t = isPtr ? ptrTarget : gyroTarget;
+        const s = cur.get(c.el) || { rx: 0, ry: 0 };
+        if (Math.abs(t.rx) < 0.02 && Math.abs(t.ry) < 0.02 && Math.abs(s.rx) < 0.05 && Math.abs(s.ry) < 0.05) {
+          // settled at rest — shed the inline style entirely (the sleep state)
+          if (c.el.style.transform) c.el.style.transform = "";
+          if (c.el.style.willChange) c.el.style.willChange = "";
+          cur.delete(c.el);
+          continue;
+        }
+        s.rx += (t.rx - s.rx) * k;
+        s.ry += (t.ry - s.ry) * k;
+        cur.set(c.el, s);
+        if (!c.el.style.willChange) c.el.style.willChange = "transform";
+        setT(c.el, s.rx, s.ry);
+        energy += Math.abs(t.rx - s.rx) + Math.abs(t.ry - s.ry);
+      }
+      if (energy > 0.05 || (pointerCard && (nowMs - lastPointerAt) < 400)) rafId = requestAnimationFrame(frame);
+      else rafId = 0; // park — transforms hold, next event re-arms via wake()
+    };
+    const wake = () => {
+      if (rafId) return;
+      if (rectsDirty) refreshRects();
+      rafId = requestAnimationFrame(frame);
+    };
+    const markDirty = () => { rectsDirty = true; if (tiltOn) wake(); };
+
+    // pane switches / lazy content mutate the card set — rescan (childList
+    // only: the engine's own style writes never re-trigger this)
+    const mo = new MutationObserver(markDirty);
+    const contentEl = document.querySelector(".content");
+    if (contentEl) mo.observe(contentEl, { childList: true, subtree: true });
+    // heartbeat rescan (covers offset drift the observer misses); wake()
+    // refreshes whenever the flag is set, so parked states catch up too
+    heart = window.setInterval(() => { rectsDirty = true; }, 1200);
+    window.addEventListener("resize", markDirty, { passive: true });
+    if (glowOn || tiltOn) document.addEventListener("pointermove", onMove, { passive: true });
+    document.addEventListener("pointerleave", onLeaveWin);
+    if (tiltOn) window.addEventListener("deviceorientation", onOrient, { passive: true });
+
     return () => {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (heart) window.clearInterval(heart);
+      mo.disconnect();
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("resize", markDirty);
       document.removeEventListener("pointermove", onMove);
-      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("pointerleave", onLeaveWin);
       window.removeEventListener("deviceorientation", onOrient);
-      if (rafPending) cancelAnimationFrame(rafPending);
-      if (lastCard) lastCard.style.transform = "";
-      clearLean();
-      for (const el of document.querySelectorAll(".section, .summary-panel, .kpi-card")) {
+      root.dataset.lookTilt = "off";
+      for (const el of document.querySelectorAll(MANAGED)) {
+        el.style.transform = "";
+        el.style.willChange = "";
         el.style.removeProperty("--mx");
         el.style.removeProperty("--my");
       }
+      if (G) G.want = false;
     };
-  }, [look.tilt, look.glow]);
+  }, [look.tilt, look.glow, look.animSpd]);
 
   // ── formatter preview (debounced; server renders the real engine) ──
   async function runFormatterPreview(name, description) {
