@@ -86,9 +86,15 @@
       /* Task 285 r14 — embed mode (dashboard Status tab iframe): the parent
          supplies the page chrome, so the embed keeps only the metrics row +
          provider grid with tightened paddings — more rows visible in the
-         same embed box on every screen size. */
+         same embed box on every screen size.
+         r29 (user: "Fix this status box to full size", img_5192/5193): the
+         embed shell also drops the min() width gutters — it already sits
+         inside the dashboard's full-bleed embed box, so the double inset
+         (outer box + inner shell padding) that made the panel float narrow
+         in the middle of the tab is gone. */
       body.embed-mode .app-shell {
-        padding: 14px 0 18px;
+        width: 100%;
+        padding: 12px 14px 18px;
       }
       body.embed-mode .metric-row {
         margin-bottom: 14px;

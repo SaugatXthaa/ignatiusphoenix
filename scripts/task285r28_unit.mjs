@@ -50,7 +50,7 @@ ok("cleanup clears the fallback timer", has(js, /if \(motionTimer\) window\.clea
 ok("cleanup removes the absolute listener", has(js, /removeEventListener\("deviceorientationabsolute", onOrientAbs\)/));
 
 console.log("③ Tilt degrees dial: state + parse + diff");
-ok("LOOK_DEFAULTS carries tiltDeg: 360", has(js, /tiltDeg: 360, \/\/ r28/));
+ok("LOOK_DEFAULTS carries tiltDeg: 0 (r29 user order)", has(js, /tiltDeg: 0, \/\/ r29/) && !has(js, /tiltDeg: 360,/));
 ok("parse clamps 0–360 in 5° steps", has(js, /out\.tiltDeg = Math\.max\(0, Math\.min\(360, Math\.round\(out\.tiltDeg \/ 5\) \* 5\)\)/));
 ok("change diff logs Tilt degrees", has(js, /Tilt degrees: \$\{lb\.tiltDeg\}°/) && has(js, /"Tilt degrees: off"/));
 ok("Random does not touch the dial", not(js, /tiltDeg: Math\.floor\(Math\.random/));
@@ -65,12 +65,12 @@ ok("permission-needed state: in-gesture Allow button", has(js, /onClick: \(e\) =
 ok("allowed-but-silent state names Low Power Mode", has(js, /Low Power Mode can pause motion sensors/));
 ok("desktop no-sensor state is honest", has(js, /No motion sensors detected here — pointer and touch tilt still work\./));
 ok("4s grace before the no-sensor verdict", has(js, /mountedAt\.current > 4000/));
-ok("toggle desc points at the dial", has(js, /Dial the range with Tilt degrees below/));
+ok("toggle desc points at the dial (r29 copy)", has(js, /dial the left\/right range with Tilt degrees below/) && has(js, /Starts at 0/));
 
 console.log("⑤ CSS");
 ok(".tilt-status row styles shipped", has(css, /\.tilt-status \{ display: flex; align-items: center; gap: 8px;/));
 ok("status dot + allow button styled", has(css, /\.tilt-status \.provider-status-dot \{ flex: 0 0 auto; \}/) && has(css, /\.tilt-status \.button \{ padding: 5px 12px;/));
-ok("html busters bumped (v=239 / v=188)", has(html, /configure\.css\?v=188/) && has(html, /configure\.js\?v=239/));
+ok("html busters bumped (v=240 / v=189)", has(html, /configure\.css\?v=189/) && has(html, /configure\.js\?v=240/));
 
 console.log("⑥ range math — at 360 the dial reduces EXACTLY to r27");
 // deg=360 ⇒ amp=180, factor=2, pointer px*deg=px*360 — the r27 contract.

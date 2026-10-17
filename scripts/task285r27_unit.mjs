@@ -45,18 +45,18 @@ console.log("② engine: calibration + full range + park");
 ok("calibrated neutral (first stable reading)", has(js, /CALIBRATION: the first stable reading is "flat"/));
 ok("no hardcoded beta−45 offset", not(js, /\(latestOrient\.beta \?\? 45\) - 45/));
 ok("wrap180 shortest-arc helper", has(js, /const wrap180 = \(d\) =>/));
-ok("full-range gyro mapping scaled by the Tilt degrees dial", has(js, /Math\.max\(-amp, Math\.min\(amp, dG \* factor\)\)/) && has(js, /Math\.max\(-amp, Math\.min\(amp, -dB \* factor\)\)/));
+ok("full-range gyro mapping scaled by the Tilt degrees dial (r29 axis split)", has(js, /Math\.max\(-amp, Math\.min\(amp, dG \* hFactor\)\)/) && has(js, /Math\.max\(-vCap, Math\.min\(vCap, -dB \* vFactor\)\)/) && has(js, /const vCap = TILT_VERTICAL_CAP \* \(liveDeg \/ 360\);/));
 ok("old ±35 clamp × 0.26 gain is gone", not(js, /Math\.max\(-35, Math\.min\(35,/) && not(js, /0\.26\)\.toFixed\(2\)/));
 ok("no clearing sleep() anywhere in the engine", not(js, /else sleep\(\);/));
 ok("damped rAF loop (frame-time normalized)", has(js, /1 - Math\.exp\(-dt \* 9 \* spd\)/));
 ok("park model (no clearing sleep)", not(js, /else sleep\(\);/)) && ok("park branch keeps transforms", has(js, /else rafId = 0; \/\/ park/));
 ok("desktop null orientation events ignored", has(js, /!Number\.isFinite\(beta\) && !Number\.isFinite\(gamma\)/));
 ok("re-calibrates on visibility return", has(js, /visibilitychange", onVis/));
-ok("responsiveness follows Animation speed", has(js, /Number\(look\.animSpd\) \|\| 100\) \/ 100/));
-ok("effect deps include animSpd + tiltDeg", has(js, /\}, \[look\.tilt, look\.glow, look\.animSpd, look\.tiltDeg\]\);/));
+ok("responsiveness follows Animation speed (r29: live via lookDynRef)", has(js, /Number\(lookDynRef\.current\.animSpd\) \|\| 100\) \/ 100/));
+ok("effect deps are [look.tilt, look.glow] (r29: slider steps ride lookDynRef — no per-step engine rebuild)", has(js, /\}, \[look\.tilt, look\.glow\]\);/));
 
 console.log("③ pointer: full range + glow preserved");
-ok("edge-to-edge maps the dialled range (px * deg)", has(js, /ptrTarget\.ry = px \* deg;/) && has(js, /ptrTarget\.rx = -py \* deg;/));
+ok("edge-to-edge maps the dialled range (px * liveDeg; r29 vertical capped)", has(js, /ptrTarget\.ry = px \* liveDeg;/) && has(js, /ptrTarget\.rx = -py \* \(vCap \* 2\);/));
 ok("old ±9° pointer cap is gone", not(js, /px \* 9\)\.toFixed\(2\)/));
 ok("glow radial still set on hover", has(js, /setProperty\("--mx", Math\.round\(x\) \+ "px"\)/) && has(js, /setProperty\("--my", Math\.round\(y\) \+ "px"\)/));
 ok("glow-only mode still attaches pointermove", has(js, /if \(glowOn \|\| tiltOn\) document\.addEventListener\("pointermove", onMove/));
@@ -79,7 +79,7 @@ ok("cleanup sheds inline styles on managed cards", has(js, /el\.style\.removePro
 ok("all sections + kpi cards + summary panel managed", has(js, /\.content \.section, \.content \.kpi-card, \.content \.summary-panel/));
 
 console.log("⑥ the Themes toggle");
-ok("desc points at the Tilt degrees dial", has(js, /Dial the range with Tilt degrees below/));
+ok("desc points at the Tilt degrees dial (r29 copy)", has(js, /dial the left\/right range with Tilt degrees below/) && has(js, /Starts at 0/));
 ok("toggle click fires the FORCED in-gesture ask", has(js, /window\.__phxGyro\.want = true; window\.__phxGyro\.ask\(true\);/));
 
 console.log(`\ntask285r27_unit: ${pass} pass / ${fail} fail`);

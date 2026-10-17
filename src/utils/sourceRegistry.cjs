@@ -85,7 +85,7 @@ const ANIME_ONLY_SOURCE_IDS = new Set([
   'anidoor', 'animegg', 'hianime', 'animekai', 'animesdigital',
   'itachi', 'anikototv', 'animotvslash',
   'allwish', 'animesuge', 'nikastream', 'anichan', // (reanime REMOVED Task 264)
-  'animo', // Task 140 — 4animo.xyz (anime movies+series only, kryzox API)
+  'animo', // Task 140 — zanix.tr (ex-4animo.xyz; anime movies+series, ajax search + token-gated episodes + cdn.4animo.xyz embeds)
   'anipm', // Task 150 — ani.pm (anime movies+series only, settlar embed → media.settlar.io HLS)
   'animecube', // Task 209 — animecube.live (donghua/anime via Dailymotion+Rumble, 4K+subs)
   // (anineko + animeworldindia REMOVED 2026-09 — dead upstreams)

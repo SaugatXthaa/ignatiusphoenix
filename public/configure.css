@@ -2327,3 +2327,19 @@
       html[data-look] .section, html[data-look] .kpi-card, html[data-look] .summary-panel {
         transition: border-color .3s, background .4s;
       }
+      /* r29 (user: "Fix this status box to full size", img_5192/5193): the
+         Status tab's embed box escapes the .content column padding (24px
+         desktop / 16px mobile) and runs edge-to-edge; the statusEmbedFit
+         effect sizes it from its top edge to the viewport bottom — no side
+         gutters, no dead strip under the box. Side borders go (the viewport
+         edge is the border); top/bottom keep the panel line. */
+      .status-embed-box {
+        margin-left: -24px;
+        margin-right: -24px;
+        border-top: 1px solid var(--line);
+        border-bottom: 1px solid var(--line);
+        height: calc(100dvh - 170px); /* first-paint fallback; the fit effect owns the final height */
+      }
+      @media (max-width: 900px) {
+        .status-embed-box { margin-left: -16px; margin-right: -16px; }
+      }

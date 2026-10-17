@@ -89,9 +89,19 @@ try {
   const slider = await page.$('input[aria-label="Tilt degrees"]');
   ok("Tilt degrees slider rendered with tilt on", !!slider);
   const sliderVal = slider ? await slider.inputValue() : null;
-  ok("dial defaults to 360 (r27 full range preserved)", sliderVal === "360", `value=${sliderVal}`);
+  ok("dial defaults to 0 (r29 user order: tilt to 0 default even when on)", sliderVal === "0", `value=${sliderVal}`);
+  // r29: at the shipped 0 default the cards must be FLAT — enabling tilt
+  // alone moves nothing until the dial is raised.
+  {
+    const a0 = await sweep(page);
+    const rys0 = a0.samples.map(ryOf).filter((v) => v !== null);
+    const travel0 = rys0.length ? Math.max(...rys0) - Math.min(...rys0) : 0;
+    ok("dial 0 = flat cards (travel ~0deg)", travel0 < 1.5, `travel=${travel0.toFixed(2)}deg`);
+  }
   const statusTxt0 = await page.locator(".tilt-status").innerText().catch(() => "");
   ok("status row honest at boot: waiting for motion data", /Waiting for motion data/.test(statusTxt0), statusTxt0);
+  await setRange(page, 'input[aria-label="Tilt degrees"]', "360");
+  await page.waitForTimeout(300);
 
   // ── ⑤ pointer sweep at 360: the r27 full-range anchor ──
   const a = await sweep(page);
@@ -141,7 +151,11 @@ try {
     return { total, rxMax, ryMax };
   });
   ok("gyro leans every visible section", leans.total >= 2, JSON.stringify(leans));
-  ok("gyro full-range lean (|rx| >= 60deg from 45deg pitch)", leans.rxMax >= 60, `rxMax=${leans.rxMax.toFixed(1)}`);
+  // r29 axis split: rotateY (left/right) still full-range from the dial —
+  // gamma 30 at dial 360 → ~60°; rotateX (top/bottom) capped at the small
+  // pre-360 lean (9° at the full dial) no matter the pitch.
+  ok("gyro horizontal still full-range (|ry| >= 30deg)", leans.ryMax >= 30, `ryMax=${leans.ryMax.toFixed(1)}`);
+  ok("gyro vertical stays a small lean (|rx| <= 9.5deg at dial 360)", leans.rxMax > 0.5 && leans.rxMax <= 9.5, `rxMax=${leans.rxMax.toFixed(1)}`);
   await page.evaluate(() => window.dispatchEvent(new DeviceOrientationEvent("deviceorientation", { alpha: 0, beta: 45, gamma: 0 })));
   await page.waitForTimeout(1600);
   const rest = await page.evaluate(() => [...document.querySelectorAll(".content .section, .content .kpi-card")].filter((el) => el.style.transform).length);

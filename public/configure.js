@@ -249,8 +249,14 @@ const LOOK_DEFAULTS = {
   hue: 219, sat: 100, lit: 83, shift: 40, font: "phoenix", fs: 100,
   surf: "solid", rad: 10, dens: "cozy",
   aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false,
-  tiltDeg: 360, // r28 (user ask): tilt range dial — 0° = off, 360° = the full flip; default keeps r27's full range
+  tiltDeg: 0, // r29 (user order): "Keep 3D tilt to 0 default even if users turn it" — enabling the toggle applies NO rotation until the dial is raised; r28 shipped 360 and the full-flip default surprised everyone
+  lookV: 2, // r29 look-schema stamp: configs WITHOUT this key predate the 0-default and get the one-time 360→0 migration (explicit post-r29 360s are kept)
 };
+// r29: the vertical (top/bottom) axis NEVER follows the 360 dial. User order:
+// "3D tilt upto 360 degree is only for right and left, for top and bottom only
+// tilt little bit like default from previous before applying 360 degree tilt"
+// — the pre-360 engine's pointer cap was ±9°, so that's the vertical ceiling.
+const TILT_VERTICAL_CAP = 9;
 
 // ════ r28 GYRO PERMISSION BUS — module scope, outside React ═════════════
 // WHY (r27 field report: "Still mobile tilt is not working"): the r27 bus
@@ -550,6 +556,12 @@ function parseLookConfig(raw) {
   let o = raw;
   if (typeof raw === "string") { try { o = JSON.parse(raw); } catch { return out; } }
   if (!o || typeof o !== "object") return out;
+  // r29 one-time migration: any look saved BEFORE the lookV stamp (r28 and
+  // earlier) with tiltDeg === 360 was carrying the old SHIPPED DEFAULT, not a
+  // user choice — r28 lived for hours. Coerce it to the new 0 default. A look
+  // stamped lookV >= 2 (post-r29 saves mirror it everywhere) keeps an explicit
+  // 360 dialed by the user.
+  const legacyLook = !("lookV" in (o || {}));
   for (const k of Object.keys(LOOK_DEFAULTS)) {
     if (!(k in o)) continue;
     const d = LOOK_DEFAULTS[k], v = o[k];
@@ -577,6 +589,8 @@ function parseLookConfig(raw) {
   out.animSpd = Math.max(40, Math.min(220, out.animSpd));
   out.bgAng = Math.max(0, Math.min(360, out.bgAng));
   out.tiltDeg = Math.max(0, Math.min(360, Math.round(out.tiltDeg / 5) * 5)); // r28: 0–360 in 5° steps
+  if (legacyLook && out.tiltDeg === 360) out.tiltDeg = 0; // r29: legacy default → the new 0 default
+  out.lookV = LOOK_DEFAULTS.lookV; // always stamp the CURRENT schema on the parsed result
   return out;
 }
 const lookIsDefault = (l) => JSON.stringify(l) === JSON.stringify(LOOK_DEFAULTS);
@@ -2140,13 +2154,15 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       // the iOS permission ask fires from THIS click via __phxGyro.ask(true)
       // (force = never throttled), and the "Tilt degrees" slider below dials
       // the rotation range (volume-slider style, 0–360°).
-      h(LookToggle, { label: "3D tilt", desc: "Cards follow your pointer, your finger and your device's tilt (accelerometer + gyroscope) — calibrated to how you hold your device. Dial the range with Tilt degrees below.", on: look.tilt, onChange: (v) => {
+      h(LookToggle, { label: "3D tilt", desc: "Cards follow your pointer, your finger and your device's tilt (accelerometer + gyroscope) — calibrated to how you hold your device. Starts at 0°: dial the left/right range with Tilt degrees below; up/down always stays a small lean.", on: look.tilt, onChange: (v) => {
         setLook({ tilt: v });
         try { if (v && window.__phxGyro) { window.__phxGyro.want = true; window.__phxGyro.ask(true); } } catch {}
       } }),
-      // r28 (user ask): "give 3D tilt degrees choose same like volume slider
-      // (more tilt or less tilt)" — the app's volume-slider row (LookRange)
-      // dials the max rotation range in degrees; 360° default = the full flip.
+      // r28 (user ask) + r29 (user order): "give 3D tilt degrees choose same
+      // like volume slider (more tilt or less tilt)" + "Keep 3D tilt to 0
+      // default even if users turn it". The volume-slider row dials the
+      // LEFT/RIGHT rotation range (0–360°); the shipped default is 0 (no
+      // rotation until raised). TOP/BOTTOM never follows the dial (±9° cap).
       look.tilt ? h(LookRange, { label: "Tilt degrees", value: look.tiltDeg, min: 0, max: 360, step: 5, unit: "°", onChange: (v) => setLook({ tiltDeg: v }) }) : null,
       // r28: live device-tilt status — permission state, sensor liveness and
       // recovery steps in plain words (no more silent dead gyro).
@@ -2166,6 +2182,15 @@ function App() {
   const [look, setLookState] = useState(() => parseLookConfig((() => { try { return localStorage.getItem(LS_LOOK_KEY); } catch { return null; } })()));
   const [lookMsg, setLookMsg] = useState(null); // { ok, text } — Themes-tab status line
   const [animNonce, setAnimNonce] = useState(0); // Motion "Replay" bumps this to re-run the page animation
+  // r29: the tilt engine reads tiltDeg/animSpd through this mirror instead of
+  // closing over the state values. WHY: the engine effect used to list
+  // look.tiltDeg + look.animSpd in its deps, so EVERY slider step tore the
+  // whole engine down (all card transforms cleared → the page visibly snapped
+  // flat) and rebuilt every listener/observer — on a phone that reads as
+  // "the website keeps reloading while configuring settings". Now only the
+  // tilt/glow TOGGLES rebuild; dial steps update targets live in place.
+  const lookDynRef = useRef(look);
+  lookDynRef.current = look;
   const setLook = useCallback((next, msg) => {
     setLookState((prev) => {
       const v = typeof next === "function" ? next(prev) : { ...prev, ...next };
@@ -3039,22 +3064,32 @@ function App() {
     if (statusPollRef.current) { window.clearInterval(statusPollRef.current); statusPollRef.current = null; }
   }, []);
 
-  // Task 285 (user: "fix exact fitting box with page for this status section"):
-  // measure the embed box's top offset on the Status tab and size it to fill
-  // the remaining viewport EXACTLY — no 72vh guesswork, no cut-off metrics
-  // row, no double scroll on phones. Re-fits on resize (orientation flips).
+  // Task 285 (user: "fix exact fitting box with page for this status section")
+  // + r29 (user: "Fix this status box to full size", img_5192/5193): the embed
+  // box fills the viewport EXACTLY from its top edge to the bottom — no 20px
+  // dead strip, no 72vh guesswork — and CSS pulls it edge-to-edge across the
+  // content column (padding cancelled). The inline 72vh is GONE: React used
+  // to re-impose it on every re-render, fighting this effect (the reported
+  // box that never stayed full-size). Re-fits on resize and once more after
+  // the layout settles (mobile font swap changes the tab-head height).
   useEffect(() => {
     if (activeTab !== "status") return;
     const fit = () => {
       const el = document.querySelector(".status-embed-box");
       if (!el) return;
       const top = el.getBoundingClientRect().top;
-      const h = Math.max(420, Math.round(window.innerHeight - top - 20));
+      const h = Math.max(420, Math.round(window.innerHeight - top));
       el.style.height = h + "px";
     };
-    const t = window.setTimeout(fit, 0);
+    const t0 = window.setTimeout(fit, 0);
+    const t1 = window.setTimeout(fit, 400);
     window.addEventListener("resize", fit);
-    return () => { window.clearTimeout(t); window.removeEventListener("resize", fit); };
+    window.addEventListener("orientationchange", fit);
+    return () => {
+      window.clearTimeout(t0); window.clearTimeout(t1);
+      window.removeEventListener("resize", fit);
+      window.removeEventListener("orientationchange", fit);
+    };
   }, [activeTab]);
 
   // ── theme ──
@@ -3142,17 +3177,27 @@ function App() {
 
     // ── gyro: calibrated, wrap-safe, range scaled by Themes "Tilt degrees" ──
     let neutral = null;
-    // r28: the range dial. 360 (default) reproduces r27 exactly (dG×2, ±180°);
-    // lower values scale BOTH axes down linearly; 0 = tilt targets stay flat.
-    const deg = Math.max(0, Math.min(360, Number(look.tiltDeg) || 0));
-    const amp = deg / 2;                       // max rotation amplitude per axis
-    const factor = deg / 180;                  // 180° of physical flip = deg of card
+    // r28: the range dial — read LIVE through lookDynRef (r29): dragging the
+    // slider must never rebuild the engine, only retarget. 360 = the full flip
+    // (±180°); 0 = tilt targets stay flat (the r29 SHIPPED default).
+    // r29 AXIS SPLIT (user order): the dial drives LEFT/RIGHT (rotateY) only.
+    // TOP/BOTTOM (rotateX) stays at the pre-360 small lean (±9°) no matter
+    // where the dial sits — "for top and bottom only tilt little bit like
+    // default from previous".
     const wrap180 = (d) => { d = ((d + 180) % 360 + 360) % 360 - 180; return d; };
     const applyGyroAngles = (beta, gamma, src) => {
       if (!tiltOn) return;
       if (!Number.isFinite(beta) && !Number.isFinite(gamma)) return; // desktop null events
       const G = window.__phxGyro;
       if (G) { G.seen = Date.now(); G.src = src; } // liveness for the status row
+      const liveDeg = Math.max(0, Math.min(360, Number(lookDynRef.current.tiltDeg) || 0));
+      const amp = liveDeg / 2;                  // max LEFT/RIGHT amplitude
+      const hFactor = liveDeg / 180;            // 180° of physical roll = liveDeg of card
+      // r29: the vertical ceiling scales with the dial so the SHIPPED 0
+      // default is flat on BOTH axes ("keep 3D tilt to 0 default even if
+      // users turn it"), reaching the pre-360 ±9° small lean at the full dial.
+      const vCap = TILT_VERTICAL_CAP * (liveDeg / 360);
+      const vFactor = vCap / 45;                // 45° of physical pitch = the small ceiling
       if (!neutral) {
         // CALIBRATION: the first stable reading is "flat" — however the user
         // is holding the phone right now. Kills the old permanent-lean bug.
@@ -3161,10 +3206,10 @@ function App() {
       }
       const dG = wrap180((Number.isFinite(gamma) ? gamma : 0) - neutral.gamma);
       const dB = wrap180((Number.isFinite(beta) ? beta : 45) - neutral.beta);
-      // 180° of physical tilt sweeps the full dialled range (a full flip at
-      // the 360° default = 360° of card); clamped to ±amp.
-      gyroTarget.ry = Math.max(-amp, Math.min(amp, dG * factor));
-      gyroTarget.rx = Math.max(-amp, Math.min(amp, -dB * factor));
+      // LEFT/RIGHT: 180° of roll sweeps the full dialled range (clamped ±amp).
+      gyroTarget.ry = Math.max(-amp, Math.min(amp, dG * hFactor));
+      // TOP/BOTTOM: gentle capped lean — never follows the 360 dial; flat at 0.
+      gyroTarget.rx = Math.max(-vCap, Math.min(vCap, -dB * vFactor));
       wake();
     };
     const onOrient = (e) => applyGyroAngles(e.beta, e.gamma, "orientation");
@@ -3202,10 +3247,13 @@ function App() {
       if (tiltOn) {
         const px = x / c.width - 0.5;   // −0.5 … 0.5 across the card
         const py = y / c.height - 0.5;
-        // r28: edge-to-edge = the dialled "Tilt degrees" range (±amp); the
-        // 360° default keeps r27's full edge-to-edge sweep (±180°).
-        ptrTarget.ry = px * deg;
-        ptrTarget.rx = -py * deg;
+        // r29 AXIS SPLIT: LEFT/RIGHT edge-to-edge = the dialled range (±amp,
+        // up to ±180 at 360); TOP/BOTTOM stays a small lean (±9° at the full
+        // dial) and is flat at the shipped 0 default.
+        const liveDeg = Math.max(0, Math.min(360, Number(lookDynRef.current.tiltDeg) || 0));
+        const vCap = TILT_VERTICAL_CAP * (liveDeg / 360);
+        ptrTarget.ry = px * liveDeg;
+        ptrTarget.rx = -py * (vCap * 2);
         wake();
       }
     };
@@ -3225,7 +3273,9 @@ function App() {
       const dt = lastFrame ? Math.min(0.05, (now - lastFrame) / 1000) : 0.016;
       lastFrame = now;
       // responsiveness follows the Themes "Animation speed" setting (40–220%)
-      const spd = Math.max(0.6, Math.min(1.8, (Number(look.animSpd) || 100) / 100));
+      // — read LIVE through lookDynRef (r29): the speed slider retargets the
+      // damping in place instead of rebuilding the engine.
+      const spd = Math.max(0.6, Math.min(1.8, (Number(lookDynRef.current.animSpd) || 100) / 100));
       const k = 1 - Math.exp(-dt * 9 * spd);
       const sy = window.scrollY, vh = window.innerHeight, nowMs = performance.now();
       let energy = 0;
@@ -3311,7 +3361,7 @@ function App() {
       }
       if (G) G.want = false;
     };
-  }, [look.tilt, look.glow, look.animSpd, look.tiltDeg]);
+  }, [look.tilt, look.glow]); // r29: tiltDeg/animSpd ride lookDynRef — slider steps must NOT rebuild the engine
 
   // ── formatter preview (debounced; server renders the real engine) ──
   async function runFormatterPreview(name, description) {
@@ -7324,7 +7374,13 @@ function App() {
           // embed its compact mode (no duplicate topbar/footer chrome inside
           // the dashboard) and the dashboard's theme at first paint; live
           // theme flips sync through the same-origin storage event.
-          h("div", { className: "status-embed-box", style: { borderRadius: "12px", overflow: "hidden", border: "1px solid var(--line)", background: "var(--surface)", height: "72vh" } },
+          // r29 (user: "Fix this status box to full size", img_5192/5193):
+          // full-bleed + full-height. .status-embed-box (configure.css)
+          // cancels the content column's side padding and drops the radius;
+          // the statusEmbedFit effect above sizes it from its top edge to the
+          // viewport bottom. The inline height is gone — React re-imposed
+          // 72vh on every re-render and the box never stayed full-size.
+          h("div", { className: "status-embed-box", style: { overflow: "hidden", background: "var(--surface)" } },
             h("iframe", { src: `/status?embed=1&theme=${theme === "light" ? "light" : "dark"}`, title: "PhoeniX status", style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
           ),
         ) : null,

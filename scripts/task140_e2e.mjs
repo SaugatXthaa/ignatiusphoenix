@@ -69,7 +69,9 @@ const anikageDub = anikageCards.filter(s => /\bdub\b|english/i.test(cardText(s))
 check('AniKage sub+dub both', anikageSub.length > 0 && anikageDub.length > 0, `sub=${anikageSub.length} dub=${anikageDub.length}`);
 // (animoSub/animoDub declared above with the flap-aware sub+dub contract)
 
-// Providers: anikage koto/kiwi/wave/dib, animo a-1/s-1/hd-1/hd-2
+// Providers: anikage koto/kiwi/wave/dib, animo hd-1/hd-2 (r29: zanix.tr era —
+// a-1 died with kryzox, s-1/flixera tarpits datacenter egress and never
+// validates → 4 cards = HD-1/HD-2 × sub+dub)
 const akProviders = new Set(anikageCards.map(s => (cardText(s).match(/koto|kiwi|wave|dib|megg|neko/i) || [])[0]).filter(Boolean));
 check('AniKage ≥2 providers live', akProviders.size >= 2, [...akProviders].join(','));
 const animoServers = new Set(animoCards.map(s => (cardText(s).match(/HD-1|HD-2|A-1|S-1/i) || [])[0]).filter(Boolean));

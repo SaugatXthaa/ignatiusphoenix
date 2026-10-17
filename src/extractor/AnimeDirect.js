@@ -98,7 +98,7 @@ export class AnimeDirect extends Extractor {
         (url.hostname === 'play.zephyrix.top' ? 'https://play.zephyrix.top/'
         : url.hostname === 'prox.anicore.tv' ? 'https://anikage.cc/'
         : url.hostname === 'og.bakayaro.live' ? 'https://anikage.cc/'
-        : url.hostname === 'cdn.4animo.xyz' ? 'https://4animo.xyz/'
+        : url.hostname === 'cdn.4animo.xyz' ? 'https://zanix.tr/' // r29: portal moved (4animo.xyz 301s here); cards carry their own per-embed Referer, this is the fallback
         : url.hostname === 'playeng.animeapps.top' ? 'https://anibd.app/'
         : url.hostname.endsWith('.netrocdn.site') ? 'https://vidspark.to/'
         : url.hostname.startsWith('megap.') ? 'https://megaplay.buzz/'
