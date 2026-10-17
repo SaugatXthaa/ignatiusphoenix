@@ -829,7 +829,12 @@ async function purgeProbeUploads(prefixes) {
     const safe = String(p).replace(/[^a-z0-9-]/gi, '');
     if (!safe) continue;
     try {
-      const names = await runQuery('SELECT name FROM uploads WHERE name LIKE ?', [`${safe}%`]);
+      // SUBSTRING match: the upload route stores `<4hex>-<base>.<ext>` — the
+      // random hex prefix comes FIRST, so an anchored LIKE 'r23-…' never
+      // matches. '%r23-quota-probe-%' matches the documented probe base names
+      // wherever they sit in the stored name; owner names never contain these
+      // workstream markers.
+      const names = await runQuery('SELECT name FROM uploads WHERE name LIKE ?', [`%${safe}%`]);
       const list = Array.isArray(names?.rows) ? names.rows.map(r => r.name) : [];
       for (const name of list) {
         try { await runQuery('DELETE FROM uploads WHERE name = ?', [name]); total++; } catch { }
