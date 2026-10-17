@@ -1488,6 +1488,7 @@ async function dbStats() {
 // blip, read-only moment) is logged once and swallowed — storage hygiene can
 // never break boot or a request.
 let lastVacuumNote = '';
+let platformVacuumDenied = false;
 async function storageMaintenance({ full = false } = {}) {
   if (!state.pool) {
     if (!(await initialize().catch(() => false))) return { ok: false, reason: 'store unavailable' };
@@ -1509,7 +1510,18 @@ async function storageMaintenance({ full = false } = {}) {
   let pages = await readPages();
   const wasteRatio = pages && pages.bytes > 0 ? pages.free / pages.bytes : 0;
   const wantFull = full || wasteRatio > 0.10;
-  if (wantFull) {
+  // r24 PROD MEASUREMENT: Turso REJECTS VACUUM over the wire —
+  // "SQL_PARSE_ERROR: SQL not allowed statement" (recorded in
+  // lastVacuumNote, visible on /debug/userstore). Once that error is seen,
+  // remember it: platform-denied vacuums never retry (the sweeps stay cheap
+  // and the logs stay clean). Freed pages still get REUSED by new writes
+  // (SQLite allocates from the freelist first), so the file stops growing at
+  // its high-water mark; the actual one-time shrink is a Turso-console
+  // VACUUM (or DB recreate) — the owner-facing amount is the freeBytes
+  // already shown in /api/status's db block.
+  if (platformVacuumDenied) {
+    steps.push('vacuum=platform-denied');
+  } else if (wantFull) {
     // r24: ONE warm retry — a first VACUUM over a large file can hit a
     // driver/server statement window; a retry on the warmed connection has
     // measured through locally. lastVacuumNote records WHY when both skip.
@@ -1518,6 +1530,7 @@ async function storageMaintenance({ full = false } = {}) {
       try { await runQuery('VACUUM'); steps.push(`vacuum=${Date.now() - t0}ms${attempt ? '(retry)' : ''}`); break; }
       catch (e) {
         lastVacuumNote = String(e?.message || e).slice(0, 200);
+        if (/not allowed/i.test(lastVacuumNote)) platformVacuumDenied = true;
         if (attempt === 1) steps.push('vacuum=skip');
       }
     }
