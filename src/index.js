@@ -197,7 +197,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.73';
+const VERSION = '1.9.74';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -418,6 +418,25 @@ const uploadSeedMemo = new Set();
 // (self-contained: the shared mkTier/xffClientKey helpers are defined later
 // in the module than this route — request-time references are safe).
 const uploadsServeMissMemo = new Map();
+// Task 288 security-audit run-4 (needs_validation → fix, owner option 2): the
+// ares re-resolve branch runs a full upstream-heavy Atlantic resolve (12s
+// race) per caller-supplied ares=1 — an amplification vector on the
+// rate-limit-free /proxy surface. Scoped env-tunable tier (0 disables):
+// legit decay self-heals fire 1-2× per playback; scripted abuse caps out.
+// Same in-handler shape as uploadsServeLimiter (xffClientKey, 60s window).
+const ARES_RATE_LIMIT_PER_CLIENT = Math.max(0, parseInt(process.env.ARES_RATE_LIMIT_PER_CLIENT || '30', 10) || 30);
+const aresHits = new Map();
+const aresLimiter = (req) => {
+  if (!ARES_RATE_LIMIT_PER_CLIENT) return true;
+  const ip = typeof xffClientKey === 'function' ? xffClientKey(req) : (req.ip || 'unknown');
+  const now = Date.now();
+  const hits = (aresHits.get(ip) || []).filter((t) => now - t < 60_000);
+  if (hits.length >= ARES_RATE_LIMIT_PER_CLIENT) return false;
+  hits.push(now);
+  aresHits.set(ip, hits);
+  if (aresHits.size > 4000) aresHits.clear();
+  return true;
+};
 const uploadsServeHits = new Map();
 const UPLOADS_SERVE_LIMIT = Math.max(0, parseInt(process.env.UPLOADS_SERVE_RATE_LIMIT_PER_CLIENT || '120', 10) || 120);
 const uploadsServeLimiter = (req, res, next) => {
@@ -2062,8 +2081,12 @@ app.get('/proxy', async (req, res) => {
           // Mint a fresh payload via the scraper and hand the player the fresh
           // card (bounded to one attempt by the ar=1 param the redirect adds).
           if (isAtlanticPayload || req.query.ares === '1') {
-            const fresh = await atlanticReresolve(req);
-            if (fresh) return res.redirect(302, fresh);
+            if (aresLimiter(req)) {
+              const fresh = await atlanticReresolve(req);
+              if (fresh) return res.redirect(302, fresh);
+            } else {
+              logger.log(`[${ADDON_NAME}] proxy ares re-resolve rate-limited (${ARES_RATE_LIMIT_PER_CLIENT}/min per client)`);
+            }
           }
           return res.status(m3u8Res.statusCode).send(`Upstream error: ${m3u8Res.statusCode}`);
         }
