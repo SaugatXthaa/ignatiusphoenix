@@ -117,12 +117,25 @@ async function fetchWithCurl(url, opts = {}) {
  * @returns {Promise<{status: number, text: string, bytes: Buffer}>}
  */
 async function fetchWithCurlStatus(url, opts = {}) {
-  const { maxBufferMB = 50, timeoutMs, ...argOpts } = opts;
+  const { maxBufferMB = 50, timeoutMs, reportEffectiveUrl = false, ...argOpts } = opts;
   const maxTimeSec = argOpts.maxTimeSec || 30;
+  // Task 288 (audit cadence run-4): opt-in %{url_effective} in the SAME write-out
+  // tail so callers that fetch upstream-controlled URLs through curl's redirect
+  // following can run the shared final-hop policy (additive — the default tail
+  // is byte-identical for every existing consumer).
+  // LATENT-BUG FIX (Task 288): the write-out was appended to the argv AFTER
+  // curlArgsFor's `--` URL terminator — curl parsed `-w` + the format string as
+  // MORE URLs and exited 3 (URL malformed) on EVERY call since Task 110. The
+  // ladder's failure was always absorbed by earlier rungs, so it stayed hidden.
+  // The write-out now rides extraArgs, which curlArgsFor places BEFORE `--`.
+  const writeOut = reportEffectiveUrl
+    ? '\n__CURL_EFF__%{url_effective}__CURL_STATUS__%{http_code}'
+    : '\n__CURL_STATUS__%{http_code}';
+  const mergedArgOpts = { ...argOpts, extraArgs: [...(argOpts.extraArgs || []), '-w', writeOut] };
   let body;
   try {
     body = await new Promise((resolve, reject) => {
-      execFile('curl', [...curlArgsFor(url, argOpts), '-w', '\n__CURL_STATUS__%{http_code}'], {
+      execFile('curl', curlArgsFor(url, mergedArgOpts), {
         encoding: 'buffer',
         maxBuffer: maxBufferMB * 1024 * 1024,
         timeout: timeoutMs || maxTimeSec * 1000 + 15000,
@@ -135,11 +148,23 @@ async function fetchWithCurlStatus(url, opts = {}) {
     throw new Error(`curl failed: ${(e.message || String(e)).slice(0, 120)}`);
   }
   const text = body.toString('utf8');
-  const m = text.match(/\n__CURL_STATUS__(\d{3})\s*$/);
-  if (!m) throw new Error('curl status tail missing');
-  const status = parseInt(m[1], 10);
-  const payload = text.slice(0, text.length - m[0].length);
-  return { status, text: payload, bytes: Buffer.from(payload, 'utf8') };
+  let m, payload, effectiveUrl;
+  if (reportEffectiveUrl) {
+    // combined tail: "\n__CURL_EFF__<url>__CURL_STATUS__<code>$" (url_effective
+    // has no newlines; the body itself ends before the \n that opens the tail)
+    m = text.match(/\n__CURL_EFF__([^\n]*)__CURL_STATUS__(\d{3})\s*$/);
+    if (!m) throw new Error('curl status tail missing');
+    effectiveUrl = m[1].trim();
+    payload = text.slice(0, m.index);
+  } else {
+    m = text.match(/\n__CURL_STATUS__(\d{3})\s*$/);
+    if (!m) throw new Error('curl status tail missing');
+    payload = text.slice(0, m.index);
+  }
+  const status = parseInt(m[2] || m[1], 10);
+  const out = { status, text: payload, bytes: Buffer.from(payload, 'utf8') };
+  if (reportEffectiveUrl) out.effectiveUrl = effectiveUrl;
+  return out;
 }
 
 /**

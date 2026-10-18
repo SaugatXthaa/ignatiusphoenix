@@ -50,6 +50,14 @@
 'use strict';
 
 const { fetchWithCurlStatus, isChallengeBody } = require('../utils/cf-fetch.cjs');
+// Task 288 security pass (audit cadence run-4): the upstream-controlled URLs
+// (stream_url + playlist children from mapple's API/manifests) ride rungs 2/3
+// with NO egress policy when rung 1's guard throws first — a poisoned stream
+// URL could drive got-scraping/curl at internal hosts (the Fetcher's own
+// rung-1 guard throws EGRESS_PRIVATE, which mreq treats as retryable). Same
+// entry+final-hop policy as the shared transport: name-shaped entry check,
+// DNS re-check, and a final-URL check on got-scraping's followed redirects.
+const { isPrivateHost, isPublicHttpUrl, assertPublicDns } = require('../utils/egress-guard.cjs');
 
 const BASE_URL = 'https://mapple.fun';
 const DSKTP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
@@ -185,12 +193,19 @@ function solveProofOfWork(challenge, difficulty, deadlineMs) {
 // ─── Cookie jar (ported from the site bundle) ────────────────────────────────
 function createCookieJar() {
   const cookies = {};
+  // Security pass (audit cadence run-4): names/values come from upstream
+  // Set-Cookie — strip control chars so a crafted cookie can never smuggle
+  // CR/LF into a request header (node would throw ERR_INVALID_CHAR, killing
+  // the request; got/curl might relay it). [^\x21-\x7e] = outside printable
+  // ASCII (cookie token space), replaced with '_' — a value broken this way
+  // fails the upstream session honestly instead of injecting.
+  const safe = (s) => String(s).replace(/[^\x21-\x7e]/g, '_').slice(0, 512);
   return {
     absorb(setCookies) {
       const list = Array.isArray(setCookies) ? setCookies : (setCookies ? [setCookies] : []);
       for (const raw of list) {
         const pair = String(raw).split(';')[0].split('=');
-        if (pair.length >= 2) cookies[pair[0].trim()] = pair.slice(1).join('=').trim();
+        if (pair.length >= 2) cookies[safe(pair[0].trim())] = safe(pair.slice(1).join('=').trim());
       }
     },
     serialize() {
@@ -238,8 +253,32 @@ function snapBody(data, n = 120) {
   return s.slice(0, n);
 }
 
+// Entry egress policy — every rung (not just the Fetcher) refuses private/
+// non-public targets BEFORE any socket is opened. URL comes from upstream
+// responses (stream_url, playlist children) — treat as untrusted.
+async function assertEgressEntry(url) {
+  let u;
+  try { u = new URL(url); } catch { throw Object.assign(new Error('EGRESS_PRIVATE: invalid URL'), { code: 'EGRESS_PRIVATE' }); }
+  if (!isPublicHttpUrl(u)) {
+    throw Object.assign(new Error(`EGRESS_PRIVATE: entry host ${u.hostname} is not a public http(s) target`), { code: 'EGRESS_PRIVATE' });
+  }
+  try { await assertPublicDns(u.hostname); } catch (dnsErr) {
+    if (dnsErr?.code === 'EGRESS_PRIVATE') {
+      throw Object.assign(new Error(`EGRESS_PRIVATE: ${u.hostname} resolves to private address space`), { code: 'EGRESS_PRIVATE' });
+    }
+    // other DNS failures are not a block — the connection itself fails honestly
+  }
+  return u;
+}
+
 async function mreq(url, { method = 'GET', headers = {}, body = null, timeoutMs = API_TIMEOUT_MS, fetcher, ctx, jar, tag = '' } = {}) {
   const t0 = Date.now();
+  try {
+    await assertEgressEntry(url);
+  } catch (e) {
+    console.log(`[mapple] egress refused${tag ? ` (${tag})` : ''}: ${e?.message || e}`);
+    return { ok: false, status: 0, data: '' };
+  }
   const label = `${method} ${url.slice(0, 90)}`;
   // — rung 1: addon Fetcher —
   // NOTE: fetcher.textPost() unwraps to r.data (string) — the full response
@@ -278,6 +317,23 @@ async function mreq(url, { method = 'GET', headers = {}, body = null, timeoutMs 
     };
     if (body != null) opts.body = body;
     const resp = method === 'POST' ? await gs.post(url, opts) : await gs.get(url, opts);
+    // got follows redirects internally — the FINAL url is what it actually
+    // fetched (Fetcher-fallback same class): refuse private final hops.
+    if (resp.url) {
+      try {
+        const finalHost = new URL(resp.url).hostname.toLowerCase();
+        let privateFinal = isPrivateHost(finalHost);
+        if (!privateFinal) {
+          try { await assertPublicDns(finalHost); } catch (dnsErr) {
+            if (dnsErr?.code === 'EGRESS_PRIVATE') privateFinal = true;
+          }
+        }
+        if (privateFinal) {
+          console.log(`[mapple] got-scraping final hop refused${tag ? ` (${tag})` : ''}: ${finalHost}`);
+          return { ok: false, status: 0, data: '' };
+        }
+      } catch { /* unparseable final url — fall through to the status check */ }
+    }
     jar?.absorb(resp.headers['set-cookie']);
     const text = typeof resp.body === 'string' ? resp.body : String(resp.body || '');
     if (!isChallengeBody(text)) {
@@ -301,7 +357,25 @@ async function mreq(url, { method = 'GET', headers = {}, body = null, timeoutMs 
       timeoutMs: timeoutMs + 5000,
       maxTimeSec: Math.ceil(timeoutMs / 1000) + 5,
       extraArgs,
+      // curl follows redirects (-sL in cf-fetch) — the effective URL is what
+      // was actually fetched; run the shared final-hop policy on it.
+      reportEffectiveUrl: true,
     });
+    if (r.effectiveUrl) {
+      try {
+        const effHost = new URL(r.effectiveUrl).hostname.toLowerCase();
+        let privateFinal = isPrivateHost(effHost);
+        if (!privateFinal) {
+          try { await assertPublicDns(effHost); } catch (dnsErr) {
+            if (dnsErr?.code === 'EGRESS_PRIVATE') privateFinal = true;
+          }
+        }
+        if (privateFinal) {
+          console.log(`[mapple] curl final hop refused${tag ? ` (${tag})` : ''}: ${effHost}`);
+          return { ok: false, status: 0, data: '' };
+        }
+      } catch { /* unparseable effective url — treat like any non-media response */ }
+    }
     if (!isChallengeBody(r.text)) {
       const okFlag = r.status >= 200 && r.status < 300;
       if (!okFlag) console.log(`[mapple] curl ${method}${tag ? ` (${tag})` : ''} ${r.status} body: ${snapBody(r.text)}`);
