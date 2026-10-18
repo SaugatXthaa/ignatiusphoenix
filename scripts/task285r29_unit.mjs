@@ -2,7 +2,8 @@
 //   1. "Keep 3D tilt to 0 default even if users turn it" — LOOK_DEFAULTS.tiltDeg = 0.
 //   2. "3D tilt upto 360 degree is only for right and left, for top and bottom
 //      only tilt little bit like default from previous" — the dial drives
-//      rotateY only; rotateX stays capped at the pre-360 ±9° lean.
+//      rotateY only; rotateX stays capped — r31 user order raised the
+//      ceiling to ±20° at the full dial (was ±9° pre-360).
 //   3. Status box full size — .status-embed-box full-bleed CSS + exact-fit
 //      effect (no 72vh inline, no -20 gap).
 //   4. "website keeps reloading while configuring" — the engine effect deps
@@ -30,7 +31,7 @@ console.log('\n== 1. Tilt default = 0 (user: "Keep 3D tilt to 0 default even if 
 check('LOOK_DEFAULTS.tiltDeg is 0', /tiltDeg:\s*0,/.test(js) && !/tiltDeg:\s*360,/.test(js));
 check('r29 comment documents the order', /r29 \(user order\): "Keep 3D tilt to 0 default/.test(js));
 check('lookV schema stamp exists in defaults', /lookV:\s*2,/.test(js));
-check('TILT_VERTICAL_CAP = 9 exists', /const TILT_VERTICAL_CAP = 9;/.test(js));
+check('TILT_VERTICAL_CAP = 20 exists (r31 user order: vertical max ±20°)', /const TILT_VERTICAL_CAP = 20;/.test(js));
 
 console.log('\n== 2. lookV migration (legacy 360 default → 0; stamped keeps explicit) ==');
 check('legacy detection: no lookV key', /legacyLook = !\("lookV" in/.test(js));
@@ -39,7 +40,7 @@ check('parsed result always stamped current schema', /out\.lookV = LOOK_DEFAULTS
 
 // Symbolic engine math — mirror of the r29 target expressions.
 const wrap180 = (d) => ((d + 180) % 360 + 360) % 360 - 180;
-const TILT_VERTICAL_CAP = 9;
+const TILT_VERTICAL_CAP = 20; // r31: user order "increase the 3D tilt for vertical to max ±20°"
 function gyroTargets(liveDeg, dB, dG) {
   const amp = liveDeg / 2, hFactor = liveDeg / 180;
   const vCap = TILT_VERTICAL_CAP * (liveDeg / 360);
@@ -59,11 +60,11 @@ console.log('\n== 3. Axis split: 360° is LEFT/RIGHT only; TOP/BOTTOM stays smal
   // Horizontal: full dial at 360 — a 180° physical roll = 360° of card travel (r27 parity on rotateY).
   const t = gyroTargets(360, 0, 180);
   check('gyro rotateY at dial 360 sweeps ±180', t.ry === 180, `got ${t.ry}`);
-  // Vertical: even a 90° physical pitch never exceeds ±9°.
+  // Vertical: even a 90° physical pitch never exceeds ±20° (r31 cap).
   const t2 = gyroTargets(360, 90, 0);
-  check('gyro rotateX capped at ±9 even at dial 360', t2.rx === -9, `got ${t2.rx}`);
+  check('gyro rotateX capped at ±20 even at dial 360 (r31)', t2.rx === -20, `got ${t2.rx}`);
   const t3 = gyroTargets(360, -90, 0);
-  check('gyro rotateX capped at +9 on the other pitch side', t3.rx === 9, `got ${t3.rx}`);
+  check('gyro rotateX capped at +20 on the other pitch side (r31)', t3.rx === 20, `got ${t3.rx}`);
   // Dial 0: EVERYTHING flat (the "0 default even if users turn it" order).
   const t4 = gyroTargets(0, 45, 45);
   check('gyro dial 0 = flat targets on both axes', t4.rx === 0 && t4.ry === 0, `ry=${t4.ry} rx=${t4.rx}`);
@@ -71,16 +72,16 @@ console.log('\n== 3. Axis split: 360° is LEFT/RIGHT only; TOP/BOTTOM stays smal
   check('pointer dial 0 = flat targets on both axes', p4.rx === 0 && p4.ry === 0);
   // Dial 90: horizontal sweeps ±45, vertical reaches only a quarter of the cap.
   const t5 = gyroTargets(90, 90, 90);
-  check('gyro dial 90: rotateY ±45, rotateX small (2.25)', t5.ry === 45 && Math.abs(Math.abs(t5.rx) - 2.25) < 1e-9, `ry=${t5.ry} rx=${t5.rx}`);
+  check('gyro dial 90: rotateY ±45, rotateX small (5 = r31 cap×90/360)', t5.ry === 45 && Math.abs(Math.abs(t5.rx) - 5) < 1e-9, `ry=${t5.ry} rx=${t5.rx}`);
   // Dial 180: horizontal ±90, vertical half-cap.
   const t6 = gyroTargets(180, 90, 180);
-  check('gyro dial 180: rotateY ±90, rotateX 4.5', t6.ry === 90 && Math.abs(t6.rx - -4.5) < 1e-9, `ry=${t6.ry} rx=${t6.rx}`);
+  check('gyro dial 180: rotateY ±90, rotateX 10 (r31 half-cap)', t6.ry === 90 && Math.abs(t6.rx - -10) < 1e-9, `ry=${t6.ry} rx=${t6.rx}`);
   // Pointer: edge-to-edge horizontal = the dial (±180 at 360), vertical = ±9 at the full dial.
   const p = ptrTargets(360, 0.5, -0.5);
   check('pointer rotateY edge-to-edge = dial (±180 at 360)', p.ry === 180, `got ${p.ry}`);
-  check('pointer rotateX edge-to-edge = ±9 at full dial', p.rx === 9, `got ${p.rx}`);
+  check('pointer rotateX edge-to-edge = ±20 at full dial (r31)', p.rx === 20, `got ${p.rx}`);
   const p2 = ptrTargets(90, 0.5, -0.5);
-  check('pointer dial 90: rotateY ±45, rotateX 2.25', p2.ry === 45 && Math.abs(p2.rx - 2.25) < 1e-9, `ry=${p2.ry} rx=${p2.rx}`);
+  check('pointer dial 90: rotateY ±45, rotateX 5 (r31 cap×90/360)', p2.ry === 45 && Math.abs(p2.rx - 5) < 1e-9, `ry=${p2.ry} rx=${p2.rx}`);
 }
 
 console.log('\n== 4. Engine reads live values via lookDynRef (reload-illusion fix) ==');
@@ -101,7 +102,7 @@ check('status.html embed shell is full width', /body\.embed-mode \.app-shell \{[
 
 console.log('\n== 6. Themes UI copy matches the new semantics ==');
 check('toggle desc mentions 0° start', /Starts at 0°/.test(js));
-check('toggle desc: up/down stays a small lean', /up\/down always stays a small lean/.test(js));
+check('toggle desc: up/down leans up to ±20° (r31 re-pin)', /up\/down leans up to ±20° at the full dial/.test(js));
 check('slider still 0–360 step 5', /label: "Tilt degrees", value: look\.tiltDeg, min: 0, max: 360, step: 5/.test(js));
 
 console.log('\n== 7. Animo zanix.tr migration sanity ==');
@@ -116,7 +117,7 @@ check('search cache present', /searchCache/.test(animoSrc) && /SEARCH_TTL/.test(
 
 console.log('\n== 8. Version + busters bumped in the same release ==');
 check('addon VERSION semver (version-agnostic per r21 rule)', /const VERSION = '\d+\.\d+\.\d+';/.test(readFileSync(new URL('../src/index.js', import.meta.url), 'utf8')));
-check('configure.html serves v=241 js / v=190 css', /configure\.css\?v=190/.test(html) && /configure\.js\?v=241/.test(html));
+check('configure.html serves v=242 js / v=192 css', /configure\.css\?v=192/.test(html) && /configure\.js\?v=242/.test(html));
 
 console.log(`\n${'='.repeat(52)}\ntask285r29_unit: ${pass} pass, ${fail} fail\n`);
 process.exit(fail ? 1 : 0);

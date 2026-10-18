@@ -73,3 +73,25 @@ Stage Summary:
 - All three queued items COMPLETE: per-user key wiring VERIFIED end-to-end (1 diagnostics fix), Animo/zanix.tr VERIFIED healthy (no repair needed; probe footgun documented), security-audit RUN-5 executed + validated + ALL 9 confirmed findings fixed and deployed on v1.9.76 with the full regression battery green.
 - Artifacts: security-audit-runs/phoenix-analysis/run-5/ (7 files); scripts/task290_run5_ledger.mjs, task290_run5_ledger_update.mjs, task290_run5_findings_p1-p3.py + fix, task290_run5_fix_verify.mjs (40/0), task290_animo_zanix_verify.mjs, task290_animo_merged_check.mjs, verifier_v6pow_sweep/window.mjs.
 - Prod = commit 0b4f977, v1.9.76. memory.md §108 + rules.md 82-87 shipped.
+
+---
+Task ID: 292
+Agent: Super Z (main)
+Task: User supplied a fresh GitHub token + "our task is not 149 … remove the task 149 integrated completely from your code base and my github repo. Check my github repo our task is more ahead than task 212 and continue from where i interrupted. And complete the full task." + (mid-task) "if i said earlier don't add some of the specific sections then don't add, only look for those you missed or ignored."
+
+Work Log:
+- Installed the user's new token as the remote credential; push-verified (2fe91c7..217789f).
+- Synced local: was 379 behind origin/main on dead task143-integration; hard-reset to main @ 2fe91c7 (v1.9.77); deleted task143-integration locally.
+- Task-149-era removal completed per the Task-266 precedent: deleted scripts/task149_mlb_watch.{mjs,json}, dropped the Task-143-era stash (5f35099, scripts-only, ancestor-verified), pushed 217789f. r26 user-removals (Accent wheel, navPos/navLabels) kept removed.
+- Prod playback re-verified 16/16 on deployed v1.9.77 (stellar/videasy/hub 200s via /dl) — the reported 403/stuck-loading class confirmed dead.
+- Diagnosed the outline complaint in a live browser (agent-browser): outline WAS applying; real gaps = missing solid rule + glass/solid carrying the heavy shadow (reference: liquid-only). Fixed both + added the explicit solid rule (stock-mirror, defaults doctrine intact).
+- Shipped the r31 UI batch: ① status search+All/Up/Down one row (min-width 0); ② surface fixes; ③ selection glow (configure + status pages, sliders included); ④ TILT_VERTICAL_CAP 9→20 (measured ±19.94° at dial 360); ⑤ LookRange uncontrolled + rAF-coalesced commits; ⑥ Snow + Cursor sections ported from the reference (defaults OFF; Blizzard preset snow-on).
+- Browser-verified everything live: snow canvas 1194 painted px at defaults; cursor follower lerps (fine-pointer-gated — headless needed the matchMedia patch to prove the engine); glow computed on selected seg/toggle; slider label/vars/commit follow drags; status row single-line at 390px; no console errors.
+- Re-pinned version/buster pins (v=192 css / v=242 js) across task150_prod_verify + task285r26/r28/r29_unit + task285b/r30 batteries + the r28 UI probe; r29 symbolic math re-pinned to the ±20 cap; r26 vm sandbox gained CURSOR_NAMES.
+- Regression: task285r29 42/0, task285r28 38/0, task285r26 59/0, R30 BOOT BATTERY 50/0, task150_prod_verify 15/16 on v1.9.77 (1 = deploy-pending v=192 marker), task140_e2e 36/4 = the documented Animo/anikage egress class. Boot clean v1.9.78, 75 sources.
+- Docs: memory.md §110, rules.md 92. Bumped VERSION 1.9.77→1.9.78, busters 192/242.
+
+Stage Summary:
+- Repo = main only, Task-149-era state fully gone (local + GitHub), new token working for future commits.
+- The interrupted UI batch is COMPLETE and browser-verified; playback 403/stuck-loading fixes confirmed live on prod v1.9.77 and carried into v1.9.78.
+- Pending: push v1.9.78 → Render deploy → task150/task285b/r30 prod batteries on the new bytes.

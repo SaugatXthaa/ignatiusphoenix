@@ -7,7 +7,7 @@
 # action motion and orientation, don't keep asking for it … make it
 # accessible to allow and deny from the device setting."). Boots the real
 # server once (file SQLite) and verifies END TO END:
-#   ① served configure.js/css are the r30 bytes (busters v=241/v=190): the
+#   ① served configure.js/css are the r30 bytes (busters v=242/v=192): the
 #     boot purge block, the no-write surface (3 survivors only), the
 #     memory-only boots, the one-shot activity push gate, the motion
 #     permission memory (decided states never re-ask + self-heal) — and the
@@ -45,13 +45,13 @@ B="http://127.0.0.1:$PORT"
 
 echo "══ ① served bytes are the r30 release ══"
 HTML=$(curl -s "$B/configure")
-ck "configure html: js buster v=241" "$(has "$HTML" 'configure\.js\?v=241')"
-ck "configure html: css buster v=190" "$(has "$HTML" 'configure\.css\?v=190')"
-CJS=$(curl -s "$B/public/configure.js?v=241")
+ck "configure html: js buster v=242" "$(has "$HTML" 'configure\.js\?v=242')"
+ck "configure html: css buster v=192" "$(has "$HTML" 'configure\.css\?v=192')"
+CJS=$(curl -s "$B/public/configure.js?v=242")
 ck "served js: tiltDeg default 0 (r29 order)" "$(has "$CJS" 'tiltDeg: 0, \/\/ r29')"
 ck "served js: lookV schema stamp" "$(has "$CJS" 'lookV: 2,')"
 ck "served js: legacy 360→0 migration" "$(has "$CJS" 'if \(legacyLook && out\.tiltDeg === 360\) out\.tiltDeg = 0;')"
-ck "served js: TILT_VERTICAL_CAP = 9" "$(has "$CJS" 'const TILT_VERTICAL_CAP = 9;')"
+ck "served js: TILT_VERTICAL_CAP = 20 (r31 user order: vertical max ±20°)" "$(has "$CJS" 'const TILT_VERTICAL_CAP = 20;')"
 GYRO_SPLIT=$(has "$CJS" 'Math\.max\(-amp, Math\.min\(amp, dG \* hFactor\)\)')$(has "$CJS" 'Math\.max\(-vCap, Math\.min\(vCap, -dB \* vFactor\)\)')
 ck "served js: gyro axis split (rotateY dial / rotateX capped)" "$([ "$GYRO_SPLIT" = "11" ] && echo 1 || echo 0)"
 VSCALE=$(has "$CJS" 'const vCap = TILT_VERTICAL_CAP \* \(liveDeg \/ 360\);')$(has "$CJS" 'ptrTarget\.rx = -py \* \(vCap \* 2\);')
@@ -76,7 +76,7 @@ ck "served js: motion permission memory (ask once, self-heal, never re-prompt)" 
 ck "served js: uiTheme rides the saved config" "$(has "$CJS" 'uiTheme: "dark",')" "$(has "$CJS" 'config\.look = JSON\.stringify\(\{ \.\.\.look, uiTheme: theme \}\);')"
 SIGNOUT=$(has "$CJS" 'setLook\(\{ \.\.\.LOOK_DEFAULTS \}\);')$(has "$CJS" 'setChangeLog\(\[\]\);')
 ck "served js: sign-out resets look + feed" "$([ "$SIGNOUT" = "11" ] && echo 1 || echo 0)"
-CSS=$(curl -s "$B/public/configure.css?v=190")
+CSS=$(curl -s "$B/public/configure.css?v=192")
 CSSBLEED=$(has "$CSS" 'margin-left: -24px;')$(has "$CSS" '\.status-embed-box \{')
 ck "served css: status-embed-box full-bleed (-24px)" "$([ "$CSSBLEED" = "11" ] && echo 1 || echo 0)"
 ck "served css: status-embed-box mobile (-16px)" "$(has "$CSS" '\.status-embed-box \{ margin-left: -16px; margin-right: -16px; \}')"

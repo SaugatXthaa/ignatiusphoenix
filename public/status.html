@@ -463,8 +463,12 @@
         margin-bottom: 16px;
       }
       .st-search-wrap {
-        flex: 1;
-        min-width: 200px;
+        /* r31 (user, img_5206): search + All/Up/Down must share ONE horizontal
+           row at every width — the old min-width:200px forced the last chip
+           (Down) onto its own line on phones. The search now shrinks (the
+           input itself flexes), the chips never wrap. */
+        flex: 1 1 110px;
+        min-width: 0;
         position: relative;
       }
       .st-search {
@@ -517,6 +521,13 @@
       .st-seg button.on {
         background: var(--accent);
         color: #111827;
+      }
+      /* r31 (user, img_5209): the reference's small light glow on the
+         selected tab box — same affordance the dashboard got. */
+      .preset-chip.is-active,
+      .st-seg button.on {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #a9c2ff) 20%, transparent),
+                    0 0 16px color-mix(in srgb, var(--accent, #a9c2ff) 42%, transparent);
       }
       :root[data-theme="light"] .st-seg button.on { color: #ffffff; }
 

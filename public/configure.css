@@ -2158,12 +2158,25 @@
       }
 
       /* surfaces: glass / solid (stock) / outline / liquid */
+      /* r31: explicit solid rule — before this, "solid" fell through to the
+         stock base rule by accident. It stays byte-identical to the stock
+         card (the r24 doctrine: look-at-defaults renders the stock design
+         exactly), but now it is an intentional, documented surface. */
+      html[data-look][data-look-surf="solid"] .section,
+      html[data-look][data-look-surf="solid"] .summary-panel,
+      html[data-look][data-look-surf="solid"] .kpi-card {
+        background: color-mix(in srgb, var(--surface) 92%, transparent);
+        box-shadow: var(--shadow);
+      }
       html[data-look][data-look-surf="glass"] .section,
       html[data-look][data-look-surf="glass"] .summary-panel,
       html[data-look][data-look-surf="glass"] .kpi-card {
         background: color-mix(in srgb, var(--surface) 55%, transparent);
         backdrop-filter: blur(20px) saturate(1.5);
         -webkit-backdrop-filter: blur(20px) saturate(1.5);
+        /* r31: the reference ties the heavy 50px shadow to liquid ONLY —
+           glass is a clean frosted pane (reference: --card-sh none). */
+        box-shadow: none;
       }
       html[data-look][data-look-surf="outline"] .section,
       html[data-look][data-look-surf="outline"] .summary-panel,
@@ -2180,6 +2193,49 @@
         -webkit-backdrop-filter: blur(30px) saturate(2);
         box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(255,255,255,.04), 0 18px 50px rgba(0,0,0,.22);
       }
+
+      /* r31 (user, img_5209): small light glow whenever the user SELECTS a
+         tab box / chip / toggle — the reference's selected affordance. The
+         glow is the accent at low alpha (ring) plus a soft outer bloom. */
+      .look-seg button.on,
+      .lk-chip.on,
+      .bgo.on,
+      .fnt.on,
+      .toggle-switch.is-on {
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #a9c2ff) 20%, transparent),
+                    0 0 16px color-mix(in srgb, var(--accent, #a9c2ff) 42%, transparent);
+      }
+      /* r31: the same light glow on the sliding bars while the user is on
+         them (focus-visible for keyboard, active for drag) — the input glows
+         as one element so the native thumb styling stays untouched. */
+      .lk-rg input[type="range"]:focus-visible,
+      .lk-rg input[type="range"]:active {
+        outline: 2px solid color-mix(in srgb, var(--accent, #a9c2ff) 70%, transparent);
+        outline-offset: 2px;
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #a9c2ff) 20%, transparent),
+                    0 0 16px color-mix(in srgb, var(--accent, #a9c2ff) 42%, transparent);
+        border-radius: 99px;
+      }
+
+      /* r31 SNOW + CURSOR engines (reference parity) */
+      #look-snow { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+      #look-cur {
+        position: fixed; left: 0; top: 0; z-index: 2147483000;
+        pointer-events: none; will-change: transform;
+      }
+      #look-cur svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 2px 6px rgba(0,0,0,.35)); }
+      body.phx-cc, body.phx-cc * { cursor: none !important; }
+      .phx-trail-flake {
+        position: fixed; z-index: 2147482999; pointer-events: none;
+        color: var(--accent, #a9c2ff); font-size: 12px; line-height: 1;
+        transform: translate(-50%, -50%);
+        animation: phx-trail .8s ease-out forwards;
+      }
+      @keyframes phx-trail { to { opacity: 0; transform: translate(-50%, 14px) scale(.4) rotate(40deg); } }
+      .bgo.cur-pick { align-items: center; gap: 8px; padding: 9px 11px; }
+      .bgo.cur-pick .cur-prev { width: 30px; height: 30px; display: flex; flex: 0 0 auto; }
+      .cur-pick .cur-prev svg { width: 100%; height: 100%; }
+      .cur-pick .cur-nm { font-size: 0.72rem; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
       /* corner roundness + spacing (density) */
       html[data-look] .section, html[data-look] .summary-panel,

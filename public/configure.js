@@ -267,7 +267,7 @@ const LOOKS = {
   "Glacier day": { theme: "glacier", bg: "theme", hue: 205, sat: 90, lit: 58, shift: 40, font: "clean", surf: "liquid", rad: 26, dens: "cozy", aur: 70, anim: "breathe", glow: true },
   "Aurora dream": { theme: "aurora", bg: "theme", hue: 160, sat: 85, lit: 66, shift: 95, font: "soft", surf: "liquid", rad: 28, dens: "roomy", aur: 80, anim: "blur", glow: true },
   "Midnight neon": { theme: "midnight", bg: "theme", hue: 278, sat: 95, lit: 76, shift: 70, font: "tech", surf: "liquid", rad: 20, dens: "cozy", aur: 75, anim: "pop", glow: true },
-  "Blizzard": { theme: "blizzard", bg: "theme", hue: 195, sat: 95, lit: 74, shift: 50, font: "arctic", surf: "glass", rad: 22, dens: "cozy", aur: 40, anim: "slide", glow: true },
+  "Blizzard": { theme: "blizzard", bg: "theme", hue: 195, sat: 95, lit: 74, shift: 50, font: "arctic", surf: "glass", rad: 22, dens: "cozy", aur: 40, anim: "slide", glow: true, snow: true, snowAmt: 100, snowWind: 1.2 }, // r31: the reference's Blizzard preset turns snow on
   "Minimal mono": { theme: "graphite", bg: "theme", hue: 210, sat: 12, lit: 90, shift: 20, font: "clean", surf: "outline", rad: 12, dens: "compact", aur: 8, anim: "fade", glow: false },
 };
 // OUR OWN defaults — what "Reset themes" restores (the user's explicit rule:
@@ -285,6 +285,13 @@ const LOOK_DEFAULTS = {
   surf: "solid", rad: 10, dens: "cozy",
   aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false,
   tiltDeg: 0, // r29 (user order): "Keep 3D tilt to 0 default even if users turn it" — enabling the toggle applies NO rotation until the dial is raised; r28 shipped 360 and the full-flip default surprised everyone
+  // r31 PENGU-PARITY (user: "Check if anything is missing" vs the reference):
+  // Snow + Cursor — the two Look cards the reference has and we never
+  // shipped (the r24 build note "No snow, no cursor" was a scoping decision,
+  // now superseded). Defaults are OFF — stock PhoeniX boots unchanged; the
+  // r30 memory-only / boot-stock doctrine untouched.
+  snow: false, snowAmt: 40, snowSpd: 50, snowSize: 50, snowWind: 0, snowShape: "dot", snowCol: "auto",
+  cur: "none", curSize: 28, curTrail: false,
   lookV: 2, // r29 look-schema stamp: configs WITHOUT this key predate the 0-default and get the one-time 360→0 migration (explicit post-r29 360s are kept)
   // r30: the dashboard's base light/dark choice rides the look JSON so it
   // survives ONLY inside a saved configuration (Save persists, login
@@ -294,8 +301,31 @@ const LOOK_DEFAULTS = {
 // r29: the vertical (top/bottom) axis NEVER follows the 360 dial. User order:
 // "3D tilt upto 360 degree is only for right and left, for top and bottom only
 // tilt little bit like default from previous before applying 360 degree tilt"
-// — the pre-360 engine's pointer cap was ±9°, so that's the vertical ceiling.
-const TILT_VERTICAL_CAP = 9;
+// — r31 (user, img batch: "increase the 3D tilt for vertical to max ±20°"):
+// the ceiling rises from the pre-360 ±9° to ±20° at the full dial; still flat
+// at the shipped 0 default and still never following the dial's full range.
+const TILT_VERTICAL_CAP = 20;
+
+// ── r31 CURSOR CATALOG (reference parity) — SVG builders at 40×40 viewBox ──
+// Ported 1:1 from the reference's CURS map. "logo" renders the PhoeniX
+// brand image instead of the reference's own logo.
+const CURSOR_NAMES = { none: "System", classic: "Classic", chick: "Chick", emperor: "Emperor", scarf: "Scarf", cool: "Cool", logo: "Logo", play: "Play", flake: "Snowflake", paw: "Paw", ring: "Ring", dot: "Dot" };
+const cursorSvg = (body) => `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+const CA = 'fill="var(--accent, #a9c2ff)"', CAS = 'stroke="var(--accent, #a9c2ff)"';
+const CURSOR_SVGS = {
+  none: () => "",
+  classic: () => cursorSvg(`<circle cx="20" cy="20" r="17" fill="#0e1626" ${CAS} stroke-width="2"/><ellipse cx="20" cy="23" rx="11" ry="10" fill="#fff"/><circle cx="14.5" cy="19" r="2" fill="#0e1626"/><circle cx="25.5" cy="19" r="2" fill="#0e1626"/><path d="M15.5 25L20 32l4.5-7z" fill="#ff9f43"/>`),
+  chick: () => cursorSvg(`<circle cx="20" cy="21" r="17" fill="#aab6c8"/><path d="M15 6q5-5 10 0" fill="none" stroke="#aab6c8" stroke-width="3" stroke-linecap="round"/><ellipse cx="20" cy="26" rx="10" ry="8" fill="#fff"/><circle cx="14" cy="18" r="4.4" fill="#fff"/><circle cx="26" cy="18" r="4.4" fill="#fff"/><circle cx="14.6" cy="18.4" r="2.2" fill="#0e1626"/><circle cx="25.4" cy="18.4" r="2.2" fill="#0e1626"/><path d="M17.5 23.5L20 28l2.5-4.5z" fill="#ff9f43"/>`),
+  emperor: () => cursorSvg(`<circle cx="20" cy="20" r="17" fill="#0d1424"/><ellipse cx="9.5" cy="24" rx="4.6" ry="6.4" fill="#ffc15a"/><ellipse cx="30.5" cy="24" rx="4.6" ry="6.4" fill="#ffc15a"/><ellipse cx="20" cy="27" rx="7" ry="9" fill="#f4f7ff"/><circle cx="14.5" cy="17" r="1.8" fill="#fff"/><circle cx="25.5" cy="17" r="1.8" fill="#fff"/><path d="M17 21L20 32l3-11z" fill="#2a3446"/><path d="M18.2 24h3.6l-.8 5h-2z" fill="#ff9f43"/>`),
+  scarf: () => cursorSvg(`<circle cx="20" cy="17" r="15" fill="#0e1626" ${CAS} stroke-width="2"/><ellipse cx="20" cy="20" rx="10" ry="9" fill="#fff"/><circle cx="15" cy="16.5" r="1.9" fill="#0e1626"/><circle cx="25" cy="16.5" r="1.9" fill="#0e1626"/><path d="M16.5 22L20 27.5 23.5 22z" fill="#ff9f43"/><rect x="5" y="29" width="30" height="7" rx="3.5" fill="#ff5d73"/><rect x="25" y="32" width="6" height="8" rx="2.5" fill="#ff5d73"/>`),
+  cool: () => cursorSvg(`<circle cx="20" cy="20" r="17" fill="#0e1626" ${CAS} stroke-width="2"/><ellipse cx="20" cy="24" rx="11" ry="9" fill="#fff"/><rect x="7.5" y="14" width="11" height="7.5" rx="3.2" fill="#05070d"/><rect x="21.5" y="14" width="11" height="7.5" rx="3.2" fill="#05070d"/><path d="M18.5 17h3" stroke="#05070d" stroke-width="2"/><path d="M9.5 16h4M23.5 16h4" stroke="#8fc2ff" stroke-width="1.2" stroke-linecap="round"/><path d="M16.5 25.5L20 31l3.5-5.5z" fill="#ff9f43"/>`),
+  logo: () => `<img src="${ICON}" alt="" style="width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))">`,
+  play: () => cursorSvg(`<path d="M12 7L31 20 12 33z" ${CA} ${CAS} stroke-width="6" stroke-linejoin="round"/>`),
+  flake: () => cursorSvg(`<text x="20" y="30" text-anchor="middle" font-size="32" ${CA}>\u2744</text>`),
+  paw: () => cursorSvg(`<ellipse cx="20" cy="27" rx="9" ry="7.5" ${CA}/><circle cx="8.5" cy="19" r="3.6" ${CA}/><circle cx="15" cy="11.5" r="3.8" ${CA}/><circle cx="25" cy="11.5" r="3.8" ${CA}/><circle cx="31.5" cy="19" r="3.6" ${CA}/>`),
+  ring: () => cursorSvg(`<circle cx="20" cy="20" r="14" fill="none" ${CAS} stroke-width="2.6"/><circle cx="20" cy="20" r="3.2" ${CA}/>`),
+  dot: () => cursorSvg(`<circle cx="20" cy="20" r="7" ${CA} stroke="#fff" stroke-width="2"/>`),
+};
 
 // ════ r28 GYRO PERMISSION BUS — module scope, outside React ═════════════
 // WHY (r27 field report: "Still mobile tilt is not working"): the r27 bus
@@ -536,6 +566,17 @@ function describeChangeDiff(a, b) {
     // fixtures, legacy stored looks pre-dating the dial) must stay silent,
     // never emit a NaN-driven "Tilt degrees" flood.
     if (Number.isFinite(Number(la.tiltDeg)) && Number.isFinite(Number(lb.tiltDeg)) && Number(la.tiltDeg) !== Number(lb.tiltDeg)) msgs.push(Number(lb.tiltDeg) ? `Tilt degrees: ${lb.tiltDeg}°` : "Tilt degrees: off");
+    // r31: snow + cursor change-log rows (finite-guarded like the dial)
+    if (!!la.snow !== !!lb.snow) msgs.push(lb.snow ? "Snow on" : "Snow off");
+    if (Number.isFinite(Number(la.snowAmt)) && Number.isFinite(Number(lb.snowAmt)) && Number(la.snowAmt) !== Number(lb.snowAmt)) msgs.push(`Snow amount: ${lb.snowAmt}%`);
+    if (Number.isFinite(Number(la.snowSpd)) && Number.isFinite(Number(lb.snowSpd)) && Number(la.snowSpd) !== Number(lb.snowSpd)) msgs.push(`Snow speed: ${lb.snowSpd}%`);
+    if (Number.isFinite(Number(la.snowSize)) && Number.isFinite(Number(lb.snowSize)) && Number(la.snowSize) !== Number(lb.snowSize)) msgs.push(`Snow size: ${lb.snowSize}%`);
+    if (Number.isFinite(Number(la.snowWind)) && Number.isFinite(Number(lb.snowWind)) && Number(la.snowWind) !== Number(lb.snowWind)) msgs.push(`Snow wind: ${lb.snowWind}`);
+    if (la.snowShape !== lb.snowShape) msgs.push("Snow shape: " + (lb.snowShape || "dot"));
+    if (la.snowCol !== lb.snowCol) msgs.push("Snow colour: " + (lb.snowCol === "accent" ? "Accent" : "Auto"));
+    if (la.cur !== lb.cur) msgs.push("Cursor: " + (CURSOR_NAMES[lb.cur] || "System"));
+    if (Number.isFinite(Number(la.curSize)) && Number.isFinite(Number(lb.curSize)) && Number(la.curSize) !== Number(lb.curSize)) msgs.push(`Cursor size: ${lb.curSize}px`);
+    if (!!la.curTrail !== !!lb.curTrail) msgs.push(lb.curTrail ? "Snowflake trail on" : "Snowflake trail off");
   }
   return msgs;
 }
@@ -642,6 +683,15 @@ function parseLookConfig(raw) {
   out.bgAng = Math.max(0, Math.min(360, out.bgAng));
   out.tiltDeg = Math.max(0, Math.min(360, Math.round(out.tiltDeg / 5) * 5)); // r28: 0–360 in 5° steps
   if (legacyLook && out.tiltDeg === 360) out.tiltDeg = 0; // r29: legacy default → the new 0 default
+  // r31 snow/cursor ranges (reference parity)
+  out.snowAmt = Math.max(5, Math.min(100, out.snowAmt));
+  out.snowSpd = Math.max(5, Math.min(100, out.snowSpd));
+  out.snowSize = Math.max(20, Math.min(100, out.snowSize));
+  out.snowWind = Math.max(-3, Math.min(3, Math.round(out.snowWind * 10) / 10));
+  out.curSize = Math.max(20, Math.min(64, Math.round(out.curSize)));
+  if (!["dot", "flake", "star", "mix"].includes(out.snowShape)) out.snowShape = "dot";
+  if (!["auto", "accent"].includes(out.snowCol)) out.snowCol = "auto";
+  if (!(out.cur in CURSOR_NAMES)) out.cur = "none";
   out.lookV = LOOK_DEFAULTS.lookV; // always stamp the CURRENT schema on the parsed result
   return out;
 }
@@ -2019,11 +2069,48 @@ function QualityDrawer({ open, providers: selectedProviders, qualityLimits, onCh
 // Looks presets / Random / Reset set its HSL — it just has no hand-tuning UI
 // anymore.
 function LookRange({ label, value, min, max, step, unit, onChange }) {
+  // r31 (user, img_5207: "our sliding bars are not smooth, its laggy"): the
+  // old control was a CONTROLLED input firing onChange (→ setLook → full
+  // ThemesPane re-render + applyLookToDom) on EVERY input event — high-rate
+  // touch digitizers emit several events per frame, so React re-rendered
+  // multiple times per frame and the thumb visibly lagged. The input is
+  // UNCONTROLLED now (the browser owns the thumb — native smoothness, the
+  // reference behaves exactly this way), the <output> label updates directly
+  // in the DOM, and setLook commits are rAF-COALESSED (max one render per
+  // frame). External value changes (preset/Random/Reset/save-load/version
+  // activation) still sync the thumb whenever the user is not dragging.
+  const inRef = useRef(null), outRef = useRef(null);
+  const draggingRef = useRef(false), rafRef = useRef(0);
+  useEffect(() => () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); }, []);
+  useEffect(() => {
+    if (draggingRef.current) return;
+    const el = inRef.current;
+    if (el && Number(el.value) !== Number(value)) el.value = String(value);
+    if (outRef.current) outRef.current.textContent = `${value}${unit || ""}`;
+  }, [value, unit]);
+  const commit = () => {
+    rafRef.current = 0;
+    const el = inRef.current;
+    if (el) onChange(Number(el.value));
+  };
+  const onInput = () => {
+    draggingRef.current = true;
+    const el = inRef.current;
+    if (outRef.current && el) outRef.current.textContent = `${el.value}${unit || ""}`;
+    if (!rafRef.current) rafRef.current = requestAnimationFrame(commit);
+  };
+  const endDrag = () => {
+    if (rafRef.current) { cancelAnimationFrame(rafRef.current); commit(); }
+    draggingRef.current = false;
+  };
   return h("div", { className: "lk-rg-wrap" },
     h("span", { className: "lab" }, label),
     h("div", { className: "lk-rg" },
-      h("input", { type: "range", min, max, step: step || 1, value, "aria-label": label, onChange: (e) => onChange(Number(e.target.value)) }),
-      h("output", null, `${value}${unit || ""}`)));
+      h("input", { type: "range", min, max, step: step || 1, defaultValue: value, "aria-label": label,
+        ref: inRef, onInput,
+        onPointerDown: () => { draggingRef.current = true; }, onPointerUp: endDrag, onPointerCancel: endDrag,
+        onBlur: endDrag, onKeyUp: endDrag }),
+      h("output", { ref: outRef }, `${value}${unit || ""}`)));
 }
 function LookSeg({ options, value, onChange, labels }) {
   return h("div", { className: "look-seg" },
@@ -2166,6 +2253,24 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       h(LookRange, { label: "Aurora glow", value: look.aur, min: 0, max: 100, unit: "%", onChange: (v) => setLook({ aur: v }) }),
     ),
 
+    // ── r31 Snow (reference parity: "Falling snow behind everything.") ──
+    // The one Look card the reference has and we never shipped. Controls
+    // appear only while the toggle is on (the reference's exact pattern);
+    // the engine itself lives in the App-level snow effect.
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Snow"),
+      h("p", { className: "lk-sub" }, "Falling snow behind everything."),
+      h(LookToggle, { label: "Snow particles", on: look.snow, onChange: (v) => setLook({ snow: v }) }),
+      look.snow ? h(LookRange, { label: "Amount", value: look.snowAmt, min: 5, max: 100, unit: "%", onChange: (v) => setLook({ snowAmt: v }) }) : null,
+      look.snow ? h(LookRange, { label: "Speed", value: look.snowSpd, min: 5, max: 100, unit: "%", onChange: (v) => setLook({ snowSpd: v }) }) : null,
+      look.snow ? h(LookRange, { label: "Size", value: look.snowSize, min: 20, max: 100, unit: "%", onChange: (v) => setLook({ snowSize: v }) }) : null,
+      look.snow ? h(LookRange, { label: "Wind", value: look.snowWind, min: -3, max: 3, step: 0.1, onChange: (v) => setLook({ snowWind: v }) }) : null,
+      look.snow ? h("span", { className: "lab" }, "Shape") : null,
+      look.snow ? h(LookSeg, { options: ["dot", "flake", "star", "mix"], value: look.snowShape, labels: { dot: "Dots", flake: "Flakes", star: "Stars", mix: "Mixed" }, onChange: (v) => setLook({ snowShape: v }) }) : null,
+      look.snow ? h("span", { className: "lab" }, "Colour") : null,
+      look.snow ? h(LookSeg, { options: ["auto", "accent"], value: look.snowCol, labels: { auto: "Auto", accent: "Accent" }, onChange: (v) => setLook({ snowCol: v }) }) : null,
+    ),
+
     // ── Typography ──
     h("section", { className: "section" },
       h("h3", { className: "lk-h3" }, "Typography"),
@@ -2206,7 +2311,7 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       // the iOS permission ask fires from THIS click via __phxGyro.ask(true)
       // (force = never throttled), and the "Tilt degrees" slider below dials
       // the rotation range (volume-slider style, 0–360°).
-      h(LookToggle, { label: "3D tilt", desc: "Cards follow your pointer, your finger and your device's tilt (accelerometer + gyroscope) — calibrated to how you hold your device. Starts at 0°: dial the left/right range with Tilt degrees below; up/down always stays a small lean.", on: look.tilt, onChange: (v) => {
+      h(LookToggle, { label: "3D tilt", desc: "Cards follow your pointer, your finger and your device's tilt (accelerometer + gyroscope) — calibrated to how you hold your device. Starts at 0°: dial the left/right range with Tilt degrees below; up/down leans up to ±20° at the full dial.", on: look.tilt, onChange: (v) => {
         setLook({ tilt: v });
         try { if (v && window.__phxGyro) { window.__phxGyro.want = true; window.__phxGyro.ask(true); } } catch {}
       } }),
@@ -2214,11 +2319,25 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       // like volume slider (more tilt or less tilt)" + "Keep 3D tilt to 0
       // default even if users turn it". The volume-slider row dials the
       // LEFT/RIGHT rotation range (0–360°); the shipped default is 0 (no
-      // rotation until raised). TOP/BOTTOM never follows the dial (±9° cap).
+      // rotation until raised). TOP/BOTTOM never follows the dial (±20° cap,
+      // r31).
       look.tilt ? h(LookRange, { label: "Tilt degrees", value: look.tiltDeg, min: 0, max: 360, step: 5, unit: "°", onChange: (v) => setLook({ tiltDeg: v }) }) : null,
       // r28: live device-tilt status — permission state, sensor liveness and
       // recovery steps in plain words (no more silent dead gyro).
       look.tilt ? h(TiltStatusRow, null) : null,
+    ),
+
+    // ── r31 Cursor (reference parity: "Desktop only. Touch screens keep
+    // their normal pointer.") ──
+    h("section", { className: "section" },
+      h("h3", { className: "lk-h3" }, "Cursor"),
+      h("p", { className: "lk-sub" }, "Desktop only. Touch screens keep their normal pointer."),
+      h("div", { className: "lk-grid lk-grid-4" },
+        Object.keys(CURSOR_NAMES).map((k) => h("button", { key: k, type: "button", className: `bgo cur-pick${look.cur === k ? " on" : ""}`, onClick: () => setLook({ cur: k }) },
+          h("span", { className: "cur-prev", "aria-hidden": "true", dangerouslySetInnerHTML: { __html: CURSOR_SVGS[k] ? CURSOR_SVGS[k]() : "" } }),
+          h("span", { className: "cur-nm" }, CURSOR_NAMES[k])))),
+      look.cur !== "none" ? h(LookRange, { label: "Cursor size", value: look.curSize, min: 20, max: 64, unit: "px", onChange: (v) => setLook({ curSize: v }) }) : null,
+      look.cur !== "none" ? h(LookToggle, { label: "Snowflake trail", desc: "Leaves a fading trail as you move", on: look.curTrail, onChange: (v) => setLook({ curTrail: v }) }) : null,
     ),
   );
 }
@@ -3252,7 +3371,8 @@ function App() {
     // slider must never rebuild the engine, only retarget. 360 = the full flip
     // (±180°); 0 = tilt targets stay flat (the r29 SHIPPED default).
     // r29 AXIS SPLIT (user order): the dial drives LEFT/RIGHT (rotateY) only.
-    // TOP/BOTTOM (rotateX) stays at the pre-360 small lean (±9°) no matter
+    // TOP/BOTTOM (rotateX) stays capped (r31: ±20° at the full dial, user
+    // order "increase the 3D tilt for vertical to max ±20°") no matter
     // where the dial sits — "for top and bottom only tilt little bit like
     // default from previous".
     const wrap180 = (d) => { d = ((d + 180) % 360 + 360) % 360 - 180; return d; };
@@ -3273,7 +3393,7 @@ function App() {
       const hFactor = liveDeg / 180;            // 180° of physical roll = liveDeg of card
       // r29: the vertical ceiling scales with the dial so the SHIPPED 0
       // default is flat on BOTH axes ("keep 3D tilt to 0 default even if
-      // users turn it"), reaching the pre-360 ±9° small lean at the full dial.
+      // users turn it"), reaching ±20° (r31, user order) at the full dial.
       const vCap = TILT_VERTICAL_CAP * (liveDeg / 360);
       const vFactor = vCap / 45;                // 45° of physical pitch = the small ceiling
       if (!neutral) {
@@ -3326,7 +3446,7 @@ function App() {
         const px = x / c.width - 0.5;   // −0.5 … 0.5 across the card
         const py = y / c.height - 0.5;
         // r29 AXIS SPLIT: LEFT/RIGHT edge-to-edge = the dialled range (±amp,
-        // up to ±180 at 360); TOP/BOTTOM stays a small lean (±9° at the full
+        // up to ±180 at 360); TOP/BOTTOM stays capped (r31: ±20° at the full
         // dial) and is flat at the shipped 0 default.
         const liveDeg = Math.max(0, Math.min(360, Number(lookDynRef.current.tiltDeg) || 0));
         const vCap = TILT_VERTICAL_CAP * (liveDeg / 360);
@@ -3440,6 +3560,166 @@ function App() {
       if (G) G.want = false;
     };
   }, [look.tilt, look.glow]); // r29: tiltDeg/animSpd ride lookDynRef — slider steps must NOT rebuild the engine
+
+  // ── r31 SNOW ENGINE (reference parity: "Falling snow behind everything") ──
+  // A fixed full-viewport canvas painting drifting particles. Settings read
+  // LIVE through lookDynRef (dial steps never rebuild the loop — the r29
+  // tilt doctrine). Rebuilds ONLY on the snow toggle; prefers-reduced-motion
+  // keeps it off (the reference's stillMode). The canvas sits behind the
+  // content (z-index -1, after .look-aur in paint order so flakes drift over
+  // the aurora) and is pointer-transparent.
+  useEffect(() => {
+    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const on = !!lookDynRef.current.snow && !reduce;
+    let cv = document.getElementById("look-snow");
+    if (!on) { if (cv) cv.remove(); return; }
+    if (!cv) {
+      cv = document.createElement("canvas");
+      cv.id = "look-snow";
+      cv.setAttribute("aria-hidden", "true");
+      document.body.appendChild(cv);
+    }
+    const c2 = cv.getContext ? cv.getContext("2d") : null;
+    if (!c2) return;
+    let W = 0, H = 0, dpr = 1, P = [], lastT = 0, raf = 0, sig = "";
+    let probeCtx = null;
+    const SHAPES = ["dot", "flake", "star"];
+    const size = () => {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      W = window.innerWidth; H = window.innerHeight;
+      cv.width = W * dpr; cv.height = H * dpr;
+      cv.style.width = W + "px"; cv.style.height = H + "px";
+    };
+    const mk = (rand) => {
+      const k = (Number(lookDynRef.current.snowSize) || 50) / 50;
+      return { x: Math.random() * W, y: rand ? Math.random() * H : -24, r: (1.2 + Math.random() * 2.6) * k, v: 0.35 + Math.random() * 0.9, ph: Math.random() * 6.28, sh: SHAPES[Math.floor(Math.random() * 3)] };
+    };
+    const spawn = () => {
+      const n = Math.round((Number(lookDynRef.current.snowAmt) || 40) * 2.6);
+      size();
+      P = Array.from({ length: n }, () => mk(true));
+    };
+    const rgbNow = () => {
+      const s = lookDynRef.current;
+      if (s.snowCol === "accent") {
+        // resolve the live accent to an rgb triplet through a 1×1 canvas
+        // (normalizes any CSS color format the palette engine emits)
+        try {
+          const v = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
+          probeCtx = probeCtx || document.createElement("canvas").getContext("2d");
+          probeCtx.fillStyle = v || "#a9c2ff";
+          probeCtx.fillRect(0, 0, 1, 1);
+          const m = String(probeCtx.fillStyle).match(/[\d.]+/g);
+          if (m && m.length >= 3) return `${Math.round(+m[0])},${Math.round(+m[1])},${Math.round(+m[2])}`;
+        } catch { /* fall through to the tone default */ }
+        return "169,194,255";
+      }
+      return document.documentElement.dataset.theme === "light" ? "90,150,210" : "255,255,255";
+    };
+    spawn();
+    const loop = (t) => {
+      raf = requestAnimationFrame(loop);
+      const s = lookDynRef.current;
+      if (!s.snow) return; // toggle-off is handled by the effect teardown
+      if (document.hidden) { lastT = t; return; }
+      const s2 = `${s.snowAmt}|${s.snowSize}`;
+      if (s2 !== sig) { sig = s2; spawn(); }
+      const dt = Math.min(40, t - (lastT || t)) / 16; lastT = t;
+      c2.setTransform(dpr, 0, 0, dpr, 0, 0);
+      c2.clearRect(0, 0, W, H);
+      const spd = 0.4 + (Number(s.snowSpd) || 50) / 50 * 1.1;
+      const shape = s.snowShape, wind = Number(s.snowWind) || 0, rgb = rgbNow();
+      for (const p of P) {
+        p.y += p.v * spd * dt * (0.6 + p.r / 3);
+        p.x += (Math.sin(t / 1400 + p.ph) * 0.35 + wind) * dt * spd * 0.8;
+        if (p.y > H + 24) { p.y = -24; p.x = Math.random() * W; }
+        if (p.x > W + 24) p.x = -24; else if (p.x < -24) p.x = W + 24;
+        c2.fillStyle = `rgba(${rgb},${Math.min(0.95, 0.3 + p.r / 6)})`;
+        const sh = shape === "mix" ? p.sh : shape;
+        if (sh === "dot") { c2.beginPath(); c2.arc(p.x, p.y, p.r, 0, 6.283); c2.fill(); }
+        else { c2.font = `${Math.round(p.r * 4.2)}px sans-serif`; c2.textAlign = "center"; c2.fillText(sh === "flake" ? "❄" : "✦", p.x, p.y); }
+      }
+    };
+    window.addEventListener("resize", size);
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", size);
+      const el = document.getElementById("look-snow");
+      if (el) el.remove();
+    };
+  }, [look.snow]);
+
+  // ── r31 CURSOR ENGINE (reference parity: "Desktop only...") ──
+  // A lerped follower div with the picked SVG inside; `body.phx-cc` hides
+  // the native cursor ONLY on fine-pointer devices (touch screens keep
+  // theirs). Snowflake trail spawns fading ❄ spans under the same rAF loop.
+  useEffect(() => {
+    const fine = window.matchMedia("(pointer: fine)").matches;
+    const on = fine && lookDynRef.current.cur !== "none";
+    let curEl = document.getElementById("look-cur");
+    if (!on) {
+      if (curEl) curEl.remove();
+      document.body.classList.remove("phx-cc");
+      return;
+    }
+    if (!curEl) {
+      curEl = document.createElement("div");
+      curEl.id = "look-cur";
+      curEl.setAttribute("aria-hidden", "true");
+      document.body.appendChild(curEl);
+    }
+    curEl.innerHTML = CURSOR_SVGS[lookDynRef.current.cur] ? CURSOR_SVGS[lookDynRef.current.cur]() : "";
+    document.body.classList.add("phx-cc");
+    let cx = window.innerWidth / 2, cy = window.innerHeight / 2, tx = cx, ty = cy, vx = 0;
+    let hov = false, downB = false, lastTr = 0, raf = 0;
+    const spawnTrail = (x, y) => {
+      const f = document.createElement("span");
+      f.className = "phx-trail-flake";
+      f.textContent = "❄";
+      f.style.left = x + "px";
+      f.style.top = y + "px";
+      document.body.appendChild(f);
+      window.setTimeout(() => f.remove(), 800);
+    };
+    const onMove = (e) => {
+      tx = e.clientX; ty = e.clientY;
+      if (lookDynRef.current.curTrail && performance.now() - lastTr > 46) {
+        lastTr = performance.now();
+        spawnTrail(e.clientX, e.clientY);
+      }
+    };
+    const onDown = () => { downB = true; };
+    const onUp = () => { downB = false; };
+    const onOver = (e) => {
+      hov = !!(e.target && e.target.closest && e.target.closest("button, a, input, select, textarea, label, [role=button], .toggle-switch"));
+    };
+    const loop = () => {
+      raf = requestAnimationFrame(loop);
+      const size = Number(lookDynRef.current.curSize) || 28;
+      const dx = tx - cx;
+      cx += dx * 0.32; cy += (ty - cy) * 0.32; vx += (dx - vx) * 0.18;
+      const rot = Math.max(-22, Math.min(22, vx * 0.9));
+      const sc = downB ? 0.8 : hov ? 1.35 : 1;
+      curEl.style.width = curEl.style.height = size + "px";
+      curEl.style.transform = `translate3d(${(cx - size / 2).toFixed(1)}px, ${(cy - size / 2).toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${sc})`;
+    };
+    window.addEventListener("mousemove", onMove, { passive: true });
+    window.addEventListener("mousedown", onDown);
+    window.addEventListener("mouseup", onUp);
+    window.addEventListener("mouseover", onOver, { passive: true });
+    raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mousedown", onDown);
+      window.removeEventListener("mouseup", onUp);
+      window.removeEventListener("mouseover", onOver);
+      const el = document.getElementById("look-cur");
+      if (el) el.remove();
+      document.body.classList.remove("phx-cc");
+    };
+  }, [look.cur]); // curSize/curTrail read LIVE via lookDynRef — dial steps must NOT rebuild (r29 doctrine)
 
   // ── formatter preview (debounced; server renders the real engine) ──
   async function runFormatterPreview(name, description) {

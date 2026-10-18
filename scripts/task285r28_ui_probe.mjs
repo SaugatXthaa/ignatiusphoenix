@@ -152,10 +152,10 @@ try {
   });
   ok("gyro leans every visible section", leans.total >= 2, JSON.stringify(leans));
   // r29 axis split: rotateY (left/right) still full-range from the dial —
-  // gamma 30 at dial 360 → ~60°; rotateX (top/bottom) capped at the small
-  // pre-360 lean (9° at the full dial) no matter the pitch.
+  // gamma 30 at dial 360 → ~60°; rotateX (top/bottom) capped no matter the
+  // pitch — r31 user order raised the ceiling: ±20° at the full dial.
   ok("gyro horizontal still full-range (|ry| >= 30deg)", leans.ryMax >= 30, `ryMax=${leans.ryMax.toFixed(1)}`);
-  ok("gyro vertical stays a small lean (|rx| <= 9.5deg at dial 360)", leans.rxMax > 0.5 && leans.rxMax <= 9.5, `rxMax=${leans.rxMax.toFixed(1)}`);
+  ok("gyro vertical capped at ±20deg at dial 360 (r31)", leans.rxMax > 0.5 && leans.rxMax <= 20.5, `rxMax=${leans.rxMax.toFixed(1)}`);
   await page.evaluate(() => window.dispatchEvent(new DeviceOrientationEvent("deviceorientation", { alpha: 0, beta: 45, gamma: 0 })));
   await page.waitForTimeout(1600);
   const rest = await page.evaluate(() => [...document.querySelectorAll(".content .section, .content .kpi-card")].filter((el) => el.style.transform).length);
