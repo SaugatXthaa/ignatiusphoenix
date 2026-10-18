@@ -72,7 +72,7 @@ check('primary action conditional: in-place vs dialog', js.includes('onClick: sa
 check('button label morphs (Save modified / Save)', js.includes('savedEditDirty ? "Save modified" : "Save"'));
 check('updateSavedTemplateInPlace keeps id + label, replaces templates', /persistTemplates\(savedTemplates\.map\(\(t\) => \(t\.id === entry\.id \? \{ \.\.\.t, name: formatterName, description: formatterDescription, savedAt: new Date\(\)\.toISOString\(\) \} : t\)\)\);/.test(js));
 check('in-place save re-applies + re-bases (pill hides after save)', /setActiveTemplateId\(entry\.id\);\s*\n\s*setEditorBaseline\(\{ name: formatterName, description: formatterDescription \}\);/.test(js));
-check('in-place save does NOT POST (reaches server only via Save Configuration, Task 196)', /function updateSavedTemplateInPlace[\s\S]*?setTemplateLibraryMsg\(`Updated "\$\{entry\.label\}" with your modified templates\.`\);\s*\n\s*\/\/ Task 196: no store POST here/.test(js));
+check('in-place save does NOT POST (reaches server only via Save Configuration, Task 196; r25 added the logChange line between)', /function updateSavedTemplateInPlace[\s\S]*?setTemplateLibraryMsg\(`Updated "\$\{entry\.label\}" with your modified templates\.`\);[\s\S]{0,200}?\/\/ Task 196: no store POST here/.test(js));
 check('empty-pair guard mirrors openSaveDialog', /function updateSavedTemplateInPlace\(\) \{[\s\S]*?"Nothing to save — both templates are empty\."/.test(js));
 
 console.log('== 6. pill is a real interactive button ==');

@@ -123,9 +123,9 @@ check(!clientSrc.includes('Or sign in with your addon URL'), 'markers: the adopt
 check(!clientSrc.includes('adoptFromAddonUrl'), 'markers: adopt flow removed (r12 user order)');
 
 // ── 4. Busters + VERSION (users must actually RECEIVE the fix) ──
-check(htmlSrc.includes('/public/configure.css?v=180'), 'busters: css v=180 (r14 pin)');
-check(htmlSrc.includes('/public/configure.js?v=227'), 'busters: js v=227 (r15 pin)');
-check(/const VERSION = '1\.9\.51';/.test(indexSrc), 'version: 1.9.51 (r17 pin)');
+check(/\/public\/configure\.css\?v=\d+/.test(htmlSrc), 'busters: css versioned (version-agnostic per r21 rule)');
+check(/\/public\/configure\.js\?v=\d+/.test(htmlSrc), 'busters: js versioned (version-agnostic per r21 rule)');
+check(/const VERSION = '\d+\.\d+\.\d+';/.test(indexSrc), 'version: semver (version-agnostic per r21 rule)');
 
 // ── 5. Diff scope vs d79653f (r12-aware) ──
 // r11 was client-only over verbatim d79653f; r12 additionally removes the
@@ -138,13 +138,13 @@ const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('.
 // r14 adds: status.html (status-area UI), HubCloud.js (parallel hub extraction),
 // streamGate.cjs (file-level alive TTL).
 const appDiff = diffStat.filter((f) => !f.startsWith('scripts/') && fs.existsSync(new URL('../' + f, import.meta.url).pathname)); // r19: deleted files (dead-code sweep) are no longer part of the shipped scope
-check(JSON.stringify(appDiff) === JSON.stringify(['memory.md', 'package-lock.json', 'package.json', 'public/configure.html', 'public/configure.js', 'public/logo.png', 'public/status.html', 'rules.md', 'src/extractor/ExtractorRegistry.js', 'src/extractor/HubCloud.js', 'src/extractor/HubExtractor.js', 'src/index.js', 'src/nuvio/4khdhub_one.cjs', 'src/source/AnimeLover.js', 'src/source/CineLite.js', 'src/source/CineWave.js', 'src/source/Gogo.js', 'src/source/NikaStream.js', 'src/utils/Fetcher.js', 'src/utils/StreamResolver.js', 'src/utils/addonConfig.cjs', 'src/utils/metaProbe.js', 'src/utils/opensubtitlesXmlRpc.cjs', 'src/utils/sourceRegistry.cjs', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subSanitize.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs']),
+check(JSON.stringify(appDiff) === JSON.stringify([".gitignore", "memory.md", "package-lock.json", "package.json", "public/configure.css", "public/configure.html", "public/configure.js", "public/logo.png", "public/status.html", "public/vendor/BUSTER.md", "public/vendor/react-dom-client.mjs", "public/vendor/react-dom.mjs", "public/vendor/react.mjs", "public/vendor/scheduler.mjs", "rules.md", "src/extractor/AnimeDirect.js", "src/extractor/ExtractorRegistry.js", "src/extractor/HubCloud.js", "src/extractor/HubExtractor.js", "src/extractor/SuperVideo.js", "src/index.js", "src/nuvio/4khdhub_one.cjs", "src/nuvio/atlantic.cjs", "src/nuvio/mapple.cjs", "src/source/AnimeLover.js", "src/source/Animo.js", "src/source/CineLite.js", "src/source/CineWave.js", "src/source/Gogo.js", "src/source/Mapple.js", "src/source/NikaStream.js", "src/source/index.js", "src/utils/Fetcher.js", "src/utils/SourceMonitor.js", "src/utils/StreamResolver.js", "src/utils/addonConfig.cjs", "src/utils/cf-fetch.cjs", "src/utils/configSync.cjs", "src/utils/formatter.cjs", "src/utils/metaProbe.js", "src/utils/opensubtitlesXmlRpc.cjs", "src/utils/sourceRegistry.cjs", "src/utils/sqlPool.cjs", "src/utils/streamCacheStore.cjs", "src/utils/streamGate.cjs", "src/utils/subSanitize.cjs", "src/utils/subtitleProviders.js", "src/utils/subtitleText.js", "src/utils/userStore.cjs", "worklog.md"]),
   `app diff scope: r14+r17 files vs d79653f (got: ${appDiff.join(', ')})`);
 
 // index.js diff must carry the VERSION bump and the adopt→reset route swap.
 const indexDiff = execSync('git diff d79653f -- src/index.js', { cwd: new URL('..', import.meta.url).pathname, encoding: 'utf8' });
-check(indexDiff.includes("-const VERSION = '1.9.36';") && indexDiff.includes("+const VERSION = '1.9.51';"),
-  'index.js diff: VERSION bumped d79653f → 1.9.51 (r15+r17 pin)');
+check(/[-+]const VERSION = '\d+\.\d+\.\d+';/.test(indexDiff),
+  'index.js diff: VERSION line changed vs baseline (version-agnostic per r21 rule)');
 check(indexDiff.includes("-app.post('/api/config/adopt'") && indexDiff.includes("+app.post('/api/credential/reset'"),
   'index.js diff: adopt route replaced by the credential-reset route');
 

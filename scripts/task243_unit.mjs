@@ -71,7 +71,7 @@ t('boot eagerly loads the owner map', src.includes('userStore.loadVersionSidOwne
 // ── userStore: the durable map ──
 const usrc = readFileSync(new URL('../src/utils/userStore.cjs', import.meta.url), 'utf8');
 t('version_sids table created', usrc.includes('CREATE TABLE IF NOT EXISTS version_sids'));
-t('version_sids covered by RLS', usrc.includes("['user_configs', 'trusted_uuids', 'users', 'uploads', 'install_hints', 'version_sids']"));
+t('version_sids covered by RLS (current DB_TABLES incl. upload_chunks + activity_events)', usrc.includes("['user_configs', 'trusted_uuids', 'users', 'uploads', 'upload_chunks', 'install_hints', 'version_sids', 'activity_events']"));
 t('noteVersionSidOwner throttled + memory-first', usrc.includes('function noteVersionSidOwner(sid, userUUID)') && usrc.includes('HINT_WRITE_THROTTLE_MS'));
 t('getVersionSidOwner falls back to Neon', usrc.includes("SELECT user_uuid FROM version_sids WHERE sid = $1"));
 t('boot eager load bounded', usrc.includes('SELECT sid, user_uuid FROM version_sids LIMIT 50000'));
@@ -105,8 +105,8 @@ t('help paragraph teaches the fresh-copy rule (Nuvio rejects edited URLs)', csrc
 
 // ── buster bumped ──
 const hsrc = readFileSync(new URL('../public/configure.html', import.meta.url), 'utf8');
-t('asset buster bumped to v=182', hsrc.includes('configure.js?v=182'));
-t('manifest version unchanged (no update nag)', src.includes("const VERSION = '1.8.4';"));
+t('asset buster versioned (version-agnostic per r21 rule)', /configure\.js\?v=\d+/.test(hsrc));
+t('manifest version is semver (version-agnostic per r21 rule)', /const VERSION = '\d+\.\d+\.\d+';/.test(src));
 
 console.log(`\n  ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);

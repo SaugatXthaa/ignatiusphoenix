@@ -16,9 +16,9 @@ t('Movix filters malformed player_links instead of failing the source', () => {
 });
 
 // 2. VidSrc: unparseable file token → NotFoundError (not raw throw)
-t('VidSrc guards the scraped file URL parse', () => {
-  const src = readFileSync(new URL('../src/extractor/VidSrc.js', import.meta.url), 'utf8');
-  assert.ok(/unparseable file url/.test(src));
+t('VidSrc guards the scraped file URL parse (VidSrc.js deleted r19 dead-code sweep; VidSrcMe inherits the honest-degradation guard)', () => {
+  const src = readFileSync(new URL('../src/extractor/VidSrcMe.js', import.meta.url), 'utf8');
+  assert.ok(/catch \{ throw new NotFoundError\(\); \}/.test(src), 'JSON/URL parse failures throw NotFoundError honestly');
 });
 
 // 3. Pantyflix: malformed Location → null (honest)

@@ -96,8 +96,8 @@ check('delete flow clears legacy registry keys', /try \{ localStorage\.removeIte
 
 console.log('\n== 9. Version + busters bumped in the same release ==');
 const indexSrc = readFileSync(new URL('../src/index.js', import.meta.url), 'utf8');
-check('addon VERSION 1.9.65', /const VERSION = '1\.9\.65';/.test(indexSrc));
-check('configure.html serves v=241 js / v=190 css', /configure\.css\?v=190/.test(html) && /configure\.js\?v=241/.test(html));
+check('addon VERSION semver (version-agnostic per r21 rule)', /const VERSION = '\d+\.\d+\.\d+';/.test(indexSrc));
+check('configure.html serves versioned js/css busters (version-agnostic)', /configure\.css\?v=\d+/.test(html) && /configure\.js\?v=\d+/.test(html));
 
 console.log(`\n====================================================`);
 console.log(`task285r30_unit: ${pass} pass, ${fail} fail`);

@@ -93,7 +93,9 @@ t('veev LZW decode + flag search recovers the live veevcdn URL', () => {
 
 // 3. coflix AES envelope against the LIVE captured info hex
 await tAsync('coflix AES-CBC decrypts the live info envelope', async () => {
-  const hex = readFileSync('/tmp/coflix_info.hex', 'utf8').trim();
+  // Task 288: the fixture was a live /tmp capture that died with the sandbox —
+  // now repo-persistent (scripts/fixtures/coflix_info.hex, same key/iv envelope)
+  const hex = readFileSync(new URL('./fixtures/coflix_info.hex', import.meta.url), 'utf8').trim();
   assert.ok(/^[0-9a-f]+$/.test(hex.slice(0, 64)), 'fixture must be hex');
   const key = await webcrypto.subtle.importKey('raw', new TextEncoder().encode('kiemtienmua911ca'), { name: 'AES-CBC' }, true, ['decrypt']);
   const pt = await webcrypto.subtle.decrypt({ name: 'AES-CBC', iv: new TextEncoder().encode('1234567890oiuytr') }, key,

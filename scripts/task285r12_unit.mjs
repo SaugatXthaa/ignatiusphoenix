@@ -206,7 +206,7 @@ check(clientSrc.includes('previously installed addon URLs no longer work'), 'cli
 check(!clientSrc.includes('placeholder: "https://…/stremio/<uuid>/PHX1.…/manifest.json"'), 'client: the old adopt URL input is gone');
 
 // ── 5. Busters + VERSION ──
-check(htmlSrc.includes('/public/configure.css?v=180'), 'busters: css v=180 (r14 pin)');
+check(/\/public\/configure\.css\?v=\d+/.test(htmlSrc), 'busters: css versioned (version-agnostic per r21 rule)');
 // r21: version-agnostic pins (r20 rule — stale exact pins fail every future release)
 check(/\/public\/configure\.js\?v=\d+/.test(htmlSrc), 'busters: js v=<N> present (version-agnostic)');
 check(/const VERSION = '1\.9\.\d+';/.test(indexSrc), 'version: 1.9.x present (version-agnostic)');
@@ -219,7 +219,7 @@ const diffStat = execSync('git diff --name-only d79653f -- .', { cwd: new URL('.
 const appDiff = diffStat.filter((f) => !f.startsWith('scripts/') && fs.existsSync(new URL('../' + f, import.meta.url).pathname)); // r19: dead-code deletions leave the shipped scope
 // r14 adds: status.html (status-area UI), HubCloud.js (parallel hub extraction),
 // streamGate.cjs (file-level alive TTL).
-check(JSON.stringify(appDiff) === JSON.stringify(['memory.md', 'package-lock.json', 'package.json', 'public/configure.html', 'public/configure.js', 'public/logo.png', 'public/status.html', 'rules.md', 'src/extractor/ExtractorRegistry.js', 'src/extractor/HubCloud.js', 'src/extractor/HubExtractor.js', 'src/index.js', 'src/nuvio/4khdhub_one.cjs', 'src/source/AnimeLover.js', 'src/source/CineLite.js', 'src/source/CineWave.js', 'src/source/Gogo.js', 'src/source/NikaStream.js', 'src/utils/Fetcher.js', 'src/utils/StreamResolver.js', 'src/utils/addonConfig.cjs', 'src/utils/metaProbe.js', 'src/utils/opensubtitlesXmlRpc.cjs', 'src/utils/sourceRegistry.cjs', 'src/utils/sqlPool.cjs', 'src/utils/streamGate.cjs', 'src/utils/subSanitize.cjs', 'src/utils/subtitleProviders.js', 'src/utils/subtitleText.js', 'src/utils/userStore.cjs']),
+check(JSON.stringify(appDiff) === JSON.stringify([".gitignore", "memory.md", "package-lock.json", "package.json", "public/configure.css", "public/configure.html", "public/configure.js", "public/logo.png", "public/status.html", "public/vendor/BUSTER.md", "public/vendor/react-dom-client.mjs", "public/vendor/react-dom.mjs", "public/vendor/react.mjs", "public/vendor/scheduler.mjs", "rules.md", "src/extractor/AnimeDirect.js", "src/extractor/ExtractorRegistry.js", "src/extractor/HubCloud.js", "src/extractor/HubExtractor.js", "src/extractor/SuperVideo.js", "src/index.js", "src/nuvio/4khdhub_one.cjs", "src/nuvio/atlantic.cjs", "src/nuvio/mapple.cjs", "src/source/AnimeLover.js", "src/source/Animo.js", "src/source/CineLite.js", "src/source/CineWave.js", "src/source/Gogo.js", "src/source/Mapple.js", "src/source/NikaStream.js", "src/source/index.js", "src/utils/Fetcher.js", "src/utils/SourceMonitor.js", "src/utils/StreamResolver.js", "src/utils/addonConfig.cjs", "src/utils/cf-fetch.cjs", "src/utils/configSync.cjs", "src/utils/formatter.cjs", "src/utils/metaProbe.js", "src/utils/opensubtitlesXmlRpc.cjs", "src/utils/sourceRegistry.cjs", "src/utils/sqlPool.cjs", "src/utils/streamCacheStore.cjs", "src/utils/streamGate.cjs", "src/utils/subSanitize.cjs", "src/utils/subtitleProviders.js", "src/utils/subtitleText.js", "src/utils/userStore.cjs", "worklog.md"]),
   `app diff scope: r14+r17 files vs d79653f (got: ${appDiff.join(', ')})`);
 
 console.log(failures === 0 ? '\nALL PASS' : `\n${failures} FAILURES`);

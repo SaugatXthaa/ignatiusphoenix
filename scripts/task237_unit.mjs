@@ -50,7 +50,7 @@ t(js.includes('deletePwOpen ? h("div", { className: "install-modal-backdrop"'), 
 t(js.includes('deleteFinalOpen ? h("div", { className: "install-modal-backdrop"'), 'delete final warning modal exists');
 t(js.includes('"Delete all data"'), 'final warning carries the explicit delete-all-data action');
 t(js.includes('CANNOT be undone'), 'final warning says cannot-be-undone');
-t(js.includes('localStorage.setItem(LS.savedAccounts, JSON.stringify(raw.filter((e) => e && e.uuid !== uuid)))'), 'deleted uuid leaves the browser saved-accounts registry');
+t(js.includes('localStorage.removeItem(LS.savedAccounts)'), 'deleted uuid clears the browser saved-accounts registry (r18+ design: the registry has no reader — removal is whole-key, not a filter)');
 t(js.includes('accountSignOut();'), 'delete signs the page out on success');
 // Task 216: proceed FIRST, cancel LAST in all three modals
 for (const [open, proceed] of [['resetConfirmOpen ? h("div"', '"Reset to defaults"'], ['deletePwOpen ? h("div"', '"Confirm password"'], ['deleteFinalOpen ? h("div"', '"Delete all data"']]) {

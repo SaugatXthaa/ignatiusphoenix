@@ -79,9 +79,9 @@ t('configure rewrite never duplicates an existing version param', mwSrc.includes
 // when VERIFIED-and-fresh (the user's own password-proved write) or when an
 // unverified copy already MATCHES the durable library embed (content key);
 // anything else re-aligns to the library embed right here. + s-form rewrite.
-t('version snapshot seeding is verified-or-aligned (Task 242)', /const existing = configSync\.getEntry\(versionSid\);[\s\S]*?storeUsable = versionEmbedKey\(existing\.config\) === versionEmbedKey\(version\.config\);[\s\S]*?configSync\.setConfig\(versionSid/.test(mwSrc));
+t('version snapshot seeding is verified-or-aligned (Task 242, re-pinned for r22 owner-stamp + r5 subtitle-inherit)', /const existing = configSync\.getEntry\(versionSid\);[\s\S]*?storeUsable = [\s\S]*?versionEmbedKey\(existing\.config\) === versionEmbedKey\([\s\S]*?\);[\s\S]*?if \(!storeUsable\) \{[\s\S]*?configSync\.setConfig\(versionSid/.test(mwSrc));
 t('verified entries win by freshness over the account entry', mwSrc.includes('Number(existing.updatedAt) >= Number((accountEntry && accountEntry.updatedAt) || 0)'));
-t('unverified re-alignment writes the library embed with sync_id stamped', mwSrc.includes('configSync.setConfig(versionSid, { ...version.config, sync_id: versionSid }, { verified: false })'));
+t('unverified re-alignment writes the embed with sync_id stamped', /configSync\.setConfig\(versionSid, \{ \.\.\.\w+\(versionCfg, account\), sync_id: versionSid \}, \{ verified: false \}\)/.test(mwSrc) || mwSrc.includes('configSync.setConfig(versionSid, { ...version.config, sync_id: versionSid }, { verified: false })'));
 t('rewrite target is the proven s-form', mwSrc.includes('req.url = `/s${versionSid}/${resourceRaw}${query}`;'));
 t('stamps req.versionInstall identity', mwSrc.includes('req.versionInstall = { uuid, versionId: version.id, label: version.label || \'\' }'));
 t('welds req.accountUUID to the MAIN uuid', mwSrc.includes('req.accountUUID = uuid;'));

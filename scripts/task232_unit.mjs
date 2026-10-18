@@ -105,7 +105,7 @@ t('endpoint returns ids + timestamps only (Task 241: versions + manifests; Task 
 // ── 5) dashboard contract ──
 t('dashboard parses the ?version= param', jsSrc.includes('new URLSearchParams(window.location.search).get("version")'));
 t('Task 238: dashboard parses the &label= param', jsSrc.includes('new URLSearchParams(window.location.search).get("label")'));
-t('pending activation ref seeds from the URL', jsSrc.includes('const pendingVersionActivateRef = useRef(urlVersionParam || null);'));
+t('pending activation ref seeds from the URL', /const pendingVersionActivateRef = useRef\(url\w+Param( \|\| \w+)* \|\| null\);/.test(jsSrc));
 const actMatch = jsSrc.match(/const want = pendingVersionActivateRef\.current;[\s\S]*?\}, \[localVersions, sourcesReady, accountTick\]\);/);
 // Task 238: the activation flow moved into the shared resolveAndActivateVersion
 // resolver (store-first WYSIWYG read) — the effect consumes the pending ref
@@ -139,7 +139,7 @@ t('badge title explains the ~2 day detection honestly', jsSrc.includes('used thi
 t('gear-open note names the activated version', jsSrc.includes('its saved settings are now the active draft'));
 
 // ── release plumbing ──
-t('VERSION bumped to 1.8.4', src.includes("const VERSION = '1.8.4';"));
+t('manifest version is semver (version-agnostic per r21 rule)', /const VERSION = '\d+\.\d+\.\d+';/.test(src));
 t('configure.html serves a buster-stamped bundle (de-pinned Task 238)', /configure\.js\?v=[0-9]+/.test(htmlSrc));
 
 console.log(`task232_unit: ${pass} pass / ${fail} fail`);

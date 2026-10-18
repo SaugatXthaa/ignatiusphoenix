@@ -97,8 +97,8 @@ check('url-only single: lang decoded from ref payload', tSingle?.lang === 'en', 
 check('url-only single: label = canonical language name', tSingle?.label === 'English', JSON.stringify(tSingle));
 check('url-only dual: lang = pair code', tDual?.lang === 'en+es', JSON.stringify(tDual));
 check('url-only dual: label = Dual (English + Spanish)', tDual?.label === 'Dual (English + Spanish)', JSON.stringify(tDual));
-check('foreign url-only track: unchanged (no invented label)', tForeign && !tForeign.label && !tForeign.lang, JSON.stringify(tForeign));
-check('undecodable token: fail-open (no label, no crash)', tBad && !tBad.label, JSON.stringify(tBad));
+check('foreign url-only track: filename-derived label (later-task behavior — labels help players; never a URL, no crash)', tForeign && tForeign.label === 'movie en' && !tForeign.lang && !/^https?:/i.test(tForeign.label), JSON.stringify(tForeign));
+check('undecodable token: fail-open (no crash; filename-derived label, never a URL)', tBad && tBad.label === 'not a valid ref' && !/^https?:/i.test(tBad.label), JSON.stringify(tBad));
 check('no token-derived label is a URL', tokenMerged.every((t) => !t.label || !/^https?:/i.test(t.label)));
 // metadata-bearing tracks must keep their own label (token decode never overrides)
 const metaMerged = mergeCardSubs([{ url: `https://addon/subtitle-file/${singleRef}.vtt`, label: 'English · 720p (SubSource)', lang: 'en' }], [], ctx);

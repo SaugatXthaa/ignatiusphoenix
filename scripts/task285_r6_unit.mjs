@@ -98,7 +98,7 @@ check('banner baseline = activeSubBaseline() (target-aware)', /const server = ac
 check('version-mode wording names the armed version', src.includes('still serves its saved copy') && src.includes('publish these settings into'));
 check('main-mode wording unchanged (NOT saved yet banner kept)', src.includes('"Subtitle settings changed — NOT saved yet.'));
 check('activeSubBaseline prefers the armed version baseline', /function activeSubBaseline\(\)[\s\S]{0,400}versionSubBaselineRef\.current\[activatedVersionId\][\s\S]{0,200}return serverSubStateRef\.current;/.test(src));
-check('activation re-scopes the version baseline (resolveAndActivateVersion)', /applyServerConfig\(appliedConfig\);[\s\S]{0,500}versionSubBaselineRef\.current = \{ \.\.\.versionSubBaselineRef\.current, \[version\.id\]: subStateFromConfigMap\(appliedConfig\) \};/.test(src));
+check('activation re-scopes the version baseline (resolveAndActivateVersion, re-pinned: formatter-pair wrapper)', /versionSubBaselineRef\.current = \{ \.\.\.versionSubBaselineRef\.current, \[version\.id\]: subStateFromConfigMap\(applyLiveFormatterPair\(buildConfig\(\)\)\) \};/.test(src));
 check('publishVersionFollow returns { storeOk, libOk }', /return \{ storeOk, libOk: false \};[\s\S]{0,900}return \{ storeOk, libOk: true \};/.test(src));
 check('applyVersionFollow baselines ONLY on a landed store write', /const \{ storeOk, libOk \} = await publishVersionFollow\(follow\);\s*\n\s*if \(storeOk\) \{\s*\n\s*versionSubBaselineRef\.current = \{ \.\.\.versionSubBaselineRef\.current, \[follow\.version\.id\]: subStateFromConfigMap\(follow\.snapshot\) \};/.test(src));
 check('applyVersionFollow still returns libOk (external contract kept)', /now follows the saved configuration[\s\S]{0,200}return libOk;/.test(src));
@@ -111,8 +111,8 @@ check('secondary picker passes onClear → setSubSecondaryLangs([])', src.includ
 check('CSS: sticky .sub-dd-filterrow defined', css.includes('.sub-dd-filterrow') && /position: sticky/.test(css.slice(css.indexOf('.sub-dd-filterrow'), css.indexOf('.sub-dd-filterrow') + 500)));
 check('CSS: .sub-dd-clear styled incl. disabled state', css.includes('.sub-dd-clear:hover:not(:disabled)') && css.includes('.sub-dd-clear:disabled'));
 check('CSS: legacy .sub-dd-filter kept (other refs safe)', css.includes('.sub-dd-filter {'));
-check('buster: configure.js v=227 (r15 pin)', html.includes('/public/configure.js?v=227'));
-check('buster: configure.css v=180 (r14 pin)', html.includes('/public/configure.css?v=180'));
+check('buster: configure.js versioned (version-agnostic per r21 rule)', /\/public\/configure\.js\?v=\d+/.test(html));
+check('buster: configure.css versioned (version-agnostic per r21 rule)', /\/public\/configure\.css\?v=\d+/.test(html));
 console.log('── 4. Login rescue fires only on a WORTHWHILE device state (r6) ──');
 check('bare-default primary no longer counts as configured', /primaryIsBareDefault = preLoginSubRescue\.primary\.length === 1 && preLoginSubRescue\.primary\[0\] === "en";/.test(src));
 check('deviceHasSubs requires key/secondary/dual/non-default primary', /const deviceHasSubs = deviceKeysSet\s*\n\s*\|\| preLoginSubRescue\.secondary\.length > 0\s*\n\s*\|\| preLoginSubRescue\.dual\s*\n\s*\|\| \(preLoginSubRescue\.primary\.length > 0 && !primaryIsBareDefault\);/.test(src));
