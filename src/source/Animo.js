@@ -86,8 +86,12 @@ const CDN_BASE = 'https://cdn.4animo.xyz'; // embed/getSources CDN — unchanged
 // cards at a third-party host).
 const ANIMO_SLUG_RE = /^[a-z0-9-]{1,120}$/i;
 const ANIMO_PATH_SEG_RE = /^[A-Za-z0-9/_-]{1,160}$/;
-const ANIMO_TOKEN_MAX = 256;
-const ANIMO_TOKEN_RE = /^[A-Za-z0-9_.-]{8,256}$/;
+// r32 correction (measured): the real getSources token is 302 chars — the
+// original 256 clamp rejected EVERY real token and zeroed the source. The
+// ceiling is a garbage-guard, not a tight shape assert: 1024 still bounds
+// pathological payloads while leaving 3× headroom over the observed 302.
+const ANIMO_TOKEN_MAX = 1024;
+const ANIMO_TOKEN_RE = /^[A-Za-z0-9_.-]{8,1024}$/;
 const ANIMO_CDN_HOST_RE = /(^|\.)4animo\.xyz$/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
