@@ -77,6 +77,18 @@ const { boundedGotBuffer } = createRequire(import.meta.url)('../utils/bounded-re
 
 const SITE_BASE = 'https://zanix.tr';
 const CDN_BASE = 'https://cdn.4animo.xyz'; // embed/getSources CDN — unchanged by the zanix move (site JS still ships it)
+// run-5 hardening (residual "Animo cdn pin/token clamp/slug validation"):
+// upstream-controlled strings reach URL paths and hosts here, so each gets a
+// strict shape gate — a slug/episode-id can only be the site's own token
+// alphabet (no path escape, no query injection), page tokens are clamped,
+// and an absolute `file` URL is pinned to the 4animo host family before it
+// is ever fetched or shipped (an upstream compromise can no longer point our
+// cards at a third-party host).
+const ANIMO_SLUG_RE = /^[a-z0-9-]{1,120}$/i;
+const ANIMO_PATH_SEG_RE = /^[A-Za-z0-9/_-]{1,160}$/;
+const ANIMO_TOKEN_MAX = 256;
+const ANIMO_TOKEN_RE = /^[A-Za-z0-9_.-]{8,256}$/;
+const ANIMO_CDN_HOST_RE = /(^|\.)4animo\.xyz$/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 // Server labels (site's own naming, from the watch-page JS mapping)
@@ -315,6 +327,7 @@ async function findBestMatch(metadata, mediaType, seasonNumber, seasonYear) {
 // The token-gated episodes chain (probe-measured, header comments §3):
 // watch page → AJAX_TOKEN (+ PHPSESSID cookie) → /ajax/episodes.
 async function fetchEpisodes(slug, episodeNumberHint) {
+  if (!ANIMO_SLUG_RE.test(String(slug || ''))) return []; // run-5: slug shape gate
   const cached = episodesCache.get(slug);
   if (cached && Date.now() - cached.ts < EPISODES_TTL) return cached.list;
   const watchUrl = `${SITE_BASE}/watch/${slug}?ep=${episodeNumberHint || 1}`;
@@ -323,17 +336,23 @@ async function fetchEpisodes(slug, episodeNumberHint) {
   if (watch.status !== 200) return [];
   const tokenMatch = watch.text.match(/window\.AJAX_TOKEN\s*=\s*"([^"]+)"/);
   if (!tokenMatch) return [];
+  const pageToken = tokenMatch[1].slice(0, ANIMO_TOKEN_MAX); // run-5: clamp
+  if (!ANIMO_TOKEN_RE.test(pageToken)) return [];
 
   const animeIdMatch = watch.text.match(/animeId\s*[:=]\s*["']?(\d+)/) || slug.match(/-(\d+)$/);
   const animeId = animeIdMatch ? animeIdMatch[1] : null;
   if (!animeId) return [];
 
-  const res = await gsGetWithJar(jar, `${SITE_BASE}/ajax/episodes?animeId=${animeId}`, ajaxHeaders(tokenMatch[1], watchUrl));
+  const res = await gsGetWithJar(jar, `${SITE_BASE}/ajax/episodes?animeId=${animeId}`, ajaxHeaders(pageToken, watchUrl));
   if (res.status !== 200) return [];
   let payload = null;
   try { payload = JSON.parse(res.text); } catch { return []; }
   const list = Array.isArray(payload && payload.episodes) ? payload.episodes : [];
-  const episodes = list.filter((episode) => episode && episode.id != null && episode.number != null);
+  // run-5: episode ids / ani values are URL path segments — shape-gate them
+  // here so a poisoned payload can never inject into the embed URLs below.
+  const episodes = list.filter((episode) => episode && episode.id != null && episode.number != null
+    && ANIMO_PATH_SEG_RE.test(String(episode.id))
+    && (episode.ani == null || ANIMO_PATH_SEG_RE.test(String(episode.ani))));
   if (episodes.length) {
     episodesCache.set(slug, { list: episodes, ts: Date.now() });
     if (episodesCache.size > 200) {
@@ -370,7 +389,15 @@ function buildEmbedTargets(episode, audioType) {
 }
 
 function toAbsoluteCdnUrl(path) {
-  return path.startsWith('http') ? path : `${CDN_BASE}/${String(path).replace(/^\/+/, '')}`;
+  const raw = String(path || '');
+  if (raw.startsWith('http')) {
+    // run-5: CDN PIN — an absolute `file` URL is accepted only when it stays
+    // on the 4animo host family; anything else is refused (null) instead of
+    // fetched/shipped.
+    try { const u = new URL(raw); if (u.protocol === 'https:' && ANIMO_CDN_HOST_RE.test(u.hostname)) return u.href; } catch { /* fall through */ }
+    return null;
+  }
+  return `${CDN_BASE}/${raw.replace(/^\/+/, '')}`;
 }
 
 function resolveTrackLabel(track) {
@@ -397,6 +424,8 @@ async function resolveEmbed(hostUrl, target, audioType) {
 
   const tokenMatch = embedResponse.text.match(/getSources\?t=([A-Za-z0-9_.-]+)/);
   if (!tokenMatch) return null;
+  const sourcesToken = tokenMatch[1].slice(0, ANIMO_TOKEN_MAX); // run-5: clamp
+  if (!ANIMO_TOKEN_RE.test(sourcesToken)) return null;
 
   const requestHeaders = {
     'User-Agent': UA,
@@ -407,7 +436,7 @@ async function resolveEmbed(hostUrl, target, audioType) {
     'Sec-Fetch-Dest': 'empty',
   };
 
-  const sourcesResponse = await gsGet(`${CDN_BASE}/stream/getSources?t=${tokenMatch[1]}`, requestHeaders);
+  const sourcesResponse = await gsGet(`${CDN_BASE}/stream/getSources?t=${sourcesToken}`, requestHeaders);
   if (sourcesResponse.status !== 200) return null;
   if (sourcesResponse.text.includes('invalid token')) return null;
 
@@ -422,6 +451,7 @@ async function resolveEmbed(hostUrl, target, audioType) {
   if (!masterPath) return null;
 
   const masterUrl = toAbsoluteCdnUrl(masterPath);
+  if (!masterUrl) return null; // run-5: CDN pin refused the absolute host
   const masterResponse = await gsGet(masterUrl, requestHeaders);
   if (masterResponse.status !== 200) return null;
   if (!masterResponse.text.trim().startsWith('#EXTM3U')) return null;
@@ -439,8 +469,10 @@ async function resolveEmbed(hostUrl, target, audioType) {
         .map(track => {
           const label = resolveTrackLabel(track) || 'Subtitle';
           const lang = subtitleLangCode(label);
+          const absTrack = toAbsoluteCdnUrl(track.file);
+          if (!absTrack) return null; // run-5: CDN pin refused the host
           const subProxy = new URL('/proxy', hostUrl);
-          subProxy.searchParams.set('url', toAbsoluteCdnUrl(track.file));
+          subProxy.searchParams.set('url', absTrack);
           subProxy.searchParams.set('referer', target.url);
           return {
             id: lang.slice(0, 8),
@@ -448,7 +480,7 @@ async function resolveEmbed(hostUrl, target, audioType) {
             lang,
             label,
           };
-        })
+        }).filter(Boolean)
     : [];
 
   return { target, audioType, masterUrl, height, subtitles };

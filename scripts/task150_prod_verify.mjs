@@ -19,11 +19,11 @@ const jget = async (u, t = 60000) => {
   return {};
 };
 
-console.log('[1] configure v=192');
+console.log('[1] configure v=193');
 {
   const r = await fetch(BASE + '/configure', { signal: AbortSignal.timeout(30000) });
   const html = await r.text();
-  ok(r.status === 200 && html.includes('v=192'), `html serves v=192 (${r.status})`);
+  ok(r.status === 200 && html.includes('v=193'), `html serves v=193 (${r.status})`);
 }
 
 console.log('[2] merged round tt0120804 — /dl hub cards, no raw workers.dev 4khdhub cards');

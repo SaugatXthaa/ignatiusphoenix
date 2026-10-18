@@ -48,8 +48,9 @@ const defaultsBlock = jsSrc.slice(jsSrc.indexOf("const LOOK_DEFAULTS = {"), jsSr
 ok("LOOK_DEFAULTS has no nav keys", !/navPos|navLabels/.test(defaultsBlock));
 const parseFn = jsSrc.slice(jsSrc.indexOf("function parseLookConfig(raw) {"), jsSrc.indexOf("const lookIsDefault"));
 // r31: the sandbox mirrors the shipped globals parseLookConfig now reads —
-// CURSOR_NAMES (the cursor enum) joined the parse clamps alongside the themes/fonts/bgs/anims tables.
-const vmSandbox = { LOOK_DEFAULTS: null, LOOK_THEMES: { oled: 1, glacier: 1 }, LOOK_FONTS: { phoenix: 1 }, LOOK_BGS: { ice: 1 }, LOOK_ANIMS: ["none", "breathe"], CURSOR_NAMES: { none: "System", classic: "Classic" }, JSON, Math, Number, String };
+// r32: the CURSOR_NAMES sandbox global is GONE with the cursor section
+// (the r24 "no snow, no cursor" exclusion stands).
+const vmSandbox = { LOOK_DEFAULTS: null, LOOK_THEMES: { oled: 1, glacier: 1 }, LOOK_FONTS: { phoenix: 1 }, LOOK_BGS: { ice: 1 }, LOOK_ANIMS: ["none", "breathe"], JSON, Math, Number, String };
 vm.createContext(vmSandbox);
 vm.runInContext(defaultsBlock.replace("const LOOK_DEFAULTS", "var LOOK_DEFAULTS"), vmSandbox);
 vm.runInContext(parseFn, vmSandbox);
@@ -185,7 +186,7 @@ ok("client merges the server feed shape-gated", jsSrc.includes("activitySame(pre
 ok("sync is signed-in-gated (signed-out stays local-only)", /scheduleActivitySync = useCallback\(\(delay = 2500\) => \{\s*\n\s*const cred = activityCredRef\.current;\s*\n\s*if \(!cred\?\.uuid \|\| !cred\.password\) return;/s.test(jsSrc));
 ok("accountApplyAuth seeds the sync credentials", /accountApplyAuth\(uuid, password\) \{[\s\S]{0,400}activityCredRef\.current = \{ uuid, password/.test(srvSrc) || /function accountApplyAuth\(uuid, password\) \{[\s\S]{0,400}activityCredRef\.current = \{ uuid, password/.test(jsSrc));
 ok("sign-out stops the sync", /function accountSignOut\(\) \{[\s\S]{0,300}activityCredRef\.current = \{ uuid: null, password: null \}/.test(jsSrc));
-ok("version + busters bumped (r30)", htmlSrc.includes("configure.js?v=242") && htmlSrc.includes("configure.css?v=192"));
+ok("version + busters bumped (r30)", htmlSrc.includes("configure.js?v=243") && htmlSrc.includes("configure.css?v=193"));
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

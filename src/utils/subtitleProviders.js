@@ -348,7 +348,19 @@ function rememberInstallToken(sid) {
 }
 
 function sidForToken(tok) {
-  return tokToSid.get(String(tok || '')) || null;
+  const t = String(tok || '');
+  const sid = tokToSid.get(t);
+  if (!sid) return null;
+  // run-5 hardening (residual "tokToSid HMAC-recompute"): a map entry is only
+  // trusted when the token is EXACTLY what installTokenForSid(sid) derives —
+  // recomputed and compared constant-time. A stale, evicted-and-reused, or
+  // otherwise poisoned map row can never mint a capability sid.
+  try {
+    const expect = Buffer.from(installTokenForSid(sid));
+    const got = Buffer.from(t.slice(0, 32));
+    if (expect.length !== got.length || !crypto.timingSafeEqual(expect, got)) return null;
+  } catch { return null; }
+  return sid;
 }
 
 // ─── Caches (search + in-flight dedupe; same tiering as the old layer) ───
@@ -1620,12 +1632,17 @@ const ENV_KEY_FIELDS = Object.freeze({
 // HttpError catch logged only "subdl fail: Error" (HttpError carries no
 // message) so the real cause was invisible. Auth-class answers (401/403)
 // now put the PROVIDER on a short cooldown: searches skip it with an honest
-// log until the cooldown lapses. The cooldown is KEY-SCOPED (length + tail
-// fingerprint) — pasting a different key re-arms instantly, and a successful
-// Test verdict clears it.
+// log until the cooldown lapses. The cooldown is KEY-SCOPED (sha256 of the
+// full key — run-5 hardening) — pasting a different key re-arms instantly,
+// and a successful Test verdict clears it.
 const AUTH_COOLDOWN_MS = 20 * 60 * 1000;
 const authCooldown = new Map(); // providerId → { kt, until, reason }
-function keyFingerprint(key) { return `${String(key || '').length}:${String(key || '').slice(-6)}`; }
+// run-5 hardening (residual "cooldown full-key fingerprint"): the old
+// `length:last-6` fingerprint collided across distinct keys (same length +
+// same tail) and exposed key tails in process memory. A sha256 over the FULL
+// key is collision-proof, still never logs, and keeps the key-changed →
+// re-arm semantics byte-identical.
+function keyFingerprint(key) { return crypto.createHash('sha256').update(String(key || ''), 'utf8').digest('hex'); }
 function authBlocked(providerId, key) {
   const e = authCooldown.get(providerId);
   if (!e) return null;

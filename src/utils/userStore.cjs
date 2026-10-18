@@ -367,14 +367,22 @@ function verifyPasswordHash(password, storedHash) {
   // Legacy forms — string hashes (bcrypt / bare sha256 hex). Kept so a
   // legacy row (restored backup, pre-reset DB) can never lock its owner
   // out; a successful legacy verify transparently upgrades to v2.
+  // run-5 hardening (residual "verifyPasswordHash legacy arms"): the sha256
+  // hex arm compares constant-time now (the old `===` leaked prefix-match
+  // timing on a public surface) and both accepted arms (raw / trimmed
+  // password) are preserved — the trim arm stays because legacy rows were
+  // written by both eras and removing either locks real owners out.
   const hashStr = Buffer.isBuffer(storedHash) ? storedHash.toString('utf8') : String(storedHash || '');
   if (hashStr.startsWith('$2') && bcrypt) {
     try { return bcrypt.compareSync(String(password ?? ''), hashStr); } catch { return false; }
   }
   if (/^[0-9a-f]{64}$/i.test(hashStr)) {
-    const raw = crypto.createHash('sha256').update(String(password ?? '')).digest('hex');
-    const trim = crypto.createHash('sha256').update(String(password ?? '').trim()).digest('hex');
-    return hashStr === raw || hashStr === trim;
+    const expect = Buffer.from(hashStr.toLowerCase(), 'hex');
+    for (const candidate of [String(password ?? ''), String(password ?? '').trim()]) {
+      const got = Buffer.from(crypto.createHash('sha256').update(candidate).digest('hex'), 'hex');
+      if (got.length === expect.length && crypto.timingSafeEqual(expect, got)) return true;
+    }
+    return false;
   }
   return false;
 }

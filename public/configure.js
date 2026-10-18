@@ -267,7 +267,7 @@ const LOOKS = {
   "Glacier day": { theme: "glacier", bg: "theme", hue: 205, sat: 90, lit: 58, shift: 40, font: "clean", surf: "liquid", rad: 26, dens: "cozy", aur: 70, anim: "breathe", glow: true },
   "Aurora dream": { theme: "aurora", bg: "theme", hue: 160, sat: 85, lit: 66, shift: 95, font: "soft", surf: "liquid", rad: 28, dens: "roomy", aur: 80, anim: "blur", glow: true },
   "Midnight neon": { theme: "midnight", bg: "theme", hue: 278, sat: 95, lit: 76, shift: 70, font: "tech", surf: "liquid", rad: 20, dens: "cozy", aur: 75, anim: "pop", glow: true },
-  "Blizzard": { theme: "blizzard", bg: "theme", hue: 195, sat: 95, lit: 74, shift: 50, font: "arctic", surf: "glass", rad: 22, dens: "cozy", aur: 40, anim: "slide", glow: true, snow: true, snowAmt: 100, snowWind: 1.2 }, // r31: the reference's Blizzard preset turns snow on
+  "Blizzard": { theme: "blizzard", bg: "theme", hue: 195, sat: 95, lit: 74, shift: 50, font: "arctic", surf: "glass", rad: 22, dens: "cozy", aur: 40, anim: "slide", glow: true },
   "Minimal mono": { theme: "graphite", bg: "theme", hue: 210, sat: 12, lit: 90, shift: 20, font: "clean", surf: "outline", rad: 12, dens: "compact", aur: 8, anim: "fade", glow: false },
 };
 // OUR OWN defaults — what "Reset themes" restores (the user's explicit rule:
@@ -285,13 +285,13 @@ const LOOK_DEFAULTS = {
   surf: "solid", rad: 10, dens: "cozy",
   aur: 0, anim: "none", animSpd: 100, glow: false, tilt: false,
   tiltDeg: 0, // r29 (user order): "Keep 3D tilt to 0 default even if users turn it" — enabling the toggle applies NO rotation until the dial is raised; r28 shipped 360 and the full-flip default surprised everyone
-  // r31 PENGU-PARITY (user: "Check if anything is missing" vs the reference):
-  // Snow + Cursor — the two Look cards the reference has and we never
-  // shipped (the r24 build note "No snow, no cursor" was a scoping decision,
-  // now superseded). Defaults are OFF — stock PhoeniX boots unchanged; the
-  // r30 memory-only / boot-stock doctrine untouched.
-  snow: false, snowAmt: 40, snowSpd: 50, snowSize: 50, snowWind: 0, snowShape: "dot", snowCol: "auto",
-  cur: "none", curSize: 28, curTrail: false,
+  // r31 PENGU-PARITY REVERSED (r32): the r24 build note "No snow, no cursor"
+  // was the user's OWN standing exclusion — Task 292's parity batch added the
+  // two cards anyway, the user corrected it ("if i said earlier don't add
+  // some of the specific sections then don't add"), and r32 removes them
+  // COMPLETELY (user: "remove completely cursor options from the theme
+  // section"). Incoming configs that still carry snow*/cur* keys have them
+  // dropped by the normalizer below.
   lookV: 2, // r29 look-schema stamp: configs WITHOUT this key predate the 0-default and get the one-time 360→0 migration (explicit post-r29 360s are kept)
   // r30: the dashboard's base light/dark choice rides the look JSON so it
   // survives ONLY inside a saved configuration (Save persists, login
@@ -305,27 +305,6 @@ const LOOK_DEFAULTS = {
 // the ceiling rises from the pre-360 ±9° to ±20° at the full dial; still flat
 // at the shipped 0 default and still never following the dial's full range.
 const TILT_VERTICAL_CAP = 20;
-
-// ── r31 CURSOR CATALOG (reference parity) — SVG builders at 40×40 viewBox ──
-// Ported 1:1 from the reference's CURS map. "logo" renders the PhoeniX
-// brand image instead of the reference's own logo.
-const CURSOR_NAMES = { none: "System", classic: "Classic", chick: "Chick", emperor: "Emperor", scarf: "Scarf", cool: "Cool", logo: "Logo", play: "Play", flake: "Snowflake", paw: "Paw", ring: "Ring", dot: "Dot" };
-const cursorSvg = (body) => `<svg viewBox="0 0 40 40" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
-const CA = 'fill="var(--accent, #a9c2ff)"', CAS = 'stroke="var(--accent, #a9c2ff)"';
-const CURSOR_SVGS = {
-  none: () => "",
-  classic: () => cursorSvg(`<circle cx="20" cy="20" r="17" fill="#0e1626" ${CAS} stroke-width="2"/><ellipse cx="20" cy="23" rx="11" ry="10" fill="#fff"/><circle cx="14.5" cy="19" r="2" fill="#0e1626"/><circle cx="25.5" cy="19" r="2" fill="#0e1626"/><path d="M15.5 25L20 32l4.5-7z" fill="#ff9f43"/>`),
-  chick: () => cursorSvg(`<circle cx="20" cy="21" r="17" fill="#aab6c8"/><path d="M15 6q5-5 10 0" fill="none" stroke="#aab6c8" stroke-width="3" stroke-linecap="round"/><ellipse cx="20" cy="26" rx="10" ry="8" fill="#fff"/><circle cx="14" cy="18" r="4.4" fill="#fff"/><circle cx="26" cy="18" r="4.4" fill="#fff"/><circle cx="14.6" cy="18.4" r="2.2" fill="#0e1626"/><circle cx="25.4" cy="18.4" r="2.2" fill="#0e1626"/><path d="M17.5 23.5L20 28l2.5-4.5z" fill="#ff9f43"/>`),
-  emperor: () => cursorSvg(`<circle cx="20" cy="20" r="17" fill="#0d1424"/><ellipse cx="9.5" cy="24" rx="4.6" ry="6.4" fill="#ffc15a"/><ellipse cx="30.5" cy="24" rx="4.6" ry="6.4" fill="#ffc15a"/><ellipse cx="20" cy="27" rx="7" ry="9" fill="#f4f7ff"/><circle cx="14.5" cy="17" r="1.8" fill="#fff"/><circle cx="25.5" cy="17" r="1.8" fill="#fff"/><path d="M17 21L20 32l3-11z" fill="#2a3446"/><path d="M18.2 24h3.6l-.8 5h-2z" fill="#ff9f43"/>`),
-  scarf: () => cursorSvg(`<circle cx="20" cy="17" r="15" fill="#0e1626" ${CAS} stroke-width="2"/><ellipse cx="20" cy="20" rx="10" ry="9" fill="#fff"/><circle cx="15" cy="16.5" r="1.9" fill="#0e1626"/><circle cx="25" cy="16.5" r="1.9" fill="#0e1626"/><path d="M16.5 22L20 27.5 23.5 22z" fill="#ff9f43"/><rect x="5" y="29" width="30" height="7" rx="3.5" fill="#ff5d73"/><rect x="25" y="32" width="6" height="8" rx="2.5" fill="#ff5d73"/>`),
-  cool: () => cursorSvg(`<circle cx="20" cy="20" r="17" fill="#0e1626" ${CAS} stroke-width="2"/><ellipse cx="20" cy="24" rx="11" ry="9" fill="#fff"/><rect x="7.5" y="14" width="11" height="7.5" rx="3.2" fill="#05070d"/><rect x="21.5" y="14" width="11" height="7.5" rx="3.2" fill="#05070d"/><path d="M18.5 17h3" stroke="#05070d" stroke-width="2"/><path d="M9.5 16h4M23.5 16h4" stroke="#8fc2ff" stroke-width="1.2" stroke-linecap="round"/><path d="M16.5 25.5L20 31l3.5-5.5z" fill="#ff9f43"/>`),
-  logo: () => `<img src="${ICON}" alt="" style="width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 2px 6px rgba(0,0,0,.35))">`,
-  play: () => cursorSvg(`<path d="M12 7L31 20 12 33z" ${CA} ${CAS} stroke-width="6" stroke-linejoin="round"/>`),
-  flake: () => cursorSvg(`<text x="20" y="30" text-anchor="middle" font-size="32" ${CA}>\u2744</text>`),
-  paw: () => cursorSvg(`<ellipse cx="20" cy="27" rx="9" ry="7.5" ${CA}/><circle cx="8.5" cy="19" r="3.6" ${CA}/><circle cx="15" cy="11.5" r="3.8" ${CA}/><circle cx="25" cy="11.5" r="3.8" ${CA}/><circle cx="31.5" cy="19" r="3.6" ${CA}/>`),
-  ring: () => cursorSvg(`<circle cx="20" cy="20" r="14" fill="none" ${CAS} stroke-width="2.6"/><circle cx="20" cy="20" r="3.2" ${CA}/>`),
-  dot: () => cursorSvg(`<circle cx="20" cy="20" r="7" ${CA} stroke="#fff" stroke-width="2"/>`),
-};
 
 // ════ r28 GYRO PERMISSION BUS — module scope, outside React ═════════════
 // WHY (r27 field report: "Still mobile tilt is not working"): the r27 bus
@@ -566,17 +545,8 @@ function describeChangeDiff(a, b) {
     // fixtures, legacy stored looks pre-dating the dial) must stay silent,
     // never emit a NaN-driven "Tilt degrees" flood.
     if (Number.isFinite(Number(la.tiltDeg)) && Number.isFinite(Number(lb.tiltDeg)) && Number(la.tiltDeg) !== Number(lb.tiltDeg)) msgs.push(Number(lb.tiltDeg) ? `Tilt degrees: ${lb.tiltDeg}°` : "Tilt degrees: off");
-    // r31: snow + cursor change-log rows (finite-guarded like the dial)
-    if (!!la.snow !== !!lb.snow) msgs.push(lb.snow ? "Snow on" : "Snow off");
-    if (Number.isFinite(Number(la.snowAmt)) && Number.isFinite(Number(lb.snowAmt)) && Number(la.snowAmt) !== Number(lb.snowAmt)) msgs.push(`Snow amount: ${lb.snowAmt}%`);
-    if (Number.isFinite(Number(la.snowSpd)) && Number.isFinite(Number(lb.snowSpd)) && Number(la.snowSpd) !== Number(lb.snowSpd)) msgs.push(`Snow speed: ${lb.snowSpd}%`);
-    if (Number.isFinite(Number(la.snowSize)) && Number.isFinite(Number(lb.snowSize)) && Number(la.snowSize) !== Number(lb.snowSize)) msgs.push(`Snow size: ${lb.snowSize}%`);
-    if (Number.isFinite(Number(la.snowWind)) && Number.isFinite(Number(lb.snowWind)) && Number(la.snowWind) !== Number(lb.snowWind)) msgs.push(`Snow wind: ${lb.snowWind}`);
-    if (la.snowShape !== lb.snowShape) msgs.push("Snow shape: " + (lb.snowShape || "dot"));
-    if (la.snowCol !== lb.snowCol) msgs.push("Snow colour: " + (lb.snowCol === "accent" ? "Accent" : "Auto"));
-    if (la.cur !== lb.cur) msgs.push("Cursor: " + (CURSOR_NAMES[lb.cur] || "System"));
-    if (Number.isFinite(Number(la.curSize)) && Number.isFinite(Number(lb.curSize)) && Number(la.curSize) !== Number(lb.curSize)) msgs.push(`Cursor size: ${lb.curSize}px`);
-    if (!!la.curTrail !== !!lb.curTrail) msgs.push(lb.curTrail ? "Snowflake trail on" : "Snowflake trail off");
+    // r32: the Snow/Cursor change-log rows are GONE with their sections —
+    // the r24 "no snow, no cursor" exclusion stands.
   }
   return msgs;
 }
@@ -683,15 +653,10 @@ function parseLookConfig(raw) {
   out.bgAng = Math.max(0, Math.min(360, out.bgAng));
   out.tiltDeg = Math.max(0, Math.min(360, Math.round(out.tiltDeg / 5) * 5)); // r28: 0–360 in 5° steps
   if (legacyLook && out.tiltDeg === 360) out.tiltDeg = 0; // r29: legacy default → the new 0 default
-  // r31 snow/cursor ranges (reference parity)
-  out.snowAmt = Math.max(5, Math.min(100, out.snowAmt));
-  out.snowSpd = Math.max(5, Math.min(100, out.snowSpd));
-  out.snowSize = Math.max(20, Math.min(100, out.snowSize));
-  out.snowWind = Math.max(-3, Math.min(3, Math.round(out.snowWind * 10) / 10));
-  out.curSize = Math.max(20, Math.min(64, Math.round(out.curSize)));
-  if (!["dot", "flake", "star", "mix"].includes(out.snowShape)) out.snowShape = "dot";
-  if (!["auto", "accent"].includes(out.snowCol)) out.snowCol = "auto";
-  if (!(out.cur in CURSOR_NAMES)) out.cur = "none";
+  // r32: snow*/cur* keys are DROPPED (the sections are removed — an old
+  // config carrying them must not resurrect the features or leak state).
+  delete out.snow; delete out.snowAmt; delete out.snowSpd; delete out.snowSize; delete out.snowWind; delete out.snowShape; delete out.snowCol;
+  delete out.cur; delete out.curSize; delete out.curTrail;
   out.lookV = LOOK_DEFAULTS.lookV; // always stamp the CURRENT schema on the parsed result
   return out;
 }
@@ -1917,6 +1882,42 @@ async function compactConfigSegment(json) {
   }
 }
 
+// r32: LOCAL INSTALL-SEGMENT DECODER — the mirror of the server's
+// decodeSegment, for the Import card. The ANONYMOUS install URL embeds the
+// whole configuration in its path segment (h<hex> deflate — the default,
+// Task 117 · z<base64url> deflate · plain URL-encoded JSON), so pasting that
+// form into the Configuration URL box imports WITHOUT any server round-trip.
+async function inflateJsonBytes(bytes) {
+  if (typeof DecompressionStream !== "function") return null;
+  try {
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+    return JSON.parse(await new Response(stream).text());
+  } catch { return null; }
+}
+async function decodeInstallSegmentJson(seg) {
+  const s = String(seg || "");
+  try {
+    if (/^h[0-9a-f]+$/i.test(s)) {
+      const hex = s.slice(1);
+      if (hex.length % 2) return null;
+      const bytes = new Uint8Array(hex.length / 2);
+      for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+      return await inflateJsonBytes(bytes);
+    }
+    if (/^z[A-Za-z0-9_-]+$/.test(s)) {
+      let b64 = s.slice(1).replace(/-/g, "+").replace(/_/g, "/");
+      while (b64.length % 4) b64 += "=";
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return await inflateJsonBytes(bytes);
+    }
+    const dec = decodeURIComponent(s);
+    if (dec.startsWith("{")) return JSON.parse(dec);
+  } catch { /* fall through */ }
+  return null;
+}
+
 async function manifestPath(config) {
   // Task 198: install URLs embed the config segment — strip the LIBRARY
   // fields first or a saved-versions list would balloon the URL past
@@ -2253,24 +2254,6 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       h(LookRange, { label: "Aurora glow", value: look.aur, min: 0, max: 100, unit: "%", onChange: (v) => setLook({ aur: v }) }),
     ),
 
-    // ── r31 Snow (reference parity: "Falling snow behind everything.") ──
-    // The one Look card the reference has and we never shipped. Controls
-    // appear only while the toggle is on (the reference's exact pattern);
-    // the engine itself lives in the App-level snow effect.
-    h("section", { className: "section" },
-      h("h3", { className: "lk-h3" }, "Snow"),
-      h("p", { className: "lk-sub" }, "Falling snow behind everything."),
-      h(LookToggle, { label: "Snow particles", on: look.snow, onChange: (v) => setLook({ snow: v }) }),
-      look.snow ? h(LookRange, { label: "Amount", value: look.snowAmt, min: 5, max: 100, unit: "%", onChange: (v) => setLook({ snowAmt: v }) }) : null,
-      look.snow ? h(LookRange, { label: "Speed", value: look.snowSpd, min: 5, max: 100, unit: "%", onChange: (v) => setLook({ snowSpd: v }) }) : null,
-      look.snow ? h(LookRange, { label: "Size", value: look.snowSize, min: 20, max: 100, unit: "%", onChange: (v) => setLook({ snowSize: v }) }) : null,
-      look.snow ? h(LookRange, { label: "Wind", value: look.snowWind, min: -3, max: 3, step: 0.1, onChange: (v) => setLook({ snowWind: v }) }) : null,
-      look.snow ? h("span", { className: "lab" }, "Shape") : null,
-      look.snow ? h(LookSeg, { options: ["dot", "flake", "star", "mix"], value: look.snowShape, labels: { dot: "Dots", flake: "Flakes", star: "Stars", mix: "Mixed" }, onChange: (v) => setLook({ snowShape: v }) }) : null,
-      look.snow ? h("span", { className: "lab" }, "Colour") : null,
-      look.snow ? h(LookSeg, { options: ["auto", "accent"], value: look.snowCol, labels: { auto: "Auto", accent: "Accent" }, onChange: (v) => setLook({ snowCol: v }) }) : null,
-    ),
-
     // ── Typography ──
     h("section", { className: "section" },
       h("h3", { className: "lk-h3" }, "Typography"),
@@ -2325,19 +2308,6 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       // r28: live device-tilt status — permission state, sensor liveness and
       // recovery steps in plain words (no more silent dead gyro).
       look.tilt ? h(TiltStatusRow, null) : null,
-    ),
-
-    // ── r31 Cursor (reference parity: "Desktop only. Touch screens keep
-    // their normal pointer.") ──
-    h("section", { className: "section" },
-      h("h3", { className: "lk-h3" }, "Cursor"),
-      h("p", { className: "lk-sub" }, "Desktop only. Touch screens keep their normal pointer."),
-      h("div", { className: "lk-grid lk-grid-4" },
-        Object.keys(CURSOR_NAMES).map((k) => h("button", { key: k, type: "button", className: `bgo cur-pick${look.cur === k ? " on" : ""}`, onClick: () => setLook({ cur: k }) },
-          h("span", { className: "cur-prev", "aria-hidden": "true", dangerouslySetInnerHTML: { __html: CURSOR_SVGS[k] ? CURSOR_SVGS[k]() : "" } }),
-          h("span", { className: "cur-nm" }, CURSOR_NAMES[k])))),
-      look.cur !== "none" ? h(LookRange, { label: "Cursor size", value: look.curSize, min: 20, max: 64, unit: "px", onChange: (v) => setLook({ curSize: v }) }) : null,
-      look.cur !== "none" ? h(LookToggle, { label: "Snowflake trail", desc: "Leaves a fading trail as you move", on: look.curTrail, onChange: (v) => setLook({ curTrail: v }) }) : null,
     ),
   );
 }
@@ -3560,166 +3530,6 @@ function App() {
       if (G) G.want = false;
     };
   }, [look.tilt, look.glow]); // r29: tiltDeg/animSpd ride lookDynRef — slider steps must NOT rebuild the engine
-
-  // ── r31 SNOW ENGINE (reference parity: "Falling snow behind everything") ──
-  // A fixed full-viewport canvas painting drifting particles. Settings read
-  // LIVE through lookDynRef (dial steps never rebuild the loop — the r29
-  // tilt doctrine). Rebuilds ONLY on the snow toggle; prefers-reduced-motion
-  // keeps it off (the reference's stillMode). The canvas sits behind the
-  // content (z-index -1, after .look-aur in paint order so flakes drift over
-  // the aurora) and is pointer-transparent.
-  useEffect(() => {
-    const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const on = !!lookDynRef.current.snow && !reduce;
-    let cv = document.getElementById("look-snow");
-    if (!on) { if (cv) cv.remove(); return; }
-    if (!cv) {
-      cv = document.createElement("canvas");
-      cv.id = "look-snow";
-      cv.setAttribute("aria-hidden", "true");
-      document.body.appendChild(cv);
-    }
-    const c2 = cv.getContext ? cv.getContext("2d") : null;
-    if (!c2) return;
-    let W = 0, H = 0, dpr = 1, P = [], lastT = 0, raf = 0, sig = "";
-    let probeCtx = null;
-    const SHAPES = ["dot", "flake", "star"];
-    const size = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
-      W = window.innerWidth; H = window.innerHeight;
-      cv.width = W * dpr; cv.height = H * dpr;
-      cv.style.width = W + "px"; cv.style.height = H + "px";
-    };
-    const mk = (rand) => {
-      const k = (Number(lookDynRef.current.snowSize) || 50) / 50;
-      return { x: Math.random() * W, y: rand ? Math.random() * H : -24, r: (1.2 + Math.random() * 2.6) * k, v: 0.35 + Math.random() * 0.9, ph: Math.random() * 6.28, sh: SHAPES[Math.floor(Math.random() * 3)] };
-    };
-    const spawn = () => {
-      const n = Math.round((Number(lookDynRef.current.snowAmt) || 40) * 2.6);
-      size();
-      P = Array.from({ length: n }, () => mk(true));
-    };
-    const rgbNow = () => {
-      const s = lookDynRef.current;
-      if (s.snowCol === "accent") {
-        // resolve the live accent to an rgb triplet through a 1×1 canvas
-        // (normalizes any CSS color format the palette engine emits)
-        try {
-          const v = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
-          probeCtx = probeCtx || document.createElement("canvas").getContext("2d");
-          probeCtx.fillStyle = v || "#a9c2ff";
-          probeCtx.fillRect(0, 0, 1, 1);
-          const m = String(probeCtx.fillStyle).match(/[\d.]+/g);
-          if (m && m.length >= 3) return `${Math.round(+m[0])},${Math.round(+m[1])},${Math.round(+m[2])}`;
-        } catch { /* fall through to the tone default */ }
-        return "169,194,255";
-      }
-      return document.documentElement.dataset.theme === "light" ? "90,150,210" : "255,255,255";
-    };
-    spawn();
-    const loop = (t) => {
-      raf = requestAnimationFrame(loop);
-      const s = lookDynRef.current;
-      if (!s.snow) return; // toggle-off is handled by the effect teardown
-      if (document.hidden) { lastT = t; return; }
-      const s2 = `${s.snowAmt}|${s.snowSize}`;
-      if (s2 !== sig) { sig = s2; spawn(); }
-      const dt = Math.min(40, t - (lastT || t)) / 16; lastT = t;
-      c2.setTransform(dpr, 0, 0, dpr, 0, 0);
-      c2.clearRect(0, 0, W, H);
-      const spd = 0.4 + (Number(s.snowSpd) || 50) / 50 * 1.1;
-      const shape = s.snowShape, wind = Number(s.snowWind) || 0, rgb = rgbNow();
-      for (const p of P) {
-        p.y += p.v * spd * dt * (0.6 + p.r / 3);
-        p.x += (Math.sin(t / 1400 + p.ph) * 0.35 + wind) * dt * spd * 0.8;
-        if (p.y > H + 24) { p.y = -24; p.x = Math.random() * W; }
-        if (p.x > W + 24) p.x = -24; else if (p.x < -24) p.x = W + 24;
-        c2.fillStyle = `rgba(${rgb},${Math.min(0.95, 0.3 + p.r / 6)})`;
-        const sh = shape === "mix" ? p.sh : shape;
-        if (sh === "dot") { c2.beginPath(); c2.arc(p.x, p.y, p.r, 0, 6.283); c2.fill(); }
-        else { c2.font = `${Math.round(p.r * 4.2)}px sans-serif`; c2.textAlign = "center"; c2.fillText(sh === "flake" ? "❄" : "✦", p.x, p.y); }
-      }
-    };
-    window.addEventListener("resize", size);
-    raf = requestAnimationFrame(loop);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("resize", size);
-      const el = document.getElementById("look-snow");
-      if (el) el.remove();
-    };
-  }, [look.snow]);
-
-  // ── r31 CURSOR ENGINE (reference parity: "Desktop only...") ──
-  // A lerped follower div with the picked SVG inside; `body.phx-cc` hides
-  // the native cursor ONLY on fine-pointer devices (touch screens keep
-  // theirs). Snowflake trail spawns fading ❄ spans under the same rAF loop.
-  useEffect(() => {
-    const fine = window.matchMedia("(pointer: fine)").matches;
-    const on = fine && lookDynRef.current.cur !== "none";
-    let curEl = document.getElementById("look-cur");
-    if (!on) {
-      if (curEl) curEl.remove();
-      document.body.classList.remove("phx-cc");
-      return;
-    }
-    if (!curEl) {
-      curEl = document.createElement("div");
-      curEl.id = "look-cur";
-      curEl.setAttribute("aria-hidden", "true");
-      document.body.appendChild(curEl);
-    }
-    curEl.innerHTML = CURSOR_SVGS[lookDynRef.current.cur] ? CURSOR_SVGS[lookDynRef.current.cur]() : "";
-    document.body.classList.add("phx-cc");
-    let cx = window.innerWidth / 2, cy = window.innerHeight / 2, tx = cx, ty = cy, vx = 0;
-    let hov = false, downB = false, lastTr = 0, raf = 0;
-    const spawnTrail = (x, y) => {
-      const f = document.createElement("span");
-      f.className = "phx-trail-flake";
-      f.textContent = "❄";
-      f.style.left = x + "px";
-      f.style.top = y + "px";
-      document.body.appendChild(f);
-      window.setTimeout(() => f.remove(), 800);
-    };
-    const onMove = (e) => {
-      tx = e.clientX; ty = e.clientY;
-      if (lookDynRef.current.curTrail && performance.now() - lastTr > 46) {
-        lastTr = performance.now();
-        spawnTrail(e.clientX, e.clientY);
-      }
-    };
-    const onDown = () => { downB = true; };
-    const onUp = () => { downB = false; };
-    const onOver = (e) => {
-      hov = !!(e.target && e.target.closest && e.target.closest("button, a, input, select, textarea, label, [role=button], .toggle-switch"));
-    };
-    const loop = () => {
-      raf = requestAnimationFrame(loop);
-      const size = Number(lookDynRef.current.curSize) || 28;
-      const dx = tx - cx;
-      cx += dx * 0.32; cy += (ty - cy) * 0.32; vx += (dx - vx) * 0.18;
-      const rot = Math.max(-22, Math.min(22, vx * 0.9));
-      const sc = downB ? 0.8 : hov ? 1.35 : 1;
-      curEl.style.width = curEl.style.height = size + "px";
-      curEl.style.transform = `translate3d(${(cx - size / 2).toFixed(1)}px, ${(cy - size / 2).toFixed(1)}px, 0) rotate(${rot.toFixed(2)}deg) scale(${sc})`;
-    };
-    window.addEventListener("mousemove", onMove, { passive: true });
-    window.addEventListener("mousedown", onDown);
-    window.addEventListener("mouseup", onUp);
-    window.addEventListener("mouseover", onOver, { passive: true });
-    raf = requestAnimationFrame(loop);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mousedown", onDown);
-      window.removeEventListener("mouseup", onUp);
-      window.removeEventListener("mouseover", onOver);
-      const el = document.getElementById("look-cur");
-      if (el) el.remove();
-      document.body.classList.remove("phx-cc");
-    };
-  }, [look.cur]); // curSize/curTrail read LIVE via lookDynRef — dial steps must NOT rebuild (r29 doctrine)
 
   // ── formatter preview (debounced; server renders the real engine) ──
   async function runFormatterPreview(name, description) {
@@ -5546,12 +5356,30 @@ function App() {
       setCopyState(state);
       window.setTimeout(() => setCopyState("Copy Addon URL"), ms);
     };
-    // Clipboard-write fully blocked (rare strict webviews): no URL box is
-    // shown anywhere anymore — surface the failure on the button itself.
-    const manualFallback = () => finish("Copy failed — try again", 2400);
-    // Legacy chain when ClipboardItem is unavailable or rejected: the
-    // iOS-hardened execCommand textarea first (strict webviews), then the
-    // async Clipboard API as backup.
+    // r32 (img 5210, user: "press the copy addon url its not copying and
+    // showing this error"): the old order tried clipboard.write() FIRST, so
+    // its rejection landed AFTER the click gesture had unwound — the
+    // execCommand fallback then ran outside the gesture, iOS Brave/Safari
+    // refused it, the writeText backup was refused too, and the button
+    // dead-ended at "Copy failed — try again" on EVERY press. Two fixes:
+    //   1. GESTURE-FIRST — when the URL is available synchronously (signed
+    //      in: ALWAYS the account URL, Task 226), copyTextSync runs inside
+    //      THIS call stack (execCommand first, writeText issued in-gesture
+    //      as its backup). A blocked write() can no longer push the legacy
+    //      chain out of the gesture.
+    //   2. USEFUL dead-end — when every programmatic write is refused
+    //      (strict-webview shields), the Install URL box is focused +
+    //      selected so a long-press → Copy finishes the job; the button
+    //      says so instead of just "try again".
+    const manualFallback = () => {
+      const box = document.querySelector('input[aria-label="Install URL"]');
+      if (box) { try { box.focus({ preventScroll: true }); box.select(); } catch {} }
+      finish(box ? "Copy blocked — long-press the selected URL, tap Copy" : "Copy failed — try again", 3600);
+    };
+    // Legacy chain when the URL is NOT synchronously available (anonymous:
+    // the compressed segment must be built async) or write() was refused:
+    // the iOS-hardened execCommand textarea first (strict webviews), then
+    // the async Clipboard API as backup, then the watchdog.
     const legacyThenManual = () => {
       urlPromise.then((url) => {
         const res = copyTextSync(url);
@@ -5565,17 +5393,28 @@ function App() {
         window.setTimeout(() => { if (!settled.v) manualFallback(); }, 2000);
       }).catch(() => finish("Tap the button again to copy", 2200));
     };
-    // Pengu.uk pattern: on mobile Safari/Chrome any await between the click
-    // and clipboard.writeText drops the user activation. Passing a PROMISE
-    // into ClipboardItem is the documented workaround — write() itself runs
-    // synchronously in the click handler while the URL (precomputed when
-    // available, compressed otherwise) resolves a tick later.
-    // Task 226: overviewInstallUrl is the render-derived value — signed in,
-    // it is ALWAYS the account URL (the same one Install PhoeniX opens), so
-    // a stale anonymous segment can never ride along in the copied link.
-    const urlPromise = overviewInstallUrl
-      ? Promise.resolve(overviewInstallUrl)
-      : manifestPath(buildConfig()).then((path) => new URL(path, window.location.origin).href);
+    // Pengu.uk pattern for the ANONYMOUS path only: on mobile Safari/Chrome
+    // any await between the click and clipboard.writeText drops the user
+    // activation. Passing a PROMISE into ClipboardItem is the documented
+    // workaround — write() itself runs synchronously in the click handler
+    // while the URL (compressed) resolves a tick later.
+    if (overviewInstallUrl) {
+      let res = null;
+      try { res = copyTextSync(overviewInstallUrl); } catch { res = null; }
+      if (res && res.legacyOk) { finish("Copied"); return; }
+      if (res && res.asyncOk) {
+        // copyTextSync already issued writeText INSIDE the gesture — iOS
+        // evaluates activation at call time, so this path copies even where
+        // execCommand was refused.
+        const settled = { v: false };
+        res.asyncOk.then((ok) => { settled.v = true; if (ok) finish("Copied"); else manualFallback(); }, () => { settled.v = true; manualFallback(); });
+        window.setTimeout(() => { if (!settled.v) manualFallback(); }, 2000);
+        return;
+      }
+      manualFallback();
+      return;
+    }
+    const urlPromise = manifestPath(buildConfig()).then((path) => new URL(path, window.location.origin).href);
     if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
       try {
         // Task 285 r11: a HUNG write() promise (iOS stale-activation class —
@@ -5957,29 +5796,93 @@ function App() {
     }
   }
   async function importConfigurationFromUrl() {
-    const url = impexUrl.trim();
+    const raw = impexUrl.trim();
+    // r32 (img 5212, user: "even if i put this whole json copy and pasted it
+    // its not working"): the box accepts the PASTED EXPORT ITSELF — a config
+    // JSON copy no longer trips the "has to start with http://" URL gate.
+    if (raw.startsWith("{")) {
+      try {
+        importConfigurationData(JSON.parse(raw), "the pasted JSON");
+        setImpexUrl("");
+      } catch (e) {
+        setImpexMsg({ ok: false, text: e?.message === "Not a PhoeniX configuration file" || e?.message === "Invalid configuration file format" ? e.message : "That paste is not valid JSON — copy the whole configuration export (it starts with { and ends with })." });
+      }
+      return;
+    }
+    // r32 (img 5211, user: the /stremio/<uuid>/manifest.json paste answered
+    // "Invalid configuration file format"): the addon's OWN install URL is
+    // generated FROM the stored account configuration — bridge to the new
+    // /api/manifest-config/<uuid> (export-shaped JSON, keys stripped
+    // server-side; same trust level as the manifest itself) instead of
+    // failing the shape gate on the manifest document.
+    const stremioMatch = raw.match(/^(https?:\/\/[^/]+)\/stremio\/([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})(?:\.manifest\.json|\/manifest\.json)\/?$/i);
+    if (stremioMatch) {
+      setImpexImporting(true);
+      try {
+        const bridgeUrl = `${stremioMatch[1]}/api/manifest-config/${stremioMatch[2].toLowerCase()}`;
+        let data;
+        try {
+          data = await readJsonTarget(bridgeUrl);
+        } catch (error) {
+          // Cross-origin dashboard → bridge: the same proxy ladder as the
+          // generic flow (CORS refuses the direct fetch, the server-side
+          // proxy fetches it instead).
+          if (!(error instanceof TypeError)) throw error;
+          data = await readJsonTarget(`/api/proxy-config?url=${encodeURIComponent(bridgeUrl)}`);
+        }
+        importConfigurationData(data, "the addon URL");
+        setImpexUrl("");
+      } catch (e) {
+        setImpexMsg({ ok: false, text: "Could not import from that link: " + (e?.message || e) });
+      } finally {
+        setImpexImporting(false);
+      }
+      return;
+    }
+    // r32: the COMPACT install URL form — /<segment>/manifest.json carries
+    // the configuration embedded in the segment; decode it locally (no
+    // server round-trip) exactly like the addon boot does.
+    const segMatch = raw.match(/^https?:\/\/[^/]+\/([^/?#]+)\/manifest\.json\/?$/i);
+    if (segMatch && !/^stremio$/i.test(segMatch[1])) {
+      const decoded = await decodeInstallSegmentJson(decodeURIComponent(segMatch[1]));
+      if (decoded) {
+        try {
+          importConfigurationData(decoded, "the install URL");
+          setImpexUrl("");
+        } catch (e) {
+          setImpexMsg({ ok: false, text: e?.message || "That install URL did not carry a usable configuration." });
+        }
+        return;
+      }
+      // not a decodable segment — fall through to the generic fetch flow
+    }
     try {
-      const { protocol } = new URL(url);
+      const { protocol } = new URL(raw);
       if (protocol !== "http:" && protocol !== "https:") throw new Error("unsupported protocol");
     } catch {
-      setImpexMsg({ ok: false, text: "Enter a valid link — it has to start with http:// or https://" });
+      setImpexMsg({ ok: false, text: "Enter a valid link — it has to start with http:// or https:// (or paste the exported JSON itself)." });
       return;
     }
     setImpexImporting(true);
     try {
       let data;
       try {
-        data = await readJsonTarget(url);
+        data = await readJsonTarget(raw);
       } catch (error) {
         // CORS/network blocks fall back to the server-side proxy (same
         // ladder as the reference engine's proxy-manifest fallback).
         if (!(error instanceof TypeError)) throw error;
-        data = await readJsonTarget(`/api/proxy-config?url=${encodeURIComponent(url)}`);
+        data = await readJsonTarget(`/api/proxy-config?url=${encodeURIComponent(raw)}`);
       }
       importConfigurationData(data, "the configuration URL");
       setImpexUrl("");
     } catch (e) {
-      setImpexMsg({ ok: false, text: "Could not import from that link: " + (e?.message || e) });
+      // r32: a plain MANIFEST document pasted as a generic link gets an
+      // honest pointer instead of the bare shape-gate error.
+      const shapeMsg = String(e?.message || e);
+      setImpexMsg({ ok: false, text: shapeMsg === "Invalid configuration file format"
+        ? "That link returned an addon manifest, not a configuration export — paste YOUR addon's /stremio/<uuid>/manifest.json link, its /<segment>/manifest.json install URL, or the exported JSON itself."
+        : "Could not import from that link: " + shapeMsg });
     } finally {
       setImpexImporting(false);
     }
@@ -7913,7 +7816,7 @@ function App() {
                   h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "This replaces the current draft — settings, formats, timeouts, subtitles and config versions are all applied. The server copy only changes after you press Save Configuration."),
                   h("p", { style: { margin: 0, display: "flex", gap: "6px", alignItems: "flex-start", color: "#d9a03f", fontSize: "0.76rem", lineHeight: 1.5 } }, h(AlertTriangleIcon, { size: 13, style: { flex: "none", marginTop: "2px" } }), "Make sure to export a backup first — importing overwrites the draft."),
                   h("button", { className: "button", type: "button", onClick: importConfigurationFile, disabled: impexImporting, style: { width: "100%", justifyContent: "center" } },
-                    h(Upload, { size: 15 }), impexImporting ? "Importing…" : "Import from file"),
+                    h(Upload, { size: 15 }), impexImporting ? "Importing…" : "Import File"),
                   h("div", { style: { display: "flex", alignItems: "center", gap: "10px", margin: "2px 0" } },
                     h("span", { style: { flex: 1, height: "1px", background: "var(--line)" } }),
                     h("span", { style: { color: "var(--subtle)", fontSize: "0.72rem" } }, "or from a link"),
@@ -7923,7 +7826,7 @@ function App() {
                     h("input", { id: "impex-url-input", type: "url", inputMode: "url", value: impexUrl, onChange: (e) => setImpexUrl(e.target.value), placeholder: "https://example.com/phoenix-config.json", disabled: impexImporting, onKeyDown: (e) => { if (e.key === "Enter" && impexUrl.trim()) { e.preventDefault(); void importConfigurationFromUrl(); } }, "aria-label": "Configuration URL", style: { ...inputModalStyle, flex: 1 } }),
                     h("button", { className: "button", type: "button", onClick: () => void importConfigurationFromUrl(), disabled: impexImporting || !impexUrl.trim(), style: { flex: "none" } }, impexImporting ? "…" : "Fetch"),
                   ),
-                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.72rem", lineHeight: 1.5 } }, "Point this at a hosted export — a raw file link or a paste. Only the person you got the link from can see what it holds, so treat it the way you would treat a config file someone sent you."),
+                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.72rem", lineHeight: 1.5 } }, "Point this at a hosted export — a raw file link, a paste of the exported JSON, or your own addon URL (/stremio/<uuid>/manifest.json or its install URL). Only the person you got the link from can see what it holds, so treat it the way you would treat a config file someone sent you."),
                 ),
                 impexMsg ? h("p", { role: "status", style: { margin: 0, color: impexMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", lineHeight: 1.5 } }, impexMsg.text) : null,
               ),

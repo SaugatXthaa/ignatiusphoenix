@@ -1420,7 +1420,17 @@ export class StreamResolver {
     // productiveSourceIds reads the passive telemetry Map (no I/O) — sources
     // that delivered for this type within 24h start in the first wave.
     const productive = productiveSourceIds(type);
-    const contentKey = `${id.id || id}${id.season ? `:S${id.season}:E${id.episode || 1}` : ''}`;
+    // run-5 hardening (residual "streamCacheStore install-identity key"): the
+    // durable card cache is now SCOPED BY INSTALL IDENTITY. The key used to be
+    // content-only, so any anonymous /stream request (or a hostile config)
+    // could background-write card bundles that a DIFFERENT install (an account
+    // session) later hydrated and served — cross-identity cache poisoning.
+    // ctx.configIdentity is already the stream route's config-identity token
+    // (sync:<sid> | cfg:<hash>, Task 245) — the same scoping the in-flight
+    // dedupe uses. Bounded + normalized so a forged identity string can never
+    // blow the row key; legacy/anon keeps its own namespace.
+    const installScope = String(ctx.configIdentity || 'anon').replace(/[^a-zA-Z0-9:_-]/g, '').slice(0, 80) || 'anon';
+    const contentKey = `${installScope}|${id.id || id}${id.season ? `:S${id.season}:E${id.episode || 1}` : ''}`;
     const hydrationP = ctx.config?.streamCacheDbOff
       ? Promise.resolve(null)
       : streamCacheStore.loadBundle(type, contentKey);
@@ -2494,6 +2504,11 @@ export class StreamResolver {
     // state. Instance stashes remain for backward compatibility.
     resolvePartial = !allSettled;
     this._lastResolveWasPartial = resolvePartial;
+    // run-5 hardening (residual "timer clear"): the write-through debounce
+    // timer no longer outlives the request that created it — the pending
+    // buffer flushes NOW (timer cleared first), so nothing depends on a
+    // later tick and a spin-down can't drop the tail writes.
+    try { flushDbWrites(); } catch { /* store is fail-open */ }
     return { streams, minTtlMs, partial: resolvePartial, sourceTimings };
   }
 

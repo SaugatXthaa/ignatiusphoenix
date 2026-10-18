@@ -37,8 +37,8 @@ code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 45 "$BASE/")
 [ "$code" = "200" ] && ok "GET / → 200" || bad "GET / → $code"
 
 # A5. configure.js asset (buster-stamped)
-code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 45 "$BASE/public/configure.js?v=242")
-[ "$code" = "200" ] && ok "configure.js?v=242 → 200" || bad "configure.js?v=242 → $code"
+code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 45 "$BASE/public/configure.js?v=243")
+[ "$code" = "200" ] && ok "configure.js?v=243 → 200" || bad "configure.js?v=243 → $code"
 
 # A6. status embed page
 code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 45 "$BASE/status?embed=1")

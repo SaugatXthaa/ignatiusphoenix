@@ -9,9 +9,9 @@ has() { if echo "$1" | rg -q -- "$2"; then echo 1; else echo 0; fi; }
 not_has() { if echo "$1" | rg -q -- "$2"; then echo 0; else echo 1; fi; }
 
 HTML=$(curl -s --max-time 30 "$B/configure")
-ck "configure html: js buster v=242" "$(has "$HTML" 'configure\.js\?v=242')"
-ck "configure html: css buster v=192" "$(has "$HTML" 'configure\.css\?v=192')"
-CJS=$(curl -s --max-time 30 "$B/public/configure.js?v=242")
+ck "configure html: js buster v=243" "$(has "$HTML" 'configure\.js\?v=243')"
+ck "configure html: css buster v=193" "$(has "$HTML" 'configure\.css\?v=193')"
+CJS=$(curl -s --max-time 30 "$B/public/configure.js?v=243")
 D0=$(has "$CJS" 'tiltDeg: 0, \/\/ r29')$(has "$CJS" 'lookV: 2,')
 ck "served js: tiltDeg default 0 + lookV stamp" "$([ "$D0" = "11" ] && echo 1 || echo 0)"
 PURGE=$(has "$CJS" 'localStorage\.removeItem\(LS\.changes\);')$(has "$CJS" 'localStorage\.removeItem\(\"phoenix-look\"\);')$(has "$CJS" 'localStorage\.removeItem\(LS\.savedAccounts\);')
@@ -30,7 +30,7 @@ AX=$(has "$CJS" 'const TILT_VERTICAL_CAP = 20;')$(has "$CJS" 'const vCap = TILT_
 ck "served js: axis split + dial-scaled vertical (r31 cap 20) + narrowed deps" "$([ "$AX" = "111" ] && echo 1 || echo 0)"
 SX=$(has "$CJS" 'Math\.round\(window\.innerHeight - top\)\)')$( [ "$(echo "$CJS" | rg -c 'height: "72vh"' || echo 0)" = "0" ] && echo 1 || echo 0 )
 ck "served js: statusEmbedFit exact fill, no 72vh" "$([ "$SX" = "11" ] && echo 1 || echo 0)"
-CSS=$(curl -s --max-time 30 "$B/public/configure.css?v=192")
+CSS=$(curl -s --max-time 30 "$B/public/configure.css?v=193")
 ck "served css: status-embed-box full-bleed" "$(has "$CSS" 'margin-left: -24px;')"
 STATUS=$(curl -s --max-time 30 "$B/status")
 ck "status page: embed shell width:100%" "$(has "$STATUS" 'width: 100%;')"

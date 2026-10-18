@@ -199,7 +199,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.78';
+const VERSION = '1.9.79';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1230,6 +1230,11 @@ const ACCOUNT_LIMIT_GLOBAL = envNum(process.env.ACCOUNT_API_RATE_LIMIT_GLOBAL, 2
 const USER_CREATE_LIMIT_PER_CLIENT = envNum(process.env.USER_CREATE_RATE_LIMIT_PER_CLIENT, 10);
 const USER_CREATE_LIMIT_GLOBAL = envNum(process.env.USER_CREATE_RATE_LIMIT_GLOBAL, 30);
 const SUBKEY_TEST_LIMIT_PER_CLIENT = envNum(process.env.SUBKEY_TEST_RATE_LIMIT_PER_CLIENT, 20);
+// run-5 hardening (residual "test-keys global tier"): the Test endpoint fans
+// out up to 5 upstream API calls per press and carried only a per-client
+// tier — a rotating-client sweep was uncapped process-wide. Same doctrine as
+// every other surface: global + per-client, ENV-tunable, 0 disables.
+const SUBKEY_TEST_LIMIT_GLOBAL = envNum(process.env.SUBKEY_TEST_RATE_LIMIT_GLOBAL, 60);
 const HINTS_LIMIT_PER_CLIENT = envNum(process.env.HINTS_RATE_LIMIT_PER_CLIENT, 30);
 const accountTier = [mkTier(ACCOUNT_LIMIT_GLOBAL, () => 'global', 'account-global'), mkTier(ACCOUNT_LIMIT_PER_CLIENT, xffClientKey, 'account-per-client')];
 const userCreateTier = [mkTier(USER_CREATE_LIMIT_GLOBAL, () => 'global', 'user-create-global'), mkTier(USER_CREATE_LIMIT_PER_CLIENT, xffClientKey, 'user-create-per-client')];
@@ -4347,7 +4352,7 @@ app.get('/subtitle-file/:ref', async (req, res) => {
 });
 
 // ─── Task 266: real-time provider key validation (configure UI Test) ─────
-app.post('/api/subtitles/test-keys', mkTier(SUBKEY_TEST_LIMIT_PER_CLIENT, xffClientKey, 'subkey-test-per-client'), async (req, res) => {
+app.post('/api/subtitles/test-keys', mkTier(SUBKEY_TEST_LIMIT_GLOBAL, () => 'global', 'subkey-test-global'), mkTier(SUBKEY_TEST_LIMIT_PER_CLIENT, xffClientKey, 'subkey-test-per-client'), async (req, res) => {
   // Same same-origin/operator-token guard as /api/status/refresh — the test
   // endpoint triggers up-to-5 upstream API calls per press and must not be
   // scriptable cross-origin.
@@ -5693,7 +5698,14 @@ app.delete('/api/config/delete-user/:userUUID', ...accountTier, async (req, res)
 //     .localhost / [::1] / IPv4-mapped IPv6), plus DNS resolution re-checked
 //     against the same ranges so a name→private-IP rebinding is refused
 //   • 15s timeout, 2MB cap, JSON-in-text-out, never cached
-app.get('/api/proxy-config', async (req, res) => {
+app.get('/api/proxy-config',
+  // run-5 hardening (residual "/api/proxy-config tier"): the route performs a
+  // SERVER-SIDE fetch of an arbitrary (SSRF-guarded) URL — unauthenticated
+  // compute that carried no tier. Read-tier class (same shape as the
+  // config-sid read tier), ENV-tunable, 0 disables.
+  mkTier(envNum(process.env.PROXY_CONFIG_RATE_LIMIT_GLOBAL, 120), () => 'global', 'proxy-config-global'),
+  mkTier(envNum(process.env.PROXY_CONFIG_RATE_LIMIT_PER_CLIENT, 30), xffClientKey, 'proxy-config-per-client'),
+  async (req, res) => {
   const raw = String(req.query.url || '');
   let target;
   try { target = new URL(raw); } catch { return res.status(400).json({ error: 'Invalid URL' }); }
@@ -5973,6 +5985,63 @@ app.get('/api/config/:sid', ...configSidReadTier, (req, res) => {
     return node;
   };
   res.json({ ok: true, sid, config: redactKeyValues(JSON.parse(JSON.stringify(config))) });
+});
+
+// ──────────── r32: manifest-URL import bridge (user img 5211) ────────────
+// The Account tab's "Configuration URL" import accepts the addon's OWN
+// install URL (/stremio/<uuid>/manifest.json). That manifest is generated
+// FROM the stored account configuration, but it is not an importable shape —
+// the dashboard answered the paste with "Invalid configuration file format".
+// This bridge returns the SAME stored configuration in the client's export
+// file shape with every key-shaped field STRIPPED: the manifest URL is a
+// share artifact, so the r22 doctrine ("key VALUES resolve server-side; the
+// dashboard restores them via the password-verified account load") applies
+// unchanged. The importer's existing "API keys were not in the file" note
+// covers the stripped keys; settings/formats/versions import fully.
+app.get('/api/manifest-config/:uuid', ...configSidReadTier, async (req, res) => {
+  const uuid = String(req.params.uuid || '').toLowerCase();
+  if (!userStore.isUuid(uuid)) return res.status(400).json({ ok: false, error: 'invalid addon URL' });
+  const sid = configSync.normaliseSid(userStore.sidForUuid(uuid));
+  let config = sid ? configSync.getConfig(sid) : null;
+  if (!config) {
+    // Store miss → durable rehydrate (the manifest route's own ladder) so a
+    // fresh boot resolves the account exactly like its manifest would.
+    const rehydrated = await userStore.rehydrateIntoSyncStore(uuid).catch(() => null);
+    if (rehydrated && rehydrated.config) config = rehydrated.config;
+  }
+  const notFound = () => res.status(404).json({ ok: false, error: 'That addon URL has no stored configuration yet — press Save Configuration on its dashboard first.' });
+  if (!config || typeof config !== 'object') return notFound();
+  const EXPORT_KEY_NAMES = new Set(['api_key', 'apikey', 'tmdb_api_key', 'gemini_api_key', 'tvdb_api_key', 'fanart_api_key', 'rpdb_api_key', 'topposter_api_key', 'mdblist_api_key', 'openrouter_api_key', 'trakt_token', 'trakt_token_id', 'simkl_token', 'simkl_token_id', 'anilist_token', 'anilist_token_id']);
+  const EXPORT_KEY_FIELD_RE = /(_api_?key$)|(_token(_id)?$)/i;
+  const stripKeys = (node, depth = 0) => {
+    if (!node || typeof node !== 'object' || Array.isArray(node) || depth > 4) return;
+    for (const k of Object.keys(node)) {
+      const kl = k.toLowerCase();
+      if (EXPORT_KEY_NAMES.has(kl) || EXPORT_KEY_FIELD_RE.test(kl)) { delete node[k]; continue; }
+      if (node[k] && typeof node[k] === 'object') stripKeys(node[k], depth + 1);
+    }
+  };
+  const clean = JSON.parse(JSON.stringify(config));
+  delete clean.sync_id; delete clean.syncId; // identity rides the session, not the file (export parity)
+  stripKeys(clean);
+  // Same shape contract as the client importer: a stored blob that carries no
+  // config-shaped fields is refused honestly (never a silent wipe draft).
+  const looksLikeConfig = Array.isArray(clean.local_versions)
+    || Array.isArray(clean.formatter_templates)
+    || typeof clean.formatter_name === 'string'
+    || Object.keys(clean).some((k) => k.startsWith('source_'));
+  if (!looksLikeConfig) return notFound();
+  const versions = Array.isArray(clean.local_versions) ? clean.local_versions.length : 0;
+  const templates = Array.isArray(clean.formatter_templates) ? clean.formatter_templates.length : 0;
+  const sourcesOn = Object.entries(clean).filter(([k, v]) => k.startsWith('source_') && (v === 'on' || v === true)).length;
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    version: VERSION,
+    exportedAt: new Date().toISOString(),
+    config: clean,
+    metadata: { app: 'phoenix', apiKeysExcluded: true, versions, templates, sourcesOn, fromManifestUrl: true },
+  });
 });
 
 // ──────────── Task 128: image-upload pipeline ────────────
