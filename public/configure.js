@@ -2083,10 +2083,20 @@ function LookRange({ label, value, min, max, step, unit, onChange }) {
   const inRef = useRef(null), outRef = useRef(null);
   const draggingRef = useRef(false), rafRef = useRef(0);
   useEffect(() => () => { if (rafRef.current) cancelAnimationFrame(rafRef.current); }, []);
+  // r33: the track's accent fill up to the thumb is painted by CSS from the
+  // --rg-fill percentage (custom thumb skin — see configure.css). A plain
+  // style write per input event: no render, no layout, no jank.
+  const paintFill = (el, v) => {
+    if (!el) return;
+    const lo = Number(min), hi = Number(max);
+    const pct = hi > lo ? ((Number(v) - lo) / (hi - lo)) * 100 : 0;
+    el.style.setProperty("--rg-fill", `${Math.max(0, Math.min(100, pct))}%`);
+  };
   useEffect(() => {
     if (draggingRef.current) return;
     const el = inRef.current;
     if (el && Number(el.value) !== Number(value)) el.value = String(value);
+    paintFill(el, value);
     if (outRef.current) outRef.current.textContent = `${value}${unit || ""}`;
   }, [value, unit]);
   const commit = () => {
@@ -2097,6 +2107,7 @@ function LookRange({ label, value, min, max, step, unit, onChange }) {
   const onInput = () => {
     draggingRef.current = true;
     const el = inRef.current;
+    if (el) paintFill(el, el.value);
     if (outRef.current && el) outRef.current.textContent = `${el.value}${unit || ""}`;
     if (!rafRef.current) rafRef.current = requestAnimationFrame(commit);
   };

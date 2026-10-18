@@ -2157,7 +2157,17 @@
         font-family: var(--lk-font-head, inherit);
       }
 
-      /* surfaces: glass / solid (stock) / outline / liquid */
+      /* surfaces: glass / solid (stock) / outline / liquid
+         r33: each surface also publishes --lk-card-bg — the tint the
+         reference's INNER cards share (reference .thm/.lk/.fnt/.curo/.chip
+         all paint background:var(--card-bg), so theme/preset/font cards
+         follow the chosen surface exactly like the outer cards do; our
+         opaque surface-2 islands were a visible divergence — the Themes
+         pane stayed dark while the reference's drenched in the gradient). */
+      html[data-look][data-look-surf="solid"] { --lk-card-bg: color-mix(in srgb, var(--lk-bgc, var(--surface)) 90%, var(--text) 9%); }
+      html[data-look][data-look-surf="glass"] { --lk-card-bg: color-mix(in srgb, var(--text) 6%, transparent); }
+      html[data-look][data-look-surf="outline"] { --lk-card-bg: transparent; }
+      html[data-look][data-look-surf="liquid"] { --lk-card-bg: linear-gradient(145deg, color-mix(in srgb, var(--text) 13%, transparent), color-mix(in srgb, var(--text) 3%, transparent)); }
       /* r31: explicit solid rule — before this, "solid" fell through to the
          stock base rule by accident. It stays byte-identical to the stock
          card (the r24 doctrine: look-at-defaults renders the stock design
@@ -2165,17 +2175,27 @@
       html[data-look][data-look-surf="solid"] .section,
       html[data-look][data-look-surf="solid"] .summary-panel,
       html[data-look][data-look-surf="solid"] .kpi-card {
-        background: color-mix(in srgb, var(--surface) 92%, transparent);
-        box-shadow: var(--shadow);
+        /* r33 same-to-same: reference solid = OPAQUE background-colour mix
+           (--solid: color-mix(in srgb,var(--bgc) 90%,var(--tx) 9%)) with no
+           card shadow — solid follows the user's BACKGROUND colour, not the
+           stock surface, so it harmonises with custom gradients. */
+        background: color-mix(in srgb, var(--lk-bgc, var(--surface)) 90%, var(--text) 9%);
+        box-shadow: none;
       }
       html[data-look][data-look-surf="glass"] .section,
       html[data-look][data-look-surf="glass"] .summary-panel,
       html[data-look][data-look-surf="glass"] .kpi-card {
-        background: color-mix(in srgb, var(--surface) 55%, transparent);
+        /* r33 same-to-same fix: the reference glass card is a 6% TEXT tint
+           (body[data-surface default] --card-bg: color-mix(in srgb,var(--tx)
+           6%,transparent)) — nearly transparent, so the page background
+           floods through every card. Our 55% surface tint kept the cards
+           almost opaque, which is exactly why the custom-gradient angle and
+           the aurora blobs looked dead on our build while they read
+           instantly on the reference. blur(20px) saturate(1.5) + no shadow
+           match the reference .card values. */
+        background: color-mix(in srgb, var(--text) 6%, transparent);
         backdrop-filter: blur(20px) saturate(1.5);
         -webkit-backdrop-filter: blur(20px) saturate(1.5);
-        /* r31: the reference ties the heavy 50px shadow to liquid ONLY —
-           glass is a clean frosted pane (reference: --card-sh none). */
         box-shadow: none;
       }
       html[data-look][data-look-surf="outline"] .section,
@@ -2188,10 +2208,27 @@
       html[data-look][data-look-surf="liquid"] .section,
       html[data-look][data-look-surf="liquid"] .summary-panel,
       html[data-look][data-look-surf="liquid"] .kpi-card {
-        background: linear-gradient(145deg, color-mix(in srgb, var(--text) 9%, transparent), color-mix(in srgb, var(--text) 2%, transparent));
+        /* r33 same-to-same: reference liquid tint is 13%/3% of text. */
+        background: linear-gradient(145deg, color-mix(in srgb, var(--text) 13%, transparent), color-mix(in srgb, var(--text) 3%, transparent));
         backdrop-filter: blur(30px) saturate(2);
         -webkit-backdrop-filter: blur(30px) saturate(2);
         box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 -1px 0 rgba(255,255,255,.04), 0 18px 50px rgba(0,0,0,.22);
+      }
+
+      /* r33: inner theme-pane cards + chips follow the surface tint
+         (reference: background var(--card-bg), no backdrop of their own).
+         :not(.on) guards — the .on states own their own backgrounds
+         (.lk-chip.on = solid accent; .thm/.fnt/.lk .on only swap borders). */
+      html[data-look] .lk:not(.on),
+      html[data-look] .thm:not(.on),
+      html[data-look] .fnt:not(.on),
+      html[data-look] .lk-chip:not(.on) {
+        background: var(--lk-card-bg, var(--surface-2));
+      }
+      /* the segmented track uses the reference's --bd (13% text) */
+      html[data-look] .look-seg {
+        background: color-mix(in srgb, var(--text) 13%, transparent);
+        border-color: color-mix(in srgb, var(--text) 13%, transparent);
       }
 
       /* r31 (user, img_5209): small light glow whenever the user SELECTS a
@@ -2205,27 +2242,129 @@
         box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #a9c2ff) 20%, transparent),
                     0 0 16px color-mix(in srgb, var(--accent, #a9c2ff) 42%, transparent);
       }
-      /* r31: the same light glow on the sliding bars while the user is on
-         them (focus-visible for keyboard, active for drag) — the input glows
-         as one element so the native thumb styling stays untouched. */
-      .lk-rg input[type="range"]:focus-visible,
-      .lk-rg input[type="range"]:active {
-        outline: 2px solid color-mix(in srgb, var(--accent, #a9c2ff) 70%, transparent);
+      /* r33 (user, img_5213: "its showing the box while sliding while real
+         websites doesn't shows the box while sliding"): the r31 :active ring
+         wrapped the whole bar in a glowing box mid-drag — GONE. The reference
+         keeps its sliders fully native (accent-color only, nothing appears
+         while sliding); the only focus affordance it ships is the global
+         keyboard-only :focus-visible outline (2px solid accent, offset 2,
+         no shadow) — mirrored here byte-for-byte. */
+      .lk-rg input[type="range"]:focus-visible {
+        outline: 2px solid var(--accent, #a9c2ff);
         outline-offset: 2px;
-        box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #a9c2ff) 20%, transparent),
-                    0 0 16px color-mix(in srgb, var(--accent, #a9c2ff) 42%, transparent);
+      }
+      /* r33: the touch-sensation soft glow. Nothing shows while merely
+         sliding; the halo appears only while the slider is HELD (pressed)
+         and follows the thumb, then fades away on release. The thumb is
+         custom-drawn because a box-shadow on the UA's native thumb paints
+         as a square — the drawn thumb is sized/coloured to read exactly
+         like the native accent thumb it replaces. The track keeps the
+         accent fill (Chrome-style progress up to the thumb; --rg-fill is
+         driven by LookRange on every input, and by the external sync on
+         preset/Random/Reset/save-load). */
+      .lk-rg input[type="range"] {
+        -webkit-appearance: none;
+        appearance: none;
+        background: transparent;
+        --rg-fill: 50%;
+      }
+      .lk-rg input[type="range"]::-webkit-slider-runnable-track {
+        height: 5px;
         border-radius: 99px;
+        background: linear-gradient(90deg,
+          var(--accent, #a9c2ff) var(--rg-fill, 50%),
+          color-mix(in srgb, var(--text, #eef5ff) 20%, transparent) var(--rg-fill, 50%));
+      }
+      .lk-rg input[type="range"]::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        appearance: none;
+        width: 17px;
+        height: 17px;
+        margin-top: -6px;
+        border-radius: 50%;
+        border: 0;
+        background: var(--accent, #a9c2ff);
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4);
+        transition: box-shadow .25s ease, transform .25s ease;
+      }
+      .lk-rg input[type="range"]:active::-webkit-slider-thumb {
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4),
+                    0 0 0 8px color-mix(in srgb, var(--accent, #a9c2ff) 18%, transparent),
+                    0 0 18px color-mix(in srgb, var(--accent, #a9c2ff) 35%, transparent);
+        transform: scale(1.08);
+      }
+      .lk-rg input[type="range"]::-moz-range-track {
+        height: 5px;
+        border-radius: 99px;
+        background: color-mix(in srgb, var(--text, #eef5ff) 20%, transparent);
+      }
+      .lk-rg input[type="range"]::-moz-range-progress {
+        height: 5px;
+        border-radius: 99px;
+        background: var(--accent, #a9c2ff);
+      }
+      .lk-rg input[type="range"]::-moz-range-thumb {
+        width: 17px;
+        height: 17px;
+        border: 0;
+        border-radius: 50%;
+        background: var(--accent, #a9c2ff);
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4);
+        transition: box-shadow .25s ease, transform .25s ease;
+      }
+      .lk-rg input[type="range"]:active::-moz-range-thumb {
+        box-shadow: 0 1px 5px rgba(0, 0, 0, .4),
+                    0 0 0 8px color-mix(in srgb, var(--accent, #a9c2ff) 18%, transparent),
+                    0 0 18px color-mix(in srgb, var(--accent, #a9c2ff) 35%, transparent);
+        transform: scale(1.08);
       }
 
       /* r32: the r31 Snow/Cursor engine styles are GONE with their sections
          (the r24 "no snow, no cursor" exclusion stands — user-ordered). */
 
-      /* corner roundness + spacing (density) */
+      /* corner roundness + spacing (density) — r33 (user, img_5213: "corner
+         roundness its not changing the inside of boxes options/tool boxes"):
+         the radius now REACHES the inner boxes using the reference's own
+         scale vocabulary — cards full (--r), nested cards *0.8, buttons
+         *0.72, segmented control *0.65, inputs/rows/colour swatches *0.6,
+         segmented buttons and theme swatches *0.5 — so "Corner roundness"
+         visibly shapes every option/tool box, not just the outer panels. */
       html[data-look] .section, html[data-look] .summary-panel,
-      html[data-look] .kpi-card, html[data-look] .button,
-      html[data-look] input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
-      html[data-look] textarea, html[data-look] select {
+      html[data-look] .kpi-card {
         border-radius: var(--lk-radius, 10px);
+      }
+      html[data-look] .button,
+      html[data-look] .tool-button {
+        border-radius: calc(var(--lk-radius, 10px) * .72);
+      }
+      html[data-look] input:not([type="range"]):not([type="checkbox"]):not([type="radio"]),
+      html[data-look] textarea, html[data-look] select,
+      html[data-look] .cr input[type="color"] {
+        border-radius: calc(var(--lk-radius, 10px) * .6);
+      }
+      html[data-look] .option-block, html[data-look] .provider-card,
+      html[data-look] .stream-card, html[data-look] .sub-dd-box,
+      html[data-look] .sub-seg-card, html[data-look] .sub-type-card,
+      html[data-look] .status-embed-box, html[data-look] .quality-drawer,
+      html[data-look] .thm, html[data-look] .fnt, html[data-look] .lk {
+        border-radius: calc(var(--lk-radius, 10px) * .8);
+      }
+      html[data-look] .option-row {
+        border-radius: calc(var(--lk-radius, 10px) * .6);
+      }
+      html[data-look] .look-seg {
+        border-radius: calc(var(--lk-radius, 10px) * .65);
+      }
+      html[data-look] .bgo {
+        border-radius: calc(var(--lk-radius, 10px) * .6);
+      }
+      html[data-look] .look-seg button,
+      html[data-look] .thm .pv2 {
+        border-radius: calc(var(--lk-radius, 10px) * .5);
+      }
+      /* chips are pills in the reference (and our .lk-chip already is one) */
+      html[data-look] .preset-chip {
+        border-radius: 99px;
       }
       html[data-look] .section, html[data-look] .summary-panel { padding: var(--lk-pad, 16px); }
       html[data-look] .overview-grid, html[data-look] .stack { gap: var(--lk-gap, 12px); }
