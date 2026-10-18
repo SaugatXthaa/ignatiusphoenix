@@ -40,7 +40,7 @@
 
 'use strict';
 
-const { fetchWithCurl, isChallengeBody } = require('../utils/cf-fetch.cjs');
+const { fetchWithCurlGuarded, isChallengeBody } = require('../utils/cf-fetch.cjs');
 const { TMDB_PRIMARY } = require('../utils/site-secrets.cjs');
 // Task 209b: got-scraping middle step — the repo's proven CF bypass on Render
 // (cf-fetch.cjs decision order §4.4: got-scraping first for CF hosts). Measured
@@ -112,11 +112,11 @@ async function fetchText(url, extraHeaders) {
       logTransport(`${truncUrl(url)} → ${String(e.message).slice(0, 50)} (got-scraping)`);
     }
   }
-  // curl fallback — last-resort JA3 pass
+  // curl fallback — last-resort JA3 pass.
+  // Task 291: guarded path — entry + effective-URL final-hop egress policy.
   try {
-    const buf = await fetchWithCurl(url, { headers, maxTimeSec: 18 });
-    const text = buf.toString('utf8');
-    if (text) return text;
+    const r = await fetchWithCurlGuarded(url, { headers, maxTimeSec: 18 });
+    if (r.text) return r.text;
     logTransport(`${truncUrl(url)} → empty (curl)`);
   } catch (e) {
     logTransport(`${truncUrl(url)} → ${String(e.message).slice(0, 60)} (curl)`);
@@ -616,10 +616,10 @@ async function gofileFetch(url, opts = {}, maxTimeSec = 8) {
     }
   }
   try {
-    const b = await fetchWithCurl(url, { ...opts, maxTimeSec });
-    const text = b.toString();
+    // Task 291: guarded path — entry + effective-URL final-hop egress policy.
+    const r = await fetchWithCurlGuarded(url, { ...opts, maxTimeSec });
     _gofileHangUntil = 0;
-    return text;
+    return r.text;
   } catch (e) {
     if (/max-time|timeout|abort|Command failed/i.test(String(e?.message || e))) {
       _gofileHangUntil = Date.now() + GOFILE_HANG_MEMORY_MS;

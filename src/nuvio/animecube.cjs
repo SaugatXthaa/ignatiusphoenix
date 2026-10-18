@@ -27,7 +27,7 @@
 
 'use strict';
 
-const { fetchWithCurl, isChallengeBody } = require('../utils/cf-fetch.cjs');
+const { fetchWithCurlGuarded, isChallengeBody } = require('../utils/cf-fetch.cjs');
 const { TMDB_PRIMARY } = require('../utils/site-secrets.cjs');
 // Task 209b: got-scraping middle step (repo's proven Render CF bypass —
 // measured passing animecube.live where undici 403s; cf-fetch §4.4 order).
@@ -67,8 +67,9 @@ async function fetchText(url, referer, timeoutMs = 12000) {
     } catch { }
   }
   try {
-    const buf = await fetchWithCurl(url, { headers, maxTimeSec: Math.ceil(timeoutMs / 1000) + 3 });
-    return buf.toString('utf8');
+    // Task 291: guarded path — entry + effective-URL final-hop egress policy.
+    const r = await fetchWithCurlGuarded(url, { headers, maxTimeSec: Math.ceil(timeoutMs / 1000) + 3 });
+    return r.text;
   } catch {
     return '';
   }

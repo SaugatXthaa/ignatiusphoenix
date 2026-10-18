@@ -70,7 +70,7 @@
 const dns = require('dns').promises;
 const crypto = require('crypto');
 const CryptoJS = require('crypto-js');
-const { fetchWithCurlStatus, SHORT_UA } = require('../utils/cf-fetch.cjs');
+const { fetchWithCurlGuarded, SHORT_UA } = require('../utils/cf-fetch.cjs');
 // Task 113: hubcloud drive-page resolver (shared with hdhub4u/moviesdrive
 // sources — got-scraping + curl + fetch internal ladder, 5-min resolve cache)
 const { resolveDownloadUrl } = require('./hub_extractor.cjs');
@@ -219,9 +219,12 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
   // the same 403 HTML). The zone allowlists residential/sandbox egress only.
   const proxyArgs = process.env.NXSHA_PROXY ? ['-x', process.env.NXSHA_PROXY] : [];
   try {
-    const { status, text } = await fetchWithCurlStatus(url, { headers: shortUaHeaders, maxTimeSec: Math.ceil(timeoutMs / 1000), extraArgs: proxyArgs });
-    if (status === 200 && text) return text;
-    warnOnce(`curl ${status} on ${path}${proxyArgs.length ? ' (via proxy)' : ''}`);
+    // Task 291: guarded path — entry + effective-URL final-hop egress policy
+    // (rules.md r87: this rung previously curl-fetched upstream-parsed URLs
+    // with no host policy).
+    const r = await fetchWithCurlGuarded(url, { headers: shortUaHeaders, maxTimeSec: Math.ceil(timeoutMs / 1000), extraArgs: proxyArgs });
+    if (r.status === 200 && r.text) return r.text;
+    warnOnce(`curl ${r.status} on ${path}${proxyArgs.length ? ' (via proxy)' : ''}`);
   } catch (e) { warnOnce(`curl error on ${path}: ${String(e.message).slice(0, 110)}`); }
   // 2) got-scraping — Chrome TLS impersonation
   const gs = gotScrapingFn();
@@ -435,7 +438,10 @@ function curlSniff(url, { insecure = false } = {}) {
     const tmp = fspath.join(os.tmpdir(), `nxsha_sniff_${process.pid}_${Math.random().toString(36).slice(2, 8)}.bin`);
     let child;
     try {
-      child = spawn('curl', ['-sS', '-o', tmp, '-w', '%{http_code}|%{content_type}', '--max-time', '8', '-L', '--compressed', '-r', '0-262143', '-A', SNIFF_UA, '-H', `Referer: ${CARD_REFERER}`, ...(insecure ? ['-k'] : []), '--', url]); // Task 253 run-2: end-of-flags before URL
+      // Task 291 (rules.md r87): proto pin (file/gopher-SSRF class — Task 265
+      // precedent) + %{url_effective} so the close handler can run the final-hop
+      // host policy on what was ACTUALLY fetched after -L redirects.
+      child = spawn('curl', ['-sS', '-o', tmp, '-w', '%{http_code}|%{content_type}|%{url_effective}', '--max-time', '8', '-L', '--compressed', '--proto', '=http,https', '--proto-redir', '=http,https', '-r', '0-262143', '-A', SNIFF_UA, '-H', `Referer: ${CARD_REFERER}`, ...(insecure ? ['-k'] : []), '--', url]); // Task 253 run-2: end-of-flags before URL
     } catch { resolve(null); return; }
     let wout = '';
     let iv = null;
@@ -446,11 +452,34 @@ function curlSniff(url, { insecure = false } = {}) {
     iv = setInterval(() => {
       try { if (fs.statSync(tmp).size > 262144) child.kill('SIGKILL'); } catch { }
     }, 100);
-    child.on('close', (code) => {
+    child.on('close', async (code) => {
       if (iv) clearInterval(iv);
-      let status = 0, ct = '';
-      const m = wout.match(/^(\d{3})\|(.*)$/);
-      if (m) { status = parseInt(m[1], 10); ct = m[2]; }
+      let status = 0, ct = '', effUrl = '';
+      const m = wout.match(/^(\d{3})\|([^|]*)\|(.*)$/);
+      if (m) { status = parseInt(m[1], 10); ct = m[2]; effUrl = m[3].trim(); }
+      // Task 291: final-hop host policy — -L may have landed somewhere else
+      // than the entry URL; a private/non-public final hop is a refusal.
+      if (effUrl) {
+        try {
+          const effHost = new URL(effUrl).hostname.toLowerCase();
+          const { isPrivateHost, assertPublicDns } = require('../utils/egress-guard.cjs');
+          const policyCheck = async () => {
+            let bad = isPrivateHost(effHost);
+            if (!bad) {
+              try { await assertPublicDns(effHost); } catch (dnsErr) {
+                if (dnsErr?.code === 'EGRESS_PRIVATE') bad = true;
+              }
+            }
+            if (bad) {
+              log(`sniff final-hop refused: ${effHost}`);
+              resolve(null);
+              return true;
+            }
+            return false;
+          };
+          if (await policyCheck()) return;
+        } catch { resolve(null); return; }
+      }
       let body = Buffer.alloc(0);
       try {
         const fd = fs.openSync(tmp, 'r');

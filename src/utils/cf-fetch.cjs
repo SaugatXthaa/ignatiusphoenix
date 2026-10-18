@@ -27,6 +27,9 @@
 // async form keeps the exact same subprocess/args/timeout semantics without
 // the global stall (both call sites are async scrapers and await the promise).
 const { execFile } = require('child_process');
+// Task 291 (rules.md r87 owner-decision → SHIPPED): shared entry + final-hop
+// egress policy for the curl consumers, adopting mapple's measured pattern.
+const { isPrivateHost, isPublicHttpUrl, assertPublicDns } = require('./egress-guard.cjs');
 
 // §4.2 — the FULL Chrome UA string is rejected as a bot by some CF sites;
 // the truncated one passes. Use SHORT_UA for curl fetches unless the site
@@ -204,5 +207,51 @@ function isChallengeBody(body) {
   );
 }
 
-module.exports = { SHORT_UA, curlArgsFor, fetchWithCurl, fetchWithCurlStatus, isChallengeBody };
+// Task 291: the run-5 audit's "cf-fetch curl-consumer migration" — the four
+// consumers (filmu/katdrama/animecube/nxsha) previously curl-fetched upstream
+// URLs with NO entry policy and NO effective-URL final-hop policy (nxsha's
+// curlSniff additionally lacked any host policy on fully upstream-parsed
+// URLs). mapple was the sole adopter of the shared boundary. This helper is
+// the ONE guarded curl path every consumer now rides:
+//   1. ENTRY: refuse private/non-public targets before any socket opens
+//      (URL objects only — a string arg has no .protocol and fail-closes).
+//   2. FINAL HOP: curl follows redirects (-sL); %{url_effective} is what was
+//      ACTUALLY fetched — the private-host + DNS policy re-runs on it.
+// Returns { status, text, bytes, effectiveUrl } (fetchWithCurlStatus shape).
+// Throws EGRESS_PRIVATE-tagged errors on policy refusal (callers log + fail
+// honest — never fabricate a card from a refused fetch).
+async function fetchWithCurlGuarded(url, opts = {}) {
+  let u;
+  try { u = new URL(url); } catch {
+    throw Object.assign(new Error('EGRESS_PRIVATE: invalid URL'), { code: 'EGRESS_PRIVATE' });
+  }
+  if (!isPublicHttpUrl(u)) {
+    throw Object.assign(new Error(`EGRESS_PRIVATE: entry host ${u.hostname} is not a public http(s) target`), { code: 'EGRESS_PRIVATE' });
+  }
+  try { await assertPublicDns(u.hostname); } catch (dnsErr) {
+    if (dnsErr?.code === 'EGRESS_PRIVATE') {
+      throw Object.assign(new Error(`EGRESS_PRIVATE: ${u.hostname} resolves to private address space`), { code: 'EGRESS_PRIVATE' });
+    }
+    // other DNS failures are not a block — the connection itself fails honestly
+  }
+  const r = await fetchWithCurlStatus(url, { ...opts, reportEffectiveUrl: true });
+  if (r.effectiveUrl) {
+    let effHost = '';
+    try { effHost = new URL(r.effectiveUrl).hostname.toLowerCase(); } catch {
+      throw Object.assign(new Error('EGRESS_PRIVATE: curl reported an unparseable effective URL'), { code: 'EGRESS_PRIVATE' });
+    }
+    let privateFinal = isPrivateHost(effHost);
+    if (!privateFinal) {
+      try { await assertPublicDns(effHost); } catch (dnsErr) {
+        if (dnsErr?.code === 'EGRESS_PRIVATE') privateFinal = true;
+      }
+    }
+    if (privateFinal) {
+      throw Object.assign(new Error(`EGRESS_PRIVATE: curl final hop ${effHost} is not a public target`), { code: 'EGRESS_PRIVATE' });
+    }
+  }
+  return r;
+}
+
+module.exports = { SHORT_UA, curlArgsFor, fetchWithCurl, fetchWithCurlStatus, fetchWithCurlGuarded, isChallengeBody };
 

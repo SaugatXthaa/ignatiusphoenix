@@ -39,7 +39,7 @@
 // Transports: got-scraping primary, fetchWithCurl fallback (cf-fetch escape
 // hatch). Every failure is honest (null / []) — no fabricated cards.
 
-const { fetchWithCurl } = require('../utils/cf-fetch.cjs');
+const { fetchWithCurlGuarded } = require('../utils/cf-fetch.cjs');
 
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const EMBED_BASE = 'https://embed.filmu.in';
@@ -68,10 +68,11 @@ async function fetchJson(url, { headers = {}, timeoutMs = REQUEST_TIMEOUT_MS } =
   } catch (e) {
     console.log(`[filmu] got-scraping error on ${new URL(url).host}: ${e?.message || e}`);
   }
-  // curl fallback (different TLS fingerprint — cf-fetch escape hatch)
+  // curl fallback (different TLS fingerprint — cf-fetch escape hatch).
+  // Task 291: guarded path — entry + effective-URL final-hop egress policy.
   try {
-    const buf = await fetchWithCurl(url, { headers: { Accept: 'application/json', ...headers }, maxTimeSec: Math.ceil(timeoutMs / 1000) + 5 });
-    const text = buf.toString('utf8').trim();
+    const r = await fetchWithCurlGuarded(url, { headers: { Accept: 'application/json', ...headers }, maxTimeSec: Math.ceil(timeoutMs / 1000) + 5 });
+    const text = r.text.trim();
     if (text.startsWith('{') || text.startsWith('[')) return JSON.parse(text);
   } catch (e) {
     console.log(`[filmu] curl fallback error: ${e?.message || e}`);
