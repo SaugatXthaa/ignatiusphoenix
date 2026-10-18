@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Task 99 prod verify — 1440p option + formatter on the deployed service.
 // Run: node scripts/task99_prod_verify.mjs
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+// Task 289: the -5zrn service name went stale at the Render rename (Task 250 class)
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix.onrender.com';
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
   if (cond) { pass++; console.log(`  PASS ${name}${extra ? ' — ' + extra : ''}`); }
@@ -21,7 +22,8 @@ console.log('── deploy + manifest ──');
 {
   const r = await fetch(`${BASE}/configure`);
   const html = await r.text();
-  ok('configure page serves v=101 assets', r.status === 200 && /configure\.js\?v=101/.test(html) && /configure\.css\?v=101/.test(html));
+  // Task 289: buster-agnostic per the r21 rule (v=101 went stale at the current v=190/v=241)
+  ok('configure page serves versioned assets', r.status === 200 && /configure\.js\?v=\d+/.test(html) && /configure\.css\?v=\d+/.test(html));
 }
 {
   const { body } = await j(`${BASE}/sources.json`);
