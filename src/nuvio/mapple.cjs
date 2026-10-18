@@ -159,6 +159,16 @@ function solveProofOfWork(challenge, difficulty, deadlineMs) {
     if (messageLength + 9 > _buf.length) continue; // beyond the 2-block scratch (won't happen: UUID prefixes)
     const paddedLength = Math.ceil((messageLength + 9) / 64) * 64;
     const firstDynamicBlock = Math.floor(paddedLength / 64) - 1; // last block varies with the nonce
+    // run-5 security-audit fix (confirmed low mapple-pow-midstate-nonce-straddle-underhash):
+    // when a nonce digit byte would land INSIDE the midstate block (prefixLength <
+    // firstDynamicBlock * 64 — two-block messages with challenge byte-length 55-63),
+    // the midstate froze those digits at 0x00 and the solver hashed a GHOST message:
+    // returned nonces failed real sha256 verification (measured len 59-63) or burned
+    // the deadline (48-58, constant digest at len 56). The shipped unit only tested
+    // single-block fixtures (max 44B). Straddling digit lengths now take the
+    // full-compress path (all padded blocks per nonce) — byte-identical to node:crypto
+    // for EVERY length, at the cost of one extra compression for those lengths only.
+    const straddle = prefixLength < firstDynamicBlock * 64;
 
     // static frame: prefix + 0x80 + zero fill + bit length
     _buf.fill(0);
@@ -171,8 +181,11 @@ function solveProofOfWork(challenge, difficulty, deadlineMs) {
     _buf[paddedLength - 1] = bitLength & 255;
 
     // midstate over all complete blocks BEFORE the varying last block
-    _mid.set(H0);
-    for (let off = 0; off < firstDynamicBlock * 64; off += 64) sha256Compress(_mid, _buf, off);
+    // (skipped when digits straddle the midstate boundary — see straddle above)
+    if (!straddle) {
+      _mid.set(H0);
+      for (let off = 0; off < firstDynamicBlock * 64; off += 64) sha256Compress(_mid, _buf, off);
+    }
 
     // nonce digit positions (most-significant first, matching String(nonce))
     for (let nonce = rangeStart; nonce < rangeEnd; nonce++) {
@@ -182,8 +195,14 @@ function solveProofOfWork(challenge, difficulty, deadlineMs) {
         _buf[pos] = 48 + (remainder % 10);
         remainder = (remainder / 10) | 0;
       }
-      _state.set(_mid);
-      sha256Compress(_state, _buf, firstDynamicBlock * 64);
+      if (straddle) {
+        // digits live inside earlier blocks: re-hash from H0 across ALL padded blocks
+        _state.set(H0);
+        for (let off = 0; off < paddedLength; off += 64) sha256Compress(_state, _buf, off);
+      } else {
+        _state.set(_mid);
+        sha256Compress(_state, _buf, firstDynamicBlock * 64);
+      }
       if (hasLeadingZeroBits(_state, difficulty)) return String(nonce);
     }
   }
@@ -593,7 +612,25 @@ async function fetchServerStreams(server, tmdbId, mediaType, tvSlug, refererPath
     console.log(`[mapple] ${server.name} encrypt: no url (${String(encRes.data).slice(0, 120)})`);
     return null;
   }
-  const streamEndpoint = `${BASE_URL}${encrypted.url}&requestToken=${encodeURIComponent(requestToken)}&token=${encodeURIComponent(playbackToken)}`;
+  // run-5 security-audit hardening (from the adjudicated mapple-endpoint-concat
+  // candidate): parse-then-assert instead of string concatenation — a hostile
+  // upstream `url` value ('@attacker.test/x') previously re-hosted the
+  // credential-bearing request (session jar + tokens) to any public origin.
+  // The endpoint contract is a path on BASE_URL; anything else drops the server
+  // honestly (the stream_url rung below keeps its own egress policy).
+  let endpoint;
+  try {
+    endpoint = new URL(encrypted.url, BASE_URL);
+  } catch { console.log(`[mapple] ${server.name}: unparseable encrypt url`); return null; }
+  if (endpoint.hostname !== new URL(BASE_URL).hostname) {
+    console.log(`[mapple] ${server.name}: encrypt url left the site origin (${endpoint.hostname}) — dropped`);
+    return null;
+  }
+  // searchParams.set percent-encodes once — pass the RAW token values (the old
+  // template pre-encoded with encodeURIComponent; double-encoding would alter them).
+  endpoint.searchParams.set('requestToken', requestToken);
+  endpoint.searchParams.set('token', playbackToken);
+  const streamEndpoint = endpoint.href;
   const streamRes = await mreq(streamEndpoint, {
     headers: apiHeaders(refererPath, false, jar.serialize()),
     fetcher, ctx, jar, tag: `stream:${server.name}`,

@@ -72,6 +72,8 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
 import { findCountryCodes, iso639FromCountryCode } from '../utils/language.js';
 import { Source } from './Source.js';
+import { createRequire } from 'node:module';
+const { boundedGotBuffer } = createRequire(import.meta.url)('../utils/bounded-read.cjs');
 
 const SITE_BASE = 'https://zanix.tr';
 const CDN_BASE = 'https://cdn.4animo.xyz'; // embed/getSources CDN — unchanged by the zanix move (site JS still ships it)
@@ -96,8 +98,13 @@ const episodesCache = new Map();
 const EPISODES_TTL = 10 * 60 * 1000;
 
 async function gsGet(url, headers, timeoutMs = 20000) {
-  const { gotScraping } = await import('got-scraping');
-  const res = await gotScraping.get(url, {
+  // run-5 security-audit fix (confirmed low animo-gsget-unbounded-upstream-body-buffer):
+  // got's default promise buffering accumulated FULL auto-decompressed upstream bodies
+  // with no byte cap on all 6 chain fetches — an instance of the 52-site uncapped-got
+  // class, while the repo doctrine (12MB counting-destroyer after the measured 65KB
+  // gzip → 67MB class) stops at server-facing paths. Bounded now; EGRESS_PAYLOAD_*
+  // throws propagate to the existing fail-honest paths (honest zero / null card).
+  const res = await boundedGotBuffer(url, {
     headers,
     timeout: { request: timeoutMs },
     throwHttpErrors: false,
@@ -109,9 +116,8 @@ async function gsGet(url, headers, timeoutMs = 20000) {
 // Session GET: routes through a CookieJar (zanix.tr's ajax WAF wants the
 // PHPSESSID the watch page set, sent alongside the X-Page-Token).
 async function gsGetWithJar(jar, url, headers, timeoutMs = 20000) {
-  const { gotScraping } = await import('got-scraping');
   const cookie = await jar.getCookieString(url);
-  const res = await gotScraping.get(url, {
+  const res = await boundedGotBuffer(url, {
     headers: { ...headers, ...(cookie ? { cookie } : {}) },
     timeout: { request: timeoutMs },
     throwHttpErrors: false,

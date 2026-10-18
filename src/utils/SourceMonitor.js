@@ -171,6 +171,20 @@ function record(id, name) {
 // honest error text) and the flag rides /api/status + the resolver gate so
 // the player-facing rounds skip it until a later probe proves per-title
 // variety again (the flag auto-clears on the next differing fingerprint).
+// run-5 security-audit rework (confirmed medium sourcemonitor-sticky-…-bypass +
+// confirmed low sourcemonitor-name-only-…-flag): the r24 single-slot contentFp had
+// two defects — (1) the Task-174 sticky selection pinned/re-probed the STORED title
+// (anime: primary pinned → cross-title comparison never ran; movies: the flag-raising
+// probe was followed by the sticky fallback probing the stored title → auto-cleared
+// in the same sweep), and (2) the name-OR-path component match flagged healthy
+// generic-label providers whose URL identities differ per title, and the frozen slot
+// killed the documented auto-clear for that class. NOW: a bounded per-title map
+// (LRU 8) refreshed on EVERY successful probe — flag when the current fingerprint
+// equals a DIFFERENT stored title's fingerprint (whole-set equality: name AND path
+// when both sides carry both components, component fallback when one side lacks
+// one), clear when it collides with nothing. Sticky is SECONDARY-only for every
+// source class (the rotation primary always probes first — cross-title diversity
+// is guaranteed every sweep; the sticky fallback keeps its Task-174 value).
 // URL identity = host + path + NORMALIZED QUERY (rotating params stripped),
 // and our own /proxy?±wrappers are unwrapped to the INNER url first — the
 // r24 audit measured the false-positive class (stellar/atlantic/animelover
@@ -263,14 +277,36 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {})
         // r24 STATIC-CONTENT GATE (user order — see contentFingerprint above):
         // the same result set for a DIFFERENT probe title means the source is
         // serving title-unrelated content — record it as a failure, flag the
-        // record, and let the resolver/status gate on the flag. Auto-clears
-        // on the first later probe whose fingerprint differs.
+        // record, and let the resolver/status gate on the flag. run-5: per-title
+        // map (see the block comment at contentFingerprint) — every successful
+        // probe refreshes its own entry, so a sticky-pinned or fallback probe can
+        // neither freeze the comparison nor erase a just-raised flag.
         const fp = contentFingerprint(results);
-        const prev = rec.contentFp;
-        const sameAsBefore = fp && prev && (prev.title !== tested.label) && (
-          (fp.name && prev.fp.name && fp.name === prev.fp.name) ||
-          (fp.path && prev.fp.path && fp.path === prev.fp.path));
-        if (sameAsBefore) {
+        const map = rec.fpByTitle || (rec.fpByTitle = new Map());
+        if (fp) {
+          map.set(tested.label, fp);
+          if (map.size > 8) { // LRU beyond the cap (this title always stays — just set)
+            for (const k of map.keys()) { if (k !== tested.label) { map.delete(k); break; } }
+          }
+        }
+        // whole-set equality per pair: name AND path when both sides carry both
+        // components (the documented whole-identity match), component fallback
+        // when one side lacks one. A generic-label provider whose URL identities
+        // differ per title never collides; a byte-identical wrong-content source
+        // collides on the first cross-title pair.
+        const sameSet = (a, b) => {
+          const nameEq = Boolean(a.name && b.name && a.name === b.name);
+          const pathEq = Boolean(a.path && b.path && a.path === b.path);
+          if (a.name && a.path && b.name && b.path) return nameEq && pathEq;
+          return nameEq || pathEq;
+        };
+        let collides = false;
+        if (fp) {
+          for (const [title, other] of map) {
+            if (title !== tested.label && sameSet(fp, other)) { collides = true; break; }
+          }
+        }
+        if (collides) {
           rec.staticContent = true;
           rec.status = 'down';
           rec.error = 'Same content returned for different titles — results filtered';
@@ -282,7 +318,6 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {})
           rec.error = null;
           rec.status = 'up';
           rec.upStreak++; rec.downStreak = 0;
-          if (fp) rec.contentFp = { fp, title: tested.label };
         }
       } else {
         rec.downStreak++; rec.upStreak = 0;
@@ -478,17 +513,20 @@ async function runSweep(sources, animeOnlyIds, isAborted = () => false) {
       secondary = MOVIE_PROBES[(sweepCount + 1) % MOVIE_PROBES.length];
     }
     // Task 174: sticky preference — a source that delivered on a probe title
-    // in a PREVIOUS sweep is probed on that title first (it is known-carried;
-    // a 0 there is a strong signal) while the diversity rotation still picks
-    // the secondary. This is the direct fix for catalog-gap false "down"s.
+    // in a PREVIOUS sweep gets that title probed as the FALLBACK (it is
+    // known-carried; a 0 there is a strong signal) while the diversity rotation
+    // always probes first. run-5 security-audit rework: the old primary-pin
+    // (sticky.type === primary.type) pinned anime primaries to ONE title for the
+    // boot — the static-content gate's cross-title comparison could never run —
+    // and the movie-side demotion re-probed the stored title right after the
+    // flag was raised, auto-clearing it in the same sweep. Secondary-only for
+    // every class preserves the Task-174 fallback value and guarantees the
+    // rotation title (cross-title diversity) leads every sweep.
     const rec0 = state.get(source.id);
     if (rec0?.workingMovies?.length) {
       const stickyId = rec0.workingMovies[0].id;
       const sticky = [...MOVIE_PROBES, ...ANIME_PROBES].find(pr => pr.raw === stickyId);
-      if (sticky) {
-        if (sticky.type === (primary.type || 'movie')) primary = sticky;
-        else secondary = sticky;
-      }
+      if (sticky) secondary = sticky;
     }
     try {
       await waitWhilePlayback();

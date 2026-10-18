@@ -197,7 +197,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.75';
+const VERSION = '1.9.76';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -437,6 +437,18 @@ const aresLimiter = (req) => {
   if (aresHits.size > 4000) aresHits.clear();
   return true;
 };
+// run-5 security-audit fix (confirmed medium buffered-relay-html-content-type-unneutralized):
+// the r22 html→octet-stream+attachment neutralizer covered only the /proxy streaming
+// fall-through (2589-2593) and three /range-proxy exits — three early-return relay
+// branches escaped it and served upstream text/html with its own CT from this origin
+// (no CSP on the relay routes; nosniff is inert vs explicit text/html). One shared
+// check, applied at every buffered relay exit below.
+const RELAY_HTML_CT_RE = /text\/html|application\/xhtml/i;
+function neutralizeHtmlRelay(contentType) {
+  const ct = String(contentType || '');
+  if (!RELAY_HTML_CT_RE.test(ct)) return null;
+  return { contentType: 'application/octet-stream', disposition: 'attachment; filename="download.bin"' };
+}
 const uploadsServeHits = new Map();
 const UPLOADS_SERVE_LIMIT = Math.max(0, parseInt(process.env.UPLOADS_SERVE_RATE_LIMIT_PER_CLIENT || '120', 10) || 120);
 const uploadsServeLimiter = (req, res, next) => {
@@ -1503,7 +1515,7 @@ app.get('/stream/:type/:id.json', async (req, res) => {
   ctx.configIdentity = configIdentityFor(req, normalizedAddonConfig);
   // Task 74: feed the idle cache keeper (records hot titles; no-op when disabled)
   recordUserRequest(type, id);
-  logger.log(`[${ADDON_NAME}] stream ${type} ${id}${req.query.sources ? ` (config sources: ${req.query.sources})` : ''}${normalizedAddonConfig.hasAny ? ' (addon config: on)' : ''}${req.configSyncId ? ` (sync ${req.configSyncId}: ${req.configSyncMiss ? 'store miss → bootstrap' : 'store hit'})` : ''}`);
+  logger.log(`[${ADDON_NAME}] stream ${type} ${id}${req.query.sources ? ` (ignored sources= echo: ${String(req.query.sources).slice(0, 40)})` : ''}${normalizedAddonConfig.hasAny ? ' (addon config: on)' : ''}${req.configSyncId ? ` (sync ${req.configSyncId}: ${req.configSyncMiss ? 'store miss → bootstrap' : 'store hit'})` : ''}`);
 
   // Task 94 (historical): source selection from the configure UI. Stremio
   // appends the addon config params to EVERY resource request — the Task-94
@@ -1686,6 +1698,15 @@ app.get('/extract', async (req, res) => {
 
     if (!urlResult || urlResult.error) {
       return res.status(503).send('Service Unavailable');
+    }
+
+    // run-5 security-audit hardening: the entry URL is isPublicHttpUrl-guarded
+    // (L1677) but the page-derived redirect target was relayed unvalidated —
+    // re-apply the same policy so a poisoned extractor result cannot 302 the
+    // victim's browser at a private/internal target.
+    if (!urlResult.url || !isPublicHttpUrl(urlResult.url.href)) {
+      logger.log(`[${ADDON_NAME}] extract: refusing non-public redirect target`);
+      return res.status(502).send('Bad target');
     }
 
     res.redirect(urlResult.url.href);
@@ -2088,12 +2109,12 @@ app.get('/proxy', async (req, res) => {
           // Mint a fresh payload via the scraper and hand the player the fresh
           // card (bounded to one attempt by the ar=1 param the redirect adds).
           if (isAtlanticPayload || req.query.ares === '1') {
-            if (aresLimiter(req)) {
-              const fresh = await atlanticReresolve(req);
-              if (fresh) return res.redirect(302, fresh);
-            } else {
-              logger.log(`[${ADDON_NAME}] proxy ares re-resolve rate-limited (${ARES_RATE_LIMIT_PER_CLIENT}/min per client)`);
-            }
+            // run-5 fix: the per-client ares tier now lives INSIDE atlanticReresolve
+            // (shared boundary) so the decoy/placeholder guard branches are gated
+            // too — the >=400 branch no longer checks it inline (a double check
+            // would burn two slots per legit self-heal).
+            const fresh = await atlanticReresolve(req);
+            if (fresh) return res.redirect(302, fresh);
           }
           return res.status(m3u8Res.statusCode).send(`Upstream error: ${m3u8Res.statusCode}`);
         }
@@ -2259,7 +2280,11 @@ app.get('/proxy', async (req, res) => {
             // Small response — serve as-is (might be a redirect or error page)
             // Task 167: raw buffer (byte-identical), not the utf8 string.
             res.status(200);
-            const ct = m3u8Res.headers?.['content-type'] || 'application/octet-stream';
+            let ct = m3u8Res.headers?.['content-type'] || 'application/octet-stream';
+            // run-5 fix: html-ish upstream body ships inert on this early-return
+            // exit too (the r22 streaming-path check never runs on this branch).
+            const neut = neutralizeHtmlRelay(ct);
+            if (neut) { ct = neut.contentType; res.setHeader('Content-Disposition', neut.disposition); }
             res.setHeader('Content-Type', ct);
             res.setHeader('Content-Length', rawBody.length);
             res.send(rawBody);
@@ -2280,7 +2305,12 @@ app.get('/proxy', async (req, res) => {
         // "Error when loading first segment" exactly as user-reported.
         if (forceHls) {
           res.status(200);
-          const ct = m3u8Res.headers?.['content-type'] || m3u8Res.headers?.get?.('content-type') || 'application/octet-stream';
+          let ct = m3u8Res.headers?.['content-type'] || m3u8Res.headers?.get?.('content-type') || 'application/octet-stream';
+          // run-5 fix: html-ish upstream body ships inert on this early-return
+          // exit too (the decoy guard does not key on forceHls, so an attacker
+          // HTML host reaches this buffered relay with its own Content-Type).
+          const neut = neutralizeHtmlRelay(ct);
+          if (neut) { ct = neut.contentType; res.setHeader('Content-Disposition', neut.disposition); }
           res.setHeader('Content-Type', ct);
           res.setHeader('Content-Length', rawBody.length);
           res.send(rawBody);
@@ -3078,6 +3108,13 @@ app.get('/range-proxy', async (req, res) => {
     if (upstreamResp.headers['content-type']) {
       contentType = upstreamResp.headers['content-type'];
     }
+    // run-5 fix: the final header block had no html-ish branch (unlike its three
+    // neutralized siblings) — the no-Range/shallow-Range path relayed upstream
+    // text/html with its own CT (origin-render class).
+    {
+      const neut = neutralizeHtmlRelay(contentType);
+      if (neut) { contentType = neut.contentType; contentDisposition = contentDisposition || neut.disposition; }
+    }
 
     // Step 4: Set response headers
     if (hasRange) {
@@ -3296,6 +3333,17 @@ async function atlanticReresolve(req) {
     const parts = String(req.query.aretry || '').split(':');
     const tmdbId = parseInt(parts[0], 10);
     if (!tmdbId) return null;
+    // run-5 security-audit fix (confirmed medium proxy-ares-reresolve-guard-paths-unthrottled):
+    // the run-4 per-client tier guarded only the >=400 branch (old L2091) while the
+    // decoy (2151) and placeholder (2170) guard branches called this function with NO
+    // limiter and /proxy has no route-level tier — a full ~12s upstream resolve per
+    // unauthenticated request, replayable across clients. The gate lives here at the
+    // shared boundary now so EVERY ares entry path caps out at the tier; legit decay
+    // self-heals (1-2 per playback) stay far under it, and 0 disables (run-4 contract).
+    if (!aresLimiter(req)) {
+      logger.log(`[${ADDON_NAME}] proxy atlantic re-resolve: per-client ares tier exhausted (run-5: gate applies to all entry paths)`);
+      return null;
+    }
     const type = parts[1] === 'tv' ? 'tv' : 'movie';
     const season = parseInt(parts[2], 10) || null;
     const episode = parseInt(parts[3], 10) || null;
@@ -3473,7 +3521,12 @@ app.get('/debug/monitor-history', (req, res) => {
 });
 
 app.get('/debug/streamcache', (req, res) => {
-  res.json(streamCacheStore.stats());
+  // run-5 hardening: stats().lastError can carry libsql connect errors with the DB
+  // endpoint host — the exact r19 F15 class /debug/userstore redacts. Same shape.
+  const s = streamCacheStore.stats() || {};
+  const { lastError, ...safe } = s;
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ ...safe, lastError: lastError ? String(lastError).slice(0, 60).replace(/@[\w.-]+/, '@(redacted)') : lastError });
 });
 
 app.get('/debug/configsync', (req, res) => {
@@ -4145,7 +4198,11 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
     // same). This header makes the WHY readable from any probe without
     // exposing a single secret (counts only; key PRESENCE, never values).
     try {
-      const rawCfg = req.rawConfig || {};
+      // run-5 fix: count the route's RESOLVED rawAddonConfig (store/query merge —
+      // the same object the engine's ac.subKeys came from). The old req.rawConfig
+      // read reported keys=0 on the pure-query path while the engine genuinely
+      // searched with the query's keys (probe-measured mismatch).
+      const rawCfg = rawAddonConfig || {};
       const keyCount = ['subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key']
         .filter((k) => typeof rawCfg[k] === 'string' && rawCfg[k].trim()).length;
       const langsP = Array.isArray(ac.subPrimaryLangs) ? ac.subPrimaryLangs.length : 0;
@@ -4977,6 +5034,14 @@ app.post('/api/config/save', ...accountTier, async (req, res) => {
 
     const configWithTimestamp = { ...config, lastModified: Date.now() };
     configWithTimestamp.configVersion = Date.now();
+    // run-5 security-audit fix (confirmed high config-save-config-row-uncapped-storage-fill):
+    // user_configs rows had NO byte ceiling while /api/user and configSync both cap
+    // 64KB — a fresh-UUID loop of ~2MB incompressible configs filled the shared Turso
+    // store at ~360MB/min (r24h: remote VACUUM denied, growth monotonic). Enforce the
+    // codebase's own 64KB contract on the durable path.
+    if (Buffer.byteLength(JSON.stringify(configWithTimestamp)) > 64 * 1024) {
+      return res.status(413).json({ success: false, error: 'Config too large (64KB limit) — reduce local version snapshots or stored fields.' });
+    }
     // r23: server-side library shaping (see normalizeLocalVersionsForEmbed) —
     // a client can no longer persist a config-less version row here.
     if (config.local_versions !== undefined) configWithTimestamp.local_versions = normalizeLocalVersionsForEmbed(config.local_versions);
@@ -4985,7 +5050,11 @@ app.post('/api/config/save', ...accountTier, async (req, res) => {
     // Task 234: embedded version snapshots ride along under their own sids —
     // the library and the per-version store entries can never diverge.
     // Task 242: VERIFIED (authed route) — these are the user's own bytes.
-    configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
+    // run-5 fix: HONOR the setConfig rejection (the 64KB cap) instead of ignoring it.
+    {
+      const setOut = configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || configWithTimestamp);
+      if (setOut && setOut.ok === false) return res.status(413).json({ success: false, error: setOut.error || 'config too large' });
+    }
     bridgeVersionsIntoStore(persistedConfig || configWithTimestamp, { accountWrittenAt: (persistedConfig || configWithTimestamp).configVersion || 0, ownerUuid: userUUID });
 
     // Always trust the UUID after creation (AIOMetadata saveConfig).
@@ -5305,6 +5374,11 @@ app.put('/api/config/update/:userUUID', ...accountTier, async (req, res) => {
     // AIOMetadata: update uses a slightly higher timestamp so it is always
     // distinct from a concurrent save's version.
     const configWithTimestamp = { ...config, lastModified: Date.now(), configVersion: Date.now() + 1 };
+    // run-5 security-audit fix (config-save-config-row-uncapped-storage-fill): the
+    // same 64KB durable-row cap + setConfig-rejection honor as /api/config/save.
+    if (Buffer.byteLength(JSON.stringify(configWithTimestamp)) > 64 * 1024) {
+      return res.status(413).json({ success: false, error: 'Config too large (64KB limit) — reduce local version snapshots or stored fields.' });
+    }
     // r23: server-side library shaping (see normalizeLocalVersionsForEmbed) —
     // a client can no longer persist a config-less version row here.
     if (config.local_versions !== undefined) configWithTimestamp.local_versions = normalizeLocalVersionsForEmbed(config.local_versions);
@@ -5759,6 +5833,13 @@ app.post('/api/config/:sid', ...configSidWriteTier, async (req, res) => {
     return res.status(400).json({ ok: false, error: 'config must be a JSON object' });
   }
   const body = req.body;
+  // run-5 security-audit fix (confirmed medium config-sid-verified-write-tzd-payloadsid):
+  // payloadSid was declared BELOW the auth block (old L5812) while the r22 owner
+  // lookup at L5794 read it — a TDZ ReferenceError on EVERY password-proved write
+  // on DB deployments, swallowed by the catch into a misleading 503 'User accounts
+  // are unavailable.'; the r22 cross-account 403 control was unreachable dead code.
+  // Declared here (before the auth block) both uses are after initialization.
+  const payloadSid = configSync.normaliseSid(sid) || sid;
   // Task 242: OPTIONAL account verification. The dashboard's version saves
   // (armed follow / Save this change / activation heal) send auth_uuid +
   // auth_password; when both arrive, the password is PROVED server-side and
@@ -5791,7 +5872,7 @@ app.post('/api/config/:sid', ...configSidWriteTier, async (req, res) => {
         // to; a write under someone else's version sid is refused outright —
         // otherwise the attacker's fresh verified:true entry would defeat the
         // Task-242 heal (it trusts verified writes on freshness alone).
-        const sidOwner = await userStore.getVersionSidOwner(payloadSid).catch(() => null);
+        const sidOwner = await userStore.getVersionSidOwner(payloadSid).catch(() => null); // payloadSid hoisted above (run-5 TDZ fix)
         if (sidOwner && sidOwner !== authUuid) {
           return res.status(403).json({ ok: false, error: 'This configuration version belongs to another account.' });
         }
@@ -5809,8 +5890,7 @@ app.post('/api/config/:sid', ...configSidWriteTier, async (req, res) => {
   const payload = { ...body };
   delete payload.auth_uuid;
   delete payload.auth_password;
-  const payloadSid = configSync.normaliseSid(sid) || sid;
-  payload.sync_id = payloadSid;
+  payload.sync_id = payloadSid; // hoisted above the auth block (run-5 TDZ fix)
   // r22: the verified write is STAMPED with the verifying uuid — the heal
   // (versionInstallMiddleware) only trusts owner-matching verified entries.
   const out = configSync.setConfig(sid, payload, { verified, owner: verifiedOwner });

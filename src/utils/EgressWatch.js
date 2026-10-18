@@ -224,9 +224,14 @@ export function getEgressWatchSummary() {
   if (!state.enabled) return { enabled: false };
   const lastKm = [...state.cycles].reverse().find(c => c.km)?.km || null;
   const lastAcer = [...state.cycles].reverse().find(c => c.acer)?.acer || null;
+  // run-5 security-audit fix (confirmed low egresswatch-egress-ip-health-debug-disclosure):
+  // the r22 policy ('infrastructure telemetry stripped; operational booleans stay')
+  // was applied to /status/data only — /health kept serving the raw shared egress IP.
+  // Booleans stay (operational value intact for /api/status verdicts); the IP value
+  // itself is no longer anonymous-readable on any surface.
   return {
     enabled: true, test: TEST_MODE, startedAt: state.started ? new Date(state.startedAt).toISOString() : null,
-    ticks: state.stats.ticks, ip: state.ip.current,
+    ticks: state.stats.ticks, ipSet: Boolean(state.ip.current),
     ipSince: state.ip.since ? new Date(state.ip.since).toISOString() : null,
     ipChanges: state.ip.changes.length,
     lastTickAt: state.lastTickAt ? new Date(state.lastTickAt).toISOString() : null,
@@ -236,14 +241,32 @@ export function getEgressWatchSummary() {
 }
 
 export function getEgressWatchInfo() {
+  // run-5 fix (egresswatch-egress-ip-health-debug-disclosure): same redaction as the
+  // summary — the operator's local console log (log() at checkIp) still carries the
+  // live IP; these anonymous HTTP surfaces carry presence/booleans only.
+  const redactCycle = (c) => {
+    if (!c || typeof c !== 'object') return c;
+    const out = { ...c };
+    if (out.ip && typeof out.ip === 'object' && 'ip' in out.ip) {
+      out.ip = { ...out.ip, ip: out.ip.ip ? true : false };
+    }
+    if (out.acer && typeof out.acer === 'object' && 'logTail' in out.acer) {
+      out.acer = { ...out.acer, logTail: undefined }; // upstream log excerpts stay server-side
+    }
+    return out;
+  };
   return {
     enabled: state.enabled, started: state.started, test: TEST_MODE,
     cadence: cadence(), canaries: { kmmovies: KM_CANARY, acermovies: ACER_CANARY },
     startedAt: state.startedAt ? new Date(state.startedAt).toISOString() : null,
     lastTickAt: state.lastTickAt ? new Date(state.lastTickAt).toISOString() : null,
     running: state.running,
-    ip: { current: state.ip.current, since: state.ip.since ? new Date(state.ip.since).toISOString() : null, changes: state.ip.changes },
+    ip: {
+      set: Boolean(state.ip.current),
+      since: state.ip.since ? new Date(state.ip.since).toISOString() : null,
+      changes: state.ip.changes.map((ch) => ({ at: ch.at, rotated: true })), // from/to values stripped
+    },
     stats: state.stats,
-    cycles: state.cycles,
+    cycles: state.cycles.map(redactCycle),
   };
 }
