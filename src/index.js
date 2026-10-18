@@ -1747,7 +1747,11 @@ app.get('/dl/:payload', async (req, res) => {
     const { location } = await resolveDl(parsed, { hostUrl });
     // run-5 hardening parity: never relay a non-public redirect target
     // (poisoned upstream result must not 302 the player at an internal host).
-    if (!/^https?:\/\//i.test(location) || !isPublicHttpUrl(location)) {
+    // isPublicHttpUrl takes a URL OBJECT — parse before testing (a string
+    // arg has no .protocol and would fail-closed every resolve).
+    let locUrl = null;
+    try { locUrl = new URL(location); } catch { }
+    if (!locUrl || !isPublicHttpUrl(locUrl)) {
       logger.log(`[${ADDON_NAME}] dl: refusing non-public redirect target (${parsed.r})`);
       return res.status(502).send('Bad target');
     }

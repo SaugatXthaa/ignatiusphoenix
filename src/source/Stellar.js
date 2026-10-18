@@ -47,6 +47,73 @@ const engine = require_(path.join(__dirname, '..', 'nuvio', 'stellar_engine.cjs'
 
 const PARALLEL_SOURCES = 4; // extra servers resolved per request (besides default)
 
+// Task 150: the raw engine sweep shared by handleInternal AND the /dl
+// play-time resolver (playtimeResolve.js) — single source of truth for the
+// resolve + fan-out + /api/download flow (rule 82: shared-boundary control,
+// not per-call-site duplication). Returns { entries, dlFiles } or null.
+export async function stellarEngineStreams(tmdbIdStr, mediaType, season, episode) {
+  if (engine.isDown()) {
+    console.log('[stellar] engine cooldown (asset fetch failed recently) — fast-fail');
+    return null;
+  }
+  const bindgen = await engine.ensureEngine();
+  if (!bindgen) return null;
+
+  const reqPayload = { mediaType, id: String(tmdbIdStr) };
+  if (mediaType === 'tv') {
+    reqPayload.season = season;
+    reqPayload.episode = episode;
+  }
+
+  let base;
+  try {
+    base = await engine.callEncrypted(bindgen, '/api/r', reqPayload);
+  } catch (e) {
+    console.log(`[stellar] /api/r failed: ${e?.message || e}`);
+    return null;
+  }
+  if (!base || !base.url) return null;
+
+  // Fan out to the other available servers (bounded parallel) — each source
+  // is its own CDN (Miami/Boise/… per sourceLanguages; Dallas measured auto).
+  const extraSources = (base.availableSources || []).filter((s) => s && s !== base.source).slice(0, PARALLEL_SOURCES);
+  const extraResults = await Promise.allSettled(extraSources.map((src) =>
+    engine.callEncrypted(bindgen, '/api/r', { ...reqPayload, source: src }, 20000)));
+
+  // Collect (server, quality, url) tuples, dedupe by URL.
+  const entries = [];
+  const pushRes = (res, fallbackLabel) => {
+    if (!res || res.status !== 'fulfilled' || !res.value || !res.value.url) return;
+    const data = res.value;
+    const server = data.source || fallbackLabel || 'Stellar';
+    const qUrl = new Map();
+    for (const q of (data.qualities || [])) {
+      if (q?.url && !qUrl.has(q.url)) qUrl.set(q.url, q.quality);
+    }
+    if (!qUrl.has(data.url)) qUrl.set(data.url, data.quality || 'auto');
+    for (const [u, q] of qUrl) entries.push({ server, quality: q, url: u, subtitles: data.subtitles || [] });
+  };
+  pushRes({ status: 'fulfilled', value: base }, 'Stellar');
+  extraResults.forEach((r, i) => pushRes(r, extraSources[i]));
+
+  // Download (DL) files — 2160p BluRay REMUX / WEB-DL direct MKV/MP4.
+  let dlFiles = [];
+  try {
+    const dlPayload = { type: mediaType, id: String(tmdbIdStr) };
+    if (mediaType === 'tv') {
+      dlPayload.season = season;
+      dlPayload.episode = episode;
+    }
+    const dl = await engine.callEncrypted(bindgen, '/api/download', dlPayload, 20000);
+    dlFiles = (dl?.files || []).filter((f) => f?.urls?.[0]);
+  } catch (e) {
+    console.log(`[stellar] /api/download failed (non-fatal): ${e?.message || e}`);
+  }
+
+  if (!entries.length && !dlFiles.length) return null;
+  return { entries, dlFiles };
+}
+
 export class Stellar extends Source {
   constructor(fetcher) {
     super();
@@ -68,74 +135,14 @@ export class Stellar extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
-    if (engine.isDown()) {
-      console.log('[stellar] engine cooldown (asset fetch failed recently) — fast-fail');
-      return [];
-    }
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
-    const isSeries = Boolean(tmdbId.season);
-    const mediaType = isSeries ? 'tv' : 'movie';
+    const mediaType = tmdbId.season ? 'tv' : 'movie';
 
-    const bindgen = await engine.ensureEngine();
-    if (!bindgen) return [];
-
-    const reqPayload = { mediaType, id: String(tmdbId.id) };
-    if (isSeries) {
-      reqPayload.season = tmdbId.season;
-      reqPayload.episode = tmdbId.episode;
-    }
-
-    let base;
-    try {
-      base = await engine.callEncrypted(bindgen, '/api/r', reqPayload);
-    } catch (e) {
-      console.log(`[stellar] /api/r failed: ${e?.message || e}`);
-      return [];
-    }
-    if (!base || !base.url) return [];
-
-    // Fan out to the other available servers (bounded parallel) — each source
-    // is its own CDN (Miami/Boise/… per sourceLanguages; Dallas measured auto).
-    const extraSources = (base.availableSources || []).filter((s) => s && s !== base.source).slice(0, PARALLEL_SOURCES);
-    const extraResults = await Promise.allSettled(extraSources.map((src) =>
-      engine.callEncrypted(bindgen, '/api/r', { ...reqPayload, source: src }, 20000)));
-
-    // Collect (server, quality, url) tuples, dedupe by URL.
-    const entries = [];
-    const pushRes = (res, fallbackLabel) => {
-      if (!res || res.status !== 'fulfilled' || !res.value || !res.value.url) return;
-      const data = res.value;
-      const server = data.source || fallbackLabel || 'Stellar';
-      const qUrl = new Map();
-      for (const q of (data.qualities || [])) {
-        if (q?.url && !qUrl.has(q.url)) qUrl.set(q.url, q.quality);
-      }
-      if (!qUrl.has(data.url)) qUrl.set(data.url, data.quality || 'auto');
-      for (const [u, q] of qUrl) entries.push({ server, quality: q, url: u, subtitles: data.subtitles || [] });
-    };
-    pushRes({ status: 'fulfilled', value: base }, 'Stellar');
-    extraResults.forEach((r, i) => pushRes(r, extraSources[i]));
-
-    // Download (DL) files — 2160p BluRay REMUX / WEB-DL direct MKV/MP4.
-    let dlFiles = [];
-    try {
-      const dlPayload = { type: mediaType, id: String(tmdbId.id) };
-      if (isSeries) {
-        dlPayload.season = tmdbId.season;
-        dlPayload.episode = tmdbId.episode;
-      }
-      const dl = await engine.callEncrypted(bindgen, '/api/download', dlPayload, 20000);
-      dlFiles = (dl?.files || []).filter((f) => f?.urls?.[0]);
-    } catch (e) {
-      console.log(`[stellar] /api/download failed (non-fatal): ${e?.message || e}`);
-    }
-
-    if (!entries.length && !dlFiles.length) {
-      console.log(`[stellar] ${title} → 0 (no sources returned)`);
-      return [];
-    }
+    const raw = await stellarEngineStreams(String(tmdbId.id), mediaType, tmdbId.season, tmdbId.episode);
+    if (!raw) return [];
+    const { entries, dlFiles } = raw;
 
     // ── HLS cards ──
     const seen = new Set();

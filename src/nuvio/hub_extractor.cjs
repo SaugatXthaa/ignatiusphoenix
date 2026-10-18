@@ -71,7 +71,7 @@ var DEAD_HUBCLOUD_HOSTS = new Set([
 ]);
 
 var HUB_HOST_PATTERN = /hubcdn|hubcloud|hubdrive|gdflix|gyanigurus/;
-var HUBCLOUD_CACHE_TTL = 5 * 60 * 1000; // 5 minutes — same as ESM HubExtractor
+var HUBCLOUD_CACHE_TTL = 90 * 1000; // 90s — same as ESM HubExtractor (Task 150: workers.dev token finals 403 within ~2min)
 var DEFAULT_EVICTION_THRESHOLD = 64; // same as ESM HubExtractor
 
 // LAZY_EXTRACT flag — mirrors ESM HubExtractor.lazyExtract = true.

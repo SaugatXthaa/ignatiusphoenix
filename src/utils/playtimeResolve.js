@@ -26,6 +26,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import { applyJsHrefOverrides, REDIRECT_STRATEGIES } from '../extractor/HubCloud.js';
+import { stellarEngineStreams } from '../source/Stellar.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const VIDKING_REFERER = 'https://www.vidking.net/';
@@ -82,6 +83,14 @@ function looksHls(ct, magic, url) {
   if (/mpegurl/i.test(ct)) return true;
   if (magic.startsWith('#EXTM3U')) return true;
   return /\.m3u8($|\?)/i.test(url);
+}
+
+function parseH(q) {
+  const s = String(q || '').toLowerCase();
+  const m = s.match(/(4k|2160|1440|1080|720|480|360)/);
+  if (!m) return undefined;
+  if (m[1] === '4k') return 2160;
+  return parseInt(m[1], 10);
 }
 
 // shared with the card-wrap sites (VidEasy/Stellar) so list-time quality
@@ -200,15 +209,24 @@ export async function resolveHubDrive(driveUrlStr) {
   }
   const findBtn = (re) => buttons.find(b => re.test(b.text));
 
-  // Candidate 1: Download File — fresh workers.dev token, headerless 206 measured
+  // Candidate 1: Download File — fresh workers.dev token, headerless 206
+  // measured. TWO consecutive passing probes (~800ms apart): the workers
+  // flap 206↔403 and some hosts "403 the first two requests then 200"
+  // (Task 92) — a single-pass probe can hand the player a token inside its
+  // flap window; the second probe absorbs that class.
   const dl = findBtn(/Download File/i);
+  const dlOk = async (headers) => {
+    const p1 = await probeStatus(dl.href, headers);
+    if (!(p1.status === 200 || p1.status === 206 || p1.status === 416)) return false;
+    await new Promise(r => setTimeout(r, 800));
+    const p2 = await probeStatus(dl.href, headers);
+    return p2.status === 200 || p2.status === 206 || p2.status === 416;
+  };
   if (dl) {
-    const probe = await probeStatus(dl.href, {});
-    if (probe.status === 200 || probe.status === 206 || probe.status === 416) {
+    if (await dlOk({})) {
       return { location: dl.href };
     }
-    const withRef = await probeStatus(dl.href, { Referer: driveUrl });
-    if (withRef.status === 200 || withRef.status === 206 || withRef.status === 416) {
+    if (await dlOk({ Referer: driveUrl })) {
       return { location: `/proxy?url=${encodeURIComponent(dl.href)}&referer=${encodeURIComponent(driveUrl)}`, abs: true };
     }
   }
@@ -324,26 +342,24 @@ export async function resolveVideasy(p) {
   throw new Error('videasy fresh URL failed both header variants');
 }
 
-// ── STELLAR (PoW resolve — plumbingservice Origin gate + token drift) ──
+// ── STELLAR (PoW engine — token drift + rotating CDN family) ───────────
 
-const _stellarInflight = new Map(); // key → Promise<streams>
-const _stellarFresh = new Map();    // key → { at, streams }
+const _stellarInflight = new Map(); // key → Promise<{entries,dlFiles}|null>
+const _stellarFresh = new Map();    // key → { at, raw }
 
-async function stellarStreamsBounded(id, mediaType, season, episode) {
+async function stellarRawBounded(id, mediaType, season, episode) {
   const key = `${id}|${mediaType}|${season}|${episode}`;
   const hit = _stellarFresh.get(key);
-  if (hit && Date.now() - hit.at < 45000) return hit.streams;
+  if (hit && Date.now() - hit.at < 45000) return hit.raw;
   if (_stellarInflight.has(key)) return _stellarInflight.get(key);
   const p = (async () => {
-    const mod = stellarMod();
-    if (!mod || typeof mod.getStreams !== 'function') throw new Error('stellar scraper unavailable');
     try {
-      const streams = await Promise.race([
-        mod.getStreams(String(id), mediaType, season, episode),
-        new Promise(r => setTimeout(() => r([]), 26000)),
+      const raw = await Promise.race([
+        stellarEngineStreams(String(id), mediaType, season, episode),
+        new Promise(r => setTimeout(() => r(null), 26000)),
       ]);
-      if (Array.isArray(streams) && streams.length > 0) _stellarFresh.set(key, { at: Date.now(), streams });
-      return streams;
+      if (raw) _stellarFresh.set(key, { at: Date.now(), raw });
+      return raw;
     } finally {
       _stellarInflight.delete(key);
     }
@@ -352,13 +368,21 @@ async function stellarStreamsBounded(id, mediaType, season, episode) {
   return p;
 }
 
+// Card-tag parity: derive the same quality/server strings the card builder
+// used (Stellar.js hlsStreams/DL loops) so play-time matching selects the
+// exact variant the user picked.
+function stellarCandidateKey(c) {
+  return c;
+}
+
 /**
- * Re-run the stellar PoW resolve at PLAY time. Every stellar stream needs
- * Origin/Referer stellar.gdn (measured 403 without it) — the card carries
- * behaviorHints.proxyHeaders and the player (ffmpeg protocol options)
- * re-sends them to the 302 target, so the winner ships DIRECT. NEVER wrap
- * in /proxy: the segment CDN hard-403s datacenter egress (Task 276 class —
- * Render cannot fetch those segments even with correct headers).
+ * Re-run the stellar PoW sweep at PLAY time (shared stellarEngineStreams).
+ * Every stellar stream needs Origin/Referer stellar.gdn (measured 403
+ * without it) — the card carries behaviorHints.proxyHeaders and the player
+ * (ffmpeg protocol options) re-sends them to the 302 target, so the winner
+ * ships DIRECT. NEVER wrap in /proxy: the segment CDN hard-403s datacenter
+ * egress (Task 276 class — Render cannot fetch those segments even with
+ * correct headers).
  */
 export async function resolveStellar(p) {
   const id = parseInt(p.id, 10);
@@ -367,27 +391,50 @@ export async function resolveStellar(p) {
   const season = p.s ? parseInt(p.s, 10) : null;
   const episode = p.e ? parseInt(p.e, 10) : null;
 
-  let streams = await stellarStreamsBounded(id, mediaType, season, episode);
-  if (!Array.isArray(streams) || streams.length === 0) {
-    // one PoW retry (transient 429 windows — Task 38 class)
+  let raw = await stellarRawBounded(id, mediaType, season, episode);
+  if (!raw) {
+    // one engine retry (transient 429/asset windows — Task 38 class)
     await new Promise(r => setTimeout(r, 2000));
     _stellarFresh.delete(`${id}|${mediaType}|${season}|${episode}`);
-    streams = await stellarStreamsBounded(id, mediaType, season, episode);
+    raw = await stellarRawBounded(id, mediaType, season, episode);
   }
-  if (!Array.isArray(streams) || streams.length === 0) throw new Error('stellar PoW resolve returned nothing');
+  if (!raw) throw new Error('stellar PoW resolve returned nothing');
 
-  const cands = streams.filter(s => s && typeof s.url === 'string' && s.url.startsWith('http') && s.type !== 'iframe');
+  // Build candidates with the card builder's own quality/server formulas.
+  const cands = [];
+  const seen = new Set();
+  for (const en of raw.entries) {
+    if (seen.has(en.url)) continue;
+    seen.add(en.url);
+    const height = parseH(en.quality) || 1080;
+    const is4k = /4k|2160/i.test(en.quality);
+    cands.push({
+      url: en.url,
+      quality: height === 2160 || is4k ? '4K' : height + 'p',
+      server: en.server,
+      hls: true,
+    });
+  }
+  for (const f of raw.dlFiles) {
+    const height = parseH(f.resolution) || parseH(f.label) || 1080;
+    cands.push({
+      url: f.urls[0],
+      quality: height + 'p',
+      server: 'DL ' + (f.release || height + 'p'),
+      hls: false,
+    });
+  }
   if (cands.length === 0) throw new Error('stellar returned no usable URLs');
 
   const wantH = heightOf(p.q);
   const wantSrv = String(p.srv || '').toLowerCase();
   let pool = cands;
   if (wantSrv) {
-    const bySrv = cands.filter(s => String(s.name || '').toLowerCase().includes(wantSrv));
+    const bySrv = pool.filter(c => String(c.server || '').toLowerCase().includes(wantSrv));
     if (bySrv.length) pool = bySrv;
   }
   if (wantH) {
-    const byQ = pool.filter(s => heightOf(s.quality) === wantH);
+    const byQ = pool.filter(c => heightOf(c.quality) === wantH);
     if (byQ.length) pool = byQ;
   }
   const chosen = pool[0] || cands[0];
