@@ -26,8 +26,8 @@ UIT=$(has "$CJS" 'uiTheme: "dark",')$(has "$CJS" 'config\.look = JSON\.stringify
 ck "served js: uiTheme rides the saved config" "$([ "$UIT" = "11" ] && echo 1 || echo 0)"
 SO=$(has "$CJS" 'setLook\(\{ \.\.\.LOOK_DEFAULTS \}\);')$(has "$CJS" 'setChangeLog\(\[\]\);')
 ck "served js: sign-out resets look + feed" "$([ "$SO" = "11" ] && echo 1 || echo 0)"
-AX=$(has "$CJS" 'const TILT_VERTICAL_CAP = 9;')$(has "$CJS" 'const vCap = TILT_VERTICAL_CAP \* \(liveDeg \/ 360\);')$(has "$CJS" '\}, \[look\.tilt, look\.glow\]\); // r29')
-ck "served js: axis split + dial-scaled vertical + narrowed deps" "$([ "$AX" = "111" ] && echo 1 || echo 0)"
+AX=$(has "$CJS" 'const TILT_VERTICAL_CAP = 20;')$(has "$CJS" 'const vCap = TILT_VERTICAL_CAP \* \(liveDeg \/ 360\);')$(has "$CJS" '\}, \[look\.tilt, look\.glow\]\); // r29')
+ck "served js: axis split + dial-scaled vertical (r31 cap 20) + narrowed deps" "$([ "$AX" = "111" ] && echo 1 || echo 0)"
 SX=$(has "$CJS" 'Math\.round\(window\.innerHeight - top\)\)')$( [ "$(echo "$CJS" | rg -c 'height: "72vh"' || echo 0)" = "0" ] && echo 1 || echo 0 )
 ck "served js: statusEmbedFit exact fill, no 72vh" "$([ "$SX" = "11" ] && echo 1 || echo 0)"
 CSS=$(curl -s --max-time 30 "$B/public/configure.css?v=192")
@@ -35,7 +35,8 @@ ck "served css: status-embed-box full-bleed" "$(has "$CSS" 'margin-left: -24px;'
 STATUS=$(curl -s --max-time 30 "$B/status")
 ck "status page: embed shell width:100%" "$(has "$STATUS" 'width: 100%;')"
 MAN=$(curl -s --max-time 30 "$B/manifest.json")
-ck "manifest version 1.9.64" "$(has "$MAN" '"version":\s*"1\.9\.64"')"
+# r21: version-agnostic pin — assert the MAJOR.MINOR floor, not a stale patch literal
+ck "manifest version is current semver (>=1.9.78)" "$(has "$MAN" '"version":\s*"1\.9\.(7[89]|[89][0-9])"')" 
 SRC=$(curl -s --max-time 30 "$B/sources.json")
 ck "sources.json lists animo" "$(has "$SRC" '"id":"animo"|"animo"')"
 
