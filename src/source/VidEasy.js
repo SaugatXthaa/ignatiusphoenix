@@ -25,6 +25,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
+import { encodeDl, heightOf } from '../utils/playtimeResolve.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'filmu.cjs');
@@ -131,13 +132,42 @@ export class VidEasy extends Source {
     }
     if (!Array.isArray(streams)) return [];
 
-    return buildStreamResults({
+    const results = buildStreamResults({
       streams,
       title,
       sourceId: this.id,
       sourceLabel: this.label,
       countryCodes,
       ctx,
+    });
+
+    // Task 150: /dl play-time wrap. videasy finals embed per-request tokens
+    // measured dead within <3min ("bad tok" 400 on a 2-minute-old URL) while
+    // Stremio caches stream lists client-side without a bound — list→play
+    // delay = dead card = "stuck on loading". The stable /dl card re-runs
+    // this same scraper at play and 302s to a fresh, header-validated
+    // stream (the provider's own headers first, documented vidking.net
+    // fallback). Alignment: buildStreamResults skips exactly (!url ||
+    // !startsWith http || URL-parse fail), one result per surviving stream,
+    // in order.
+    const dlTags = [];
+    const hCount = new Map();
+    for (const s of streams) {
+      if (!s || typeof s.url !== 'string' || !s.url.startsWith('http')) continue;
+      try { new URL(s.url); } catch { continue; }
+      const h = heightOf(s.quality);
+      const i = hCount.get(h) || 0;
+      hCount.set(h, i + 1);
+      dlTags.push({ h, i });
+    }
+    return results.map((r, idx) => {
+      const tag = dlTags[idx];
+      if (!tag) return r;
+      const dlUrl = new URL(
+        `/dl/${encodeDl({ r: 'videasy', id: tmdbId.id, t: mediaType, s: tmdbId.season || 0, e: tmdbId.episode || 0, q: tag.h, i: tag.i })}`,
+        ctx.hostUrl,
+      );
+      return { ...r, url: dlUrl };
     });
   }
 }

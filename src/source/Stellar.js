@@ -37,6 +37,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults, parseHeight } from './nuvioHelpers.js';
+import { encodeDl, heightOf } from '../utils/playtimeResolve.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require_ = createRequire(import.meta.url);
@@ -218,7 +219,34 @@ export class Stellar extends Source {
       if (m.headers?.Referer) r.meta.nuvioDirectWithHeaders = true;
     }
 
+    // Task 150: /dl play-time wrap — AFTER the meta re-attach above (it
+    // matches hlsStreams by the original url, which the wrap replaces).
+    // stellar finals rotate reallyfast → plumbingservice → tinyeagle and
+    // their tokens drift within minutes; Stremio's unbounded client cache
+    // serves dead cards at play (user-reported 403s on stellar picks). The
+    // stable /dl card re-runs the PoW resolve at play and 302s DIRECT to a
+    // fresh stream — the card's proxyHeaders (Referer/Origin stellar.gdn,
+    // Task 276 direct+headers routing) persist across the redirect via the
+    // player's ffmpeg protocol options, so whole-tree auth survives.
+    // Alignment: buildStreamResults skips exactly (!url || !startsWith http
+    // || URL-parse fail), one result per surviving stream, in order.
+    const dlTags = [];
+    for (const s of hlsStreams) {
+      if (!s || typeof s.url !== 'string' || !s.url.startsWith('http')) continue;
+      try { new URL(s.url); } catch { continue; }
+      dlTags.push({ h: heightOf(s.quality), srv: s._serverName || '' });
+    }
+    const dlWrapped = results.map((r, idx) => {
+      const tag = dlTags[idx];
+      if (!tag) return r;
+      const dlUrl = new URL(
+        `/dl/${encodeDl({ r: 'stellar', id: tmdbId.id, t: mediaType, s: tmdbId.season || 0, e: tmdbId.episode || 0, q: tag.h, srv: tag.srv })}`,
+        ctx.hostUrl,
+      );
+      return { ...r, url: dlUrl };
+    });
+
     console.log(`[stellar] ${title} → ${results.length} card(s) (${hlsStreams.length - dlFiles.length} hls + ${dlFiles.length} dl)`);
-    return results;
+    return dlWrapped;
   }
 }

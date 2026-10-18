@@ -132,6 +132,8 @@ import { startEgressWatch, getEgressWatchSummary, getEgressWatchInfo } from './u
 // (recorded inside StreamResolver) merged with the egress watch probes.
 import { getSourceStatus, watchVerdictFor } from './utils/SourceStatus.js';
 import { ANIME_ONLY_SOURCE_IDS } from './utils/StreamResolver.js';
+// Task 150: play-time resolver for short-lived-token cards (see /dl route)
+import { decodeDl, resolveDl } from './utils/playtimeResolve.js';
 // Task 98: same-to-same configure UI — addon config layer (URL-segment
 // decode + query normalization), real-time per-source health monitor
 // (background prober feeding /api/status), and the custom formatter engine.
@@ -197,7 +199,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.76';
+const VERSION = '1.9.77';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1713,6 +1715,49 @@ app.get('/extract', async (req, res) => {
   } catch (err) {
     logger.error(`[${ADDON_NAME}] Extract error: ${err.message}`);
     res.status(504).send('Gateway Timeout');
+  }
+});
+
+// ============== PLAY-TIME RESOLVER (Task 150) ==============
+// Stable card endpoint for short-lived-token sources (4khdhub-family
+// hubcloud finals, videasy, stellar). Cards carry /dl/<base64url payload>
+// INSTEAD of the expiring upstream URL; at play time the payload is
+// re-resolved fresh and the player is 302'd to a brand-new direct URL or
+// to our /proxy (when the m3u8 tree needs Referer/Origin header injection
+// — iOS players never send custom headers, Task 60 precedent). This kills
+// the measured "list → play delay = [ffmpeg] HTTP error 403" class: no
+// matter how long Stremio caches the stream list client-side, the token
+// used at play is always seconds old.
+// Security: payloads decode to a whitelisted resolver key; the hub walker
+// only accepts hubcloud.*/drive/<id> links (SSRF-guarded, mirroring the
+// run-5 isPublicHttpUrl discipline on /extract); videasy/stellar only call
+// our own scrapers with numeric ids. Everything timeout-bounded. no-store:
+// the 302 target is fresh by construction.
+app.get('/dl/:payload', async (req, res) => {
+  const { payload } = req.params;
+  let parsed;
+  try {
+    parsed = decodeDl(payload);
+  } catch (e) {
+    return res.status(400).send('Bad /dl payload');
+  }
+  const hostUrl = hostUrlFromReq(req);
+  const t0 = Date.now();
+  try {
+    const { location } = await resolveDl(parsed, { hostUrl });
+    // run-5 hardening parity: never relay a non-public redirect target
+    // (poisoned upstream result must not 302 the player at an internal host).
+    if (!/^https?:\/\//i.test(location) || !isPublicHttpUrl(location)) {
+      logger.log(`[${ADDON_NAME}] dl: refusing non-public redirect target (${parsed.r})`);
+      return res.status(502).send('Bad target');
+    }
+    logger.log(`[dl] ${parsed.r} resolved in ${Date.now() - t0}ms`);
+    res.set('Cache-Control', 'no-store');
+    res.set('Access-Control-Allow-Origin', '*');
+    return res.redirect(302, location);
+  } catch (err) {
+    logger.error(`[dl] ${parsed.r} resolve failed in ${Date.now() - t0}ms: ${err.message}`);
+    return res.status(502).send(`Resolve failed: ${String(err.message || 'error').slice(0, 120)}`);
   }
 });
 

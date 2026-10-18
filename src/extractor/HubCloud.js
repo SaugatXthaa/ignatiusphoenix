@@ -6,6 +6,7 @@ import * as cheerio from 'cheerio';
 import { Format } from '../types.js';
 import { findCountryCodes, findHeight, HUBCLOUD_CACHE_TTL } from '../utils/index.js';
 import { Extractor } from './Extractor.js';
+import { encodeDl } from '../utils/playtimeResolve.js';
 
 /**
  * Task 41 (OOM fix): direct MEDIA FILE URLs must never be fetched as text or
@@ -98,7 +99,9 @@ const LABEL_TO_SEEKABLE = new Map(
   SERVER_CATEGORIES.map(c => [c.label, c.seekable]),
 );
 
-const REDIRECT_STRATEGIES = [
+// Task 150: exported for the play-time /dl resolver (playtimeResolve.js)
+// which re-walks drive pages fresh — same redirect grammar, single source.
+export const REDIRECT_STRATEGIES = [
   html => html.match(/var url\s*=\s*['"](.*?)['"]/)?.[1] ?? null,
 
   html => html.match(/window\.location(?:\.href)?\s*=\s*['"](.*?)['"]/)?.[1] ?? null,
@@ -188,10 +191,13 @@ export class HubCloud extends Extractor {
     // Task 207: 15 → 16 — the 'Download File' category can land DIRECTLY on
     // a googleusercontent final (no pixel chain); those now get the same
     // range-proxy + honest-noSeek handling as the 10Gbps class.
-    this.cacheVersion = 16;
-    // Short TTL (30s) — HubCloud workers.dev URLs contain session tokens
-    // that expire quickly. With 5min TTL, cached URLs would be stale
-    // by the time Stremio plays them, causing 403 "Access Denied".
+    // Task 150: 16 → 17 — 4khdhub-family Download/FSL cards now ship /dl
+    // play-time resolver URLs; bump invalidates cached extractor results
+    // carrying the old raw-token card shape.
+    this.cacheVersion = 17;
+    // TTL = HUBCLOUD_CACHE_TTL (90s, src/utils/hub.js): workers.dev token
+    // finals measure 206 → 403 within ~2min (Task 92 flap, Task 150
+    // re-confirmation) — a longer cache serves dead URLs to the player.
     this.ttl = HUBCLOUD_CACHE_TTL;
   }
 
@@ -426,8 +432,25 @@ export class HubCloud extends Extractor {
           return null;
         }
       }
+      // Task 150: 4khdhub + fourkhdhubone's hubcloud finals are short-lived
+      // token URLs (measured 206 → 403 within ~2min — Task 92 flap,
+      // re-confirmed; videasy-class token drift hit the same family).
+      // Stremio caches /stream responses client-side without a bound, so
+      // list→play delay plays a dead token → the user-reported
+      // "[ffmpeg] HTTP error 403 Forbidden". Wrap these cards in the STABLE
+      // /dl play-time resolver: at play, /dl re-walks THIS drive link fresh
+      // (button classes re-enumerated, probes pick a live final) and 302s
+      // the player. Other hub-family sources keep the direct finals (scoped
+      // by sourceId — zero blast radius). The 10Gbps/googleDirect classes
+      // are excluded: google finals are stable and already range-proxied.
+      const TOKEN_CLASS = category.extractorId === 'hubcloud_direct'
+        || category.extractorId === 'hubcloud_fsl'
+        || category.extractorId === 'hubcloud_fslv2';
+      const cardUrl = (TOKEN_CLASS && !googleDirect && /^(4khdhub|fourkhdhubone)$/.test(String(meta.sourceId || '')))
+        ? new URL(`/dl/${encodeDl({ r: 'hub', u: url.href })}`, ctx.hostUrl)
+        : new URL(emittedUrl);
       const entry = {
-        url: new URL(emittedUrl),
+        url: cardUrl,
         // Task 98: google-family range-proxy cards use Format.mp4
         // (HubExtractor CDN convention); unknown keeps the sniffer path.
         format: emittedUrl !== finalUrl && /\/range-proxy\?/.test(emittedUrl) ? Format.mp4 : Format.unknown,
