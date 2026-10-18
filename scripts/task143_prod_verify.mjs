@@ -32,7 +32,7 @@ console.log('== Task 143 prod verify (deployed instance) ==\n');
 
 // 3. TTL-aware cache-control on an atlantic-only round
 {
-  const r = await fetch(`${BASE}/stream/series/${q('tt0903747:1:1')}.json?sources=atlantic`, { signal: AbortSignal.timeout(90000) });
+  const r = await fetch(`${BASE}/stream/series/${q('tt0903747:1:1')}.json?source_atlantic=on`, { signal: AbortSignal.timeout(90000) });
   const cc = r.headers.get('cache-control') || '';
   const j = await r.json();
   ok('atlantic-only round ships max-age=30', cc.includes('max-age=30'), cc);

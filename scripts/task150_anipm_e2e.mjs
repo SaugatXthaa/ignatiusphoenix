@@ -20,7 +20,7 @@ const ok = (name, cond, extra = '') => {
   else { fail++; console.log(`  ✗ FAIL: ${name}${extra ? ` — ${extra}` : ''}`); }
 };
 const j = async (u) => {
-  const res = await fetch(u.replace('https://127.0.0.1:7162', 'http://127.0.0.1:7162'));
+  const res = await fetch(u.replace('https://127.0.0.1:', 'http://127.0.0.1:'));
   return { status: res.status, body: await res.json() };
 };
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -73,9 +73,9 @@ console.log('── honest zero (The Matrix tt0133093) ──');
 }
 
 // ── 4. merged /stream path (player contract) ──
-console.log('── merged /stream (sources=anipm) ──');
+console.log('── merged /stream (source_anipm=on) ──');
 {
-  const s = await j(`${BASE}/stream/series/tt22248376:1:1.json?sources=anipm`);
+  const s = await j(`${BASE}/stream/series/tt22248376:1:1.json?source_anipm=on`);
   const streams = s.body?.streams || [];
   ok('merged series streams ≥2', streams.length >= 2, `n=${streams.length}`);
   const anipmStreams = streams.filter(x => (x.title || '').includes('AniPm') || (x.name || '').includes('AniPm'));
@@ -88,7 +88,7 @@ console.log('── merged /stream (sources=anipm) ──');
   const subUrl = (card?.subtitles || [])[0]?.url || '';
   ok('final subtitle route = /proxy (UA-carrying)', subUrl.includes('/proxy?url='));
   if (subUrl) {
-    const r = await fetch(subUrl.replace('https://127.0.0.1:7162', 'http://127.0.0.1:7162'));
+    const r = await fetch(subUrl.replace('https://127.0.0.1:', 'http://127.0.0.1:'));
     const text = await r.text();
     // 200 or 206 — /proxy injects a default Range: bytes=0- for non-HLS
     // requests, so VTT answers 206 Partial Content (same as the Animo

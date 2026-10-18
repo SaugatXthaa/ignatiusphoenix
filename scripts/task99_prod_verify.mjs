@@ -31,11 +31,11 @@ console.log('── deploy + manifest ──');
 
 console.log('── 1440 tier on prod streams ──');
 {
-  const w = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto`);
+  const w = await j(`${BASE}/stream/movie/tt1375666.json?source_videasyto=on`);
   ok('warmup videasyto on prod', w.status === 200, `${w.body?.streams?.length} cards`);
-  const q = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto&res_1440=on`);
+  const q = await j(`${BASE}/stream/movie/tt1375666.json?source_videasyto=on&res_1440=on`);
   ok('res_1440-only whitelist strictly filters', q.status === 200 && (q.body?.streams || []).every(s => !RES_TOKEN.test(s.name || '')), `${q.body?.streams?.length} cards`);
-  const ab = await j(`${BASE}/stream/movie/tt1375666.json?sources=videasyto&res_1440=off&res_1080=on&res_720=on&res_480=on&res_360=on&res_2160=on`);
+  const ab = await j(`${BASE}/stream/movie/tt1375666.json?source_videasyto=on&res_1440=off&res_1080=on&res_720=on&res_480=on&res_360=on&res_2160=on`);
   ok('explicit res_1440=off keeps other tiers', ab.status === 200 && (ab.body?.streams || []).length > 0, `${ab.body?.streams?.length} cards`);
 }
 

@@ -197,7 +197,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.74';
+const VERSION = '1.9.75';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1505,23 +1505,30 @@ app.get('/stream/:type/:id.json', async (req, res) => {
   recordUserRequest(type, id);
   logger.log(`[${ADDON_NAME}] stream ${type} ${id}${req.query.sources ? ` (config sources: ${req.query.sources})` : ''}${normalizedAddonConfig.hasAny ? ' (addon config: on)' : ''}${req.configSyncId ? ` (sync ${req.configSyncId}: ${req.configSyncMiss ? 'store miss → bootstrap' : 'store hit'})` : ''}`);
 
-  // Task 94: source selection from the configure UI. Stremio appends the
-  // addon config params to EVERY resource request — arrives as
-  // /stream/...?sources=id1,id2 (pipe separators tolerated too). Fail-open
-  // contract: absent / empty / unknown-ids-only → full registry, so the
-  // legacy no-config install behaves byte-identically to before.
-  // Task 98: configured installs instead use source_<id>=on keys (the
-  // same-to-same UI's schema). The sources= param keeps precedence for
-  // compatibility with installs made through the Task 94 page.
+  // Task 94 (historical): source selection from the configure UI. Stremio
+  // appends the addon config params to EVERY resource request — the Task-94
+  // page emitted /stream/...?sources=id1,id2 and the player echoed that
+  // install-day snapshot back on every request forever.
+  // Task 98: the schema moved to source_<id>=on keys (the same-to-same UI's
+  // current contract). Task 133: on store hits the sources= param is stale
+  // client echo — the snapshot decides.
+  // Task 289 (user report "only 4 streams from 2 sources", screenshot
+  // img_5201): the legacy sources= param is now retired as a gate on ALL
+  // requests. Measured reproduction: a stale Task-94-era install whose
+  // player echoes sources=vixsrc,hindmovie produced EXACTLY the reported
+  // 4-card payload (HindMovie 1080p/720p/480p + VixSrc 1080p) for
+  // tt37287335 while the same prod round without the echo returns 120+
+  // cards from 40+ sources — the echo froze those installs to their
+  // install-day source set and no reconfiguration could widen it (the
+  // current UI never generates sources= URLs, so there is nothing to keep
+  // in precedence). Selection authority is unchanged: source_<id>=on keys
+  // (store snapshot on a sync hit, else query echo) with the fail-open
+  // default → full registry.
   let activeSources = sources;
-  // Task 133: on a store hit the legacy sources= param is stale client echo
-  // too (the current schema never advertises it) — the snapshot decides.
-  const selRaw = req.configSyncHit ? "" : String(req.query.sources || "").trim();
-  if (selRaw) {
-    const wanted = new Set(selRaw.split(/[|,]/).map(x => x.trim()).filter(Boolean));
-    const filtered = sources.filter(s => wanted.has(s.id));
-    if (filtered.length) activeSources = filtered;
-  } else if (Array.isArray(normalizedAddonConfig.sourceIds)) {
+  if (String(req.query.sources || "").trim()) {
+    logger.log(`[${ADDON_NAME}] legacy sources= echo ignored as a gate (Task 289): ${String(req.query.sources).slice(0, 120)}`);
+  }
+  if (Array.isArray(normalizedAddonConfig.sourceIds)) {
     const wanted = new Set(normalizedAddonConfig.sourceIds);
     const filtered = sources.filter(s => wanted.has(s.id));
     if (filtered.length) activeSources = filtered;

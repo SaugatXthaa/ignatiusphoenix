@@ -34,3 +34,22 @@ Work Log:
 
 Stage Summary:
 - Backlog items re-verified with fresh evidence and closed. Security posture: 0 confirmed vulnerabilities; the one needs_validation resolved with a scoped tier; the audit also revived a dead transport rung (cf-fetch) benefiting every status-aware ladder. Full suite: 66/67 green with the 1 documented non-product exception. Prod = commit 3d31444, v1.9.74, 75 sources, memory 108.5MB.
+
+---
+Task ID: 289
+Agent: Super Z (main)
+Task: User: "Check and fix why only 4 source are showing streams make it work and returns playable streams from all the sources" (screenshot img_5201 — Obsession 2026 tt37287335, 4 cards from VixSrc Nuvio + HindMovie Nuvio only).
+
+Work Log:
+- Pulled origin fb3e9fb (Tasks 150-288 landed in parallel sessions; local was 7ac2217). Established prod state: v1.9.74, 75 sources, asset busters v=190/v=241.
+- Title audit (scripts/task289_title_audit.mjs): probed ALL 69 movie-capable sources on prod for tt37287335 via /debug/source — 43 deliver, 26 zero (by-design anime-only skips + known-down families), 0 errors; full no-config round = 122 cards from 40+ sources. So sources were NOT the problem — the user's INSTALL was.
+- ROOT CAUSE (exact reproduction): `GET /stream/movie/tt37287335.json?sources=vixsrc,hindmovie` returned EXACTLY the screenshot's 4 cards (HindMovie 1080p/720p/480p + VixSrc 1080p). The user's selected addon is a stale Task-94-era install whose player echoes `?sources=vixsrc,hindmovie` (its install-day snapshot) on every request; the server honored that echo as a whitelist (Task 94/98 precedence) — the install was frozen to 2 sources and no reconfiguration could widen it. /debug/configsync confirms the healthy account row (ua75ec…, 74 sources on) exists alongside; the current UI never generates sources= URLs.
+- FIX (v1.9.75): retired the legacy `sources=` param as a gate on ALL /stream requests (echo logged, never applied). Selection authority unchanged: source_<id>=on keys (store snapshot on sync hit, else query echo) with fail-open default → full registry. Completes Task 133's migration for no-segment installs.
+- Migrated 7 suites off the dead `?sources=<id>` isolation to source_<id>=on (task99_e2e_1440, task99_prod_verify, task99_qhd_sweep, task106_backlog_verify, task143_prod_verify, task150_anipm_e2e, task169_sync_e2e); task150's local http rewrite made port-agnostic. Modernized task98_e2e's 3 pre-existing fails (A/B-proven identical on pristine fb3e9fb) to current contracts: source_fourkhdhubone=on isolation (4khdhub id removed Task 185), r19 subtitle contract asserts (subtitles_disabled = keyed-provider switch; keysDisabled verified wired at subtitleProviders.js:2000), registry-growth-tolerant status/data count.
+- REGRESSION: task289_sources_gate_e2e 8/0 (NEW — echo inert: 117 cards + beyond-echo sources; source_<id>=on isolation intact; pipe form inert; bare fail-open); task100 104/0, task141 22/0, task124_unit 52/0, task143 26/0, task98_e2e 13/0, task99_e2e_1440 20/0, task106 14/0, task150 23/0, task169 7/0, task110_config_sync 43/0, task124_e2e_sync 21/0, task110_boot_verify OK; task99b 226/6 = tamtaro legacy-template class A/B-identical on pristine HEAD (documented, not a 289 regression).
+- DOCS: memory.md §107; rules.md rule 79 ("sources= is NEVER a gate — selection authority is source_<id>=on only"). VERSION 1.9.74→1.9.75 (server-only change, no buster bump per the Task 288 pattern).
+
+Stage Summary:
+- The "only 4 streams" class is structurally dead: any install (stale or fresh) now reaches the full registry every round; per-request selection remains available via source_<id>=on keys and the config-sync snapshot. The user's stale install heals on its next refresh with zero re-install steps.
+- Per-source ground truth for the reported title recorded (43/69 delivering; zeros by-design or upstream-down). No fixable zero-source class beyond the echo gate.
+- Prod = this commit, v1.9.75. Artifacts: scripts/task289_title_audit.mjs + task289_title_audit.json, scripts/task289_sources_gate_e2e.mjs.

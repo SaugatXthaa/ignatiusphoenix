@@ -72,7 +72,7 @@ console.log('  sample card:', JSON.stringify(one)?.slice(0, 220));
 // 4. control — the SAME install requested WITHOUT the store entry's formatter
 //    must NOT be used here (snapshot REPLACE semantics): a no-config request
 //    renders native cards (no marker).
-const bare = await fetch(`${BASE}/stream/movie/${MOVIE}.json?sources=cinewave`, { headers: { accept: 'application/json' } }).then((x) => x.json()).catch(() => null);
+const bare = await fetch(`${BASE}/stream/movie/${MOVIE}.json?source_cinewave=on`, { headers: { accept: 'application/json' } }).then((x) => x.json()).catch(() => null);
 const bareNames = (Array.isArray(bare?.streams) ? bare.streams : []).map((s) => String(s?.name || ''));
 check('no-config request stays native (marker absent) — REPLACE semantics hold', bareNames.length > 0 && bareNames.every((n) => !n.includes('TASK169')), `${bareNames.length} native cards`);
 

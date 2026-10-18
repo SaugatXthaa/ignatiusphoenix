@@ -1,0 +1,4230 @@
+{
+  "titleId": "tt37287335",
+  "base": "https://ignatiusphoenix.onrender.com",
+  "at": "2026-10-18T08:30:52.747Z",
+  "results": [
+    {
+      "sid": "watchseries",
+      "source": "watchseries",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 9,
+      "logs": [],
+      "count": 11,
+      "results": [
+        {
+          "url": "https://vidsrc.mov/embed/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidSrc)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://vidsrc.fyi/embed/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidSrc.fyi)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://vidrock.net/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidRock)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://vidnest.fun/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (Vidnest)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://www.vidking.net/embed/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidKing)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        }
+      ],
+      "_ms": 230
+    },
+    {
+      "sid": "cinewave",
+      "source": "cinewave",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 119,
+      "logs": [],
+      "count": 59,
+      "results": [
+        {
+          "url": "https://8330eb239b8516a8e389893f23dcdc32.r2.cloudflarestorage.com/hub/1a2c0808e04c74d7344a26ca339c32b5?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credenti",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en",
+              "hi"
+            ],
+            "title": "4KHDHub 1080p [FSL] [💾 14.17 GB] Obsession (2025) 1080p UHD BluRay DV HDR 10bit HEVC [Hindi AMZN DDP 5.1 + English DDP7",
+            "height": 1080,
+            "bytes": 15214921646,
+            "sourceId": "cinewave",
+            "sourceLabel": "CineWave",
+            "serverName": "R2"
+          }
+        },
+        {
+          "url": "https://8330eb239b8516a8e389893f23dcdc32.r2.cloudflarestorage.com/hub/6fb7c67f8072c4bfd1eff1ca9ed19162?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credenti",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en",
+              "hi"
+            ],
+            "title": "4KHDHub 1080p [FSL] [💾 7.08 GB] Obsession (2025) 1080p BluRay 10bit HEVC [Hindi AMZN DDP 5.1 + English DDP7.1] x265 (Da",
+            "height": 1080,
+            "bytes": 7602092114,
+            "sourceId": "cinewave",
+            "sourceLabel": "CineWave",
+            "serverName": "R2"
+          }
+        },
+        {
+          "url": "https://pixeldrain.dev/api/file/ewcwomD1?download",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en",
+              "hi"
+            ],
+            "title": "4KHDHub 1080p [PixelDrain] [💾 7.08 GB] Obsession (2025) 1080p BluRay 10bit HEVC [Hindi AMZN DDP 5.1 + English DDP7.1] x",
+            "height": 1080,
+            "bytes": 7602092114,
+            "sourceId": "cinewave",
+            "sourceLabel": "CineWave",
+            "serverName": "Pixeldrain"
+          }
+        },
+        {
+          "url": "https://pixeldrain.dev/api/file/aSU2ZY9e?download",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en",
+              "hi"
+            ],
+            "title": "1080p [PixelDrain] [💾 5.2 GB] Obsession.2026.1080p.AMZN.WEB-DL.Hindi.DDP5.1-English.DDP5.1.ESub.x264-HDHub4u.Ms.mkv\nHin",
+            "height": 1080,
+            "bytes": 5583457485,
+            "sourceId": "cinewave",
+            "sourceLabel": "CineWave",
+            "serverName": "Pixeldrain"
+          }
+        },
+        {
+          "url": "https://pixeldrain.dev/api/file/bdro2dAZ?download",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "1080p [PixelDrain] [💾 4.71 GB] Obsession (2026) 1080p AMZN WEB-DL x264 [English DDP 5.1] ESub-(KyoGo-4kHdHub).mkv\nEngli",
+            "height": 1080,
+            "bytes": 5057323991,
+            "sourceId": "cinewave",
+            "sourceLabel": "CineWave",
+            "serverName": "Pixeldrain"
+          }
+        }
+      ],
+      "_ms": 342
+    },
+    {
+      "sid": "necro",
+      "source": "necro",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 0,
+      "logs": [],
+      "count": 5,
+      "results": [
+        {
+          "url": "https://vidsrc.me/embed/movie?tmdb=1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidSrc)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://www.2embed.cc/embed/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (2Embed)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://vidsrc.to/embed/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidSrcTo)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://embed.su/embed/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (EmbedSu)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://multiembed.mov/directstream.php?video_id=1339713&tmdb=1&srv=vipstream-s",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (MultiEmbed)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        }
+      ],
+      "_ms": 235
+    },
+    {
+      "sid": "vidsrcsbs",
+      "source": "vidsrcsbs",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 96,
+      "logs": [],
+      "count": 3,
+      "results": [
+        {
+          "url": "https://web.nxsha.app/embed/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (Pro Multi)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://cinesrc.st/embed/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (Cinesrc)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://player.videasy.net/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (4K)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        }
+      ],
+      "_ms": 966
+    },
+    {
+      "sid": "vidfast",
+      "source": "vidfast",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 0,
+      "logs": [],
+      "count": 1,
+      "results": [
+        {
+          "url": "https://vidfast.vc/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        }
+      ],
+      "_ms": 294
+    },
+    {
+      "sid": "vegamovies",
+      "source": "vegamovies",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 0,
+      "logs": [],
+      "count": 1,
+      "results": [
+        {
+          "url": "https://vegamovies.enterprises/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026)",
+            "sourceId": "vegamovies",
+            "sourceLabel": "VegaMovies",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713,
+              "imdbId": "tt37287335"
+            }
+          }
+        }
+      ],
+      "_ms": 210
+    },
+    {
+      "sid": "primeshows",
+      "source": "primeshows",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1188,
+      "logs": [],
+      "count": 52,
+      "results": [
+        {
+          "url": "https://vidsrc.mov/embed/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidSrc)",
+            "sourceId": "primeshows",
+            "sourceLabel": "PrimeShows",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://vidsrc.fyi/embed/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidSrc.fyi)",
+            "sourceId": "primeshows",
+            "sourceLabel": "PrimeShows",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://embed.vidsrc.si/embed/movie/1339713?autoplay=1&ds_lang=en",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (vip)",
+            "sourceId": "primeshows",
+            "sourceLabel": "PrimeShows",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://vidfast.pro/movie/1339713?autoPlay=true",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidFast)",
+            "sourceId": "primeshows",
+            "sourceLabel": "PrimeShows",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://vidup.to/movie/1339713?autoPlay=true",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidUp)",
+            "sourceId": "primeshows",
+            "sourceLabel": "PrimeShows",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        }
+      ],
+      "_ms": 1598
+    },
+    {
+      "sid": "vidlink2",
+      "source": "vidlink2",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1898,
+      "logs": [
+        "[Vidlink] Fetching streams for TMDB ID: 1339713, Type: movie",
+        "[Vidlink] TMDB Info: \"Obsession\" (2026)",
+        "[Vidlink] Encrypting TMDB ID: 1339713",
+        "[Vidlink] Successfully encrypted TMDB ID",
+        "[Vidlink] Requesting: https://vidlink.pro/api/b/movie/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADkfjg3a8uP8K8xvqb3DfDsGAC8d6cWUZ2cRK4nK7Ww",
+        "[Vidlink] Received response from Vidlink API",
+        "[Vidlink] Processing response data",
+        "[Vidlink] Processing qualities from stream object",
+        "[Vidlink] Extracted 2 streams from response",
+        "[Vidlink] Successfully processed 2 streams"
+      ],
+      "count": 2,
+      "results": [
+        {
+          "url": "https://bcdn.hakunaymatata.com/resource/h265/c59b93d5a812051d06cd03429870b8cc.mp4?sign=b38aec5d0b3f4d7181d8b38585c4e6a9&t=1792266787",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidLink 1080p)",
+            "sourceId": "vidlink2",
+            "sourceLabel": "VidLink",
+            "height": 1080,
+            "codec": "HEVC",
+            "sourceType": "WebDL"
+          }
+        },
+        {
+          "url": "https://bcdn.hakunaymatata.com/resource/h265/5a6228c867ef825415c01dbbcf077c00.mp4?sign=f6ed2959de432c5e451f2ab24acb2319&t=1792267921",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidLink 480p)",
+            "sourceId": "vidlink2",
+            "sourceLabel": "VidLink",
+            "height": 480,
+            "codec": "HEVC",
+            "sourceType": "WebDL"
+          }
+        }
+      ],
+      "_ms": 3044
+    },
+    {
+      "sid": "animeflix",
+      "source": "animeflix",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 3099,
+      "logs": [],
+      "count": 0,
+      "results": [],
+      "_ms": 3393
+    },
+    {
+      "sid": "verhdlink",
+      "source": "verhdlink",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 3123,
+      "logs": [
+        "[verhdlink] embed-links API: 6 candidate(s) from 6 source(s)"
+      ],
+      "count": 6,
+      "results": [
+        {
+          "url": "https://dr0pstream.com/e/sa26y3twp392",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "mx"
+            ],
+            "referer": "https://playlatinsrc.co/",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713,
+              "imdbId": "tt37287335"
+            }
+          }
+        },
+        {
+          "url": "https://doodstream.com/e/j1l0eo143v3i",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "mx"
+            ],
+            "referer": "https://playlatinsrc.co/",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713,
+              "imdbId": "tt37287335"
+            }
+          }
+        },
+        {
+          "url": "https://mxdrop.to/e/jdqo4608c768r8d",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "mx"
+            ],
+            "referer": "https://playlatinsrc.co/",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713,
+              "imdbId": "tt37287335"
+            }
+          }
+        },
+        {
+          "url": "https://dr0pstream.com/e/80efl2tbgzmr",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "es"
+            ],
+            "referer": "https://playlatinsrc.co/",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713,
+              "imdbId": "tt37287335"
+            }
+          }
+        },
+        {
+          "url": "https://doodstream.com/e/c1tgetijvktf",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "es"
+            ],
+            "referer": "https://playlatinsrc.co/",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713,
+              "imdbId": "tt37287335"
+            }
+          }
+        }
+      ],
+      "_ms": 3839
+    },
+    {
+      "sid": "acermovies",
+      "source": "acermovies",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 404,
+      "logs": [
+        "[acermovies-relay] empty resolve (attempt 1/2), retrying"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 598
+    },
+    {
+      "sid": "anikoto",
+      "source": "anikoto",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 195,
+      "logs": [],
+      "count": 0,
+      "results": [],
+      "_ms": 413
+    },
+    {
+      "sid": "moviebox",
+      "source": "moviebox",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 7396,
+      "logs": [],
+      "count": 2,
+      "results": [
+        {
+          "url": "https://bcdnxw.hakunaymatata.com/bt/7dbd497b47266a65439cfc68775bdb5d.mp4?sign=98e5148a3fddbc8b8729a1ad30729254&t=1792308286",
+          "format": "mp4",
+          "requestHeaders": {
+            "Referer": "https://movie-box.co/"
+          },
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (480p)",
+            "sourceId": "moviebox",
+            "sourceLabel": "MovieBox",
+            "height": 480
+          }
+        },
+        {
+          "url": "https://bcdnxw.hakunaymatata.com/resource/4bac2990f1b743b8955ed4c67623c746.mp4?sign=11b941231047d5aac2ca1f36206e60e2&t=1792310257",
+          "format": "mp4",
+          "requestHeaders": {
+            "Referer": "https://movie-box.co/"
+          },
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (1080p)",
+            "sourceId": "moviebox",
+            "sourceLabel": "MovieBox",
+            "height": 1080
+          }
+        }
+      ],
+      "_ms": 7926
+    },
+    {
+      "sid": "anikage",
+      "source": "anikage",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 477,
+      "logs": [],
+      "count": 0,
+      "results": [],
+      "_ms": 646
+    },
+    {
+      "sid": "animo",
+      "source": "animo",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 948,
+      "logs": [],
+      "count": 0,
+      "results": [],
+      "_ms": 1192
+    },
+    {
+      "sid": "anibd",
+      "source": "anibd",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1014,
+      "logs": [],
+      "count": 1,
+      "results": [
+        {
+          "url": "https://playeng.animeapps.top/r2/cachehd/20261011154414720p31637857108006234/index.m3u8",
+          "format": "hls",
+          "requestHeaders": {
+            "Referer": "https://anibd.app/"
+          },
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "Obsession (2026) (Sub · S-sub)",
+            "sourceId": "anibd",
+            "sourceLabel": "AniBD",
+            "height": 1080
+          }
+        }
+      ],
+      "_ms": 1207
+    },
+    {
+      "sid": "2dhive",
+      "source": "2dhive",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 197,
+      "logs": [],
+      "count": 0,
+      "results": [],
+      "_ms": 398
+    },
+    {
+      "sid": "anipm",
+      "source": "anipm",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 2352,
+      "logs": [],
+      "count": 2,
+      "results": [
+        {
+          "url": "https://media.settlar.io/v1/object/v2.QxtgBULlUJshMOsk.wi4YIgIiDdx8xcIzLoxfZQhjMgfAuuWI3GHPu8JVAct769VuHqOWqeyuYa873Vk5PV6OCv5RoyoV4FbeURswfONUQKWd_EC",
+          "format": "hls",
+          "requestHeaders": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          },
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "Obsession (2026) — [AniPm SUB] 1080p Japanese (SUB)",
+            "sourceId": "anipm",
+            "sourceLabel": "AniPm",
+            "serverName": "AniPm SUB",
+            "audioLabel": "Japanese",
+            "height": 1080,
+            "subtitles": [
+              {
+                "id": "en",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.C92kfoNapf6QSRaV.du6wg7jP9fXW23I8X3oiOgppiviltH0RG1iTLyGUSTOI_ovQhbTpdF2nFCB7sxWc_qhqDlwoWSUk8CK74-CAmVjyb0m8XjaGmlDS5h1V8X9O1mcxXaxvudFB1TSjwjI6HVJbFNp0Pjvw-uDmF5VPJFR_QW8lz5GX9k_7kJwkGUTfOoEkKtUjzw1wNEAadtEhsS_f-bfkmqDcwhJUct2x7rapo26TCeWLP6k7NArRsY9Ye-lhg5jT84R_IzAVFSvDbwlQVEFTaCPa6BTPvW8HC5-_9AyEftqwS037X4xvYMElfNQEvAatfKcxCjr4e9vQN1LTd6k1vUKU55L7qjNkzN4PLQ5gRaFUO2Im_d_wbqcovf-hp-A07quptOCkm2GfNEgr_cVmK85g9gE03BMFRmCbAAHEKhLPd4aMCmWJ5aFtngNbV6nKlwgPJJc7J2s.IXlLj4MvoKCxc_ComrNntQ",
+                "lang": "en",
+                "label": "English"
+              },
+              {
+                "id": "ar",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.2l8Xt5Dd8IhEWFtc.bPx_iUOliQmBTj8aefQlEAnBit-QrS0OtYNM4PjWIM5T9tK-fJuv2Bqz6tKsR5y3MMhTowuOzqkSeOWTQf9xK_7XrZIYJ58CYnfxis6wVNarJICxjSq33OGF9QfqjGLblDUBTXTXdtmxPq9gh7jbD-OQ7KsRSLhP6b2XqRhj878ZSQF-qPOKFULljRWKxG_UsNybARp7zIij1tRrnVEt1AVcVrAKW9yx33xhCe_npaJRKYHEFpeCnSfcXjK9tPTP_EKW7zH0am3W1N82BntEmB00p3P7-Q29kE_BnEFZqDDscVlahZ-9195d7CTryfLb16ZxkKpxqJvTfZrLL_LZIHmaoJdsrpq8WvVJU4EG-pvNMsNPrRKKcwpq-eztlWII_l2M1W1ZzGVR10hocCZkK47PgMqzICHnIxoKmy1s_mM2nLt0LM4AG69H5SfxiQ.I6b2N-q6qkQ8C_Uug3ZQ0A",
+                "lang": "ar",
+                "label": "Arabic"
+              },
+              {
+                "id": "de",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.-VmDi93OxP5t6rS3.S5NhONmiWXj9bfWGC9l2vTNOuJORPSoQDpHw3oA_OhruiFwiGeEchQzZ6GvYU1hKy2j5VDZJHf1yo17UNIAUdJLmo9f50PpZLtK_Wcx-HBvQjaQsDaVlDmMBqXiomRqe1mSiO_W5T1tPFdyGcj_x2_veVn7AWn7ljYS8B93nKTmFgyrXODXRmuQzFvbt3BpYjwvq3vCMPhYApnV6KPRZtKYQ2x5kcY__ayB4XbsklRUvlQrMQgwQ-xBpB-n3MtLKXwxpBM1twa310r76302nS-evI-A7ulAHHkEK9Mnf4miNgIsYiDtpnzVRzZPZ3dvtcu62PuG0CdpTbuMhixFIa5la7OzZEgBxNQj7T2eoi__mPBC6WcD4jkATdUQE93AMnS0o4hMtnqsvu8U1f5rFIM9dv6hGoBwdiLCbfVN_bxxAYaGEuluPyV8NHeAQJw.PlNMFz9gItFe73nwMH6B9A",
+                "lang": "de",
+                "label": "German"
+              },
+              {
+                "id": "es",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.tmqUnfGX4dkbZ4uF.KymQo6Z7-prSZUheZYAvkjypZ3Poc1ghJ2k84L8D-msS3ZjETsEg5x-5IgsVl87HgT50JG3ptXdTMoqteJ0tO1VLhP9T_4TEIbYOrSEafY0Cu3BjhUmzbKZNbVb-DetaJY3SKs3KFB5EBDmctkkALpZJkvM70Jt9PeMtzsMOesWRbprycqBN1_aijVjFI3VaQsKzU-bL-2HfLf11muH6yuEo3z9S9dJe01p1U-StFDI1_iftfpKvnu08zlMhkFi3bna3ukC2mjVtk6jvVGeDzqy6zmKYUtZu4rX4ixaDLeq7yo29KpDZAgJOVWAlUdKbsL4gAjye2jpqV5Gg0oFV2OxVQQVa9typEVKaqcdg2IzmKLjQbnUfB2fD3hUPDVXRrVcag0rUdaiED7mg6FF2jIUzO4NJE6sRSVWhVWL7hW6I-oRrm3QxtQtrx0K2aW8.Bfjor6sjwKrcTxFSmjUY4g",
+                "lang": "es",
+                "label": "Spanish"
+              },
+              {
+                "id": "es",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.WP7GOQL_kEOLL0Nn.aVIzPcn9NOKdfTuTERIkJT_4hV9iS473_ewOKigS18hLoVocA6Ym2vAdyagUmfT2fPP4xQq5DoglEKNyA1528MdmaoZEQgd2EwiClcDPyfVSPl1Mfu9PqZan6sEdfWUi9zPikrfBUccmBs_UQfmGGcmX5Xgd2NzNslk7iXZueWdqo2B_o9M2PPgonAhXeAhBb92hiiGDy45O3jEPOHbosN1guDRhfKU7UrlZ0hrWb14fRo2-8oSTYoUoUzW0N8QRLxiNiEaKBWo-UioVqWg3052oHymdaeCFkXhq04JeAZBRUCz-6xlvQ4IaE47szI3-pkDyHwQ5emvSWT89U1iS7JNVGDUKAVG2p-Z_IwL2l8xZtOa5mcVu__q9IVi-f3pepW12BZMbODZrGdWGLxCp0Fb2LsoTYdoYnvSfS9_n-yHEhCthdyppQOraPpXpCs8.dboQMSdzchIfQ-LyhLQSyQ",
+                "lang": "es",
+                "label": "Spanish 2"
+              },
+              {
+                "id": "fr",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.Ki03NpesNHRzmUIw.Pzp7WyCZ3COXqZr3YeI0dxydOiTxwmuKuGi8Y8OQgDScibJpQIgdq7sluaFb32EkSXuW3WFugV36Kue5RDVI_IBmkUIg8nFWuRRL2BPtUjh_I3aUPKCGX9r7BUbUsDiaFs2iMhmBdFOFOH6Q3vNd8meU5umilXvREp_6boIifuOxUEH9I7l3NXQ5LZq9FSGrPrqqiET3d8n8ypa6k0JeGM-DTsg-SV8IqQbnDd7BqLZWxDYu7JgILj6mpYEEuIQyawdQC4SJpvSa8yZDeiP96OpMuaDsx01QFWEDfxXPQisXAdw1z6SLvtlOyM9rXVfaepTBZ0CrIQz7u-tB0eF5a4uZBPG1VvBPc4imZgtgDW2FYvhlG2DtDGbRgzaFNdF2tTrAgKabzA4xPSWgcMbwM6Zq91byPMHpmgqtOJ592_OPADuV1BdWyz8ZDBpQjw.PphgYL5DpJaWtv69uDzHFg",
+                "lang": "fr",
+                "label": "French"
+              },
+              {
+                "id": "it",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.-kF3gtv69Wqt2KAx.FXMzS5B45LvIjkzB-AQ5onUMPLZdQetJ-ThN7ZFySnwHgCwyd2fODoQzN_Jwtg5iDdpS_g28kfFlDjh8xJkjUuGb4n_SheG_a5fTsVTzOwD9EgXWU-uskvl5Ms0MX1njvT6wgwgZEjCI2NLL2HWhRzAAaUrNkx156wz62C-Ut2Z_mv6-CezNx0F5Df0y2m3tsrtv8hdwDEsLOI2-7HcNu9UjUciv_3qnvjx2Twy-c16dfkEk-OZ8ZD0vg8bjEsDrp5_QBmlazCM-MNdddDv3_hgL_iMhuJjWBAm7Yc93eon7AtCFBLg24NqreeQ9pjokceHKQnTFygh8UwbxjjcvTk7jO-A81g6fsUdu0FBeWqEpXhqYvoUfJW_OPn_2TP72PEnBufOqO1QmfS_jvBfDXolZxQCCipANot5HTG6BVLYuwQqKFDJZZ6-xHUR--A0.3RJrObILL4fPkywYN_p0kg",
+                "lang": "it",
+                "label": "Italian"
+              },
+              {
+                "id": "pt",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.JrGu3Ds5XJKzD5Qw.2qyv0iHd-7a4RPdmbBtvdXAsXV-jZWS2S9PHNjvHeaP_Z0O47Glc4wNVgQq6QU2XA4RfSUrREsSL4WBm0SaDi9G-SnGh-a90mSCRKoOrXyiT26az2ftxyJps27eHqtUncyUVgob5a1FoDuu5uAhbpqgYVdDNbfBa-78QCVLimBo4xabAFpC1bCAV63F__whaluidTCDg1oNRjPMiwH8wj-HTp3mBBvSD-gStqlA3dZDoHCpoQ_7mpV-W6ukxkxAdycpUugkrvTiza_IZBBuCFoEl-qeowZM0Q-5Pu2Lhu0L_nGdXoT3dboR64YRXUGJrRlxKKFIRzok_jpXR_g-5bf8NmMLfQ69Mj9a6rmbOlKTc8O-stV0adP2xHUJoPznMqsVTwf64f4uNho5C44vKAjPnsjSYb6b86hw32MndDqfBa3X9WtSBGxWhqIW20T4ZB44.vw2-M8S9gvdIqI6kKnsk5g",
+                "lang": "pt",
+                "label": "Portuguese"
+              },
+              {
+                "id": "ru",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.7Xv6DI5z4AQZNyyg.ypYmeUC5WWn6kvvitgixawr5oHhfmieYHizafRHHZN2LVjaC7jN-LTSKgvmCkDwuynWWUZ03v6d29Q6W8MMnBLQaZy7NRoQuCOYVbHI_sXdTTXUuJwZIA7IRx0N6YdXjnp2XQ5IAJKdCyjk4Eckcwx7K5NUCEKX0zwPNG_JVq-13GK91WFvRDkMnTq0E9KtTQJ_A6NnuAw5CYqkxDKoCIf58I4-r53bef7NnJ5U9hdE2MY__7G_boPMFNDbkyM4OaqiczjN3A-kFCgX4LCjenye4LUjM1vHvVlpb8t01ipOz6EdJpJabVVUKS-T_bjtYbzubmTLd9D35ExnmeYCus99Xf1lmk4BqbJYeXD-yRkLPr7pyim4c-mTnuRDHgfNaTT2juCL2s5BoFbJOt6FwulHiS8jK_a6wH_QL-D_aTFfjX8_VhRDs0-SWWZZDEjE.jViJiyn8uJ4UmAYbI2OASg",
+                "lang": "ru",
+                "label": "Russian"
+              }
+            ]
+          }
+        },
+        {
+          "url": "https://media.settlar.io/v1/object/v2.Z38SOqBz27Q4XV3f.7qH5RgeWlVOK9BcyaB4t0m1o9DeS3MTTnBbR-mq31pRpG7Q5pkbnuPPNKZsnrmzLFagop0N7tdpR2JbEMmwZODRc3nElmdq",
+          "format": "hls",
+          "requestHeaders": {
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          },
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "Obsession (2026) — [AniPm HARD] 1080p Japanese (HARD SUB)",
+            "sourceId": "anipm",
+            "sourceLabel": "AniPm",
+            "serverName": "AniPm HARD",
+            "audioLabel": "Japanese",
+            "height": 1080
+          }
+        }
+      ],
+      "_ms": 2540
+    },
+    {
+      "sid": "anidoor",
+      "source": "anidoor",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 169,
+      "logs": [],
+      "count": 0,
+      "results": [],
+      "_ms": 368
+    },
+    {
+      "sid": "pantyflix",
+      "source": "pantyflix",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 16941,
+      "logs": [],
+      "count": 9,
+      "results": [
+        {
+          "url": "https://ancient-wave-284a.yepidik7152487.workers.dev/3e0d75fbff77fcdcbfe3885893e84fcc2212c6bf8e16bcfb3f5bd2be002a89ad1654e4ad60c45f51cb9c3b13aed36166:",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (MoviesDrive 2160p)",
+            "sourceId": "pantyflix",
+            "sourceLabel": "Pantyflix",
+            "height": 2160,
+            "bytes": 10801842749.44
+          }
+        },
+        {
+          "url": "https://gentle-wood-c2f6.terapiyo2269431.workers.dev/f25a64c5307f24c151cd9675705dccc6e9e80b7060e2e8dcc18db94f4d58b9aaa08c602221cee7f1821d7446711ab0d4:",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (MoviesDrive 2160p)",
+            "sourceId": "pantyflix",
+            "sourceLabel": "Pantyflix",
+            "height": 2160,
+            "bytes": 21410411970.56
+          }
+        },
+        {
+          "url": "https://broad-breeze-a56a.jegik209786862.workers.dev/e81a4a578397bbc3dd6d58d84226f0f7876eb72e24fcf480714e0205242fe7eeb56d4c09eef3ebbcb44f5d8902652322:",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (MoviesDrive 2160p)",
+            "sourceId": "pantyflix",
+            "sourceLabel": "Pantyflix",
+            "height": 2160,
+            "bytes": 21507048734.72
+          }
+        },
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2lgPtqrq3ZHhZL8iGOAxN3qLk93Yj-1i5glbcHBaHpWeRD7zEcbBeG75a0ZR0buUO_FEkIFi71VfXMULZybmbHSFm8jhPA1Ez3L",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) (Bollyflix 1080p)",
+            "sourceId": "pantyflix",
+            "sourceLabel": "Pantyflix",
+            "height": 1080,
+            "bytes": 2576980377.6
+          }
+        },
+        {
+          "url": "https://instant.busycdn.xyz/0ec6d3d9f09bfedd9274dd989e6f142566c93e323424e1abd35fd2c1a79666a347f54f0282f0265da803351050ca8fceb2b181e79b74a147cb06621e83",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) (Bollyflix 1080p)",
+            "sourceId": "pantyflix",
+            "sourceLabel": "Pantyflix",
+            "height": 1080,
+            "bytes": 1181116006.4
+          }
+        }
+      ],
+      "_ms": 17304
+    },
+    {
+      "sid": "animegg",
+      "source": "animegg",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 17903,
+      "logs": [],
+      "count": 3,
+      "results": [
+        {
+          "url": "https://www.animegg.org/play/551694/video.mp4?for=101792312111322",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "Obsession (2026) (AnimeGG 480p SUB)",
+            "sourceId": "animegg",
+            "sourceLabel": "AnimeGG",
+            "height": 480
+          }
+        },
+        {
+          "url": "https://www.animegg.org/play/551700/video.mp4?for=101792312111322",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "Obsession (2026) (AnimeGG 720p SUB)",
+            "sourceId": "animegg",
+            "sourceLabel": "AnimeGG",
+            "height": 720
+          }
+        },
+        {
+          "url": "https://www.animegg.org/play/551698/video.mp4?for=101792312111329",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "Obsession (2026) (AnimeGG 1080p SUB)",
+            "sourceId": "animegg",
+            "sourceLabel": "AnimeGG",
+            "height": 1080
+          }
+        }
+      ],
+      "_ms": 18120
+    },
+    {
+      "sid": "peckle",
+      "source": "peckle",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1596,
+      "logs": [],
+      "count": 9,
+      "results": [
+        {
+          "url": "https://usa7-nas30.shegu.net/vip/p1/org_movie/0/8/2/81262/movie.81262.2026.original.2369970.20260701120643.mp4?KEY1=vNV0owAZiMeSobw-V-SKHw&KEY2=179232",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (2Peckle Original)",
+            "sourceId": "peckle",
+            "sourceLabel": "2Peckle",
+            "bytes": 23343147253.76,
+            "sourceType": "WebDL",
+            "hdr": "Dolby Vision"
+          }
+        },
+        {
+          "url": "https://hls.shegu.net/39135465.m3u8?sign=50eb58aecfe80630979a022d20aa2b574f41c33aF03&t=1792326512&client=febbox&KEY7=febbox_video_quality_list_v4&KEY8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (2Peckle 4K)",
+            "sourceId": "peckle",
+            "sourceLabel": "2Peckle",
+            "height": 2160,
+            "bytes": 6828998000.64,
+            "sourceType": "WebDL",
+            "hdr": "Dolby Vision"
+          }
+        },
+        {
+          "url": "https://hls.shegu.net/39135465.m3u8?sign=f1a838e78d05ad3bc4bbea8f76992b17b4e5da7fF03&t=1792326512&client=febbox&KEY7=febbox_video_quality_list_v4&KEY8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (2Peckle 1080p)",
+            "sourceId": "peckle",
+            "sourceLabel": "2Peckle",
+            "height": 1080,
+            "bytes": 1685774663.68,
+            "sourceType": "WebDL",
+            "hdr": "Dolby Vision"
+          }
+        },
+        {
+          "url": "https://hls.shegu.net/39135465.m3u8?sign=133402fee6c93d755f2dd0981f1c4ba0503cd210F03&t=1792326512&client=febbox&KEY7=febbox_video_quality_list_v4&KEY8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (2Peckle 720p)",
+            "sourceId": "peckle",
+            "sourceLabel": "2Peckle",
+            "height": 720,
+            "bytes": 1181116006.4,
+            "sourceType": "WebDL",
+            "hdr": "Dolby Vision"
+          }
+        },
+        {
+          "url": "https://hls.shegu.net/39135465.m3u8?sign=91324549687fbae56bfe042c2f2ab4cd8c7bce23F03&t=1792326512&client=febbox&KEY7=febbox_video_quality_list_v4&KEY8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (2Peckle 360p)",
+            "sourceId": "peckle",
+            "sourceLabel": "2Peckle",
+            "height": 360,
+            "bytes": 407896064,
+            "sourceType": "WebDL",
+            "hdr": "Dolby Vision"
+          }
+        }
+      ],
+      "_ms": 1800
+    },
+    {
+      "sid": "hianime",
+      "source": "hianime",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 2098,
+      "logs": [],
+      "count": 0,
+      "results": [],
+      "_ms": 2392
+    },
+    {
+      "sid": "streamxtv",
+      "source": "streamxtv",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 25120,
+      "logs": [
+        "[StreamXTV] Request: tmdb=1339713 type=movie"
+      ],
+      "count": 4,
+      "results": [
+        {
+          "url": "https://vidsrc-embed.ru/embed/movie/1339713?autoplay=0",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidSrc)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://www.vidking.net/embed/movie/1339713?autoPlay=false",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (VidKing)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://player.vidzee.wtf/embed/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (Vidzee)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://player.videasy.net/movie/1339713",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026) (Videasy)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        }
+      ],
+      "_ms": 25358
+    },
+    {
+      "sid": "animekai",
+      "source": "animekai",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 2497,
+      "logs": [
+        "[AnimeKai] search \"Obsession\" → candidate \"Obsession\" → 10 hits",
+        "[AnimeKai] no match >=60 (best=none) for \"Obsession\""
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 3995
+    },
+    {
+      "sid": "playimdb",
+      "source": "playimdb",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 799,
+      "logs": [
+        "[🟡 PlayIMDb] Fetching stream data from API: https://streamdata.vaplayer.ru/api.php?tmdb=1339713&type=movie"
+      ],
+      "count": 3,
+      "results": [
+        {
+          "url": "https://scalablecontentengine.site/8DZ5WpsK6/pl/H4sIAAAAAAAAAw3OW3KDIBQA0C2haCbpXx1fYxQiciHyJ5KMrZBY60Tj6tuzgtMfg6PBgfY8796FHrr3fXi4I2NQeDog0380eKLCsb",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — 🎬 Obsession - 2026\n💎 1080P | 🌍 Original-Audio\n🎞️ M3U8 | ⏱️ 109 min | 📌 Server 1",
+            "sourceId": "playimdb",
+            "sourceLabel": "PlayIMDb",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://nextgencloudfabric.com/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://nextgencloudfabric.com",
+            "releaseName": "Obsession.2025.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4"
+          }
+        },
+        {
+          "url": "https://scalablecontentengine.site/8DZ5WpsK6/pl/H4sIAAAAAAAAAwXByVKDMAAA0F_KgrXxJhYstJQhG5BbFpSaQGfaOoZ8ve9hRCx6MQTq152D1u0J3GfT185NIANw0m9UOORwSALFqx",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — 🎬 Obsession - 2026\n💎 1080P | 🌍 Original-Audio\n🎞️ M3U8 | ⏱️ 109 min | 📌 Server 2",
+            "sourceId": "playimdb",
+            "sourceLabel": "PlayIMDb",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://nextgencloudfabric.com/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://nextgencloudfabric.com",
+            "releaseName": "Obsession.2025.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4"
+          }
+        },
+        {
+          "url": "https://scalablecontentengine.site/8DZ5WpsK6/pl/H4sIAAAAAAAAAw3O0W6DIBQA0F8CFK177CZQO7FFuFTeFNYaxYYtTdrs67fzBQdNY1WWE7lWOL.GshyzXYGDzym55nRHijdrXBOE.u",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — 🎬 Obsession - 2026\n💎 1080P | 🌍 Original-Audio\n🎞️ M3U8 | ⏱️ 109 min | 📌 Server 3",
+            "sourceId": "playimdb",
+            "sourceLabel": "PlayIMDb",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://nextgencloudfabric.com/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://nextgencloudfabric.com",
+            "releaseName": "Obsession.2025.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4"
+          }
+        }
+      ],
+      "_ms": 1003
+    },
+    {
+      "sid": "movieblast",
+      "source": "movieblast",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 607,
+      "logs": [
+        "[MovieBlast] Fetching streams for TMDB ID: 1339713, Type: movie",
+        "[MovieBlast] Searching for: \"Obsession\" (2026)",
+        "[MovieBlast] Match Found: \"Obsession\" (ID: 2123)",
+        "[MovieBlast] Successfully found 3 streams."
+      ],
+      "count": 3,
+      "results": [
+        {
+          "url": "https://move26.mbaccess.site/Obsession%20%282026%29-Eng-1080P?verify=1792312118-BDRRfkVSggTbgk%2BtuwfNccNN7OasDM85XuYgNbReHDg%3D",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — MovieBlast - 1080P (English) — Obsession%20%282026%29-Eng-1080P",
+            "sourceId": "movieblast",
+            "sourceLabel": "MovieBlast",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "MovieBlast",
+            "nuvioUserAgent": "MovieBlast",
+            "nuvioForceHls": true
+          }
+        },
+        {
+          "url": "https://move26.mbaccess.site/Obsession%20%282026%29-Eng-720P?verify=1792312118-5M4ZPDtCRZ6yNOqzrxpBZa0PuAGkzIoWn0nFiodYVbQ%3D",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — MovieBlast - 720P (English) — Obsession%20%282026%29-Eng-720P",
+            "sourceId": "movieblast",
+            "sourceLabel": "MovieBlast",
+            "height": 720,
+            "nuvioProvider": true,
+            "nuvioReferer": "MovieBlast",
+            "nuvioUserAgent": "MovieBlast",
+            "nuvioForceHls": true
+          }
+        },
+        {
+          "url": "https://move26.mbaccess.site/Obsession%20%282026%29-Eng-360P?verify=1792312118-Y1DbSR7Mz8nLA5p5PP4XzPFDmLjWLFtG9xK%2BGpATl2Y%3D",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — MovieBlast - 360P (English) — Obsession%20%282026%29-Eng-360P",
+            "sourceId": "movieblast",
+            "sourceLabel": "MovieBlast",
+            "height": 360,
+            "nuvioProvider": true,
+            "nuvioReferer": "MovieBlast",
+            "nuvioUserAgent": "MovieBlast",
+            "nuvioForceHls": true
+          }
+        }
+      ],
+      "_ms": 803
+    },
+    {
+      "sid": "cineby",
+      "source": "cineby",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 3304,
+      "logs": [
+        "[Cineby] Request: tmdb=1339713 type=movie imdb=tt37287335 origLang=en",
+        "[Cineby] provider returned 1 streams"
+      ],
+      "count": 1,
+      "results": [
+        {
+          "url": "https://img.rousav.tech/media/59bbf31eb1e03d49dfbf/index.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — 1080p · Singularity",
+            "sourceId": "cineby",
+            "sourceLabel": "Cineby",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://embed.filmu.in/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+          }
+        }
+      ],
+      "_ms": 4321
+    },
+    {
+      "sid": "videasy",
+      "source": "videasy",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1094,
+      "logs": [],
+      "count": 3,
+      "results": [
+        {
+          "url": "https://sun.paleoak.top/r6/ma9yIsUHLd1oEUKmveBRD_0xAE1sshlMCNrt-7QLHqvmp20voQkMqClWWZIA5b2ucAP26lubBXoO150REIBtsx0TOT_REnyV5dITPozEBi48wC9oNxATAs_EvIC",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — 1080p · Phoenix",
+            "sourceId": "videasy",
+            "sourceLabel": "VidEasy",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://www.vidy.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://www.vidy.st"
+          }
+        },
+        {
+          "url": "https://sun.paleoak.top/r6/ma9yIsUHLd1oEUKmveBRD6CL9aSh9fi08J7f9fAYJaJBpCdYD0B-GAdVd7Zg6lACo8F67V8n20Xhl51_593TUkhcd9hFZcoR7LlT9DOAAq1JFB27gQOSnsm0hV0",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Auto · Seattle",
+            "sourceId": "videasy",
+            "sourceLabel": "VidEasy",
+            "nuvioProvider": true,
+            "nuvioReferer": "https://www.vidy.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://www.vidy.st"
+          }
+        },
+        {
+          "url": "https://paris.barbaraadamse463.workers.dev/video.m3u8?q=eDJNNlNSTVJnWTdlV0dIUU13c3FJdzpHNmtUS3VJUzZlSTVCU3FDNGUzUmV0ZktycXBzNDNncTduOGk0b3FmYkZNWnVIYn",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Auto · Paris",
+            "sourceId": "videasy",
+            "sourceLabel": "VidEasy",
+            "nuvioProvider": true,
+            "nuvioReferer": "https://www.vidy.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://www.vidy.st"
+          }
+        }
+      ],
+      "_ms": 1283
+    },
+    {
+      "sid": "itachi",
+      "source": "itachi",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 11,
+      "logs": [],
+      "count": 0,
+      "results": [],
+      "_ms": 211
+    },
+    {
+      "sid": "uhdmovies",
+      "source": "uhdmovies",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 5095,
+      "logs": [
+        "[UHDMovies] looking up movie 1339713",
+        "[UHDMovies] found 2 matching post(s)",
+        "[UHDMovies] found 7 release(s)",
+        "[UHDMovies] returning 4 stream(s) in 5022ms"
+      ],
+      "count": 4,
+      "results": [
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2lOqR-qx4gyrfxU_pJN7E96dQWafRBYXgCGeaurgIRi4gp7B-UQlq6Q76-Yj37COLd6aHFYw4AItGTvxePLWsMzHG20d8zKjsgR",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — 🎬 Obsession (2026) ✨ 4K | 📦 20.05GB | 🗣️ Multi-Audio 🎞️ MKV | ⚡ Direct DriveSeed | 📥 WEB-DL 📝 l",
+            "sourceId": "uhdmovies",
+            "sourceLabel": "UHDMovies",
+            "height": 2160,
+            "bytes": 21528523571,
+            "nuvioProvider": true,
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+          }
+        },
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2ksoPOxfiXo1bJ5rPbhSLvIOKcfkdSTWJQ68Bt-KGYtAfoS628-UDT8VdXiZNJ1_9fXq-I16E3KIt2pFvH9ug4kVDhVrXcOtqHf",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — 🎬 Obsession (2026) ✨ 4K | 📦 19.94GB | 🗣️ Multi-Audio 🎞️ MKV | ⚡ Direct DriveSeed | 📥 WEB-DL 📝 o",
+            "sourceId": "uhdmovies",
+            "sourceLabel": "UHDMovies",
+            "height": 2160,
+            "bytes": 21410411971,
+            "nuvioProvider": true,
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+          }
+        },
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2mbr6eamrg7iN_oayl_UChratwgjlVQ9xS9zBzbzHCGleDAJfNYXv0pCXo8WUjPRmuO_nJnod_aNAuhPoXWLfDAp5xbhgbnFsbn",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — 🎬 Obsession (2026) 🖥️ 1080p | 📦 7.63GB | 🗣️ Multi-Audio 🎞️ MKV | ⚡ Direct DriveSeed | 📥 WEB-DL ",
+            "sourceId": "uhdmovies",
+            "sourceLabel": "UHDMovies",
+            "height": 1080,
+            "bytes": 8192650117,
+            "nuvioProvider": true,
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+          }
+        },
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2kU0ITM2NVgi565LMebkEpo9ywshVAh4V912RGTDMG3HYDsMQFRltkvDTyBi4xLGKHFswE7ZvkULhxDlLbsXYQ2_S0utOtmp9c2",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — 🎬 Obsession (2026) 🖥️ 1080p | 📦 6.36GB | 🗣️ Multi-Audio 🎞️ MKV | ⚡ Direct DriveSeed | 📥 WEB-DL ",
+            "sourceId": "uhdmovies",
+            "sourceLabel": "UHDMovies",
+            "height": 1080,
+            "bytes": 6828998001,
+            "nuvioProvider": true,
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+          }
+        }
+      ],
+      "_ms": 5290
+    },
+    {
+      "sid": "hindmovie",
+      "source": "hindmovie",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 5324,
+      "logs": [
+        "[HindMovie] Request: tmdb=1339713 type=movie",
+        "[HindMovie] TMDB: Obsession IMDB: tt37287335",
+        "[HindMovie] Trying iqsmartgames API for movie...",
+        "[HindMovie] iqsmart: 0 stream(s)",
+        "[HindMovie] Trying GDShine API...",
+        "[HindMovie] Searching GDShine for: \"obsession\"",
+        "[HindMovie] Found 20 files on GDShine",
+        "[HindMovie] GDShine: Obsession.2026.1080p.10bit.x265.Web-DL.Hindi.English.Esubs.m... (1080p, 1.10GB)",
+        "[HindMovie] GDShine: Obsession.2026.720p.10bit.x265.Web-DL.Hindi.English.Esubs.mk... (720p, 631MB)",
+        "[HindMovie] GDShine: Obsession.2026.480p.x264.Web-DL.Hindi.English.Esubs.mkv... (480p, 366MB)",
+        "[HindMovie] GDShine: 3 stream(s)",
+        "[HindMovie] 3 stream(s) total",
+        "[hindmovie] 3 playable stream(s)"
+      ],
+      "count": 3,
+      "results": [
+        {
+          "url": "https://gdshine.bollygpone6joshmoviescom.workers.dev/d/K1j7W6beSQ25z3lj5DCeUxFgpGIlEH-tfTKeqDE9kPf0HaJy8pZ59X72LFXmHuUia5TqDd_8b4Ws9KYlzx81RP3hbQOPPoJ",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [HindMovie 1080p WebDL x264 English]",
+            "sourceId": "hindmovie",
+            "sourceLabel": "HindMovie",
+            "height": 1080,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264"
+          }
+        },
+        {
+          "url": "https://gdshine.gpfourteen332joshmoviescom.workers.dev/d/ZYh7OQwRRqGwziL8BEuLmSRnPueamYx5U4gbZL0NXdi_4v1JATWiK2N3De0UDLxj-8yqXo3ZQFXeGksZw0_0pvv2Zr8eQ",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [HindMovie 720p WebDL x264 English]",
+            "sourceId": "hindmovie",
+            "sourceLabel": "HindMovie",
+            "height": 720,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264"
+          }
+        },
+        {
+          "url": "https://gdshine.bollygpone3joshmoviescom.workers.dev/d/QypvkgMoqL34kAFo7zqd3Acl7LgJqjlOFVFNkwnFZ8kNFND619EAvxiIjEg8HWq3iVqTcfuTvMdPabi6_oujYlWByUgKbxZ",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [HindMovie 480p WebDL x264 English]",
+            "sourceId": "hindmovie",
+            "sourceLabel": "HindMovie",
+            "height": 480,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264"
+          }
+        }
+      ],
+      "_ms": 5604
+    },
+    {
+      "sid": "imdbplay",
+      "source": "imdbplay",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 11213,
+      "logs": [
+        "[imdbplay] IMDB: tt37287335",
+        "[imdbplay] Embed: https://stellarconductornexus.com/embed/movie/tt37287335?vs=...",
+        "[imdbplay] File: Obsession (2025) [1080p] [WEBRip] [5.1] [YTS.GG - ... | 1080p x264",
+        "[imdbplay] Decrypted: 3 stream URL(s)",
+        "[imdbplay] ✓ amalgamanomaly.space (token: eyJ0eXAiOiJKV1QiLCJh...)",
+        "[imdbplay] ✓ amalgamanomaly.space (token: eyJ0eXAiOiJKV1QiLCJh...)",
+        "[imdbplay] ✓ amalgamanomaly.space (token: eyJ0eXAiOiJKV1QiLCJh...)",
+        "[imdbplay] 3 direct playable stream(s)"
+      ],
+      "count": 3,
+      "results": [
+        {
+          "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Famalgamanomaly.space%2Fpl%2FH4sIAAAAAAAAAwXB2VLCMBQA0F8iNKHFGR506AJINLdZaN6yVDtpqIA4hH695",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [IMDBPlay 1080p WebRip x264 English]",
+            "sourceId": "imdbplay",
+            "sourceLabel": "IMDBPlay",
+            "height": 1080,
+            "sourceType": "WebRip",
+            "codec": "x264",
+            "serverName": "amalgamanomaly.space",
+            "audioLabel": "English",
+            "isMultiAudio": false,
+            "releaseName": "Obsession (2025) [1080p] [WEBRip] [5.1] [YTS.GG - YTS.BZ]/Obsession.2025.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4"
+          }
+        },
+        {
+          "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Famalgamanomaly.space%2Fpl%2FH4sIAAAAAAAAAw3O3W6DIBgA0FeCT6F1SS.WWOzYMBMVlDsBFzewErPfPv16e",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [IMDBPlay 1080p WebRip x264 English]",
+            "sourceId": "imdbplay",
+            "sourceLabel": "IMDBPlay",
+            "height": 1080,
+            "sourceType": "WebRip",
+            "codec": "x264",
+            "serverName": "amalgamanomaly.space",
+            "audioLabel": "English",
+            "isMultiAudio": false,
+            "releaseName": "Obsession (2025) [1080p] [WEBRip] [5.1] [YTS.GG - YTS.BZ]/Obsession.2025.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4"
+          }
+        },
+        {
+          "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Famalgamanomaly.space%2Fpl%2FH4sIAAAAAAAAAw3PS46DIAAA0CuBaFsn6WK0UiUDtYyAuBNxQqumJtr4Of30A",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [IMDBPlay 1080p WebRip x264 English]",
+            "sourceId": "imdbplay",
+            "sourceLabel": "IMDBPlay",
+            "height": 1080,
+            "sourceType": "WebRip",
+            "codec": "x264",
+            "serverName": "amalgamanomaly.space",
+            "audioLabel": "English",
+            "isMultiAudio": false,
+            "releaseName": "Obsession (2025) [1080p] [WEBRip] [5.1] [YTS.GG - YTS.BZ]/Obsession.2025.1080p.WEBRip.x264.AAC5.1-[YTS.GG - YTS.BZ].mp4"
+          }
+        }
+      ],
+      "_ms": 11408
+    },
+    {
+      "sid": "desiflix",
+      "source": "desiflix",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 498,
+      "logs": [
+        "[DesiFlix] Request: tmdb=1339713 type=movie",
+        "[DesiFlix] TMDB: Obsession (2026) IMDB: tt37287335",
+        "[DesiFlix] ✅ 4 streams from https://desiflix.stremioaddon.workers.dev",
+        "[DesiFlix] + 2160p DesiFlix 2160p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyI...",
+        "[DesiFlix] + 1080p DesiFlix 1080p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyI...",
+        "[DesiFlix] + 720p DesiFlix 720p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyI...",
+        "[DesiFlix] + 480p DesiFlix 480p Multi-Audio [fyvio104-a332a3536326.herokuapp.com]: https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyI...",
+        "[DesiFlix] 4 stream(s) total"
+      ],
+      "count": 4,
+      "results": [
+        {
+          "url": "https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyIHD9XjeIIh2CZtmFMxWaJ7yo1QAS4m1pxQBgjKWeCebvGWYpc/Obsession%20(2026)%20",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Obsession (2026) [DesiFlix 1080p Multi-Audio] — Obsession%20(2026)%201080p%2010bit%20WEBRip%20HEVC%20",
+            "sourceId": "desiflix",
+            "sourceLabel": "DesiFlix",
+            "height": 1080,
+            "nuvioProvider": true
+          }
+        },
+        {
+          "url": "https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyIHD9XjeIIh2CZtmFMy6xGfKm7ehUyntrXfYklG2RWBhLhQm97/Obsession%20(2026)%20",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Obsession (2026) [DesiFlix 720p Multi-Audio] — Obsession%20(2026)%20720p%2010bit%20WEBRip%20HEVC%20x2",
+            "sourceId": "desiflix",
+            "sourceLabel": "DesiFlix",
+            "height": 720,
+            "nuvioProvider": true
+          }
+        },
+        {
+          "url": "https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyIHD9XjeIIh2CZtmFMxM7YMvlaGPXY49NnsKcIs1xvNquIgFab/Obsession.2025.480p.M",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Obsession (2026) [DesiFlix 480p Multi-Audio] — Obsession.2025.480p.MA.WEBRip.Hindi-English.AAC2.0.H.2",
+            "sourceId": "desiflix",
+            "sourceLabel": "DesiFlix",
+            "height": 480,
+            "nuvioProvider": true
+          }
+        },
+        {
+          "url": "https://fyvio104-a332a3536326.herokuapp.com/dl/5Z5pLx9NdtVYfy79dMFodubay5z42nYyIHD9XjeIIh2CZtmFMy6xBo6tmdSaaGNEC88NtSPDd1cmQ4wTW/Obsession%20(2026)%20",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Obsession (2026) [DesiFlix 2160p Multi-Audio] — Obsession%20(2026)%202160p%2010bit%20HDR%20DV%20MA%20",
+            "sourceId": "desiflix",
+            "sourceLabel": "DesiFlix",
+            "height": 2160,
+            "nuvioProvider": true
+          }
+        }
+      ],
+      "_ms": 696
+    },
+    {
+      "sid": "dexter",
+      "source": "dexter",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1007,
+      "logs": [
+        "[dexter] movie Obsession (2026) → 2 card(s)"
+      ],
+      "count": 2,
+      "results": [
+        {
+          "url": "https://carwashonline.site/v/61dc6efbaf247b8d2ab23ab7/3840x2160/index.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Dexter · 4K",
+            "sourceId": "dexter",
+            "sourceLabel": "Dexter",
+            "height": 2160,
+            "subtitles": [
+              {
+                "id": "mv-eng",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-eng.vtt",
+                "lang": "en"
+              },
+              {
+                "id": "mv-vie",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-vie.vtt",
+                "lang": "vi"
+              },
+              {
+                "id": "mv-gre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-gre.vtt",
+                "lang": "el"
+              },
+              {
+                "id": "mv-spa",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-spa.vtt",
+                "lang": "es"
+              },
+              {
+                "id": "mv-dan",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-dan.vtt",
+                "lang": "da"
+              },
+              {
+                "id": "mv-fin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-fin.vtt",
+                "lang": "fi"
+              }
+            ],
+            "serverName": "Server 21",
+            "nuvioProvider": true,
+            "directPreferred": true
+          }
+        },
+        {
+          "url": "https://buswashsolarpanel.click/v/61dc6efbaf247b8d2ab23ab7/1920x1080/index.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Dexter · 1080p",
+            "sourceId": "dexter",
+            "sourceLabel": "Dexter",
+            "height": 1080,
+            "subtitles": [
+              {
+                "id": "mv-eng",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-eng.vtt",
+                "lang": "en"
+              },
+              {
+                "id": "mv-vie",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-vie.vtt",
+                "lang": "vi"
+              },
+              {
+                "id": "mv-gre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-gre.vtt",
+                "lang": "el"
+              },
+              {
+                "id": "mv-spa",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-spa.vtt",
+                "lang": "es"
+              },
+              {
+                "id": "mv-dan",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-dan.vtt",
+                "lang": "da"
+              },
+              {
+                "id": "mv-fin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Fmovie%2F1339713%2Fmv-fin.vtt",
+                "lang": "fi"
+              }
+            ],
+            "serverName": "Server 21",
+            "nuvioProvider": true,
+            "directPreferred": true
+          }
+        }
+      ],
+      "_ms": 1188
+    },
+    {
+      "sid": "movix",
+      "source": "movix",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 546,
+      "logs": [],
+      "count": 13,
+      "results": [
+        {
+          "url": "https://emmmmbed.com/embed/VkGtwYGi?t=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjAsInZpcCI6ZmFsc2UsInBpZCI6NDk4NTMsImlhdCI6MTc4NTc2NTU2MCwiZXhwIjo",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "fr"
+            ],
+            "referer": "https://lecteurvideo.com/embed.php?id=91058&t=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjAsInZpcCI6ZmFsc2UsInBpZCI6NDk4NTMsImlhdCI6MTc4NTc2NTU2MCwiZXhwIjoxNzg1NzY3MzYwfQ.FVA7H8cvH5FLYVjYsF3msjgBwYQd4YtE-xzQZaGOk64",
+            "title": "Obsession (2026)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://lulustream.com/e/doqn6t5m8e3z",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "fr"
+            ],
+            "referer": "https://lecteurvideo.com/embed.php?id=91058&t=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjAsInZpcCI6ZmFsc2UsInBpZCI6NDk4NTMsImlhdCI6MTc4NTc2NTU2MCwiZXhwIjoxNzg1NzY3MzYwfQ.FVA7H8cvH5FLYVjYsF3msjgBwYQd4YtE-xzQZaGOk64",
+            "title": "Obsession (2026)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://voe.sx/e/dpj5t1qmwnea",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "fr"
+            ],
+            "referer": "https://lecteurvideo.com/embed.php?id=91058&t=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjAsInZpcCI6ZmFsc2UsInBpZCI6NDk4NTMsImlhdCI6MTc4NTc2NTU2MCwiZXhwIjoxNzg1NzY3MzYwfQ.FVA7H8cvH5FLYVjYsF3msjgBwYQd4YtE-xzQZaGOk64",
+            "title": "Obsession (2026)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://coflix.upn.one/#prpgag",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "fr"
+            ],
+            "referer": "https://lecteurvideo.com/embed.php?id=91058&t=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjAsInZpcCI6ZmFsc2UsInBpZCI6NDk4NTMsImlhdCI6MTc4NTc2NTU2MCwiZXhwIjoxNzg1NzY3MzYwfQ.FVA7H8cvH5FLYVjYsF3msjgBwYQd4YtE-xzQZaGOk64",
+            "title": "Obsession (2026)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        },
+        {
+          "url": "https://morencius.com/embed/72qybcef43rd.html",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "fr"
+            ],
+            "referer": "https://lecteurvideo.com/embed.php?id=91058&t=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjAsInZpcCI6ZmFsc2UsInBpZCI6NDk4NTMsImlhdCI6MTc4NTc2NTU2MCwiZXhwIjoxNzg1NzY3MzYwfQ.FVA7H8cvH5FLYVjYsF3msjgBwYQd4YtE-xzQZaGOk64",
+            "title": "Obsession (2026)",
+            "vidking": {
+              "name": "Obsession",
+              "year": 2026,
+              "tmdbId": 1339713
+            }
+          }
+        }
+      ],
+      "_ms": 734
+    },
+    {
+      "sid": "persianstremio",
+      "source": "persianstremio",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 892,
+      "logs": [
+        "[PersianStremio] Request: tmdbId=1339713 type=movie s=null e=null",
+        "[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt37287335.json",
+        "[err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt37287335.json -> HTTP 503",
+        "[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/1339713.json",
+        "[PersianStremio] No streams returned from PersianStremio",
+        "[persianstremio] empty resolve (attempt 1/2), retrying",
+        "[PersianStremio] Request: tmdbId=1339713 type=movie s=null e=null",
+        "[PersianStremio] Fetching streams from: https://persianstremio.vercel.app/stream/movie/tt37287335.json",
+        "[err] [PersianStremio] fetch failed: https://persianstremio.vercel.app/stream/movie/tt37287335.json -> HTTP 503",
+        "[PersianStremio] Retrying with fallback endpoint: https://persianstremio.vercel.app/stream/movie/1339713.json",
+        "[PersianStremio] No streams returned from PersianStremio"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 1159
+    },
+    {
+      "sid": "rivestream",
+      "source": "rivestream",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 12393,
+      "logs": [
+        "[RiveStream] Request: tmdb=1339713 type=movie",
+        "[RiveStream] TMDB: Obsession (2026)",
+        "[RiveStream] >>> APEX <<<",
+        "[RiveStream]   got 1 source(s)",
+        "[RiveStream]   apex/Apex [HLS]: HTTP 403 from https://proxy.valhallastream.com/m3u8?url=https%3A%2F%2Fscalableco",
+        "[RiveStream] >>> CITADEL <<<",
+        "[RiveStream]   got 2 source(s)",
+        "[RiveStream]   citadel/Citadel [720p | Hindi]: media playlist (720p Hindi)",
+        "[RiveStream]   citadel/Citadel [480p | Hindi]: media playlist (480p Hindi)",
+        "[RiveStream] >>> PRIMEVIDS <<<",
+        "[RiveStream]   no sources",
+        "[RiveStream] >>> QUASAR <<<",
+        "[RiveStream]   no sources",
+        "[RiveStream] >>> SOLSTICE <<<",
+        "[RiveStream]   no sources",
+        "[RiveStream] >>> HORIZON <<<",
+        "[RiveStream]   no sources",
+        "[RiveStream] >>> PULSE <<<",
+        "[RiveStream]   got 1 source(s)",
+        "[RiveStream]   pulse/Pulse [HLS]: HTTP 403 from https://proxy.valhallastream.com/m3u8?url=https%3A%2F%2Fvip.1x2.sp",
+        "[RiveStream] >>> FLOWCAST <<<",
+        "[RiveStream]   got 1 source(s)",
+        "[RiveStream]   flowcast/FlowCast [480p] 393MB: direct MP4",
+        "[RiveStream] >>> ASIACLOUD <<<",
+        "[RiveStream]   no sources",
+        "[RiveStream] >>> HINDICAST <<<",
+        "[RiveStream]   no sources",
+        "[RiveStream] >>> GURU <<<",
+        "[RiveStream]   no sources",
+        "[RiveStream] 3 stream(s) total",
+        "[rivestream] 3 playable stream(s)"
+      ],
+      "count": 3,
+      "results": [
+        {
+          "url": "https://img1.fcxmb.com/hls_mps/4a2d5471c071cb2c933bd4d7cd328ed0d4e1d4b2/720/index_266.m3u8?Expires=1792322932&KeyName=Signature&Signature=yEFykKo3sWIe",
+          "format": "hls",
+          "requestHeaders": {
+            "Referer": "https://rivestream.ru/"
+          },
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [RiveStream RiveStream] 720p English",
+            "sourceId": "rivestream",
+            "sourceLabel": "RiveStream",
+            "height": 720,
+            "sourceType": "WebDL",
+            "codec": "x264",
+            "serverName": "RiveStream",
+            "audioLabel": "English",
+            "isMultiAudio": false
+          }
+        },
+        {
+          "url": "https://img1.fcxmb.com/hls_mps/4a2d5471c071cb2c933bd4d7cd328ed0d4e1d4b2/480/index_266.m3u8?Expires=1792322932&KeyName=Signature&Signature=5dkdfur2NzMb",
+          "format": "hls",
+          "requestHeaders": {
+            "Referer": "https://rivestream.ru/"
+          },
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [RiveStream RiveStream] 480p English",
+            "sourceId": "rivestream",
+            "sourceLabel": "RiveStream",
+            "height": 480,
+            "sourceType": "WebDL",
+            "codec": "x264",
+            "serverName": "RiveStream",
+            "audioLabel": "English",
+            "isMultiAudio": false
+          }
+        },
+        {
+          "url": "https://proxy.valhallastream.com/proxy?url=https%3A%2F%2Fbcdnw.hakunaymatata.com%2Fbt%2F7dbd497b47266a65439cfc68775bdb5d.mp4%3Fsign%3D674d5c804171b8bb",
+          "format": "mp4",
+          "requestHeaders": {
+            "Referer": "https://rivestream.ru/"
+          },
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [RiveStream RiveStream] 480p English",
+            "sourceId": "rivestream",
+            "sourceLabel": "RiveStream",
+            "height": 480,
+            "sourceType": "WebDL",
+            "codec": "x264",
+            "serverName": "RiveStream",
+            "audioLabel": "English",
+            "isMultiAudio": false
+          }
+        }
+      ],
+      "_ms": 12588
+    },
+    {
+      "sid": "animesuge",
+      "source": "animesuge",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1365,
+      "logs": [
+        "[AnimeSuge] getStreams: 1339713 movie S?E?",
+        "[AnimeSuge] Title: Obsession (2026)",
+        "[AnimeSuge] Search: https://animesuge.at/api/animesuge/anime/search?keyword=Obsession",
+        "[AnimeSuge] Found 3 results (2 guesses)",
+        "[AnimeSuge] No exact title+year match for \"Obsession\" (2026) — returning zero streams (exactness policy)"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 1547
+    },
+    {
+      "sid": "animotvslash",
+      "source": "animotvslash",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 895,
+      "logs": [
+        "[AniMoTVSlash] getStreams: 1339713 movie S?E?",
+        "[AniMoTVSlash] TMDB: \"Obsession\" (2026) S-E-",
+        "[AniMoTVSlash] ranked: uncles-obsession-with-cute-things(80)",
+        "[AniMoTVSlash] HTTP 404 https://animotvslash.org/anime/uncles-obsession-with-cute-things/",
+        "[AniMoTVSlash] all candidates exhausted"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 1398
+    },
+    {
+      "sid": "hindmoviez",
+      "source": "hindmoviez",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 31199,
+      "logs": [
+        "[🔵 HindMovie] request: id=1339713 type=movie s=null e=null",
+        "[🔵 HindMovie] resolved: \"Obsession\" (2026)",
+        "[🔵 HindMovie] Searching WP-JSON by IMDB ID: tt37287335",
+        "[🔵 HindMovie] Matched via IMDB ID!",
+        "[🔵 HindMovie] Matched Post: Obsession 2026 Dual Audio Hindi-English 480p 720p 1080p 2160p 4k",
+        "[🔵 HindMovie] Found 6 MvLink domains.",
+        "[🔵 HindMovie] Skipping 480p link",
+        "[🔵 HindMovie] Processing MvLink: https://mvlink.blog/54429",
+        "[🔵 HindMovie] Found 1 HShare IDs in mvlink page.",
+        "[🔵 HindMovie] Bypassing HShare via admin-ajax for ID: Obsession.2026.720p.10bit.x265...",
+        "[🔵 HindMovie] Bypass Success! f.php URL: https://hshare.ink/?id=Obsession.2026.720p.10bit.x265.Web-DL.Hindi.English.Esubs.mkv",
+        "[🔵 HindMovie] Processing HPage: https://hcloud.ink/redirect.php?url=aHR0cHM6Ly9oY2xvdWQuaW5rL2RpcmVjdC9pbmRleC5waHA/dXJsPWFIUjBjSE02THk5dGVTNW5aR1p2ZFhKMFpXVnVNek0zYW05emFHMXZkbWxsYzJsdUxuZHZjbXRsY25NdVpHVjJMekE2TDIxMkx",
+        "[🔵 HindMovie] Processing MvLink: https://mvlink.blog/54430",
+        "[🔵 HindMovie] Found 1 HShare IDs in mvlink page.",
+        "[🔵 HindMovie] Bypassing HShare via admin-ajax for ID: Obsession.2026.720p.x264.Web-D...",
+        "[🔵 HindMovie] Bypass Success! f.php URL: https://hshare.ink/?id=Obsession.2026.720p.x264.Web-DL.Hindi.English.Esubs.mkv",
+        "[🔵 HindMovie] Processing HPage: https://hcloud.ink/redirect.php?url=aHR0cHM6Ly9oY2xvdWQuaW5rL2RpcmVjdC9pbmRleC5waHA/dXJsPWFIUjBjSE02THk5dGVTNW5aR1p2ZFhKMFpXVnVNek0zYW05emFHMXZkbWxsYzJsdUxuZHZjbXRsY25NdVpHVjJMekE2TDIxMkx",
+        "[🔵 HindMovie] Processing MvLink: https://mvlink.blog/54431",
+        "[🔵 HindMovie] Found 1 HShare IDs in mvlink page.",
+        "[🔵 HindMovie] Bypassing HShare via admin-ajax for ID: Obsession.2026.1080p.10bit.x26...",
+        "[🔵 HindMovie] Bypass Success! f.php URL: https://hshare.ink/?id=Obsession.2026.1080p.10bit.x265.Web-DL.Hindi.English.Esubs.mkv",
+        "[🔵 HindMovie] Processing HPage: https://hcloud.ink/redirect.php?url=aHR0cHM6Ly9oY2xvdWQuaW5rL2RpcmVjdC9pbmRleC5waHA/dXJsPWFIUjBjSE02THk5dGVTNW5aR1p2ZFhKMFpXVnVNek0zYW05emFHMXZkbWxsYzJsdUxuZHZjbXRsY25NdVpHVjJMekE2TDIxMkx",
+        "[🔵 HindMovie] Processing MvLink: https://mvlink.blog/54432",
+        "[🔵 HindMovie] Found 1 HShare IDs in mvlink page.",
+        "[🔵 HindMovie] Bypassing HShare via admin-ajax for ID: Obsession.2026.1080p.x264.Web-...",
+        "[🔵 HindMovie] Bypass Success! f.php URL: https://hshare.ink/?id=Obsession.2026.1080p.x264.Web-DL.Hindi.English.Esubs.mkv"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 32602
+    },
+    {
+      "sid": "anichan",
+      "source": "anichan",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 14201,
+      "logs": [
+        "[AniChan] servers sub/fast: empty tuple (session one-shot consumed or entitlement gate)",
+        "[AniChan] servers sub/rest: empty tuple (session one-shot consumed or entitlement gate)"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 14405
+    },
+    {
+      "sid": "rogmovies",
+      "source": "rogmovies",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1824,
+      "logs": [
+        "[rogmovies] empty resolve (attempt 1/2), retrying"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 2025
+    },
+    {
+      "sid": "fourkhdhubone",
+      "source": "fourkhdhubone",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1784,
+      "logs": [
+        "[4KHDHubOne] Request: tmdb=1339713 type=movie (Fetcher transport)",
+        "[4KHDHubOne] TMDB: Obsession (2026)",
+        "[4KHDHubOne] Searching: https://4khdhub.one/?s=Obsession",
+        "[4KHDHubOne] Found 2 results",
+        "[4KHDHubOne] Matched: obsession-movie-7327 (year=2025, score=100)",
+        "[4KHDHubOne] Reusing cached post page (97998 chars)",
+        "[4KHDHubOne] Found 9 file blocks (movie)",
+        "[4KHDHubOne] Resolved 6 file URLs"
+      ],
+      "count": 6,
+      "results": [
+        {
+          "url": "https://hubcloud.ist/drive/qtrj2zrzyjinyvv",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) (4KHDHub 2160p ) [51.93 GB]",
+            "sourceId": "fourkhdhubone",
+            "sourceLabel": "4KHDHub",
+            "height": 2160,
+            "sourceType": "BluRay",
+            "bytes": 55759412920
+          }
+        },
+        {
+          "url": "https://hubcloud.ist/drive/swvvstvvvta5gtx",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) (4KHDHub 2160p ) [27.27 GB]",
+            "sourceId": "fourkhdhubone",
+            "sourceLabel": "4KHDHub",
+            "height": 2160,
+            "sourceType": "BluRay",
+            "bytes": 29280939540
+          }
+        },
+        {
+          "url": "https://hubcloud.ist/drive/dz6prqklzol3roq",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) (4KHDHub 2160p ) [21.87 GB]",
+            "sourceId": "fourkhdhubone",
+            "sourceLabel": "4KHDHub",
+            "height": 2160,
+            "sourceType": "BluRay",
+            "bytes": 23482733690
+          }
+        },
+        {
+          "url": "https://hubcloud.ist/drive/eseah4plixfpju9",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) (4KHDHub 1080p ) [27.93 GB]",
+            "sourceId": "fourkhdhubone",
+            "sourceLabel": "4KHDHub",
+            "height": 1080,
+            "sourceType": "BluRay",
+            "bytes": 29989609144
+          }
+        },
+        {
+          "url": "https://hubcloud.ist/drive/osibpfr23cggdsb",
+          "format": "mp4",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) (4KHDHub 1080p ) [14.17 GB]",
+            "sourceId": "fourkhdhubone",
+            "sourceLabel": "4KHDHub",
+            "height": 1080,
+            "sourceType": "BluRay",
+            "bytes": 15214921646
+          }
+        }
+      ],
+      "_ms": 1977
+    },
+    {
+      "sid": "framextv",
+      "source": "framextv",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 111,
+      "logs": [
+        "[FrameX] delegated to shared StreamXTV sweep: 1 stream(s)"
+      ],
+      "count": 1,
+      "results": [
+        {
+          "url": "https://lit.cheaptruckrepairs.cc/playlist/ZgRENwVpICUbvjgdTAAjvA.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — FrameX barbarian 4K Super Barbarian (Lisbon) WEB-DL HEVC HDR English — ZgRENwVpICUbvjgdTAAjvA.m3u8",
+            "sourceId": "framextv",
+            "sourceLabel": "FrameX",
+            "height": 2160,
+            "nuvioProvider": true,
+            "subtitles": [
+              {
+                "id": "en",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962434148",
+                "lang": "en"
+              },
+              {
+                "id": "es",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962434835",
+                "lang": "es"
+              },
+              {
+                "id": "fr",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962434288",
+                "lang": "fr"
+              },
+              {
+                "id": "it",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962434665",
+                "lang": "it"
+              },
+              {
+                "id": "pt",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962434183",
+                "lang": "pt"
+              },
+              {
+                "id": "pt-br",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962435068",
+                "lang": "pt-br"
+              },
+              {
+                "id": "ja",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962592177",
+                "lang": "ja"
+              },
+              {
+                "id": "ar",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962430685",
+                "lang": "ar"
+              },
+              {
+                "id": "hi",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962371762",
+                "lang": "hi"
+              },
+              {
+                "id": "ru",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962434355",
+                "lang": "ru"
+              },
+              {
+                "id": "zh",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962435904",
+                "lang": "zh"
+              },
+              {
+                "id": "ko",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962435303",
+                "lang": "ko"
+              },
+              {
+                "id": "sq",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962435005",
+                "lang": "sq"
+              },
+              {
+                "id": "bn",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962434078",
+                "lang": "bn"
+              },
+              {
+                "id": "bg",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962449351",
+                "lang": "bg"
+              },
+              {
+                "id": "hr",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962348335",
+                "lang": "hr"
+              },
+              {
+                "id": "cs",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962376270",
+                "lang": "cs"
+              },
+              {
+                "id": "da",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962434285",
+                "lang": "da"
+              },
+              {
+                "id": "nl",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962446371",
+                "lang": "nl"
+              },
+              {
+                "id": "fi",
+                "url": "https://subs5.strem.io/en/download/subencoding-stremio-utf8/src-api/file/1962434920",
+                "lang": "fi"
+              }
+            ]
+          }
+        }
+      ],
+      "_ms": 304
+    },
+    {
+      "sid": "cinejoyaio",
+      "source": "cinejoyaio",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1617,
+      "logs": [
+        "[CineJoy] Request: tmdb=1339713 type=movie",
+        "[CineJoy] Downloaded fresh crush.wasm (67222 bytes)",
+        "[CineJoy] TMDB: Obsession (2026)",
+        "[CineJoy] Fetching from 4 servers in parallel...",
+        "[CineJoy] 3 streams from 4 servers",
+        "  Nebula: 1 streams",
+        "  Lisbon: 1 streams",
+        "  Solara: 1 streams",
+        "  Athens: Athens: empty mirror list for /e/movie/1339713?autostart=true"
+      ],
+      "count": 3,
+      "results": [
+        {
+          "url": "https://nebula.bright67.online/hls/d1992126-1cbe-43d1-b39f-07b2afbbe063/master.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Obsession (2026) [Nebula] 1080p WEB-DL x264 English",
+            "sourceId": "cinejoyaio",
+            "sourceLabel": "CineJoy",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://cinejoy.pk/"
+          }
+        },
+        {
+          "url": "https://lit.cheaptruckrepairs.cc/playlist/ZgRENwVpICUbvjgdTAAjvA.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Obsession (2026) [Lisbon] 2160p WEB-DL HEVC HDR English — ZgRENwVpICUbvjgdTAAjvA.m3u8",
+            "sourceId": "cinejoyaio",
+            "sourceLabel": "CineJoy",
+            "height": 2160,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://cinejoy.pk/"
+          }
+        },
+        {
+          "url": "https://proteus-2.cursed.st/stream/m3u8?d=PpoXH1g9Z4Z703ryo1VXhJdgRY5pafFjgLSmxEw5Vz8zaIYfNTJcO8pVYG9qitvNZwr5q7xKZN9WUyYPqf66dmPLZMytMmhUSeiJAPIgcfol",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Obsession (2026) [Solara] 1080p WEB-DL x264 English — m3u8",
+            "sourceId": "cinejoyaio",
+            "sourceLabel": "CineJoy",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://cinejoy.pk/",
+            "nuvioForceHls": true
+          }
+        }
+      ],
+      "_ms": 1908
+    },
+    {
+      "sid": "bollyflix",
+      "source": "bollyflix",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 9290,
+      "logs": [
+        "[BollyFlix] Request: tmdb=1339713 type=movie",
+        "[BollyFlix] TMDB: Obsession (2026)",
+        "[BollyFlix] Searching: https://bollyflix1.lol/search/Obsession",
+        "[BollyFlix] Page title: You searched for Obsession | BollyFlixBollyflix",
+        "[BollyFlix] Found 20 search results",
+        "[BollyFlix] Matched: Obsession (2026) score=135",
+        "[BollyFlix] Extracted 5 download links from post",
+        "[BollyFlix] mfile resolve failed: HTTP 200",
+        "[BollyFlix] mfile resolve failed: HTTP 200",
+        "[BollyFlix] mfile resolve failed: HTTP 200",
+        "[BollyFlix] mfile resolve failed: HTTP 200",
+        "[BollyFlix] mfile resolve failed: HTTP 200",
+        "[BollyFlix] 0 links resolved to direct streams",
+        "[bollyflix] empty resolve (attempt 1/2), retrying",
+        "[BollyFlix] Request: tmdb=1339713 type=movie",
+        "[BollyFlix] TMDB: Obsession (2026)",
+        "[BollyFlix] Searching: https://bollyflix1.lol/search/Obsession",
+        "[BollyFlix] Page title: You searched for Obsession | BollyFlixBollyflix",
+        "[BollyFlix] Found 20 search results",
+        "[BollyFlix] Matched: Obsession (2026) score=135",
+        "[BollyFlix] Extracted 5 download links from post",
+        "[BollyFlix] mfile resolve failed: HTTP 200",
+        "[BollyFlix] mfile resolve failed: HTTP 200",
+        "[BollyFlix] mfile resolve failed: HTTP 200",
+        "[BollyFlix] mfile resolve failed: HTTP 200",
+        "[BollyFlix] mfile resolve failed: HTTP 200",
+        "[BollyFlix] 0 links resolved to direct streams"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 9466
+    },
+    {
+      "sid": "cinebyrocks",
+      "source": "cinebyrocks",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 386,
+      "logs": [
+        "[cinebyrocks] 1 playable stream(s) (filtered out 0 iframe)"
+      ],
+      "count": 1,
+      "results": [
+        {
+          "url": "https://img.rousav.tech/media/59bbf31eb1e03d49dfbf/index.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [CinebyRocks Singularity] 1080p WEB-DL x264 English",
+            "sourceId": "cinebyrocks",
+            "sourceLabel": "CinebyRocks",
+            "height": 1080,
+            "nuvioProvider": true
+          }
+        }
+      ],
+      "_ms": 564
+    },
+    {
+      "sid": "nikastream",
+      "source": "nikastream",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1408,
+      "logs": [
+        "[nikastream] \"Obsession\" ep 1 → 1 embed stream(s) (anikoto uncle-s-obsession-with-cute-things-c43b4)",
+        "[nikastream] Obsession (2026) → 1 card(s) (sub+dub megaplay embeds, anilist 202079)"
+      ],
+      "count": 1,
+      "results": [
+        {
+          "url": "https://megaplay.buzz/stream/s-2/322621/sub",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "ja"
+            ],
+            "title": "Obsession (2026) — Obsession (2026) [NikaStream AniKoto SUB] 1080p WEB-DL x264 Japanese — sub",
+            "sourceId": "nikastream",
+            "sourceLabel": "NikaStream",
+            "height": 1080,
+            "nuvioProvider": true,
+            "serverName": "AniKoto SUB"
+          }
+        }
+      ],
+      "_ms": 1592
+    },
+    {
+      "sid": "vidy",
+      "source": "vidy",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 3719,
+      "logs": [
+        "[vidy] 21 playable stream(s) across 12 server(s)"
+      ],
+      "count": 21,
+      "results": [
+        {
+          "url": "https://moon.zenoak.top/vd/NjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr/index-s1080p-v1-a1.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [Vidy Miami] 1080p WEB-DL English Audio",
+            "sourceId": "vidy",
+            "sourceLabel": "Vidy",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://vidy.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "subtitles": [
+              {
+                "id": "eng",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Feng.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "eng"
+              },
+              {
+                "id": "chi",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fchi.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "chi"
+              },
+              {
+                "id": "dan",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fdan.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "dan"
+              },
+              {
+                "id": "dut",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fdut.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "dut"
+              },
+              {
+                "id": "fin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Ffin.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "fin"
+              },
+              {
+                "id": "fre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Ffre.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "fre"
+              },
+              {
+                "id": "ger",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fger.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "ger"
+              },
+              {
+                "id": "gre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fgre.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "gre"
+              },
+              {
+                "id": "hin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fhin.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "hin"
+              },
+              {
+                "id": "ita",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fita.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "ita"
+              },
+              {
+                "id": "nor",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fnor.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "nor"
+              },
+              {
+                "id": "pol",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fpol.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "pol"
+              },
+              {
+                "id": "por",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fpor.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "por"
+              },
+              {
+                "id": "rum",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Frum.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "rum"
+              },
+              {
+                "id": "spa",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fspa.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "spa"
+              },
+              {
+                "id": "swe",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fswe.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "swe"
+              },
+              {
+                "id": "vie",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fvie.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "vie"
+              }
+            ],
+            "serverName": "Vidy Miami"
+          }
+        },
+        {
+          "url": "https://moon.zenoak.top/vd/NjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr/index-s720p-v1-a1.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [Vidy Miami] 720p WEB-DL English Audio",
+            "sourceId": "vidy",
+            "sourceLabel": "Vidy",
+            "height": 720,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://vidy.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "subtitles": [
+              {
+                "id": "eng",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Feng.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "eng"
+              },
+              {
+                "id": "chi",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fchi.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "chi"
+              },
+              {
+                "id": "dan",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fdan.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "dan"
+              },
+              {
+                "id": "dut",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fdut.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "dut"
+              },
+              {
+                "id": "fin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Ffin.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "fin"
+              },
+              {
+                "id": "fre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Ffre.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "fre"
+              },
+              {
+                "id": "ger",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fger.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "ger"
+              },
+              {
+                "id": "gre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fgre.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "gre"
+              },
+              {
+                "id": "hin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fhin.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "hin"
+              },
+              {
+                "id": "ita",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fita.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "ita"
+              },
+              {
+                "id": "nor",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fnor.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "nor"
+              },
+              {
+                "id": "pol",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fpol.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "pol"
+              },
+              {
+                "id": "por",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fpor.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "por"
+              },
+              {
+                "id": "rum",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Frum.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "rum"
+              },
+              {
+                "id": "spa",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fspa.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "spa"
+              },
+              {
+                "id": "swe",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fswe.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "swe"
+              },
+              {
+                "id": "vie",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fvie.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "vie"
+              }
+            ],
+            "serverName": "Vidy Miami"
+          }
+        },
+        {
+          "url": "https://moon.zenoak.top/vd/NjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr/index-s480p-v1-a1.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [Vidy Miami] 480p WEB-DL English Audio",
+            "sourceId": "vidy",
+            "sourceLabel": "Vidy",
+            "height": 480,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://vidy.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "subtitles": [
+              {
+                "id": "eng",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Feng.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "eng"
+              },
+              {
+                "id": "chi",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fchi.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "chi"
+              },
+              {
+                "id": "dan",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fdan.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "dan"
+              },
+              {
+                "id": "dut",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fdut.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "dut"
+              },
+              {
+                "id": "fin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Ffin.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "fin"
+              },
+              {
+                "id": "fre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Ffre.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "fre"
+              },
+              {
+                "id": "ger",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fger.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "ger"
+              },
+              {
+                "id": "gre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fgre.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "gre"
+              },
+              {
+                "id": "hin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fhin.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "hin"
+              },
+              {
+                "id": "ita",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fita.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "ita"
+              },
+              {
+                "id": "nor",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fnor.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "nor"
+              },
+              {
+                "id": "pol",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fpol.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "pol"
+              },
+              {
+                "id": "por",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fpor.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "por"
+              },
+              {
+                "id": "rum",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Frum.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "rum"
+              },
+              {
+                "id": "spa",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fspa.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "spa"
+              },
+              {
+                "id": "swe",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fswe.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "swe"
+              },
+              {
+                "id": "vie",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fvie.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "vie"
+              }
+            ],
+            "serverName": "Vidy Miami"
+          }
+        },
+        {
+          "url": "https://moon.zenoak.top/vd/NjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr/index-s2160p-v1-a1.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [Vidy Miami] 4K WEB-DL English Audio",
+            "sourceId": "vidy",
+            "sourceLabel": "Vidy",
+            "height": 2160,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://vidy.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "subtitles": [
+              {
+                "id": "eng",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Feng.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "eng"
+              },
+              {
+                "id": "chi",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fchi.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "chi"
+              },
+              {
+                "id": "dan",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fdan.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "dan"
+              },
+              {
+                "id": "dut",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fdut.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "dut"
+              },
+              {
+                "id": "fin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Ffin.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "fin"
+              },
+              {
+                "id": "fre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Ffre.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "fre"
+              },
+              {
+                "id": "ger",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fger.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "ger"
+              },
+              {
+                "id": "gre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fgre.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "gre"
+              },
+              {
+                "id": "hin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fhin.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "hin"
+              },
+              {
+                "id": "ita",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fita.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "ita"
+              },
+              {
+                "id": "nor",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fnor.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "nor"
+              },
+              {
+                "id": "pol",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fpol.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "pol"
+              },
+              {
+                "id": "por",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fpor.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "por"
+              },
+              {
+                "id": "rum",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Frum.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "rum"
+              },
+              {
+                "id": "spa",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fspa.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "spa"
+              },
+              {
+                "id": "swe",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fswe.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "swe"
+              },
+              {
+                "id": "vie",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvd%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fvie.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "vie"
+              }
+            ],
+            "serverName": "Vidy Miami"
+          }
+        },
+        {
+          "url": "https://moon.zenoak.top/vdb/NjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr/index-s1080p-v1-a1.m3u8",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [Vidy Boise] 1080p WEB-DL English Audio",
+            "sourceId": "vidy",
+            "sourceLabel": "Vidy",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://vidy.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "subtitles": [
+              {
+                "id": "eng",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Feng.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "eng"
+              },
+              {
+                "id": "chi",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fchi.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "chi"
+              },
+              {
+                "id": "dan",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fdan.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "dan"
+              },
+              {
+                "id": "dut",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fdut.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "dut"
+              },
+              {
+                "id": "fin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Ffin.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "fin"
+              },
+              {
+                "id": "fre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Ffre.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "fre"
+              },
+              {
+                "id": "ger",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fger.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "ger"
+              },
+              {
+                "id": "gre",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fgre.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "gre"
+              },
+              {
+                "id": "hin",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fhin.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "hin"
+              },
+              {
+                "id": "ita",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fita.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "ita"
+              },
+              {
+                "id": "nor",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fnor.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "nor"
+              },
+              {
+                "id": "pol",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fpol.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "pol"
+              },
+              {
+                "id": "por",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fpor.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "por"
+              },
+              {
+                "id": "rum",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Frum.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "rum"
+              },
+              {
+                "id": "spa",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fspa.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "spa"
+              },
+              {
+                "id": "swe",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fswe.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "swe"
+              },
+              {
+                "id": "vie",
+                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.zenoak.top%2Fvdb%2FNjIzX2wwV1JwTG9rdlgzN2llUUdRUTpaN1NWVlJVTTBFU3ljWE1kazNoalRFeHYza0ZBOUhGeWxmVVIzTEE3cEpr%2Fsubs%2Fvie.vtt&referer=https%3A%2F%2Fvidy.st%2F",
+                "lang": "vie"
+              }
+            ],
+            "serverName": "Vidy Boise"
+          }
+        }
+      ],
+      "_ms": 3883
+    },
+    {
+      "sid": "stellar",
+      "source": "stellar",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 5664,
+      "logs": [
+        "[stellar] Obsession (2026) → 19 card(s) (12 hls + 7 dl)"
+      ],
+      "count": 19,
+      "results": [
+        {
+          "url": "https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExKJy1bIxdBMz0kOXQ3LB9mK1I8QAEEQw1OPgdWFSMQNnEeJ0Q8M3gdPzM3GBEHVwsMLBETE1cEAjJmUyldGzAXXyYCGGAmGj8RL",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [Stellar Tampa] auto HLS",
+            "sourceId": "stellar",
+            "sourceLabel": "Stellar",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://stellar.gdn/",
+            "nuvioOrigin": "https://stellar.gdn",
+            "nuvioForceHls": true,
+            "serverName": "Tampa",
+            "nuvioDirectWithHeaders": true
+          }
+        },
+        {
+          "url": "https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExUPSwbfQxIOD0kOXQ3LB9mPwV1Ngh_CDRTJBE5XSAUN35rMRE_EVcYYCk-DxYnPRwdETs2U3glOg0ZMDs4KCU2Cj4pIhZHRjcoC",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [Stellar Miami] 4k HLS",
+            "sourceId": "stellar",
+            "sourceLabel": "Stellar",
+            "height": 2160,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://stellar.gdn/",
+            "nuvioOrigin": "https://stellar.gdn",
+            "nuvioForceHls": true,
+            "serverName": "Miami",
+            "nuvioDirectWithHeaders": true
+          }
+        },
+        {
+          "url": "https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExUPSwbfQxIOD0kOXQ3LB9mPwV1Ngh_CDRTJBE5XSAUN35rMRE_EVcYYCk-DxYnPRwdETs2U3glOg0ZMDs4KCU2Cj4pIhZHRjcoC",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [Stellar Miami] 1080p HLS",
+            "sourceId": "stellar",
+            "sourceLabel": "Stellar",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://stellar.gdn/",
+            "nuvioOrigin": "https://stellar.gdn",
+            "nuvioForceHls": true,
+            "serverName": "Miami",
+            "nuvioDirectWithHeaders": true
+          }
+        },
+        {
+          "url": "https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExUPSwbfQxIOD0kOXQ3LB9mPwV1Ngh_CDRTJBE5XSAUN35rMRE_EVcYYCk-DxYnPRwdETs2U3glOg0ZMDs4KCU2Cj4pIhZHRjcoC",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [Stellar Miami] 720p HLS",
+            "sourceId": "stellar",
+            "sourceLabel": "Stellar",
+            "height": 720,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://stellar.gdn/",
+            "nuvioOrigin": "https://stellar.gdn",
+            "nuvioForceHls": true,
+            "serverName": "Miami",
+            "nuvioDirectWithHeaders": true
+          }
+        },
+        {
+          "url": "https://h.plumbingservice.cc/q?q=IVoXFEhOCScSHx9QTExUPSwbfQxIOD0kOXQ3LB9mPwV1Ngh_CDRTJBE5XSAUN35rMRE_EVcYYCk-DxYnPRwdETs2U3glOg0ZMDs4KCU2Cj4pIhZHRjcoC",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [Stellar Miami] 480p HLS",
+            "sourceId": "stellar",
+            "sourceLabel": "Stellar",
+            "height": 480,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://stellar.gdn/",
+            "nuvioOrigin": "https://stellar.gdn",
+            "nuvioForceHls": true,
+            "serverName": "Miami",
+            "nuvioDirectWithHeaders": true
+          }
+        }
+      ],
+      "_ms": 5841
+    },
+    {
+      "sid": "hdhub4uv2",
+      "source": "hdhub4uv2",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 3540,
+      "logs": [
+        "[HDHub4u] Request: tmdb=1339713 type=movie",
+        "[HDHub4u] TMDB: Obsession (2026)",
+        "[HDHub4u] Found 3 results: obsession-2026-english-webrip-full-movie | obsession-2026-ds4k-hindi-webrip-full-movie | obsession-season-1-hindi-webrip-all-episodes",
+        "[HDHub4u] 1 links on obsession-2026-ds4k-hindi-webrip-full-movie",
+        "[HDHub4u] 4 links on obsession-2026-english-webrip-full-movie",
+        "[HDHub4u] + 2160p 20GB: https://O5czhGNoHwluyZCb.acek-cdn.com/hls2/01/08416/bvsegldkesdo_h/mas",
+        "[HDHub4u] + 1080p 2.2GB: https://hblinks.lol/archives/115065",
+        "[HDHub4u] + 720p 1GB: https://hblinks.lol/archives/115066",
+        "[HDHub4u] + 2160p 19.4GB: https://2zo6SB3mYz7fApC.acek-cdn.com/hls2/01/08409/xra38a9rjutp_,l,n,h",
+        "[HDHub4u] + 480p 390MB: https://video-downloads.googleusercontent.com/ADGPM2kcRxeag46fWXWFKq-c",
+        "[HDHub4u] 5 streams total"
+      ],
+      "count": 5,
+      "results": [
+        {
+          "url": "https://o5czhgnohwluyzcb.acek-cdn.com/hls2/01/08416/bvsegldkesdo_h/master.m3u8?t=Y311FQfcgLSgCbrUKY2R_oQJ2uOHURcCRcJVkcnNzDs&s=1792312161&e=129600&f=4",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [HDHub4u 2160p WebDL HEVC Hindi + English]",
+            "sourceId": "hdhub4uv2",
+            "sourceLabel": "HDHub4u",
+            "height": 2160,
+            "bytes": 21474836480,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://hdstream4u.com/"
+          }
+        },
+        {
+          "url": "https://2zo6sb3myz7fapc.acek-cdn.com/hls2/01/08409/xra38a9rjutp_,l,n,h,.urlset/master.m3u8?t=ax6xwClxsnfL2SpLhUEgXf8qYbY874_4VwL6SltPM5U&s=1792312161&",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [HDHub4u 2160p WebDL HEVC English]",
+            "sourceId": "hdhub4uv2",
+            "sourceLabel": "HDHub4u",
+            "height": 2160,
+            "bytes": 20830591386,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://hdstream4u.com/"
+          }
+        },
+        {
+          "url": "https://hblinks.lol/archives/115065",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [HDHub4u 1080p WebDL x264 English] — 115065",
+            "sourceId": "hdhub4uv2",
+            "sourceLabel": "HDHub4u",
+            "height": 1080,
+            "bytes": 2362232013,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264"
+          }
+        },
+        {
+          "url": "https://hblinks.lol/archives/115066",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [HDHub4u 720p WebDL x264 English] — 115066",
+            "sourceId": "hdhub4uv2",
+            "sourceLabel": "HDHub4u",
+            "height": 720,
+            "bytes": 1073741824,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264"
+          }
+        },
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2kcRxeag46fWXWFKq-c1weah8T4yKW0FNw_pxS4PDQcCrD1kFnSBy6NxihJpVbeibjJt6cXLbRtsmhBS4bvtMLpulOMZ9jILXyL",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [HDHub4u 480p WebDL HEVC English]",
+            "sourceId": "hdhub4uv2",
+            "sourceLabel": "HDHub4u",
+            "height": 480,
+            "bytes": 408944640,
+            "nuvioProvider": true,
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "sourceType": "WebDL",
+            "codec": "HEVC"
+          }
+        }
+      ],
+      "_ms": 3722
+    },
+    {
+      "sid": "movieshuntv2",
+      "source": "movieshuntv2",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 7673,
+      "logs": [
+        "[MoviesHunt] Request: tmdb=1339713 type=movie",
+        "[MoviesHunt] TMDB: Obsession (2026)",
+        "[MoviesHunt] Found 1 results, using: obsession-2026-bluray-dual-audio-hindi-org-english-full-movie",
+        "[MoviesHunt] Found 2 download links",
+        "[fetcher] got-scraping fallback new5.gdflix.io → 429 (not 2xx)",
+        "[fetcher] got-scraping fallback new5.gdflix.io → 429 (not 2xx)",
+        "[fetcher] new5.gdflix.io: 2 fallback-confirmed CF challenges in window — caching host for 60min",
+        "[MoviesHunt] 1 streams total"
+      ],
+      "count": 1,
+      "results": [
+        {
+          "url": "https://lh3.googleusercontent.com/pw/AP1GczPvuSJv__IfKHEWza111gQ8cf-7_HNU3Mi1oSxHgtoUmS3z22DcgLvk9zNq5_zQGxp3_asDWKLY6cLB-5BYRip6ElCgllgQccSk4-p_7YwGD",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [MoviesHunt 480p BluRay Hindi + English] — AP1GczPvuSJv__IfKHEWza111gQ8cf-7_HNU3Mi1oSxHgtoUmS3z22DcgL",
+            "sourceId": "movieshuntv2",
+            "sourceLabel": "MoviesHunt",
+            "height": 480,
+            "bytes": 419430400,
+            "nuvioProvider": true,
+            "sourceType": "BluRay"
+          }
+        }
+      ],
+      "_ms": 7860
+    },
+    {
+      "sid": "moviesmod",
+      "source": "moviesmod",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 19706,
+      "logs": [
+        "[MoviesMod] Obsession: 5 quality rows → 4 direct stream(s)"
+      ],
+      "count": 4,
+      "results": [
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2n8UBEOsmopHDlu_n1nq_bHY1RtvNY8u-cGsVv_m1ocqe5vBQJLdsXHEOY2qWYKfcnvMwrCJ0YeXe_AacemH1cO5GslGVwbhaYD",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en",
+              "hi"
+            ],
+            "title": "Obsession (2026) — 1080p · 1.1GB · 10-bit",
+            "sourceId": "moviesmod",
+            "sourceLabel": "MoviesMod",
+            "height": 1080,
+            "bytes": 1181116006,
+            "nuvioProvider": true
+          }
+        },
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2lj-8zowFxBTTANfNFnjjbz3tFrlpC4LMrl5QhxETxYXDJu1zE2eb3oHBXyWWC5s2Ip04qCYbtTMfpuM3IWH0fKUoganuOUtPFj",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en",
+              "hi"
+            ],
+            "title": "Obsession (2026) — 1080p · 2.3GB",
+            "sourceId": "moviesmod",
+            "sourceLabel": "MoviesMod",
+            "height": 1080,
+            "bytes": 2469606195,
+            "nuvioProvider": true
+          }
+        },
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2l6pwzH4r3fCNbKkNvS9Bm-H6Yr3aRRONBOPE_-YBN-a6ZEJ5r0Vm4XFP2YFja95__oaGYxvHP5kZO56fVe9q0diTT4rq0moqRI",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en",
+              "hi"
+            ],
+            "title": "Obsession (2026) — 720p · 630MB · 10-bit",
+            "sourceId": "moviesmod",
+            "sourceLabel": "MoviesMod",
+            "height": 720,
+            "bytes": 660602880,
+            "nuvioProvider": true
+          }
+        },
+        {
+          "url": "https://video-downloads.googleusercontent.com/ADGPM2koMm2og8ZhDoGjGV2u5ewMpaghd_aLPgS3ofkE3Ansg3d3L2PhnVOPCusbP1tUf-YhFNAio6ypKdIqYKtM0fwZ3fP4nt6OJssP",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en",
+              "hi"
+            ],
+            "title": "Obsession (2026) — 720p · 1.1GB",
+            "sourceId": "moviesmod",
+            "sourceLabel": "MoviesMod",
+            "height": 720,
+            "bytes": 1181116006,
+            "nuvioProvider": true
+          }
+        }
+      ],
+      "_ms": 19901
+    },
+    {
+      "sid": "katdrama",
+      "source": "katdrama",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 308,
+      "logs": [],
+      "count": 0,
+      "results": [],
+      "_ms": 512
+    },
+    {
+      "sid": "animecube",
+      "source": "animecube",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 22,
+      "logs": [],
+      "count": 0,
+      "results": [],
+      "_ms": 206
+    },
+    {
+      "sid": "vegamovies2",
+      "source": "vegamovies2",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 278,
+      "logs": [
+        "[VegaMovies] Request: tmdb=1339713 type=movie",
+        "[VegaMovies] TMDB: Obsession (2026) IMDB: tt37287335",
+        "[VegaMovies] Search failed: JSON parse error: Unexpected token '<', \"<!DOCTYPE \"... is not valid JSON",
+        "[VegaMovies] No confident match for \"Obsession\" — refusing wrong-title post"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 452
+    },
+    {
+      "sid": "vidzee",
+      "source": "vidzee",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 0,
+      "logs": [],
+      "count": 2,
+      "results": [
+        {
+          "url": "https://player.vidzee.wtf/v2/embed/movie/1339713?sr=3",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "en"
+            ],
+            "title": "Achilles (US)"
+          }
+        },
+        {
+          "url": "https://player.vidzee.wtf/v2/embed/movie/1339713?sr=5",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "en"
+            ],
+            "title": "Drag (US)"
+          }
+        }
+      ],
+      "_ms": 162
+    },
+    {
+      "sid": "vixsrc",
+      "source": "vixsrc",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 0,
+      "logs": [],
+      "count": 1,
+      "results": [
+        {
+          "url": "https://vixsrc.to/api/playlist/1339713?token=",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi"
+            ],
+            "title": "Obsession (2026)",
+            "sourceId": "vixsrc",
+            "sourceLabel": "VixSrc",
+            "nuvioReferer": "https://vixsrc.to/",
+            "nuvioOrigin": "https://vixsrc.to",
+            "nuvioDirectWithHeaders": true
+          }
+        }
+      ],
+      "_ms": 163
+    },
+    {
+      "sid": "allwish",
+      "source": "allwish",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 827,
+      "logs": [],
+      "count": 0,
+      "results": [],
+      "_ms": 998
+    },
+    {
+      "sid": "toonworld4all",
+      "source": "toonworld4all",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 3040,
+      "logs": [
+        "[ToonWorld] Obsession: no matching post",
+        "[toonworld4all] empty resolve (attempt 1/2), retrying",
+        "[ToonWorld] Obsession: no matching post"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 3245
+    },
+    {
+      "sid": "videasyto",
+      "source": "videasyto",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 762,
+      "logs": [],
+      "count": 3,
+      "results": [
+        {
+          "url": "https://sun.paleoak.top/r6/ma9yIsUHLd1oEUKmveBRD_0xAE1sshlMCNrt-7QLHqvmp20voQkMqClWWZIA5b2ucAP26lubBXoO150REIBtsx0TOT_REnyV5dITPozEBi48wC9oNxATAs_EvIC",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — 1080p · Phoenix",
+            "sourceId": "videasyto",
+            "sourceLabel": "Videasy.to",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://www.vidy.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://www.vidy.st"
+          }
+        },
+        {
+          "url": "https://sun.paleoak.top/r6/ma9yIsUHLd1oEUKmveBRD6CL9aSh9fi08J7f9fAYJaJBpCdYD0B-GAdVd7Zg6lACo8F67V8n20Xhl51_593TUkhcd9hFZcoR7LlT9DOAAq1JFB27gQOSnsm0hV0",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Auto · Seattle",
+            "sourceId": "videasyto",
+            "sourceLabel": "Videasy.to",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://www.vidy.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://www.vidy.st"
+          }
+        },
+        {
+          "url": "https://paris.barbaraadamse463.workers.dev/video.m3u8?q=eDJNNlNSTVJnWTdlV0dIUU13c3FJdzpHNmtUS3VJUzZlSTVCU3FDNGUzUmV0ZktycXBzNDNncTduOGk0b3FmYkZNWnVIYn",
+          "format": "hls",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Auto · Paris",
+            "sourceId": "videasyto",
+            "sourceLabel": "Videasy.to",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://www.vidy.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://www.vidy.st"
+          }
+        }
+      ],
+      "_ms": 923
+    },
+    {
+      "sid": "atlantic",
+      "source": "atlantic",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 2693,
+      "logs": [
+        "[Atlantic] Request: tmdb=1339713 type=movie imdb=tt37287335 (origLang pending)",
+        "[Atlantic] gate[a] bootstrap unavailable (gate bootstrap HTTP 403 code=tsv) — unsigned fallback",
+        "[Atlantic] helios: ok +1167ms",
+        "[Atlantic] aphrodite: ok +1504ms",
+        "[Atlantic] artemis top-child validation: ok +2506ms",
+        "[Atlantic] getStreams done: 2 cards in 2692ms (deadline 10500ms)",
+        "[Atlantic] provider returned 2 streams (origLang=en)"
+      ],
+      "count": 2,
+      "results": [
+        {
+          "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fiad-01.transcode.cfd%2Fm3u8-proxy.m3u8%3Fdata%3DWGQ2jLT79i_xZ_PVHMgWK0j3dAMfMEKRU7kWfWzWI",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Helios · Moscow — Auto (up to 2160p), 1 audio track",
+            "sourceId": "atlantic",
+            "sourceLabel": "Atlantic",
+            "height": 2160,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://atlantic.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://atlantic.st",
+            "nuvioForceHls": true
+          }
+        },
+        {
+          "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Ftotallyacdn.org%2Fcdn-m3u8%3Fpayload%3DwcpJYfFDWwVjDO_a.RMNtlqW77fp6BAz4FL9CkRCn7uwo_R5qx",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "en"
+            ],
+            "title": "Obsession (2026) — Aphrodite — 1080p",
+            "sourceId": "atlantic",
+            "sourceLabel": "Atlantic",
+            "height": 1080,
+            "nuvioProvider": true,
+            "nuvioReferer": "https://atlantic.st/",
+            "nuvioUserAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+            "nuvioOrigin": "https://atlantic.st",
+            "nuvioForceHls": true
+          }
+        }
+      ],
+      "_ms": 2877
+    },
+    {
+      "sid": "mapple",
+      "source": "mapple",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 3427,
+      "logs": [
+        "[Mapple] Request: tmdb=1339713 type=movie",
+        "[fetcher] got-scraping fallback mapple.fun → 403 (not 2xx)",
+        "[fetcher] mapple.fun: 4 fallback-confirmed CF challenges in window — caching host for 60min",
+        "[mapple] fetcher fail (home): HttpError Error",
+        "[mapple] got-scraping challenge body (home) 403 — trying curl",
+        "[mapple] curl challenge body (home) 403 — all rungs gated",
+        "[mapple] 1339713 movie session failed: cloudflare-challenge +1304ms",
+        "[mapple] fetcher fail (home): BlockedError Error",
+        "[mapple] got-scraping challenge body (home) 403 — trying curl",
+        "[mapple] curl challenge body (home) 403 — all rungs gated",
+        "[mapple] 1339713 movie session failed: cloudflare-challenge +623ms",
+        "[Mapple] provider returned 0 streams (origLang=en)"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 3669
+    },
+    {
+      "sid": "castle",
+      "source": "castle",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 1112,
+      "logs": [
+        "[castle] empty resolve (attempt 1/2), retrying"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 1281
+    },
+    {
+      "sid": "anisnatch",
+      "source": "anisnatch",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 847,
+      "logs": [
+        "[anisnatch] empty resolve (attempt 1/2), retrying"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 1022
+    },
+    {
+      "sid": "devideosrc",
+      "source": "devideosrc",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 795,
+      "logs": [],
+      "count": 4,
+      "results": [
+        {
+          "url": "https://dr0pstream.com/e/e3d4y53o2554",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "de"
+            ],
+            "referer": "https://devideosrc.co/",
+            "devideosrcRank": 1
+          }
+        },
+        {
+          "url": "https://doodstream.com/e/1lwpptp9lnsw",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "de"
+            ],
+            "referer": "https://devideosrc.co/",
+            "devideosrcRank": 2
+          }
+        },
+        {
+          "url": "https://mxdrop.to/e/el6g0p08tlpln",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "de"
+            ],
+            "referer": "https://devideosrc.co/",
+            "devideosrcRank": 3
+          }
+        },
+        {
+          "url": "https://goofy-banana.com/e/34fullle42to",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "de"
+            ],
+            "referer": "https://devideosrc.co/",
+            "devideosrcRank": 4
+          }
+        }
+      ],
+      "_ms": 978
+    },
+    {
+      "sid": "moviesdrivev2",
+      "source": "moviesdrivev2",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 18270,
+      "logs": [
+        "[MoviesDrive] Request: tmdb=1339713 type=movie",
+        "[MoviesDrive] ♻ Discovery cache hit — 4 quality link(s), skipping search+page hops",
+        "[MoviesDrive] Resolving 2160p Dual-Audio...",
+        "[MoviesDrive]   Resolving from mdrive.lol archive...",
+        "[MoviesDrive] Resolving 1080p Dual-Audio...",
+        "[MoviesDrive]   Resolving from mdrive.lol archive...",
+        "[MoviesDrive] Resolving 720p Dual-Audio...",
+        "[MoviesDrive]   Resolving from mdrive.lol archive...",
+        "[MoviesDrive]   ⚠ No episode marker found, using first file on page",
+        "[MoviesDrive]   ✓ File ID: djbh1mfp5a1spbf",
+        "[MoviesDrive]   ⚠ No episode marker found, using first file on page",
+        "[MoviesDrive]   ✓ File ID: 1miu5a9o3kbmo7o",
+        "[MoviesDrive]     Following gamerxyt bridge...",
+        "[MoviesDrive]     Following gamerxyt bridge...",
+        "[MoviesDrive]   Following pixel.hubcloud.cx redirect chain...",
+        "[MoviesDrive]   Following pixel.hubcloud.cx redirect chain...",
+        "[MoviesDrive]   ⚠ No episode marker found, using first file on page",
+        "[MoviesDrive]   ✓ File ID: mqmtq18khoqjh6s",
+        "[MoviesDrive]     Following gamerxyt bridge...",
+        "[MoviesDrive]   Following pixel.hubcloud.cx redirect chain...",
+        "[MoviesDrive]   ✗ PixelDrain negn6f dead (DMCA decoy), skipping",
+        "[MoviesDrive]   ✗ PixelDrain negn6f dead (DMCA decoy), skipping",
+        "[MoviesDrive]   ✓ PixelDrain (seekable mirror live): https://pixeldrain.dev/api/file/RqdbHnij...",
+        "[MoviesDrive]   ✓ GDrive fallback card shipped (seekable primary active)",
+        "[MoviesDrive] Resolving 480p Dual-Audio...",
+        "[MoviesDrive]   Resolving from mdrive.lol archive...",
+        "[MoviesDrive]   ✓ PixelDrain (seekable mirror live): https://pixeldrain.dev/api/file/k3v6KkHj...",
+        "[MoviesDrive]   ✓ GDrive fallback card shipped (seekable primary active)",
+        "[MoviesDrive]   ⚠ No episode marker found, using first file on page",
+        "[MoviesDrive]   ✓ File ID: sryub41y1ssul5z",
+        "[MoviesDrive]     Following gamerxyt bridge...",
+        "[MoviesDrive]   Following pixel.hubcloud.cx redirect chain...",
+        "[MoviesDrive]   ✗ PixelDrain negn6f dead (DMCA decoy), skipping",
+        "[MoviesDrive]   ✓ PixelDrain (seekable mirror live): https://pixeldrain.dev/api/file/A38vgWHf...",
+        "[MoviesDrive]   ✓ GDrive fallback card shipped (seekable primary active)",
+        "[MoviesDrive] ⏱ Resolve deadline (18000ms) — delivering 3/4 resolved chain(s)",
+        "[MoviesDrive] ✅ 6 playable stream(s) total",
+        "[MoviesDrive] Quality: 1080p=2, 720p=2, 480p=2",
+        "[moviesdrive-v2] 6 playable stream(s)"
+      ],
+      "count": 6,
+      "results": [
+        {
+          "url": "https://pixeldrain.dev/api/file/k3v6KkHj",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [MoviesDrive 1080p WebDL x264 Dual-Audio] — k3v6KkHj",
+            "sourceId": "moviesdrivev2",
+            "sourceLabel": "MoviesDrive",
+            "height": 1080,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264"
+          }
+        },
+        {
+          "url": "https://cryptonewz.online/dl.php?link=https://video-downloads.googleusercontent.com/ADGPM2kAoOhe6YvZ0H00xXurOTFTF0HBuWiKv-2CIekjga09wo-sl7MXf1kGOf9Kyq",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [MoviesDrive 1080p WebDL x264 Dual-Audio]",
+            "sourceId": "moviesdrivev2",
+            "sourceLabel": "MoviesDrive",
+            "height": 1080,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264"
+          }
+        },
+        {
+          "url": "https://pixeldrain.dev/api/file/RqdbHnij",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [MoviesDrive 720p WebDL x264 Dual-Audio] — RqdbHnij",
+            "sourceId": "moviesdrivev2",
+            "sourceLabel": "MoviesDrive",
+            "height": 720,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264"
+          }
+        },
+        {
+          "url": "https://cryptonewz.online/dl.php?link=https://video-downloads.googleusercontent.com/ADGPM2ktDQfsKvpw6ZNN9KBZm7dIjOQJNJkGfFZwm9iRozRbKhTEhcNhaF3jyzwiRg",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [MoviesDrive 720p WebDL x264 Dual-Audio]",
+            "sourceId": "moviesdrivev2",
+            "sourceLabel": "MoviesDrive",
+            "height": 720,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264"
+          }
+        },
+        {
+          "url": "https://pixeldrain.dev/api/file/A38vgWHf",
+          "format": "unknown",
+          "requestHeaders": null,
+          "meta": {
+            "countryCodes": [
+              "multi",
+              "hi",
+              "en"
+            ],
+            "title": "Obsession (2026) — [MoviesDrive 480p WebDL x264 Dual-Audio] — A38vgWHf",
+            "sourceId": "moviesdrivev2",
+            "sourceLabel": "MoviesDrive",
+            "height": 480,
+            "nuvioProvider": true,
+            "sourceType": "WebDL",
+            "codec": "x264"
+          }
+        }
+      ],
+      "_ms": 18628
+    },
+    {
+      "sid": "nxsha",
+      "source": "nxsha",
+      "type": "movie",
+      "id": "tt37287335",
+      "durationMs": 31004,
+      "logs": [
+        "[warn] [nxsha] mirror 429 on /api/subtitles — cooldown 15min",
+        "[warn] [nxsha] mirror 429 on /api/servers — cooldown 15min",
+        "[warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout",
+        "[warn] [nxsha] mirror error on /api/servers: The operation was aborted due to timeout",
+        "[warn] [nxsha] mirror 403 on /api/servers",
+        "[warn] [nxsha] curl 403 on /api/servers",
+        "[warn] [nxsha] fetch 403 on /api/servers"
+      ],
+      "count": 0,
+      "results": [],
+      "_ms": 31188
+    }
+  ],
+  "roundTotal": 122,
+  "roundGroups": {
+    "🐦‍🔥 PhoeniX · 4K · Stellar · Nuvio": 3,
+    "🐦‍🔥 PhoeniX · 4K · 4KHDHub · HubCloud ": 3,
+    "🐦‍🔥 PhoeniX · 4K · Stellar · DL BYNDR": 1,
+    "🐦‍🔥 PhoeniX · 4K · Pantyflix": 3,
+    "🐦‍🔥 PhoeniX · 4K · 2Peckle": 1,
+    "🐦‍🔥 PhoeniX · 4K · StreamXTV · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · 4K · FrameX · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · 4K · Vidy · Vidy Miami": 1,
+    "🐦‍🔥 PhoeniX · 4K · Vidy · Vidy Boise": 1,
+    "🐦‍🔥 PhoeniX · 4K · Vidy · Vidy Portlan": 1,
+    "🐦‍🔥 PhoeniX · 4K · Stellar · Miami": 1,
+    "🐦‍🔥 PhoeniX · 4K · Stellar · Boise": 1,
+    "🐦‍🔥 PhoeniX · 4K · Dexter · Server 21": 1,
+    "🐦‍🔥 PhoeniX · 4K · Atlantic · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · 4K · DesiFlix · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · 4K · CineJoy · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · 1080p · 2Peckle": 4,
+    "🐦‍🔥 PhoeniX · 1080p · CineWave · R2": 3,
+    "🐦‍🔥 PhoeniX · 1080p · Stellar · Nuvio": 3,
+    "🐦‍🔥 PhoeniX · 1080p · 4KHDHub · HubClo": 2,
+    "🐦‍🔥 PhoeniX · 1080p · CineWave · Pixel": 8,
+    "🐦‍🔥 PhoeniX · 1080p · MoviesMod · Nuvi": 2,
+    "🐦‍🔥 PhoeniX · 1080p · VixSrc · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · 1080p · MovieBlast · Nuv": 1,
+    "🐦‍🔥 PhoeniX · 1080p · CinebyRocks · Nu": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Vidy · Vidy Miam": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Vidy · Vidy Bois": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Vidy · Vidy Seat": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Vidy · Vidy Phoe": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Vidy · Vidy Atla": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Vidy · Vidy Reno": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Vidy · Vidy Aust": 2,
+    "🐦‍🔥 PhoeniX · 1080p · Vidy · Vidy Muni": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Vidy · Vidy Berl": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Vidy · Vidy Pari": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Vidy · Vidy Vega": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Stellar · Miami": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Stellar · Boise": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Stellar · Atlant": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Stellar · Tampa": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Videasy.to · Nuv": 3,
+    "🐦‍🔥 PhoeniX · 1080p · IMDBPlay · amalg": 3,
+    "🐦‍🔥 PhoeniX · 1080p · VidLink · Direct": 1,
+    "🐦‍🔥 PhoeniX · 1080p · Dexter · Server ": 1,
+    "🐦‍🔥 PhoeniX · 1080p · MoviesDrive · Nu": 2,
+    "🐦‍🔥 PhoeniX · 1080p · PlayIMDb · Nuvio": 3,
+    "🐦‍🔥 PhoeniX · 1080p · Atlantic · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · 1080p · DesiFlix · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · 1080p · DeVideoSRC · Doo": 1,
+    "🐦‍🔥 PhoeniX · 1080p · DeVideoSRC · Mix": 1,
+    "🐦‍🔥 PhoeniX · 1080p · VerHdLink · Dood": 2,
+    "🐦‍🔥 PhoeniX · 1080p · VerHdLink · MixD": 1,
+    "🐦‍🔥 PhoeniX · 1080p · CineJoy · Nuvio": 2,
+    "🐦‍🔥 PhoeniX · 1080p · Cineby · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · 720p · 2Peckle": 2,
+    "🐦‍🔥 PhoeniX · 720p · CineWave · Pixeld": 3,
+    "🐦‍🔥 PhoeniX · 720p · MoviesMod · Nuvio": 2,
+    "🐦‍🔥 PhoeniX · 720p · Pantyflix": 1,
+    "🐦‍🔥 PhoeniX · 720p · MovieBlast · Nuvi": 1,
+    "🐦‍🔥 PhoeniX · 720p · Vidy · Vidy Miami": 1,
+    "🐦‍🔥 PhoeniX · 720p · Vidy · Vidy Boise": 1,
+    "🐦‍🔥 PhoeniX · 720p · Vidy · Vidy Atlan": 1,
+    "🐦‍🔥 PhoeniX · 720p · Stellar · Miami": 1,
+    "🐦‍🔥 PhoeniX · 720p · Stellar · Boise": 1,
+    "🐦‍🔥 PhoeniX · 720p · Stellar · Atlanta": 1,
+    "🐦‍🔥 PhoeniX · 720p · MoviesDrive · Nuv": 2,
+    "🐦‍🔥 PhoeniX · 720p · DesiFlix · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · 480p · MoviesHunt · Nuvi": 1,
+    "🐦‍🔥 PhoeniX · 480p · Vidy · Vidy Miami": 1,
+    "🐦‍🔥 PhoeniX · 480p · Vidy · Vidy Boise": 1,
+    "🐦‍🔥 PhoeniX · 480p · Stellar · Miami": 1,
+    "🐦‍🔥 PhoeniX · 480p · Stellar · Boise": 1,
+    "🐦‍🔥 PhoeniX · 480p · VidLink · Direct": 1,
+    "🐦‍🔥 PhoeniX · 480p · MoviesDrive · Nuv": 2,
+    "🐦‍🔥 PhoeniX · 480p · DesiFlix · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · 360p · 2Peckle": 2,
+    "🐦‍🔥 PhoeniX · 360p · MovieBlast · Nuvi": 1,
+    "🐦‍🔥 PhoeniX · 360p · Vidy · Vidy Atlan": 1,
+    "🐦‍🔥 PhoeniX · 360p · Stellar · Atlanta": 1,
+    "🐦‍🔥 PhoeniX · 1080p · VidEasy · Nuvio": 1,
+    "🐦‍🔥 PhoeniX · VidEasy · Nuvio": 2,
+    "🐦‍🔥 PhoeniX · Movix · Veev": 1
+  }
+}
