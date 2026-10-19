@@ -28,6 +28,9 @@
 'use strict';
 
 const { fetchWithCurlGuarded, isChallengeBody } = require('../utils/cf-fetch.cjs');
+// run-6 fix (confirmed low: sibling-rung asymmetry): non-curl rungs re-run
+// the final-hop policy on their effective URL (mapple pattern).
+const { assertPublicFinalHopUrl } = require('../utils/egress-guard.cjs');
 const { TMDB_PRIMARY } = require('../utils/site-secrets.cjs');
 // Task 209b: got-scraping middle step (repo's proven Render CF bypass —
 // measured passing animecube.live where undici 403s; cf-fetch §4.4 order).
@@ -53,13 +56,14 @@ async function fetchText(url, referer, timeoutMs = 12000) {
     const t = setTimeout(() => ctl.abort(), timeoutMs);
     const res = await fetch(url, { headers, signal: ctl.signal });
     clearTimeout(t);
+    assertPublicFinalHopUrl(res && res.url); // run-6 fix
     if (res.ok) return await res.text();
   } catch { }
   // got-scraping — Chrome-TLS CF bypass (animecube.live is JA3-gated)
   const gs = getGsHelper();
   if (gs && typeof gs.httpGet === 'function') {
     try {
-      const body = await gs.httpGet(url, { headers, timeout: 20000 });
+      const body = await gs.httpGet(url, { headers, timeout: 20000, onResponse: (eff) => assertPublicFinalHopUrl(eff) });
       // Task 210: centralized CF-challenge detection (the current managed
       // page carries no "Just a moment" — challenge bodies must fall through
       // to curl instead of poisoning the parse).

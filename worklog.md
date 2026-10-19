@@ -95,3 +95,32 @@ Stage Summary:
 - Repo = main only, Task-149-era state fully gone (local + GitHub), new token working for future commits.
 - The interrupted UI batch is COMPLETE and browser-verified; playback 403/stuck-loading fixes confirmed live on prod v1.9.77 and carried into v1.9.78.
 - Pending: push v1.9.78 → Render deploy → task150/task285b/r30 prod batteries on the new bytes.
+---
+Task ID: 293/294 (backfill)
+Agent: Super Z (main)
+Task: backfill — Tasks 293/293b/294 work records (the repo worklog was not appended for these rounds before the context break).
+
+Work Log:
+- Task 293 (v1.9.79): gesture-first Copy-Addon-URL fix (img 5210), manifest-URL/JSON-paste import bridge + /api/manifest-config/:uuid route (img 5211/5212), "Import File" rename, Snow+Cursor removed end-to-end (r24 exclusion re-asserted), run-5 residual hardening closed (proxy-config tier, full-key cooldown fp, test-keys global tier, tokToSid HMAC-recompute, install-identity stream-cache keys, Animo gates+CDN pin, timing-safe legacy arms). task293_ui_probe 14/14.
+- Task 293b (v1.9.79): Animo token clamp corrected 256→1024 (the real getSources token measured 302 chars; the clamp was an intermittent kill class). task293_animo_token_unit 5/0.
+- Task 294 (v1.9.80, r33): slider drag-box removed + thumb-centred press-glow (img 5213), surfaces re-translated byte-to-byte from the reference (glass 6% text tint = the actual angle/aurora visibility fix), corner roundness propagated to inner boxes via the reference scale factors, LookRange drives --rg-fill. task294 diagnose/ab/thumbtest/verify/final artifacts + prod deploy verified.
+
+Stage Summary:
+- Full detail lives in memory.md §111/§112/§113. Both batches shipped, deployed, and prod-verified before this session.
+
+---
+Task ID: 295
+Agent: Super Z (main)
+Task: User: "Complete all pending and queues tasks."
+
+Work Log:
+- Session restore: sandbox reset had reverted the repo to the dead task143-integration lineage with a redacted remote token — re-installed the standing token, hard-synced to main @ b155ac1 (v1.9.80), deleted the dead branch, npm install, booted :7199.
+- Ran the never-executed Task 293 battery (task293_atlantic_subs_battery) — 16/16 on local AND prod: the ordered trio (per-user API-key audit items, Atlantic integration, subtitles i→vi) verified GREEN.
+- Security-audit RUN-6 (cadence QUICK DUE: new /dl route + new manifest-config route + curl-guard migration since 0b4f977): scoped-delta quick profile 69b58ec..b155ac1 — 3 hunters + 3 fresh verifiers over 6 units; artifacts at security-audit-runs/phoenix-analysis/run-6/ (run-metadata, architecture, 6-unit coverage-ledger, 14-finding findings.json — both validators PASS, REPORT, FINDINGS-DETAIL, NEEDS-VALIDATION).
+- Result: 2 high (/dl SSRF via unguarded hub resolver fetches; manifest-config key strip skips arrays → snapshot keys leak to manifest holders), 4 medium (fetchText OOM; /dl untiered + unbounded stellar memo; hub_extractor 7 measured classifier bypasses + -k un-pinned curl rungs; strip depth cap), 7 low (/dl reflected XSS; strip vocabulary; configHash oracle; client inflate bomb; sibling-rung asymmetry incl. Animo discarding res.url; curlSniff entry/kill/tmp; /proxy encoded+binary splash evasion), 1 informational (searchCache key tails).
+- Fixed ALL 14 in v1.9.81: playtimeResolve per-hop egress policy + byte-capped reads + tier + fixed text errors; stripKeys array-walk rewrite + vocabulary + configHash deletes + client exporter mirror + client inflate cap; hub_extractor migrated onto the shared egress-guard (all 7 bypasses now caught, curl rungs pinned/--/no -k/effective-URL policy); egress-guard gained assertPublicFinalHopUrl; sibling rungs wired (nxsha/animecube/filmu/katdrama/Animo); curlSniff pre-socket entry + kill-path gate; /proxy decode-rescan + mpegts double-sync probe; searchCache fp hashed.
+- Regression battery: task295_run6_fix_unit 9/0 (new), task141 7/0, task124_unit 52/0, task143 9/0+26/0, task110 43/0, r26 59/0, r28 38/0, r29 42/0, r26 boot battery 27/0, task293_ui_probe 14/14, animo_token 5/0, atlantic_subs 16/0 post-fix, bounded-got sweep 75 sites zero hangs, Animo/zanix verify ALL PASS; task100's 1 fail A/B-identical on pristine (documented tamtaro class); mapple 0 = A/B-identical pristine (upstream-side). Live wire tests: private /dl refused pre-socket, XSS payload → fixed text/plain, /dl tier 429s.
+- Version 1.9.80→1.9.81; js buster v=245 re-pinned (r26/r28/r29 + boot battery). Docs: memory §114, rules 97-98.
+
+Stage Summary:
+- The Task-293 ordered trio is verified and recorded; security-audit run-6 executed, validated, and ALL 14 findings fixed with the full battery green. Prod push + prod verify follow in this task.

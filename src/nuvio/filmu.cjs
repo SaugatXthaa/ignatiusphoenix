@@ -40,6 +40,9 @@
 // hatch). Every failure is honest (null / []) — no fabricated cards.
 
 const { fetchWithCurlGuarded } = require('../utils/cf-fetch.cjs');
+// run-6 fix (confirmed low: sibling-rung asymmetry): the got rung re-runs
+// the final-hop policy on its effective URL.
+const { assertPublicFinalHopUrl } = require('../utils/egress-guard.cjs');
 
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const EMBED_BASE = 'https://embed.filmu.in';
@@ -61,6 +64,7 @@ async function fetchJson(url, { headers = {}, timeoutMs = REQUEST_TIMEOUT_MS } =
       // chain (Verify return code: 0). Disabling cert validation made the
       // API responses MITM-able for zero benefit.
     });
+    assertPublicFinalHopUrl(r && r.url); // run-6 fix: post-redirect effective URL
     if (r.statusCode >= 200 && r.statusCode < 300 && r.body) {
       return JSON.parse(typeof r.body === 'string' ? r.body : r.body.toString('utf8'));
     }

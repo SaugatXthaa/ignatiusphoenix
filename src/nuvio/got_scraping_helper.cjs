@@ -39,6 +39,10 @@ function httpGet(url, options) {
           operatingSystems: ["windows"]
         }
       }).then(function (response) {
+        // run-6 fix: expose the EFFECTIVE (post-redirect) URL so call sites
+        // can run the final-hop egress policy on what got ACTUALLY fetched
+        // (the same contract boundedGotBuffer has; mapple pattern).
+        if (typeof options.onResponse === "function") options.onResponse(response && response.url);
         return response.body || "";
       });
     }
@@ -52,6 +56,7 @@ function httpGet(url, options) {
       // must not be the only transport without a deadline.
       signal: AbortSignal.timeout(20000)
     }).then(function (res) {
+      if (typeof options.onResponse === "function") options.onResponse(res && res.url); // run-6 fix
       if (!res.ok) { try { res.body?.cancel().catch(function(){}); } catch (e2) {} throw new Error("HTTP " + res.status + " for " + url); }
       return res.text();
     });

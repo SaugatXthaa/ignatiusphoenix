@@ -117,7 +117,7 @@ check('search cache present', /searchCache/.test(animoSrc) && /SEARCH_TTL/.test(
 
 console.log('\n== 8. Version + busters bumped in the same release ==');
 check('addon VERSION semver (version-agnostic per r21 rule)', /const VERSION = '\d+\.\d+\.\d+';/.test(readFileSync(new URL('../src/index.js', import.meta.url), 'utf8')));
-check('configure.html serves v=244 js / v=194 css', /configure\.css\?v=194/.test(html) && /configure\.js\?v=244/.test(html));
+check('configure.html serves v=245 js / v=194 css', /configure\.css\?v=194/.test(html) && /configure\.js\?v=245/.test(html));
 
 console.log(`\n${'='.repeat(52)}\ntask285r29_unit: ${pass} pass, ${fail} fail\n`);
 process.exit(fail ? 1 : 0);

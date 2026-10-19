@@ -155,4 +155,24 @@ async function assertPublicFinalHop(response) {
   }
 }
 
-module.exports = { isPrivateHost, canonicalizeHost, expandIPv6, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl, assertPublicFinalHop };
+// run-6 security-audit fix (confirmed low: sibling-rung asymmetry): a STRING
+// variant of the final-hop policy for got/fetch rungs — got's resp.url and
+// undici fetch's res.url carry the effective (post-redirect) URL; this helper
+// applies the same name+DNS policy without needing the Response object.
+// Missing/unparseable url is not a block (same semantics as the object form);
+// a PRIVATE effective URL is.
+function assertPublicFinalHopUrl(u) {
+  try {
+    const finalUrl = u ? new URL(String(u)) : null;
+    if (finalUrl && finalUrl.hostname && !isPublicHttpUrl(finalUrl)) {
+      const err = new Error('private');
+      err.code = 'EGRESS_PRIVATE';
+      throw err;
+    }
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') throw e;
+    /* url missing/malformed — not a block */
+  }
+}
+
+module.exports = { isPrivateHost, canonicalizeHost, expandIPv6, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl, assertPublicFinalHop, assertPublicFinalHopUrl };

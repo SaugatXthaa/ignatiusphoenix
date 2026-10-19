@@ -1,11 +1,11 @@
 {
- "at": "2026-10-18T18:14:10.806Z",
+ "at": "2026-10-19T05:30:41.753Z",
  "count": 75,
  "summary": {
   "ok": 63,
-  "challenge": 4,
+  "challenge": 3,
   "dns-dead": 2,
-  "http-error": 5,
+  "http-error": 6,
   "timeout": 1
  },
  "results": [
@@ -13,7 +13,7 @@
    "id": "moviebox",
    "host": "movie-box.co",
    "status": 200,
-   "ms": 77,
+   "ms": 73,
    "verdict": "ok",
    "note": ""
   },
@@ -21,7 +21,7 @@
    "id": "cinewave",
    "host": "watch.cinewave.qzz.io",
    "status": 200,
-   "ms": 549,
+   "ms": 573,
    "verdict": "challenge",
    "note": "CF challenge body (bounded, answered fast — gated-class as documented)"
   },
@@ -29,7 +29,7 @@
    "id": "watchseries",
    "host": "watchseries.lc",
    "status": 200,
-   "ms": 831,
+   "ms": 2203,
    "verdict": "ok",
    "note": ""
   },
@@ -37,7 +37,7 @@
    "id": "necro",
    "host": "necro.pages.dev",
    "status": 200,
-   "ms": 129,
+   "ms": 387,
    "verdict": "ok",
    "note": ""
   },
@@ -53,7 +53,7 @@
    "id": "vidlink2",
    "host": "vidlink.pro",
    "status": 200,
-   "ms": 664,
+   "ms": 892,
    "verdict": "ok",
    "note": ""
   },
@@ -61,7 +61,7 @@
    "id": "vidfast",
    "host": "vidfast.vc",
    "status": 200,
-   "ms": 65,
+   "ms": 60,
    "verdict": "ok",
    "note": ""
   },
@@ -69,7 +69,7 @@
    "id": "vegamovies",
    "host": "vegamovies.enterprises",
    "status": 404,
-   "ms": 1188,
+   "ms": 1106,
    "verdict": "http-error",
    "note": "HTTP 404 within bound"
   },
@@ -77,7 +77,7 @@
    "id": "primeshows",
    "host": "primeshows.gd",
    "status": 200,
-   "ms": 1698,
+   "ms": 1370,
    "verdict": "ok",
    "note": ""
   },
@@ -85,7 +85,7 @@
    "id": "animeflix",
    "host": "9animes.me.uk",
    "status": 200,
-   "ms": 1072,
+   "ms": 1094,
    "verdict": "ok",
    "note": ""
   },
@@ -93,7 +93,7 @@
    "id": "verhdlink",
    "host": "playlatinsrc.co",
    "status": 200,
-   "ms": 796,
+   "ms": 895,
    "verdict": "ok",
    "note": ""
   },
@@ -109,7 +109,7 @@
    "id": "streamxtv",
    "host": "streamxtv.pro",
    "status": 200,
-   "ms": 94,
+   "ms": 98,
    "verdict": "ok",
    "note": ""
   },
@@ -117,7 +117,7 @@
    "id": "anikoto",
    "host": "anikototv.com",
    "status": 200,
-   "ms": 273,
+   "ms": 82,
    "verdict": "ok",
    "note": ""
   },
@@ -125,7 +125,7 @@
    "id": "anikage",
    "host": "anikage.cc",
    "status": 200,
-   "ms": 284,
+   "ms": 63,
    "verdict": "ok",
    "note": ""
   },
@@ -133,7 +133,7 @@
    "id": "animo",
    "host": "zanix.tr",
    "status": 200,
-   "ms": 978,
+   "ms": 1299,
    "verdict": "ok",
    "note": ""
   },
@@ -141,7 +141,7 @@
    "id": "anipm",
    "host": "ani.pm",
    "status": 200,
-   "ms": 182,
+   "ms": 277,
    "verdict": "ok",
    "note": ""
   },
@@ -149,7 +149,7 @@
    "id": "anibd",
    "host": "mmani.com",
    "status": 200,
-   "ms": 615,
+   "ms": 1021,
    "verdict": "ok",
    "note": ""
   },
@@ -157,7 +157,7 @@
    "id": "2dhive",
    "host": "2dhive.com",
    "status": 200,
-   "ms": 1231,
+   "ms": 1258,
    "verdict": "ok",
    "note": ""
   },
@@ -165,7 +165,7 @@
    "id": "anidoor",
    "host": "anidoor.me",
    "status": 200,
-   "ms": 141,
+   "ms": 140,
    "verdict": "ok",
    "note": ""
   },
@@ -173,7 +173,7 @@
    "id": "pantyflix",
    "host": "pantyflix.org",
    "status": 200,
-   "ms": 583,
+   "ms": 565,
    "verdict": "ok",
    "note": ""
   },
@@ -181,7 +181,7 @@
    "id": "animegg",
    "host": "www.animegg.org",
    "status": 200,
-   "ms": 397,
+   "ms": 666,
    "verdict": "ok",
    "note": ""
   },
@@ -189,7 +189,7 @@
    "id": "peckle",
    "host": "showbox.media",
    "status": 200,
-   "ms": 1564,
+   "ms": 1596,
    "verdict": "ok",
    "note": ""
   },
@@ -197,7 +197,7 @@
    "id": "hianime",
    "host": "hianime.at",
    "status": 200,
-   "ms": 282,
+   "ms": 268,
    "verdict": "ok",
    "note": ""
   },
@@ -205,7 +205,7 @@
    "id": "animekai",
    "host": "animekai.li",
    "status": 200,
-   "ms": 713,
+   "ms": 761,
    "verdict": "ok",
    "note": ""
   },
@@ -213,7 +213,7 @@
    "id": "cineby",
    "host": "cineby.by",
    "status": 200,
-   "ms": 1701,
+   "ms": 1599,
    "verdict": "ok",
    "note": ""
   },
@@ -221,7 +221,7 @@
    "id": "hindmoviez",
    "host": "mvlink.blog",
    "status": 200,
-   "ms": 568,
+   "ms": 586,
    "verdict": "ok",
    "note": ""
   },
@@ -229,7 +229,7 @@
    "id": "playimdb",
    "host": "playimdb.com",
    "status": 0,
-   "ms": 16010,
+   "ms": 16009,
    "verdict": "timeout",
    "note": "Timeout awaiting 'request' for 8000ms"
   },
@@ -237,7 +237,7 @@
    "id": "movieblast",
    "host": "movieblast.co",
    "status": 200,
-   "ms": 1033,
+   "ms": 1049,
    "verdict": "ok",
    "note": ""
   },
@@ -245,7 +245,7 @@
    "id": "uhdmovies",
    "host": "uhdmovies.my",
    "status": 200,
-   "ms": 138,
+   "ms": 154,
    "verdict": "ok",
    "note": ""
   },
@@ -253,7 +253,7 @@
    "id": "videasy",
    "host": "player.videasy.net",
    "status": 403,
-   "ms": 468,
+   "ms": 356,
    "verdict": "http-error",
    "note": "HTTP 403 within bound"
   },
@@ -261,7 +261,7 @@
    "id": "anikototv",
    "host": "anikototv.com",
    "status": 200,
-   "ms": 57,
+   "ms": 58,
    "verdict": "ok",
    "note": ""
   },
@@ -269,7 +269,7 @@
    "id": "animesdigital",
    "host": "animesdigital.org",
    "status": 200,
-   "ms": 2062,
+   "ms": 1636,
    "verdict": "ok",
    "note": ""
   },
@@ -277,7 +277,7 @@
    "id": "itachi",
    "host": "itachi.tv",
    "status": 200,
-   "ms": 756,
+   "ms": 722,
    "verdict": "ok",
    "note": ""
   },
@@ -285,7 +285,7 @@
    "id": "imdbplay",
    "host": "www.imdbplay.tech",
    "status": 200,
-   "ms": 558,
+   "ms": 537,
    "verdict": "ok",
    "note": ""
   },
@@ -293,7 +293,7 @@
    "id": "hindmovie",
    "host": "hindmovie.dev",
    "status": 200,
-   "ms": 154,
+   "ms": 149,
    "verdict": "ok",
    "note": ""
   },
@@ -301,7 +301,7 @@
    "id": "rivestream",
    "host": "rivestream.ru",
    "status": 200,
-   "ms": 459,
+   "ms": 661,
    "verdict": "ok",
    "note": ""
   },
@@ -309,7 +309,7 @@
    "id": "desiflix",
    "host": "manifest.desitvhub.eu.org",
    "status": 200,
-   "ms": 1343,
+   "ms": 1047,
    "verdict": "ok",
    "note": ""
   },
@@ -317,23 +317,23 @@
    "id": "dexter",
    "host": "dexter.pw",
    "status": 200,
-   "ms": 291,
+   "ms": 497,
    "verdict": "ok",
    "note": ""
   },
   {
    "id": "movix",
    "host": "api.movix.cash",
-   "status": 404,
-   "ms": 487,
-   "verdict": "challenge",
-   "note": "CF challenge body (bounded, answered fast — gated-class as documented)"
+   "status": 502,
+   "ms": 333,
+   "verdict": "http-error",
+   "note": "HTTP 502 within bound"
   },
   {
    "id": "persianstremio",
    "host": "persianstremio.vercel.app",
    "status": 200,
-   "ms": 373,
+   "ms": 324,
    "verdict": "ok",
    "note": ""
   },
@@ -341,7 +341,7 @@
    "id": "anichan",
    "host": "anichan.to",
    "status": 200,
-   "ms": 1599,
+   "ms": 1397,
    "verdict": "ok",
    "note": ""
   },
@@ -349,7 +349,7 @@
    "id": "animesuge",
    "host": "animesuge.at",
    "status": 200,
-   "ms": 535,
+   "ms": 841,
    "verdict": "ok",
    "note": ""
   },
@@ -357,7 +357,7 @@
    "id": "animotvslash",
    "host": "animotvslash.org",
    "status": 200,
-   "ms": 87,
+   "ms": 117,
    "verdict": "ok",
    "note": ""
   },
@@ -365,7 +365,7 @@
    "id": "bollyflix",
    "host": "bollyflix.photo",
    "status": 200,
-   "ms": 162,
+   "ms": 133,
    "verdict": "ok",
    "note": ""
   },
@@ -373,7 +373,7 @@
    "id": "rogmovies",
    "host": "rogmovies.one",
    "status": 200,
-   "ms": 122,
+   "ms": 81,
    "verdict": "ok",
    "note": ""
   },
@@ -381,7 +381,7 @@
    "id": "moviesmod",
    "host": "moviesmod.ai.in",
    "status": 200,
-   "ms": 142,
+   "ms": 148,
    "verdict": "ok",
    "note": ""
   },
@@ -389,7 +389,7 @@
    "id": "fourkhdhubone",
    "host": "4khdhub.one",
    "status": 200,
-   "ms": 79,
+   "ms": 95,
    "verdict": "ok",
    "note": ""
   },
@@ -397,7 +397,7 @@
    "id": "framextv",
    "host": "framextv.xyz",
    "status": 200,
-   "ms": 80,
+   "ms": 142,
    "verdict": "challenge",
    "note": "CF challenge body (bounded, answered fast — gated-class as documented)"
   },
@@ -405,7 +405,7 @@
    "id": "cinejoyaio",
    "host": "cinejoy.pk",
    "status": 200,
-   "ms": 230,
+   "ms": 281,
    "verdict": "ok",
    "note": ""
   },
@@ -413,7 +413,7 @@
    "id": "nikastream",
    "host": "nikastream.blog",
    "status": 200,
-   "ms": 173,
+   "ms": 262,
    "verdict": "ok",
    "note": ""
   },
@@ -421,7 +421,7 @@
    "id": "cinebyrocks",
    "host": "cineby.rocks",
    "status": 200,
-   "ms": 1035,
+   "ms": 1006,
    "verdict": "ok",
    "note": ""
   },
@@ -429,7 +429,7 @@
    "id": "vidy",
    "host": "vidy.st",
    "status": 200,
-   "ms": 643,
+   "ms": 899,
    "verdict": "ok",
    "note": ""
   },
@@ -437,7 +437,7 @@
    "id": "stellar",
    "host": "stellar.gdn",
    "status": 200,
-   "ms": 1307,
+   "ms": 1056,
    "verdict": "ok",
    "note": ""
   },
@@ -445,7 +445,7 @@
    "id": "hdhub4uv2",
    "host": "new3.hdhub4u.free",
    "status": 200,
-   "ms": 144,
+   "ms": 157,
    "verdict": "ok",
    "note": ""
   },
@@ -461,7 +461,7 @@
    "id": "moviesdrivev2",
    "host": "new1.moviesdrive.beer",
    "status": 200,
-   "ms": 976,
+   "ms": 964,
    "verdict": "ok",
    "note": ""
   },
@@ -469,7 +469,7 @@
    "id": "katdrama",
    "host": "new.katmoviehd.top",
    "status": 200,
-   "ms": 441,
+   "ms": 1022,
    "verdict": "ok",
    "note": ""
   },
@@ -477,7 +477,7 @@
    "id": "toonworld4all",
    "host": "toonworld4all.me",
    "status": 200,
-   "ms": 1548,
+   "ms": 571,
    "verdict": "ok",
    "note": ""
   },
@@ -485,7 +485,7 @@
    "id": "animecube",
    "host": "animecube.live",
    "status": 200,
-   "ms": 458,
+   "ms": 256,
    "verdict": "ok",
    "note": ""
   },
@@ -493,7 +493,7 @@
    "id": "animelover",
    "host": "animelover.site",
    "status": 200,
-   "ms": 1566,
+   "ms": 852,
    "verdict": "ok",
    "note": ""
   },
@@ -501,7 +501,7 @@
    "id": "cinelite",
    "host": "cinelite.wtf",
    "status": 200,
-   "ms": 239,
+   "ms": 131,
    "verdict": "ok",
    "note": ""
   },
@@ -509,7 +509,7 @@
    "id": "gogoanime",
    "host": "gogoanime.by",
    "status": 200,
-   "ms": 1018,
+   "ms": 1393,
    "verdict": "ok",
    "note": ""
   },
@@ -525,7 +525,7 @@
    "id": "cinehdplus",
    "host": "cinehdplus.surf",
    "status": 200,
-   "ms": 1004,
+   "ms": 139,
    "verdict": "ok",
    "note": ""
   },
@@ -533,7 +533,7 @@
    "id": "vidzee",
    "host": "player.vidzee.wtf",
    "status": 200,
-   "ms": 787,
+   "ms": 822,
    "verdict": "ok",
    "note": ""
   },
@@ -541,7 +541,7 @@
    "id": "vixsrc",
    "host": "vixsrc.to",
    "status": 403,
-   "ms": 55,
+   "ms": 50,
    "verdict": "http-error",
    "note": "HTTP 403 within bound"
   },
@@ -549,7 +549,7 @@
    "id": "allwish",
    "host": "all-wish.me",
    "status": 200,
-   "ms": 658,
+   "ms": 655,
    "verdict": "ok",
    "note": ""
   },
@@ -565,7 +565,7 @@
    "id": "atlantic",
    "host": "atlantic.st",
    "status": 200,
-   "ms": 444,
+   "ms": 754,
    "verdict": "ok",
    "note": ""
   },
@@ -573,7 +573,7 @@
    "id": "mapple",
    "host": "mapple.fun",
    "status": 403,
-   "ms": 59,
+   "ms": 54,
    "verdict": "challenge",
    "note": "CF challenge body (bounded, answered fast — gated-class as documented)"
   },
@@ -581,7 +581,7 @@
    "id": "castle",
    "host": "api.hlowb.com",
    "status": 404,
-   "ms": 98,
+   "ms": 102,
    "verdict": "http-error",
    "note": "HTTP 404 within bound"
   },
@@ -589,7 +589,7 @@
    "id": "nxsha",
    "host": "nxsha.space",
    "status": 200,
-   "ms": 306,
+   "ms": 334,
    "verdict": "ok",
    "note": ""
   },
@@ -597,7 +597,7 @@
    "id": "anisnatch",
    "host": "anisnatch.top",
    "status": 200,
-   "ms": 534,
+   "ms": 294,
    "verdict": "ok",
    "note": ""
   },
@@ -605,7 +605,7 @@
    "id": "devideosrc",
    "host": "devideosrc.co",
    "status": 200,
-   "ms": 793,
+   "ms": 797,
    "verdict": "ok",
    "note": ""
   }

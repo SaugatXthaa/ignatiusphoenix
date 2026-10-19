@@ -2029,12 +2029,16 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
 
   const fp = [opts.imdbId || opts.tmdbId || '', opts.type || 'movie', opts.season || 0, opts.episode || 0,
     wanted.join(','), opts.dual ? 'd1' : 'd0', subPrefs.hi, [...subPrefs.typeSet].sort().join('+'),
-    // Task 286: the fingerprint now includes the key TAIL (still no key
-    // material in track URLs — this fp only lives in the in-memory search
-    // cache) — the old first-char+length pair collided when a dead key was
-    // replaced by a same-length fix, pinning the failed provider set in the
-    // cache for up to 6h after the user corrected the key.
-    Object.keys(keys).sort().map((k) => `${k[0]}:${keys[k].length}:${keys[k].slice(-4)}`).join('|'),
+    // Task 286: the fingerprint includes a key-derived component (still no
+    // key material in track URLs — this fp only lives in the in-memory
+    // search cache) — the old first-char+length pair collided when a dead
+    // key was replaced by a same-length fix, pinning the failed provider set
+    // in the cache for up to 6h after the user corrected the key.
+    // run-6 security-audit fix (informational): the tail component carried
+    // the last 4 chars of each key in process memory — the exact class
+    // run-5 removed from authCooldown (keyFingerprint below). Same cache
+    // semantics: a changed key changes the hash, which changes the fp.
+    Object.keys(keys).sort().map((k) => `${k[0]}:${keys[k].length}:${keyFingerprint(keys[k]).slice(0, 12)}`).join('|'),
     // r19: the toggle (keyed on/off) and the serving HOST now namespace the
     // fingerprint too — the toggle changes the provider set (audit finding),
     // and track URLs are absolute (trackUrlFor), so an install reached via

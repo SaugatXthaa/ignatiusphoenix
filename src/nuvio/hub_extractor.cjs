@@ -52,6 +52,10 @@ var { execFile } = require("child_process");
 var path = require("path");
 // Task 210: centralized CF-challenge body detection (shared with cf-fetch.cjs)
 var { isChallengeBody } = require("../utils/cf-fetch.cjs");
+// run-6 security-audit fix (confirmed medium): ride the SHARED egress doctrine
+// (this file was missed by the Task-291 consumer migration) instead of the
+// pre-run-1 inline classifier + un-pinned -k curl rungs.
+var egressGuard = require("../utils/egress-guard.cjs");
 
 var cheerio;
 try {
@@ -119,25 +123,67 @@ function isDeadHost(hostname) {
 // Protects against malicious pages embedding URLs like http://localhost:port
 // or http://169.254.169.254 (cloud metadata endpoints).
 function isPrivateUrl(urlStr) {
+  // run-6 fix: the old inline prefix matcher had 7 measured bypasses
+  // ([::ffff:127.0.0.1], localhost., [fe80::1], [fc00::1], 100.64.0.1,
+  // metadata.google.internal, bracketed ::1 dead-code) and no DNS step.
+  // Delegate to the shared canonical classifier (canonicalizeHost +
+  // expandIPv6 + the metadata/.internal name families). DNS re-checks are
+  // async and live on the transports below (assertPublicDns before socket).
   try {
     var u = new URL(urlStr);
-    var host = u.hostname.toLowerCase();
-    if (host === "localhost" || host === "127.0.0.1" || host === "::1") return true;
-    if (host.endsWith(".localhost")) return true;
-    if (host.startsWith("169.254.")) return true; // link-local / cloud metadata
-    if (host.startsWith("10.") || host.startsWith("192.168.")) return true;
-    if (/^172\.(1[6-9]|2\d|3[01])\./.test(host)) return true; // 172.16.0.0/12
-    return false;
+    return egressGuard.isPrivateHost(u.hostname);
   } catch (e) {
-    return true; // invalid URL — treat as private (reject)
+    return true; // invalid URL - treat as private (reject)
   }
 }
 
 // Validate that a URL is http(s) and not pointing at a private network.
+// run-6 fix: the name check now rides the shared isPublicHttpUrl policy
+// (URL OBJECT in - a string arg would fail-closed every call).
 function isSafeUrl(urlStr) {
   if (!urlStr || typeof urlStr !== "string") return false;
   if (!/^https?:\/\//i.test(urlStr)) return false;
-  return !isPrivateUrl(urlStr);
+  try {
+    return egressGuard.isPublicHttpUrl(new URL(urlStr));
+  } catch (e) {
+    return false;
+  }
+}
+
+// run-6 fix: DNS resolution re-check BEFORE any socket (rebinding + internal
+// names the name-only check cannot see). Rejects with EGRESS_PRIVATE.
+function assertDnsPublic(urlStr) {
+  var hostname;
+  try { hostname = new URL(urlStr).hostname; } catch (e) {
+    return Promise.reject(new Error("EGRESS_PRIVATE: unparseable URL"));
+  }
+  return egressGuard.assertPublicDns(hostname);
+}
+
+// run-6 fix: shared curl sentinel - the effective-URL tail is parsed and
+// policy-checked after every -L fetch (what was ACTUALLY fetched is what
+// must pass, the cf-fetch/mapple discipline this file never adopted).
+var CURL_EFF_RE = /\n__CURL_EFF__([^\n]*)__CURL_STATUS__(\d{3})\s*$/;
+function curlArgsWithPin(baseArgs, url) {
+  // proto pins BEFORE --; -- terminates flag parsing so an upstream-shaped
+  // URL can never become a curl OPTION (Task-265 class).
+  return baseArgs.concat([
+    "--proto", "=http,https", "--proto-redir", "=http,https",
+    "-w", "\n__CURL_EFF__%{url_effective}__CURL_STATUS__%{http_code}",
+    "--", url,
+  ]);
+}
+function parseCurlEff(stdout) {
+  var m = CURL_EFF_RE.exec(stdout || "");
+  if (!m) return { body: stdout || "", eff: "", status: 0 };
+  return { body: stdout.slice(0, m.index), eff: m[1], status: parseInt(m[2], 10) };
+}
+function assertEffPublic(eff, status) {
+  if (status > 0 && eff) {
+    if (!isSafeUrl(eff)) {
+      throw new Error("EGRESS_PRIVATE: curl final hop refused");
+    }
+  }
 }
 
 // ===== METADATA EXTRACTION (ported from src/extractor/HubExtractor.js) =====
@@ -374,27 +420,37 @@ function fetchText(url, extraHeaders) {
 }
 
 function fetchViaCurl(url, headers) {
-  return new Promise(function (resolve, reject) {
-    var cookieFile = "/tmp/hubextractor_cookies.txt";
-    var args = [
-      "-sSk", "--max-time", "25", "-L", "--compressed",
-      "-c", cookieFile, "-b", cookieFile,
-      "-A", headers["User-Agent"],
-      "-H", "Accept: " + headers["Accept"],
-      "-H", "Accept-Language: " + headers["Accept-Language"]
-    ];
-    if (headers["Referer"]) args.push("-H", "Referer: " + headers["Referer"]);
-    if (headers["Origin"]) args.push("-H", "Origin: " + headers["Origin"]);
-    args.push(url);
+  // run-6 fix: TLS verification back ON (the unconditional -sSk is the exact
+  // class Task 265 removed from filmu), proto pins + -- terminator, DNS
+  // re-check BEFORE the socket, and the effective-URL final-hop policy on
+  // what -L actually fetched (cf-fetch/mapple discipline).
+  return assertDnsPublic(url).then(function () {
+    return new Promise(function (resolve, reject) {
+      var cookieFile = "/tmp/hubextractor_cookies.txt";
+      var base = [
+        "-sS", "--max-time", "25", "-L", "--compressed",
+        "-c", cookieFile, "-b", cookieFile,
+        "-A", headers["User-Agent"],
+        "-H", "Accept: " + headers["Accept"],
+        "-H", "Accept-Language: " + headers["Accept-Language"]
+      ];
+      if (headers["Referer"]) base.push("-H", "Referer: " + headers["Referer"]);
+      if (headers["Origin"]) base.push("-H", "Origin: " + headers["Origin"]);
+      var args = curlArgsWithPin(base, url);
 
-    execFile("curl", args, {
-      encoding: "utf8",
-      maxBuffer: 30 * 1024 * 1024,
-      timeout: 30000,
-      windowsHide: true
-    }, function (err, stdout) {
-      if (err) { reject(new Error("curl failed for " + url + ": " + err.message)); return; }
-      resolve(stdout || "");
+      execFile("curl", args, {
+        encoding: "utf8",
+        maxBuffer: 30 * 1024 * 1024,
+        timeout: 30000,
+        windowsHide: true
+      }, function (err, stdout) {
+        if (err) { reject(new Error("curl failed for " + url + ": " + err.message)); return; }
+        try {
+          var parsed = parseCurlEff(stdout || "");
+          assertEffPublic(parsed.eff, parsed.status);
+          resolve(parsed.body);
+        } catch (e) { reject(e); }
+      });
     });
   });
 }
@@ -403,9 +459,14 @@ function fetchViaPlainFetch(url, headers) {
   // Task 189: 20s cap — this ran on the per-request hubdrive/hubcloud chain
   // with NO timeout, so a stalled upstream pinned a resolver slot for undici's
   // full ~300s headers window instead of failing into the next chain hop.
-  return fetch(url, { headers: headers, redirect: "follow", signal: AbortSignal.timeout(20000) }).then(function (res) {
-    if (!res.ok) { try { res.body?.cancel().catch(function(){}); } catch (e2) {} throw new Error("HTTP " + res.status + " for " + url); }
-    return res.text();
+  // run-6 fix: the fetch rung rides the same policy as the curl rung.
+  return assertDnsPublic(url).then(function () {
+    return fetch(url, { headers: headers, redirect: "follow", signal: AbortSignal.timeout(20000) });
+  }).then(function (res) {
+    return egressGuard.assertPublicFinalHop(res).then(function () {
+      if (!res.ok) { try { res.body?.cancel().catch(function(){}); } catch (e2) {} throw new Error("HTTP " + res.status + " for " + url); }
+      return res.text();
+    });
   });
 }
 
@@ -416,18 +477,30 @@ function followRedirectChain(url, extraHeaders) {
   if (!isSafeUrl(url)) {
     return Promise.reject(new Error("Unsafe URL blocked: " + String(url).slice(0, 80)));
   }
+  // run-6 fix: DNS re-check before the HEAD chain too.
+  return assertDnsPublic(url).then(function () {
+    return followRedirectChainInner(url, extraHeaders);
+  });
+}
+
+function followRedirectChainInner(url, extraHeaders) {
 
   var headers = Object.assign({}, FULL_HEADERS, extraHeaders || {});
 
   // Try curl first (handles multi-hop redirects + cookies)
   if (curlAvailable()) {
     return new Promise(function (resolve, reject) {
+      // run-6 fix: proto pins + -- + no -k on the HEAD chain (same doctrine
+      // as fetchViaCurl); DNS re-check rides the pre-call isSafeUrl + the
+      // assertDnsPublic the caller now awaits.
       var args = [
-        "-sSk", "--max-time", "15", "-I", "-L",
-        "-A", headers["User-Agent"]
-      ];
+        "-sS", "--max-time", "15", "-I", "-L"
+      ].concat([
+        "--proto", "=http,https", "--proto-redir", "=http,https",
+        "--", url
+      ]);
+      args = ["-A", headers["User-Agent"]].concat(args);
       if (headers["Referer"]) args.push("-H", "Referer: " + headers["Referer"]);
-      args.push(url);
 
       execFile("curl", args, {
         encoding: "utf8",

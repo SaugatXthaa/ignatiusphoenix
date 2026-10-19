@@ -71,6 +71,10 @@ const dns = require('dns').promises;
 const crypto = require('crypto');
 const CryptoJS = require('crypto-js');
 const { fetchWithCurlGuarded, SHORT_UA } = require('../utils/cf-fetch.cjs');
+// run-6 fix (confirmed low: sibling-rung asymmetry): the non-curl rungs now
+// re-run the final-hop policy on their effective URL, matching the Task-291
+// curl-rung discipline and the mapple reference pattern.
+const { assertPublicFinalHopUrl } = require('../utils/egress-guard.cjs');
 // Task 113: hubcloud drive-page resolver (shared with hdhub4u/moviesdrive
 // sources — got-scraping + curl + fetch internal ladder, 5-min resolve cache)
 const { resolveDownloadUrl } = require('./hub_extractor.cjs');
@@ -202,6 +206,7 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
       try {
         const r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
         if (r.status === 429) { _mirror429Until.set(murl, Date.now() + MIRROR_429_COOLDOWN_MS); warnOnce(`mirror 429 on ${path} — cooldown ${MIRROR_429_COOLDOWN_MS / 60000}min`); continue; }
+        assertPublicFinalHopUrl(r && r.url); // run-6 fix
         if (r.ok) {
           const body = await r.text();
           if (body && body.trim().startsWith('{')) return body;
@@ -234,6 +239,8 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
         url, headers: hh, headerGeneratorOptions: { browsers: [{ name: 'chrome' }], devices: ['desktop'], locales: ['en-US'] },
         timeout: { request: timeoutMs }, retry: { limit: 0 }, followRedirect: true,
       });
+      // run-6 fix: what got ACTUALLY fetched (post-redirect) is what must pass
+      assertPublicFinalHopUrl(r && r.url);
       if (r.statusCode === 200 && r.body) return typeof r.body === 'string' ? r.body : r.body.toString();
       warnOnce(`got-scraping ${r.statusCode} on ${path}`);
     } catch (e) { warnOnce(`got-scraping error on ${path}: ${String(e.message).slice(0, 110)}`); }
@@ -241,6 +248,7 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
   // 3) plain fetch
   try {
     const r = await fetch(url, { headers: hh, signal: AbortSignal.timeout(timeoutMs) });
+    assertPublicFinalHopUrl(r && r.url);
     if (r.ok) return r.text();
     warnOnce(`fetch ${r.status} on ${path}`);
   } catch (e) { warnOnce(`fetch error on ${path}: ${String(e.message).slice(0, 110)}`); }
@@ -434,7 +442,20 @@ function curlSniff(url, { insecure = false } = {}) {
   const os = require('os');
   const fspath = require('path');
   const fs = require('fs');
+  // run-6 fix (confirmed low: entry policy): the old flow curl-fetched a
+  // private candidate URL BEFORE the close-handler refusal — fetch-then-verify
+  // belongs on REDIRECTS, not the entry hop. Refuse pre-socket like
+  // fetchWithCurlGuarded does (name + DNS).
+  const entryGate = (async () => {
+    let host;
+    try { host = new URL(url).hostname; } catch { throw Object.assign(new Error('unparseable'), { code: 'EGRESS_PRIVATE' }); }
+    const { isPrivateHost, assertPublicDns } = require('../utils/egress-guard.cjs');
+    if (isPrivateHost(host)) throw Object.assign(new Error('private entry host'), { code: 'EGRESS_PRIVATE' });
+    try { await assertPublicDns(host); } catch (e) { if (e?.code === 'EGRESS_PRIVATE') throw e; }
+  })();
   return new Promise((resolve) => {
+    entryGate.catch(() => resolve(null));
+    entryGate.then(() => {
     const tmp = fspath.join(os.tmpdir(), `nxsha_sniff_${process.pid}_${Math.random().toString(36).slice(2, 8)}.bin`);
     let child;
     try {
@@ -459,10 +480,10 @@ function curlSniff(url, { insecure = false } = {}) {
       if (m) { status = parseInt(m[1], 10); ct = m[2]; effUrl = m[3].trim(); }
       // Task 291: final-hop host policy — -L may have landed somewhere else
       // than the entry URL; a private/non-public final hop is a refusal.
+      const { isPrivateHost, assertPublicDns } = require('../utils/egress-guard.cjs');
       if (effUrl) {
         try {
           const effHost = new URL(effUrl).hostname.toLowerCase();
-          const { isPrivateHost, assertPublicDns } = require('../utils/egress-guard.cjs');
           const policyCheck = async () => {
             let bad = isPrivateHost(effHost);
             if (!bad) {
@@ -479,6 +500,26 @@ function curlSniff(url, { insecure = false } = {}) {
           };
           if (await policyCheck()) return;
         } catch { resolve(null); return; }
+      } else {
+        // run-6 fix (confirmed low: kill-path gate): the size-watch SIGKILL
+        // loses the -w tail (status 0, effUrl empty) — the old flow skipped
+        // the final-hop policy entirely and still let sniffPlayable consume
+        // the fetched bytes (a redirect-to-private fetch could validate a
+        // card). Run the ENTRY host policy before any verdict; a public
+        // entry falls through to the body read (the pre-socket gate already
+        // proved the entry host, so the kill-path bytes came from a public
+        // origin — the redirect target is unknowable without -w, which is
+        // exactly why the fetch-then-verify asymmetry was closed upstream).
+        try {
+          const entryHost = new URL(url).hostname.toLowerCase();
+          let bad = isPrivateHost(entryHost);
+          if (!bad) {
+            try { await assertPublicDns(entryHost); } catch (dnsErr) {
+              if (dnsErr?.code === 'EGRESS_PRIVATE') bad = true;
+            }
+          }
+          if (bad) { log(`sniff entry refused (kill path): ${entryHost}`); return resolve(null); }
+        } catch { return resolve(null); }
       }
       let body = Buffer.alloc(0);
       try {
@@ -491,6 +532,7 @@ function curlSniff(url, { insecure = false } = {}) {
       try { fs.unlinkSync(tmp); } catch { }
       resolve({ status, ct, body, code, size: body.length });
     });
+    }); // run-6 fix: entryGate.then scope
   });
 }
 

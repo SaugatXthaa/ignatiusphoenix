@@ -1890,8 +1890,25 @@ async function compactConfigSegment(json) {
 async function inflateJsonBytes(bytes) {
   if (typeof DecompressionStream !== "function") return null;
   try {
-    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
-    return JSON.parse(await new Response(stream).text());
+    // run-6 security-audit fix (confirmed low: decompression bomb): the
+    // server mirror caps output at 1MB (addonConfig decodeSegment) — the
+    // client port never happened, so a hostile h<hex> paste inflated
+    // unbounded in the tab (130KB paste measured 64MB). Count the bytes and
+    // bail past the same server cap; the catch converts it to the honest
+    // decode-failure path.
+    const INFLATE_OUTPUT_CAP = 1024 * 1024;
+    let produced = 0;
+    const counter = new TransformStream({
+      transform(chunk, ctl) {
+        produced += chunk.byteLength;
+        if (produced > INFLATE_OUTPUT_CAP) ctl.error(new Error("inflate output cap"));
+        else ctl.enqueue(chunk);
+      },
+    });
+    const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw")).pipeThrough(counter);
+    const text = await new Response(stream).text();
+    if (text.length > INFLATE_OUTPUT_CAP) return null;
+    return JSON.parse(text);
   } catch { return null; }
 }
 async function decodeInstallSegmentJson(seg) {
@@ -5687,6 +5704,19 @@ function App() {
       for (const [k, v] of Object.entries(withStashed)) {
         if (impexExcludeApiKeys && isApiKeyField(k)) continue;
         configToExport[k] = v;
+      }
+      // run-6 security-audit mirror fix: the server's manifest-config strip
+      // now walks ARRAYS (version snapshots carry the account's real keys in
+      // local_versions[i].config) — the exporter's "Exclude API keys" claim
+      // must be true for the same shapes.
+      if (impexExcludeApiKeys) {
+        for (const v of (Array.isArray(configToExport.local_versions) ? configToExport.local_versions : [])) {
+          if (v && typeof v === "object" && v.config && typeof v.config === "object") {
+            for (const k of Object.keys(v.config)) {
+              if (isApiKeyField(k)) delete v.config[k];
+            }
+          }
+        }
       }
       const versions = Array.isArray(base.local_versions) ? base.local_versions : [];
       const templates = Array.isArray(base.formatter_templates) ? base.formatter_templates : [];

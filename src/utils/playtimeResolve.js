@@ -25,8 +25,25 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
+import { isPublicHttpUrl, assertPublicDns, assertPublicFinalHop } from './egress-guard.cjs';
 import { applyJsHrefOverrides, REDIRECT_STRATEGIES } from '../extractor/HubCloud.js';
 import { stellarEngineStreams } from '../source/Stellar.js';
+
+// run-6 security-audit fix (confirmed high: /dl SSRF): every URL this module
+// fetches passes the shared egress policy BEFORE any socket — isPublicHttpUrl
+// on a URL OBJECT (string args fail-closed) + assertPublicDns — and every
+// followed-redirect response re-checks its effective final URL. The hub-host
+// regex constrains the ENTRY shape only; this policy is the actual control
+// (an attacker-chosen upstream can now steer us only at PUBLIC targets, the
+// same trust every scraper grants its upstream). EGRESS_PRIVATE throws fail
+// honest — never a fabricated card.
+async function assertEgress(urlStr) {
+  let u;
+  try { u = new URL(String(urlStr)); } catch { throw new Error('EGRESS_PRIVATE: unparseable URL'); }
+  if (!isPublicHttpUrl(u)) throw new Error('EGRESS_PRIVATE: non-public target');
+  await assertPublicDns(u.hostname);
+  return u;
+}
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const VIDKING_REFERER = 'https://www.vidking.net/';
@@ -51,18 +68,37 @@ export function decodeDl(str) {
 // ── small fetch helpers (all bounded, bodies cancelled — Task 41 OOM doctrine) ──
 
 async function fetchText(url, headers, timeoutMs = 8000) {
+  await assertEgress(url);
   const res = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeoutMs) });
-  const text = await res.text();
+  await assertPublicFinalHop(res);
+  // Task 41 OOM doctrine (run-6 fix): byte-capped read — cancel at the cap,
+  // never materialize the whole body before slicing.
+  let text = '';
+  try {
+    if (res.body) {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder('utf-8');
+      while (text.length < 400000) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        text += dec.decode(value, { stream: true });
+        if (text.length > 400000 + 8192) break; // bounded overshoot, sliced below
+      }
+      try { await reader.cancel(); } catch { }
+    }
+  } catch { }
   return { status: res.status, text: text.slice(0, 400000) };
 }
 
 async function probeStatus(url, headers, timeoutMs = 6000) {
   try {
+    await assertEgress(url);
     const res = await fetch(url, {
       headers: { 'User-Agent': UA, ...headers, Range: 'bytes=0-1' },
       redirect: 'follow',
       signal: AbortSignal.timeout(timeoutMs),
     });
+    await assertPublicFinalHop(res);
     let magic = '';
     let ct = res.headers.get('content-type') || '';
     try {
@@ -127,6 +163,9 @@ async function resolvePixelChainLite(urlStr) {
     for (let hop = 0; hop < 5; hop++) {
       let parsed;
       try { parsed = new URL(current); } catch { return null; }
+      // run-6 fix: per-hop egress policy (entry AND each followed target)
+      if (!isPublicHttpUrl(parsed)) return null;
+      try { await assertPublicDns(parsed.hostname); } catch { return null; }
       if (parsed.pathname === '/dl.php') {
         const link = parsed.searchParams.get('link');
         if (link && /^https?:\/\//i.test(link)) return link;
@@ -142,7 +181,11 @@ async function resolvePixelChainLite(urlStr) {
       try { res.body?.cancel?.(); } catch { }
       const loc = res.headers.get('location');
       if (res.status >= 300 && res.status < 400 && loc) {
-        current = new URL(loc, parsed).href;
+        let next;
+        try { next = new URL(loc, parsed); } catch { return null; }
+        if (!isPublicHttpUrl(next)) return null;
+        try { await assertPublicDns(next.hostname); } catch { return null; }
+        current = next.href;
         continue;
       }
       if (res.status === 200) {
@@ -358,7 +401,13 @@ async function stellarRawBounded(id, mediaType, season, episode) {
         stellarEngineStreams(String(id), mediaType, season, episode),
         new Promise(r => setTimeout(() => r(null), 26000)),
       ]);
-      if (raw) _stellarFresh.set(key, { at: Date.now(), raw });
+      if (raw) {
+        // run-6 fix: bounded memo — stale entries swept, FIFO cap 512 (the
+        // old map grew unbounded across attacker-chosen keys for process life)
+        for (const [k, v] of _stellarFresh) if (Date.now() - v.at >= 45000) _stellarFresh.delete(k);
+        _stellarFresh.set(key, { at: Date.now(), raw });
+        while (_stellarFresh.size > 512) _stellarFresh.delete(_stellarFresh.keys().next().value);
+      }
       return raw;
     } finally {
       _stellarInflight.delete(key);
@@ -457,7 +506,7 @@ export async function resolveDl(payload, { hostUrl }) {
   const out = await (parsed.r === 'hub' ? resolveHubDrive(parsed.u)
     : parsed.r === 'videasy' ? resolveVideasy(parsed)
     : parsed.r === 'stellar' ? resolveStellar(parsed)
-    : Promise.reject(new Error(`unknown resolver '${parsed.r}'`)));
+    : Promise.reject(new Error('unknown resolver')));// run-6 fix: no attacker-controlled string in the /dl 502 body (reflected-XSS class)
   if (!out || !out.location) throw new Error('resolver produced nothing');
   const location = out.abs ? new URL(out.location, hostUrl.origin).href : out.location;
   return { location };

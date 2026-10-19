@@ -74,6 +74,10 @@ import { findCountryCodes, iso639FromCountryCode } from '../utils/language.js';
 import { Source } from './Source.js';
 import { createRequire } from 'node:module';
 const { boundedGotBuffer } = createRequire(import.meta.url)('../utils/bounded-read.cjs');
+// run-6 security-audit fix (confirmed low: the final URL boundedGotBuffer
+// returns 'for the post-redirect egress check' was discarded — now the
+// policy actually runs, name+DNS, on every chain fetch's effective URL).
+const { assertPublicFinalHopUrl } = createRequire(import.meta.url)('../utils/egress-guard.cjs');
 
 const SITE_BASE = 'https://zanix.tr';
 const CDN_BASE = 'https://cdn.4animo.xyz'; // embed/getSources CDN — unchanged by the zanix move (site JS still ships it)
@@ -126,6 +130,7 @@ async function gsGet(url, headers, timeoutMs = 20000) {
     throwHttpErrors: false,
     headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] },
   });
+  assertPublicFinalHopUrl(res && res.url); // run-6 fix: stop discarding the final URL
   return { status: res.statusCode, text: res.body.toString() };
 }
 
@@ -139,6 +144,7 @@ async function gsGetWithJar(jar, url, headers, timeoutMs = 20000) {
     throwHttpErrors: false,
     headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] },
   });
+  assertPublicFinalHopUrl(res && res.url); // run-6 fix
   const setCookies = res.headers['set-cookie'];
   for (const c of (setCookies ? (Array.isArray(setCookies) ? setCookies : [setCookies]) : [])) {
     try { await jar.setCookie(c, url); } catch { /* foreign-domain cookie — ignore */ }

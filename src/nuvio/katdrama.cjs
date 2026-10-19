@@ -41,6 +41,9 @@
 'use strict';
 
 const { fetchWithCurlGuarded, isChallengeBody } = require('../utils/cf-fetch.cjs');
+// run-6 fix (confirmed low: sibling-rung asymmetry): non-curl rungs re-run
+// the final-hop policy on their effective URL (mapple pattern).
+const { assertPublicFinalHopUrl } = require('../utils/egress-guard.cjs');
 const { TMDB_PRIMARY } = require('../utils/site-secrets.cjs');
 // Task 209b: got-scraping middle step — the repo's proven CF bypass on Render
 // (cf-fetch.cjs decision order §4.4: got-scraping first for CF hosts). Measured
@@ -93,6 +96,7 @@ async function fetchText(url, extraHeaders) {
     const t = setTimeout(() => ctl.abort(), 12000);
     const res = await fetch(url, { headers, signal: ctl.signal });
     clearTimeout(t);
+    assertPublicFinalHopUrl(res && res.url); // run-6 fix: post-redirect effective URL
     if (res.ok) return await res.text();
     logTransport(`${truncUrl(url)} → HTTP ${res.status} (plain)`);
   } catch (e) {
@@ -102,7 +106,7 @@ async function fetchText(url, extraHeaders) {
   const gs = getGsHelper();
   if (gs && typeof gs.httpGet === 'function') {
     try {
-      const body = await gs.httpGet(url, { headers, timeout: 20000 });
+      const body = await gs.httpGet(url, { headers, timeout: 20000, onResponse: (eff) => assertPublicFinalHopUrl(eff) });
       // Task 210: centralized challenge detection — CF's current managed page
       // has no "Just a moment" marker; accepting it here silently killed the
       // NDJSON parse AND starved the curl rung (measured zero cards).
@@ -423,6 +427,7 @@ async function resolveTouchmeLink(fileId, code) {
     let res = null;
     try {
       const r = await fetch(url, { method: 'POST', headers, signal: AbortSignal.timeout(12000) });
+      assertPublicFinalHopUrl(r && r.url); // run-6 fix
       res = await r.json().catch(() => null);
       logTransport(`${truncUrl(url)} → POST ${r.status}`);
     } catch { }
@@ -606,6 +611,7 @@ async function gofileFetch(url, opts = {}, maxTimeSec = 8) {
       body: opts.body,
       signal: AbortSignal.timeout(maxTimeSec * 1000),
     });
+    assertPublicFinalHopUrl(r && r.url); // run-6 fix: post-redirect effective URL
     const text = await r.text();
     _gofileHangUntil = 0;
     return text;
@@ -704,6 +710,7 @@ async function getGofileWtGenerator() {
         headers: { 'User-Agent': GOFILE_UA },
         signal: AbortSignal.timeout(12000),
       });
+      assertPublicFinalHopUrl(r && r.url); // run-6 fix
       const bundle = r.ok ? await r.text() : null;
       const generate = buildGofileWtGenerator(bundle);
       if (generate) {

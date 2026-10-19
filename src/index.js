@@ -199,7 +199,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.80';
+const VERSION = '1.9.81';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1272,6 +1272,23 @@ if (SUBSURF_LIMIT_PER_CLIENT > 0 || SUBSURF_LIMIT_GLOBAL > 0) {
   console.log(`[PhoeniX] r22 mounts: /subtitles + /subtitle-file tiers armed`);
 }
 
+// ──────────── run-6 security-audit fix (confirmed medium: /dl untiered) ────────
+// The play-time resolver is the heaviest unauthenticated surface in the code
+// (hub re-walk ~10 fetches, videasy 2x18s scrape races, stellar PoW sweeps up
+// to ~54s + a race that abandons-but-does-not-cancel engine work). The ares
+// precedent gave a 12s race a scoped 30/min per-client tier — /dl gets the
+// same doctrine. 30/min per client is ~30x the real player rate (one /dl per
+// play); 300/min global caps the 0.1-CPU instance. ENV-tunable, 0 disables.
+// Mounted BEFORE the /dl route registration (prefix-mount order matters).
+const DL_LIMIT_PER_CLIENT = envNum(process.env.DL_RATE_LIMIT_PER_CLIENT, 30);
+const DL_LIMIT_GLOBAL = envNum(process.env.DL_RATE_LIMIT_GLOBAL, 300);
+if (DL_LIMIT_PER_CLIENT > 0 || DL_LIMIT_GLOBAL > 0) {
+  app.use('/dl',
+    mkTier(DL_LIMIT_GLOBAL, () => 'global', 'dl-global'),
+    mkTier(DL_LIMIT_PER_CLIENT, xffClientKey, 'dl-per-client'));
+  console.log(`[PhoeniX] run-6 rate limits: /dl ${DL_LIMIT_PER_CLIENT}/min per client, ${DL_LIMIT_GLOBAL}/min global`);
+}
+
 // ============== MANIFEST ==============
 app.get('/manifest.json', (req, res) => {
   // Task 241: the manifest FETCH is the ADD/re-install gesture — stamp which
@@ -1734,8 +1751,13 @@ app.get('/extract', async (req, res) => {
 // matter how long Stremio caches the stream list client-side, the token
 // used at play is always seconds old.
 // Security: payloads decode to a whitelisted resolver key; the hub walker
-// only accepts hubcloud.*/drive/<id> links (SSRF-guarded, mirroring the
-// run-5 isPublicHttpUrl discipline on /extract); videasy/stellar only call
+// only accepts hubcloud.*/drive/<id> LINK SHAPES at entry, and EVERY fetch
+// inside the resolver (playtimeResolve.js) rides the shared egress policy
+// (isPublicHttpUrl URL-object + assertPublicDns before any socket,
+// assertPublicFinalHop after every followed redirect) — the run-5
+// isPublicHttpUrl discipline on /extract, extended per-hop by run-6. The
+// route's own final-302 check below re-verifies the RESULT target, and the
+// route is tier-limited (run-6: DL_RATE_LIMIT_*). videasy/stellar only call
 // our own scrapers with numeric ids. Everything timeout-bounded. no-store:
 // the 302 target is fresh by construction.
 app.get('/dl/:payload', async (req, res) => {
@@ -1766,7 +1788,11 @@ app.get('/dl/:payload', async (req, res) => {
     return res.redirect(302, location);
   } catch (err) {
     logger.error(`[dl] ${parsed.r} resolve failed in ${Date.now() - t0}ms: ${err.message}`);
-    return res.status(502).send(`Resolve failed: ${String(err.message || 'error').slice(0, 120)}`);
+    // run-6 fix (confirmed low, reflected-XSS class): the 502 body is FIXED
+    // text/plain — no attacker-controlled string (the old body interpolated
+    // err.message, and "unknown resolver <r>" carried the payload's r
+    // verbatim) and no text/html content-type on a CSP-less route.
+    return res.status(502).type('text/plain').send('Resolve failed');
   }
 });
 
@@ -2227,6 +2253,20 @@ app.get('/proxy', async (req, res) => {
             if (fresh) return res.redirect(302, fresh);
             return res.status(502).send('Upstream served non-media content (decoy)');
           }
+          // run-6 security-audit fix (confirmed low: binary fall-through): an
+          // isAtlanticPayload tree answering an hls=1 request with raw binary
+          // TS (the splash itself) fell past this guard (html/json only) into
+          // the legacy relay — ship the splash to the player. The mpegts
+          // probe is the DOUBLE sync-byte 0x47 at 0 and 188 (a single 0x47 is
+          // ASCII 'G' and would false-positive on text bodies). Re-resolve
+          // like the decoy class instead of relaying.
+          if (isAtlanticPayload && req.query.hls === '1' &&
+              rawBody.length > 188 && rawBody[0] === 0x47 && rawBody[188] === 0x47) {
+            logger.error(`[${ADDON_NAME}] proxy binary-splash guard: raw TS body on an hls request for ${targetUrl.hostname}`);
+            const fresh = await atlanticReresolve(req);
+            if (fresh) return res.redirect(302, fresh);
+            return res.status(502).send('Upstream served non-media content (binary)');
+          }
         }
         // Task 287: the splash class ROTATED — decayed aphrodite/helios payload
         // trees now serve real-FFmpeg-TS splash segments from
@@ -2238,9 +2278,18 @@ app.get('/proxy', async (req, res) => {
         // origin reference in a segment/URI position (real trees reference
         // only the payload CDNs — transcode.cfd / totallyacdn / hls.lol /
         // workers.dev — never the site origin).
+        // run-6 security-audit fix (confirmed low: encoded evasion): the
+        // splash also answers at PERCENT-ENCODED path spellings (upstream
+        // servers route %65dge-... to the same decoded path) — scan a decoded
+        // copy too (decodeURIComponent throws on malformed %, so try/catch;
+        // bounded to isAtlanticPayload trees so legit trees never change).
+        let bodyDecoded = body;
+        try { bodyDecoded = decodeURIComponent(body); } catch { }
         if (isHls && isAtlanticPayload &&
             (/atlantic\.st\/(?:edge-[0-9a-f]{6,}\/|test-video\/)/i.test(body) ||
-             /\/edge-[0-9a-f]{6,}\//i.test(body))) {
+             /\/edge-[0-9a-f]{6,}\//i.test(body) ||
+             /atlantic\.st\/(?:edge-[0-9a-f]{6,}\/|test-video\/)/i.test(bodyDecoded) ||
+             /\/edge-[0-9a-f]{6,}\//i.test(bodyDecoded))) {
           logger.error(`[${ADDON_NAME}] proxy placeholder guard: splash tree for ${targetUrl.hostname}`);
           const fresh = await atlanticReresolve(req);
           if (fresh) return res.redirect(302, fresh);
@@ -6011,10 +6060,23 @@ app.get('/api/manifest-config/:uuid', ...configSidReadTier, async (req, res) => 
   }
   const notFound = () => res.status(404).json({ ok: false, error: 'That addon URL has no stored configuration yet — press Save Configuration on its dashboard first.' });
   if (!config || typeof config !== 'object') return notFound();
-  const EXPORT_KEY_NAMES = new Set(['api_key', 'apikey', 'tmdb_api_key', 'gemini_api_key', 'tvdb_api_key', 'fanart_api_key', 'rpdb_api_key', 'topposter_api_key', 'mdblist_api_key', 'openrouter_api_key', 'trakt_token', 'trakt_token_id', 'simkl_token', 'simkl_token_id', 'anilist_token', 'anilist_token_id']);
-  const EXPORT_KEY_FIELD_RE = /(_api_?key$)|(_token(_id)?$)/i;
+  const EXPORT_KEY_NAMES = new Set(['api_key', 'apikey', 'tmdb_api_key', 'gemini_api_key', 'tvdb_api_key', 'fanart_api_key', 'rpdb_api_key', 'topposter_api_key', 'mdblist_api_key', 'openrouter_api_key', 'trakt_token', 'trakt_token_id', 'simkl_token', 'simkl_token_id', 'anilist_token', 'anilist_token_id',
+    // run-6 security-audit fix (confirmed high/low): widen the vocabulary —
+    // bare key/password/secret/credential names and camelCase token fields
+    // survived the old set, keeping the apiKeysExcluded claim dishonest for
+    // arbitrary owner JSON (mind false positives: only EXACT names here).
+    'key', 'password', 'passphrase', 'secret', 'credential', 'jwt', 'token', 'authtoken', 'accesstoken', 'refreshtoken']);
+  const EXPORT_KEY_FIELD_RE = /(_api_?key$)|(_token(_id)?$)|(^(auth|access|refresh)token$)/i;
+  // run-6 security-audit fix (confirmed high: array bail): the strip now
+  // walks ARRAYS transparently — local_versions[i].config version snapshots
+  // carry the account's real provider keys (buildConfig keeps v.config), and
+  // the old walker bailed on Array.isArray so every key inside the array
+  // survived the strip and shipped to any manifest-URL holder while the
+  // payload asserted apiKeysExcluded:true. Depth cap raised 4 -> 12 (the
+  // store's shape is acyclic and 64KB-bounded; owner-write routes accept
+  // arbitrary JSON with no nesting gate).
   const stripKeys = (node, depth = 0) => {
-    if (!node || typeof node !== 'object' || Array.isArray(node) || depth > 4) return;
+    if (!node || typeof node !== 'object' || depth > 12) return;
     for (const k of Object.keys(node)) {
       const kl = k.toLowerCase();
       if (EXPORT_KEY_NAMES.has(kl) || EXPORT_KEY_FIELD_RE.test(kl)) { delete node[k]; continue; }
@@ -6023,6 +6085,12 @@ app.get('/api/manifest-config/:uuid', ...configSidReadTier, async (req, res) => 
   };
   const clean = JSON.parse(JSON.stringify(config));
   delete clean.sync_id; delete clean.syncId; // identity rides the session, not the file (export parity)
+  // run-6 security-audit fix (confirmed low: configHash oracle): the digest
+  // is md5 over the RAW stored config (key values included) — it must never
+  // ride the stripped share response (offline guess-verification oracle;
+  // also an export-parity gap: stableConfigJson omits these server-owned
+  // fields).
+  delete clean.configHash; delete clean.configVersion; delete clean.lastModified;
   stripKeys(clean);
   // Same shape contract as the client importer: a stored blob that carries no
   // config-shaped fields is refused honestly (never a silent wipe draft).

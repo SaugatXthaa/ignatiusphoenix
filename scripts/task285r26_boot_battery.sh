@@ -2,7 +2,7 @@
 # Task 285 r26 boot battery — the Themes-removals + spacing + provider-events
 # + cross-device feed-sync release. Boots the real server once (file SQLite,
 # monitor ON) and verifies END TO END:
-#   ① served configure.js/css are the r26 bytes (busters v=237/v=186; the
+#   ① served configure.js/css are the r26 bytes (busters v=245/v=194; the
 #     three removed options absent from the SERVED bytes; sync code present)
 #   ② real browser (Playwright): Themes pane renders with the three sections
 #     GONE, the kept controls present, and stacked section cards carry the
@@ -37,14 +37,14 @@ B="http://127.0.0.1:$PORT"
 
 echo "══ ① served bytes are the r26 release ══"
 HTML=$(curl -s "$B/configure")
-ck "configure html: js buster v=237" "$(has "$HTML" 'configure\.js\?v=237')"
-ck "configure html: css buster v=186" "$(has "$HTML" 'configure\.css\?v=186')"
-CJS=$(curl -s "$B/public/configure.js?v=237")
+ck "configure html: js buster v=245" "$(has "$HTML" 'configure\.js\?v=245')"
+ck "configure html: css buster v=194" "$(has "$HTML" 'configure\.css\?v=194')"
+CJS=$(curl -s "$B/public/configure.js?v=245")
 ck "served js: no Accent colour section" "$(not_has "$CJS" '"Accent colour\)"')"
 ck "served js: no Navigation position/labels" "$(echo "$CJS" | (rg -q 'Navigation position|Navigation labels' && echo 0 || echo 1))"
 ck "served js: activity sync wired" "$(has "$CJS" '/api/activity/')"
 ck "served js: no navPos/navLabels state" "$(echo "$CJS" | (rg -q '\.navPos|\.navLabels' && echo 0 || echo 1))"
-CSS=$(curl -s "$B/public/configure.css?v=186")
+CSS=$(curl -s "$B/public/configure.css?v=194")
 ck "served css: .lab rhythm exists" "$(has "$CSS" '\.lab\s*\{')"
 ck "served css: section gap rule exists" "$(has "$CSS" '\.content > div > \.section:not\(:first-child\) \{ margin-top: 16px; \}')"
 ck "served css: nav hooks gone" "$(echo "$CSS" | (rg -q 'data-look-navpos|data-look-navlabels' && echo 0 || echo 1))"
