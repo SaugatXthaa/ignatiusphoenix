@@ -274,8 +274,8 @@ function parseHlsVariants(body) {
 // Task 285: the SAME manifest body also carries the audio groups — return
 // both so one fetch serves bandwidth/height/codec AND audio
 // languages/channels/codec. Returns null for media playlists / unreachable.
-async function probeHlsVariants(url, timeoutMs, windowSignal) {
-  const res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal, range: false });
+async function probeHlsVariants(url, timeoutMs, windowSignal, probeHeaders = null) {
+  const res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal, range: false, ...(probeHeaders ? { headers: probeHeaders } : {}) });
   if (!res.ok || (res.status !== 200 && res.status !== 206)) {
     // Task 189: cancel — the 403/404 gate-page class is the COMMON outcome
     // here; leaving those bodies unread pins one undici socket per probe.
@@ -347,8 +347,8 @@ function looksLikeVideoContentType(res) {
   return !/^text\/|html|json|xml/.test(ct);
 }
 
-async function probeDirectFileSize(url, timeoutMs, windowSignal) {
-  let res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal });
+async function probeDirectFileSize(url, timeoutMs, windowSignal, probeHeaders = null) {
+  let res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal, ...(probeHeaders ? { headers: probeHeaders } : {}) });
   // Task 285b: some CDNs answer byte-range requests with 428 (Precondition
   // Required) while serving plain GETs normally — vidlink's bcdn measured 428
   // on EVERY request from datacenter egress, other hosts may range-gate only.
@@ -356,7 +356,7 @@ async function probeDirectFileSize(url, timeoutMs, windowSignal) {
   // Content-Length path (body still cancelled immediately).
   if (res.status === 428) {
     try { await res.body?.cancel?.(); } catch { /* noop */ }
-    res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal, range: false });
+    res = await fetchWithTimeout(url, { timeoutMs, signal: windowSignal, range: false, ...(probeHeaders ? { headers: probeHeaders } : {}) });
   }
   try {
     if (!looksLikeVideoContentType(res)) return null;
@@ -416,9 +416,40 @@ function cachePut(url, data) {
   probeCache.set(url, { ts: Date.now(), data });
 }
 
+// Task 298: the stream's OWN request headers (Referer/UA the source said the
+// CDN demands — nuvioReferer/nuvioUserAgent/nuvioOrigin in meta, or the
+// extractor's requestHeaders on the urlResult). The probe asks the same host
+// the player will fetch, with the same headers — gated CDNs (hubcloud-family
+// Referer gates) then answer the probe like they answer the player. Absent
+// headers → null → the bare PROBE_UA request exactly as before (fill-only).
+function probeHeadersFor(r) {
+  const meta = r?.meta || {};
+  const rh = r?.requestHeaders || {};
+  const referer = meta.nuvioReferer || rh.Referer || rh.referer;
+  const ua = meta.nuvioUserAgent || rh['User-Agent'] || rh['user-agent'];
+  const origin = meta.nuvioOrigin || rh.Origin || rh.origin;
+  const headers = {};
+  if (referer) headers.Referer = String(referer).slice(0, 300);
+  if (ua) headers['User-Agent'] = String(ua).slice(0, 300);
+  if (origin) headers.Origin = String(origin).slice(0, 300);
+  return Object.keys(headers).length ? headers : null;
+}
+
 // Choose probe targets for a batch of enriched urlResults.
 function candidatesFor(results) {
-  const out = [];
+  // Task 298 (user: "most of all sources are not returning metadata, even if
+  // they have they're not showing sizes"): the capped candidate list used to
+  // take streams in RESOLVE-COMPLETION order, so the 24 slots were diluted
+  // across ~40 HLS embed cards (which can only add bandwidth/codec — fields
+  // the title parse mostly already has) while DIRECT-FILE cards — the only
+  // streams where a TRUE size is obtainable (1-byte Range → Content-Range
+  // total) — often fell outside the cap entirely (measured: 20/82 cards
+  // carried size; persianstremio's 13 direct .mkv cards got 0). Direct-file
+  // candidates now fill the cap FIRST (stable order preserved), HLS second.
+  // Same cap, same window, same cache — zero latency change; the probe
+  // budget just lands where it can actually add what templates render.
+  const direct = [];
+  const hls = [];
   for (const r of results) {
     if (!r || r.error || !r.url?.href) continue;
     const meta = r.meta || {};
@@ -434,16 +465,15 @@ function candidatesFor(results) {
       if (meta.bandwidth == null || meta.height == null || (meta.codec == null && meta.codecs == null)
         || meta.audioCodec == null || meta.audioChannels == null
         || !Array.isArray(meta.countryCodes) || meta.countryCodes.length === 0) {
-        out.push({ r, kind: 'hls', target });
+        hls.push({ r, kind: 'hls', target });
       }
     } else if (isDirect) {
       if (meta.bytes == null && meta.folderSize == null && meta.bandwidth == null) {
-        out.push({ r, kind: 'direct', target });
+        direct.push({ r, kind: 'direct', target });
       }
     }
-    if (out.length >= MAX_CANDIDATES) break;
   }
-  return out;
+  return [...direct, ...hls].slice(0, MAX_CANDIDATES);
 }
 
 // Merge a probe result into a stream's meta — ONLY missing fields, never
@@ -527,8 +557,13 @@ export async function probeMissingMeta(results, { windowMs = 3000, signal = null
         if (!c) return;
         try {
           const timeoutMs = Math.min(PER_PROBE_TIMEOUT_MS, Math.max(500, windowMs));
+          // Task 298: gated CDNs (hubcloud-family Referer gates, 429-class
+          // hosts) answer the probe the same way they answer the PLAYER —
+          // with the stream's own headers. Fill-only: absent headers keep
+          // the bare PROBE_UA request exactly as before.
+          const probeHeaders = probeHeadersFor(c.r);
           if (c.kind === 'hls') {
-            const probed0 = await probeHlsVariants(c.target, timeoutMs, window.signal);
+            const probed0 = await probeHlsVariants(c.target, timeoutMs, window.signal, probeHeaders);
             cachePut(c.target, probed0 ? { hls: probed0 } : null);
             const probed = hlsMetaFromVariants(probed0?.variants || [], c.r.meta?.height ?? null);
             if (probed && !window.signal.aborted) {
@@ -537,7 +572,7 @@ export async function probeMissingMeta(results, { windowMs = 3000, signal = null
               apply(c, probed);
             }
           } else {
-            const probed = await probeDirectFileSize(c.target, timeoutMs, window.signal);
+            const probed = await probeDirectFileSize(c.target, timeoutMs, window.signal, probeHeaders);
             cachePut(c.target, probed ? { bytes: probed.bytes } : null);
             if (probed && !window.signal.aborted) apply(c, probed);
           }
@@ -566,4 +601,6 @@ export const __internals = {
   cachePut,
   probeCache,
   probeDirectFileSize,
+  probeHlsVariants,
+  probeHeadersFor,
 };

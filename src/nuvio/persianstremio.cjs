@@ -180,10 +180,30 @@ async function getStreams(tmdbId, mediaType, season, episode) {
     seen.add(url);
     const quality = pickQuality(`${stream.title || ''} ${stream.name || ''} ${url}`);
     const metaStr = buildDropdownMetadata(meta, quality, isTV, season, episode, stream);
+    // Task 298 (user: sources "not returning metadata, even if they have
+    // they're not showing sizes"): the old shape set `size: metaStr` — the
+    // DECORATED dropdown string, which nuvioHelpers.parseSize can never
+    // read (no GB/MB token survives the emoji decoration) and which
+    // poisoned the one channel that could have carried a real size. The
+    // upstream's RAW text (stream.title/description — e.g. "... 480 ... 680MB"
+    // on their small-file rows) is where the addon publishes sizes, so:
+    //   ① `size` = the actual size token found in the raw text (parseSize
+    //      converts it to meta.bytes → {stream.size} renders),
+    //   ② `releaseName` = the raw upstream text — nuvioHelpers already
+    //      passes it through to meta.releaseName, where enrichMeta's
+    //      size/codec/audio grammar parsers read it (the decorated title
+    //      grammar still wins for display).
+    // Files whose text carries no size still get the TRUE byte total from
+    // the metaProbe's 1-byte Range probe (these are direct .mkv/.mp4 files).
+    const rawText = [stream.title, stream.description, stream.name]
+      .filter((v) => typeof v === 'string' && v.trim())
+      .join(' ');
+    const sizeToken = (rawText.match(/\b\d+(?:\.\d+)?\s?(?:GB|MB|TB)\b/i) || [])[0] || '';
     out.push({
       name: `🌸 ${PROVIDER_NAME} | ${quality} | Dual-Audio`,
       title: metaStr,
-      size: metaStr,
+      ...(sizeToken ? { size: sizeToken } : {}),
+      ...(rawText.trim() ? { releaseName: rawText.trim().slice(0, 400) } : {}),
       description: metaStr,
       url,
       quality: '',
