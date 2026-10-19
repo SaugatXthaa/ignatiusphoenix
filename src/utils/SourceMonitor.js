@@ -45,6 +45,9 @@
 
 import { ImdbId } from './id.js';
 import playbackGate from './playbackGate.cjs';
+// r34: durable snapshot store (Turso) — cold boots restore last-known statuses
+// instead of serving a wall of UNKNOWN for the whole first sweep (img_5214).
+import monitorStore from './monitorStore.cjs';
 
 const PROBE_TIMEOUT_MS = 35_000;   // same per-probe cap as /debug/source (Task 38)
 const GAP_BETWEEN_PROBES_MS = 25_000; // per-worker gap — avg load stays ~one scrape/8s at the default pool
@@ -542,6 +545,7 @@ async function runSweep(sources, animeOnlyIds, isAborted = () => false) {
     }
   });
   lastSweepFinishedAt = new Date().toISOString();
+  persistSnapshot('background-sweep');
 }
 
 export function startSourceMonitor(sources, animeOnlyIds) {
@@ -612,6 +616,7 @@ export function requestForcedSweep(sources, animeOnlyIds) {
         if (hasMore()) await sleep(1_200); // short per-worker gap — forced sweeps should finish in minutes
       });
       lastSweepFinishedAt = new Date().toISOString();
+      persistSnapshot('forced-sweep', true); // user-triggered — freshest data always persists
     } finally {
       forcedRunning = false;
     }
@@ -619,6 +624,89 @@ export function requestForcedSweep(sources, animeOnlyIds) {
   return { ok: true, started: true };
 }
 export function isForcedSweepRunning() { return forcedRunning; }
+
+// ── r34: durable snapshot (save at sweep end, restore at boot) ──────────────
+// The monitor's state is in-memory only; Render free-tier spin-downs erased it
+// on every cold boot, so the Status surfaces opened as a wall of
+// UNKNOWN/"Checking…" until the first sweep finished (~2 min for 75 sources).
+// The snapshot persists the last-known per-source truth; timestamps ride along
+// UNCHANGED so restored rows show their honest age ("3h ago"), never a fake
+// freshness. Save cadence: once per finished sweep, throttled — one tiny row.
+// Every path fails soft: a store hiccup can never touch probing or /api/status.
+const SNAPSHOT_SAVE_MIN_GAP_MS = 60_000;
+let lastSnapshotSaveAt = 0;
+
+function snapshotMonitor() {
+  const rows = [];
+  for (const [id, r] of state) {
+    if (!r) continue;
+    rows.push({
+      i: id,
+      n: r.name,
+      s: r.status || null,
+      lc: r.lastCheck || null,
+      ms: r.responseTimeMs ?? null,
+      c: r.totalStreamsFound | 0,
+      e: r.error || null,
+      wm: Array.isArray(r.workingMovies) ? r.workingMovies.slice(0, 3) : [],
+      tm: Array.isArray(r.testedMovies) ? r.testedMovies.slice(0, 2) : [],
+      us: r.upStreak | 0,
+      ds: r.downStreak | 0,
+      sc: r.staticContent ? 1 : 0,
+      h: Array.isArray(r.history) ? r.history.slice(-24) : [],
+      lma: r.lastMonitorAttempt || null,
+    });
+  }
+  return { v: 1, at: new Date().toISOString(), rows };
+}
+
+function persistSnapshot(reason, force = false) {
+  const now = Date.now();
+  if (!force && now - lastSnapshotSaveAt < SNAPSHOT_SAVE_MIN_GAP_MS) return;
+  lastSnapshotSaveAt = now;
+  monitorStore.saveSnapshot(snapshotMonitor()).catch(() => {});
+}
+
+export function restoreMonitorSnapshot(data) {
+  if (!data || data.v !== 1 || !Array.isArray(data.rows)) return { ok: false, restored: 0 };
+  let restored = 0;
+  for (const row of data.rows) {
+    if (!row || typeof row.i !== 'string' || !row.i) continue;
+    const rec = record(row.i, typeof row.n === 'string' && row.n ? row.n : row.i);
+    // Only fill fields the record has never probed this boot — a fresh probe
+    // always wins, restored data is strictly the pre-probe baseline.
+    if (rec.lastCheck || rec.status) continue;
+    rec.status = row.s === 'up' || row.s === 'down' ? row.s : null;
+    rec.lastCheck = typeof row.lc === 'string' ? row.lc : null;
+    rec.responseTimeMs = Number.isFinite(row.ms) ? row.ms : null;
+    rec.totalStreamsFound = row.c | 0;
+    rec.error = typeof row.e === 'string' ? row.e.slice(0, MAX_ERROR_LEN) : null;
+    rec.workingMovies = Array.isArray(row.wm) ? row.wm.slice(0, 3) : [];
+    rec.testedMovies = Array.isArray(row.tm) ? row.tm.slice(0, 2) : [];
+    rec.upStreak = row.us | 0;
+    rec.downStreak = row.ds | 0;
+    rec.staticContent = row.sc === 1;
+    rec.lastMonitorAttempt = typeof row.lma === 'string' ? row.lma : null;
+    if (Array.isArray(row.h) && row.h.length) rec.history = row.h.slice(-HISTORY_MAX);
+    restored++;
+  }
+  if (restored && !lastSweepFinishedAt) lastSweepFinishedAt = typeof data.at === 'string' ? data.at : null;
+  return { ok: restored > 0, restored };
+}
+
+export async function restoreMonitorFromStore() {
+  try {
+    const out = await monitorStore.loadSnapshot();
+    if (!out.ok) return { ok: false, restored: 0, reason: out.reason };
+    return restoreMonitorSnapshot(out.data);
+  } catch {
+    return { ok: false, restored: 0, reason: 'error' };
+  }
+}
+
+export function monitorStoreHealth() {
+  return monitorStore.health();
+}
 
 // Reference-compatible /api/status payload. Sources not yet probed this boot have
 // status:null → served as "unknown" (amber) — honest, never guessed.

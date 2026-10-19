@@ -2277,8 +2277,17 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       look.bg === "custom" ? h("div", { className: "row", style: { marginTop: 14 } },
         h("div", { className: "cr" }, h("input", { type: "color", value: look.bgA, "aria-label": "Gradient start", onChange: (e) => setLook({ bgA: e.target.value }) }), h("span", { className: "mut" }, "Start")),
         h("div", { className: "cr" }, h("input", { type: "color", value: look.bgB, "aria-label": "Gradient end", onChange: (e) => setLook({ bgB: e.target.value }) }), h("span", { className: "mut" }, "End")),
-        h("div", { style: { flex: 1, minWidth: 180 } }, h(LookRange, { label: "Angle", value: look.bgAng, min: 0, max: 360, unit: "°", onChange: (v) => setLook({ bgAng: v }) })),
       ) : null,
+      // r34 (user img_5215: "check its too narrow for angle, create its own
+      // row above of aurora glow"): the Angle control shared one flex row
+      // with the Start/End swatches — on a phone the slider compressed to
+      // ~90px for a 0–360 range (≈3.3°/px, drags felt broken). It now owns a
+      // FULL-WIDTH row directly above the Aurora glow slider (the user's
+      // exact prescription), so the same-to-same reference behaviour stays
+      // and the drag precision matches the reference's full-width sliders.
+      look.bg === "custom" ? h("div", { style: { marginTop: 14 } },
+        h(LookRange, { label: "Angle", value: look.bgAng, min: 0, max: 360, unit: "°", onChange: (v) => setLook({ bgAng: v }) }))
+      : null,
       h(LookRange, { label: "Aurora glow", value: look.aur, min: 0, max: 100, unit: "%", onChange: (v) => setLook({ aur: v }) }),
     ),
 
@@ -6666,6 +6675,13 @@ function App() {
   return h("div", { className: `app-layout${sidebarCollapsed ? " is-collapsed" : ""}` },
     // r24 THEMES: the aurora glow layer (fixed, behind everything; opacity
     // driven by --lk-aur, 0 = invisible at our defaults).
+    // r34 (user img_5215): the fixed gradient layer — the reference paints
+    // its background IMAGE on a position:fixed inset:0 element (#bg,
+    // z-index:-3) with the body carrying only the SOLID colour, so the
+    // gradient is always viewport-sized and the Angle slider reads instantly.
+    // Painting it on the body box stretched it over the whole document and
+    // the visible slice barely moved (the reported "angle not working").
+    h("div", { className: "look-bg", "aria-hidden": "true" }),
     h("div", { className: "look-aur", "aria-hidden": "true" }, h("i"), h("i"), h("i")),
     // ── sidebar ──
     h("aside", { className: `sidebar${mobileOpen ? " is-open" : ""}` },

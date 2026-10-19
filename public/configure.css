@@ -2139,10 +2139,22 @@
         --radius: var(--lk-radius, 10px);
         font-size: calc(16px * var(--lk-fs, 100) / 100);
       }
-      html[data-look] body { background: var(--lk-bgimg, var(--lk-bgc)); }
+      /* r34 (user img_5215: "custom gradient angle is not working properly"):
+         the gradient used to paint on the BODY BOX — a background that
+         propagates to the canvas stretches over the WHOLE DOCUMENT, so the
+         viewport only ever saw a thin slice near one end and dragging the
+         Angle slider barely changed anything on screen (measured: 180° over
+         a ~7k-px document moved the visible colour ~7%). The reference paints
+         the image on a position:fixed inset:0 layer (#bg, z-index:-3) with
+         the body carrying only the SOLID colour — the gradient is always
+         viewport-sized and the angle reads instantly. Byte-to-byte now. */
+      html[data-look] body { background: var(--lk-bgc); }
+      .look-bg { position: fixed; inset: 0; z-index: -3; background: var(--lk-bgimg, var(--lk-bgc)); transition: opacity .6s; pointer-events: none; }
 
-      /* aurora glow (three drifting radial blobs behind the app) */
-      .look-aur { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; opacity: var(--lk-aur, 0); transition: opacity .6s ease; }
+      /* aurora glow (three drifting radial blobs behind the app) — z-index -2:
+         ABOVE the fixed gradient layer (-3), BELOW the content, exactly the
+         reference stack (#bg -3 → .aur -2 → content). */
+      .look-aur { position: fixed; inset: 0; z-index: -2; overflow: hidden; pointer-events: none; opacity: var(--lk-aur, 0); transition: opacity .6s ease; }
       .look-aur i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; will-change: transform; animation: lookDrift 22s ease-in-out infinite alternate; }
       .look-aur i:nth-child(1) { background: radial-gradient(circle, var(--accent), transparent 62%); top: -28vmax; left: -18vmax; }
       .look-aur i:nth-child(2) { background: radial-gradient(circle, var(--accent-2), transparent 62%); bottom: -34vmax; right: -18vmax; animation-delay: -7s; }
@@ -2385,11 +2397,21 @@
         opacity: 0; transition: opacity .3s; pointer-events: none;
         border-radius: inherit;
       }
-      @media (hover: hover) {
-        html[data-look-glow="on"] .section:hover::before,
-        html[data-look-glow="on"] .summary-panel:hover::before,
-        html[data-look-glow="on"] .kpi-card:hover::before { opacity: 1; }
-      }
+      /* r34 (user img_5216: "hover glow is not working"): the old
+         @media (hover:hover) wrapper made the glow literally unreachable on
+         touch-primary devices (iPhone reports hover:none) — the toggle was
+         on and nothing ever glowed. The reference has NO such gate:
+         body:not(.noglow) .card:hover::before{opacity:1} — iOS Safari
+         applies :hover on tap, so a tap lights the card exactly like the
+         reference behaves on a phone. Gate stays strictly on
+         data-look-glow="on" (position:relative must never change the layout
+         context of sections while the feature is off). */
+      html[data-look-glow="on"] .section:hover::before,
+      html[data-look-glow="on"] .summary-panel:hover::before,
+      html[data-look-glow="on"] .kpi-card:hover::before { opacity: 1; }
+      html[data-look-glow="on"] .section:active::before,
+      html[data-look-glow="on"] .summary-panel:active::before,
+      html[data-look-glow="on"] .kpi-card:active::before { opacity: 1; }
 
       /* page animations (reference a-breathe/a-slide/a-pop/a-blur/a-fade) */
       @keyframes lookBreathe { 0% { opacity: 0; transform: translateY(28px) scale(.94); } 55% { opacity: 1; transform: translateY(-4px) scale(1.012); } 78% { transform: translateY(1px) scale(.998); } 100% { opacity: 1; transform: none; } }

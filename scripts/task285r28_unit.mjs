@@ -70,7 +70,7 @@ ok("toggle desc points at the dial (r29 copy)", has(js, /dial the left\/right ra
 console.log("⑤ CSS");
 ok(".tilt-status row styles shipped", has(css, /\.tilt-status \{ display: flex; align-items: center; gap: 8px;/));
 ok("status dot + allow button styled", has(css, /\.tilt-status \.provider-status-dot \{ flex: 0 0 auto; \}/) && has(css, /\.tilt-status \.button \{ padding: 5px 12px;/));
-ok("html busters bumped (v=243 / v=193)", has(html, /configure\.css\?v=194/) && has(html, /configure\.js\?v=245/));
+ok("html busters bumped (v=243 / v=193)", has(html, /configure\.css\?v=195/) && has(html, /configure\.js\?v=246/));
 
 console.log("⑥ range math — at 360 the dial reduces EXACTLY to r27");
 // deg=360 ⇒ amp=180, factor=2, pointer px*deg=px*360 — the r27 contract.

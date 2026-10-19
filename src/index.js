@@ -137,7 +137,7 @@ import { decodeDl, resolveDl } from './utils/playtimeResolve.js';
 // Task 98: same-to-same configure UI — addon config layer (URL-segment
 // decode + query normalization), real-time per-source health monitor
 // (background prober feeding /api/status), and the custom formatter engine.
-import { startSourceMonitor, getMonitorStatus, getMonitorInfo, requestForcedSweep, getMonitorHistory, setSourceEventSink } from './utils/SourceMonitor.js';
+import { startSourceMonitor, getMonitorStatus, getMonitorInfo, requestForcedSweep, getMonitorHistory, setSourceEventSink, restoreMonitorFromStore } from './utils/SourceMonitor.js';
 import addonConfig from './utils/addonConfig.cjs';
 const { decodeSegment, configFromQuery, normalizeConfig, SOURCE_TAGS } = addonConfig;
 // Task 110: capability registry — single source of truth for per-source
@@ -199,7 +199,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.81';
+const VERSION = '1.9.82';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -6577,6 +6577,20 @@ app.listen(PORT, HOST, () => {
     userStore.activityAppendGlobal(evt?.kind === 'streams' ? 'streams' : 'health', String(evt?.m || ''))
       .catch(() => {});
   });
+  // r34 (user img_5214): restore the last-known monitor snapshot BEFORE the
+  // first sweep so the Status surfaces open on real data instead of a wall of
+  // UNKNOWN/"Checking…" after every Render spin-down. Strictly fire-and-forget:
+  // a store hiccup degrades to the pre-r34 boot (empty store, honest UNKNOWNs).
+  // The first sweep starts at the +20s settle inside startSourceMonitor, so the
+  // restore usually lands before probing begins; a late restore only fills
+  // records no fresh probe has claimed yet (restore is never newer than truth).
+  import('./utils/monitorStore.cjs').then((m) => m.initialize())
+    .then((ok) => {
+      if (!ok) return null;
+      return restoreMonitorFromStore();
+    })
+    .then((r) => { if (r && r.restored) logger.log(`[${ADDON_NAME}] monitor snapshot restored: ${r.restored} sources (last-known states, honest timestamps)`); })
+    .catch(() => {});
   startSourceMonitor(sources, ANIME_ONLY_SOURCE_IDS);
 
   // Task 211: bring the user store up WITH the server — the startup
