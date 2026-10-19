@@ -19,11 +19,14 @@ const jget = async (u, t = 60000) => {
   return {};
 };
 
-console.log('[1] configure v=193');
+console.log('[1] configure busters present (version-agnostic semver floor, r21 migration pattern)');
 {
   const r = await fetch(BASE + '/configure', { signal: AbortSignal.timeout(30000) });
   const html = await r.text();
-  ok(r.status === 200 && html.includes('v=193'), `html serves v=193 (${r.status})`);
+  const js = html.match(/configure\.js\?v=(\d+)/);
+  const css = html.match(/configure\.css\?v=(\d+)/);
+  ok(r.status === 200 && js && parseInt(js[1], 10) >= 190, `html serves js buster v=${js ? js[1] : '?'} (${r.status})`);
+  ok(css && parseInt(css[1], 10) >= 190, `html serves css buster v=${css ? css[1] : '?'}`);
 }
 
 console.log('[2] merged round tt0120804 — /dl hub cards, no raw workers.dev 4khdhub cards');
