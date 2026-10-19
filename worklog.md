@@ -159,3 +159,19 @@ Work Log:
 Stage Summary:
 - The status box now fits its full embedded content exactly, in both directions, forever — the three-time-failing viewport-guess model is retired and both the contract and the measurement lesson are pinned (r29 battery re-pinned, rule 103).
 - Prod = commit 3e054db, v1.9.83. Artifacts: public/status.html (postEmbedHeight), public/configure.js (content-sizing statusEmbedFit), scripts/task285r29_unit.mjs (re-pin).
+---
+Task ID: 298
+Agent: Super Z (main)
+Task: User (img_5219/5220/5221 + their "Mine" formatter template): "Do a proper check for metadata parsing most of all sources are not returning metadata, even if they have they're not showing sizes, check if our formatter is not working or the metadata is not parsing from the sources. Here is the formatter, it works for the preview but doesn't returns in real app, check what is broken first then only fix it. Without breaking anything."
+
+Work Log:
+- Restored sandbox drift again (task143-integration lineage + redacted token) → synced to origin/main @ 171061a.
+- DIAGNOSED FIRST, as ordered: downloaded the 3 screenshots (formatter structure renders live on real cards; 2Peckle showed 22.61 GB; the old-build dump card showed PersianStremio carrying 680MB). Ran a per-source coverage audit of the user's OWN UUID stream response for the same movie (The Uprising tmdb:977942, 82 cards/18 sources) counting their template's markers: size 20/82, duration 0/82, bitrate 0/82, persianstremio 0/13 size. Formatter engine verified fine (field registry complete; {stream.size}←meta.bytes etc.).
+- Root causes: ① persianstremio.cjs `size: metaStr` (decorated string — parseSize-proof garbage) + raw upstream text discarded (no releaseName); ② metaProbe candidatesFor cap-24 in completion order diluted by ~35 HLS candidates while direct files (only true-size streams) missed out; ③ probes sent bare UA — no stream Referer/UA for gated CDNs.
+- Fixed all three (persianstremio size token + releaseName; direct-first candidates, same cap/window/cache; probeHeadersFor into optional 4th probe arg). Verified LIVE: CDN 206 Content-Range 2533829389; local E2E 0/13 → 6/13 cold → 13/13 warm; mux master bandwidth 6221600.
+- Batteries: task298_meta_probe_unit 15/0 NEW; task285_meta_probe 75/0; r11+r12 re-pinned (stale d79653f time-capsule scope checks, A/B-proven on pristine HEAD); r19 GREEN; task143_unit 26/0; r26 59/0; r28 38/0; r29 42/0; task293_ui_probe 14/14; task124_unit 52/0; task110_config_sync 43/0; task296_monitor_persist 10/0.
+- SHIP: VERSION 1.9.84 (src-only; no public buster needed), commit 14e9318 pushed, deploy polled, PROD re-audit with the user's UUID: persianstremio 13/13 sizes, total size coverage 20/82 → 34/99 (acermovies/devideosrc/movieshuntv2/verhdlink newly landing). Docs: memory §117, rules 104.
+
+Stage Summary:
+- The formatter is confirmed correct; the metadata pipeline now delivers sizes wherever a size exists (provider tokens or Range probes), the probe budget lands where it can actually add fields, and gated CDNs get probed with the player's own headers. Honest absences (HLS size, per-stream duration) are documented as contracts, and the coverage-audit script pattern (scripts/task298_meta_audit.mjs) is the tool for any future "metadata missing" report.
+- Prod = commit 14e9318, v1.9.84.
