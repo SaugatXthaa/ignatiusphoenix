@@ -144,3 +144,18 @@ Stage Summary:
 - All four user-reported breaks root-caused, fixed, and verified on local AND prod: status truth now survives restarts (Turso snapshot), the gradient angle reads instantly on a viewport-fixed layer, the aurora glows at reference strength, hover glow works on touch devices, and the Angle control owns a full-width row above Aurora glow.
 - The fix-ledger doctrine is now enforceable: agent.md §1 + rules 102 make "never break what is fixed" a hard gate with pinned batteries; task296_monitor_persist_unit guards the new persistence forever.
 - Prod = commit bfcd6b8, v1.9.82. Artifacts: src/utils/monitorStore.cjs, scripts/task296_monitor_persist_unit.mjs, agent.md.
+---
+Task ID: 297
+Agent: Super Z (main)
+Task: User (img_5218): "I told you to fix the box what did you do? Fix the status box to show fitting full."
+
+Work Log:
+- Session restore: sandbox had drifted the repo back to the dead task143-integration lineage with a redacted remote token (same restore path as Task 295) — reinstalled the standing token, hard-synced to origin/main @ 4e290c8 (v1.9.82), deleted the dead branch, npm install, booted :7199 (75 sources).
+- Downloaded + read img_5218: the configure page's Status tab — the embedded /status?embed=1 iframe cut the provider list mid-card with dead space below. Root cause: Task-285/r29 sizing = window.innerHeight − boxTop (a viewport guess); third failure of the same model (Task 285, r29, img_5218).
+- SHIPPED content sizing: status.html postEmbedHeight() posts {type:"phoenix-status-height"} = .app-shell bottom edge on every data pass + rAF-throttled ResizeObserver + load/settle; configure.js fits the box to the posted height (+borders+slack, min 420, ±1px write guard), same-origin shell-bottom nudge fallback for cached pre-297 embeds, resize/orientation re-fit, iframe src &v=247. Caught and fixed a ratchet in my own first implementation during self-verify (documentElement.scrollHeight has the iframe-viewport floor → box can only grow: measured 22.7k→40k px in 90s) — rule 103 written.
+- Browser-verified at 390px local: 11985↔11979 (75/75 rows), sweep-growth tracked, filter-shrink 11971→560, clear-regrow→11985, 65s ratchet window flat, last card fully rendered, no inner scrollbar, zero console errors. Batteries: task293_ui_probe 14/14, task296_monitor_persist 10/0, r26 59/0, r28 38/0, r29 42/0 (2 stale assertions re-pinned to the new contract), task124_unit 52/0, task110_config_sync 43/0. Live spot-checks: Angle-own-row-above-Aurora intact (custom-bg conditional), cursor removal intact, status deck-1 single line intact, standalone /status intact.
+- SHIP: VERSION 1.9.83, js buster v=247 (html + r26/r28/r29 pins); commit 3e054db pushed; Render deploy polled to 1.9.83; PROD VERIFIED: box 12074 ↔ content 12068 fits=true on 75 real rows, prod shrink 12074→545 (1 row) + regrow 12084, busters served v=247. Docs: memory §116, rules 103.
+
+Stage Summary:
+- The status box now fits its full embedded content exactly, in both directions, forever — the three-time-failing viewport-guess model is retired and both the contract and the measurement lesson are pinned (r29 battery re-pinned, rule 103).
+- Prod = commit 3e054db, v1.9.83. Artifacts: public/status.html (postEmbedHeight), public/configure.js (content-sizing statusEmbedFit), scripts/task285r29_unit.mjs (re-pin).
