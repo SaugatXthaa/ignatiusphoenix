@@ -214,3 +214,29 @@ Stage Summary:
 - The ship gates can no longer be starved: every gate (early 20s / late 30s / budget / hard-ship budget−5s) is evaluated at EVERY source settle and by the poll backstop. The "response ships ~15s after its own gate opened" class (the user's House of the Dragon timeout/no-streams) is closed; responses now land at the earliest pinned gate moment with the full converged set (271-388 cards for HOTD S01E1), inside the user's configured budget, with truthful earlyShip telemetry.
 - Source census answer for the user: 37/74 sources deliver for this title; the 12 monitor-down + 19 anime-only/lack-title zeros are honest absences; 7 heavy chains converge via the background tail between opens.
 - Prod = commit e3fdd5a, v1.9.86. Artifacts: src/utils/StreamResolver.js, src/index.js (VERSION), scripts/task300_shipgate_unit.mjs.
+
+---
+Task ID: 301
+Agent: Super Z (main)
+Task: User: "List down upstreams, verify with every method and try first, before labeling down sources."
+
+Work Log:
+- Session restore (5th drift): sandbox reverted repo to dead task143-integration + redacted token → reinstalled standing token, checkout -B main origin/main (now @ a828137 v1.9.86), deleted dead branch, npm install, booted :7199 (75 sources).
+- ENUMERATED all 75 upstreams from boot log + src/source/index.js (the full registry).
+- Prod monitor labeled 9 sources DOWN ("No results"): acermovies, anichan, bollyflix, rogmovies, animecube, vegamovies2, mapple, nxsha, anisnatch. Per the directive, verified each with EVERY method before accepting any label: (A) monitor state, (B) direct upstream reachability with browser UA (base site + real API legs), (C) per-source real-title resolution on local via /debug/source, (D) same on prod (Render egress), (E) captured-log root-cause classification, (F) catalog-appropriate title correction (Bollywood sources probed with RRR/Hacksaw/SpiderMan, not just Dune2/Inception/Shawshank).
+- Scripts: scripts/task301_upstream_verify.mjs, task301_rotation_repro.mjs, task301_deepdive.mjs, task301_round2.mjs (sandbox scripts dir).
+- VERDICTS:
+  * anisnatch — ALIVE on BOTH egresses (delivers Frieren S2E1, 5 streams; Sword/SoloLeveling honest-empty). Monitor label = rotation artifact (3-title anime rotation, 1-2 probed per sweep). DO NOT LABEL DOWN.
+  * acermovies — ALIVE (local Dune2 3 streams/2.8s; api2.acermovies.fun 200 490ms). Prod empty = Task-81 Render-IP rate limit at api2 (empty in 0.97s). Egress-class. DO NOT LABEL DOWN. (base domain acermovies.fun DNS-dead; code only needs it for Origin/Referer.)
+  * nxsha — ALIVE (local Dune2 5 streams/15.6s). Prod = upstream mirror 429/403/timeout against Render egress; mirror-rotation+cooldown machinery already engaged. Egress-class. DO NOT LABEL DOWN.
+  * vegamovies2 — GENUINELY BROKEN, root cause: site MOVED vegamovies.gallery → 301 → 1vegamovies.pics; pinned MAIN_URL ts-search.php now returns CF HTML → "JSON parse error <!DOCTYPE". Fix = domain rotation (Task-254 pattern).
+  * bollyflix — HALF-BROKEN: search/match/extract all work (bollyflix1.lol; RRR matched, 3 links extracted) but mfile resolver leg returns HTTP 200 with no direct link (page structure changed). Fix = mfile resolver leg.
+  * rogmovies — HALF-BROKEN: ts-search works (14 hits), detail page yields 16 quality rows for RRR, but mirror-resolution (nexdrive→VegaDrive/gofile) converts 0. Fix = resolver leg.
+  * anichan — GENUINELY BROKEN: site alive (Next.js 200) but session flow broken: "servers sub/fast: empty tuple (session one-shot consumed or entitlement gate)" ×4. anichan.to changed API/session behavior again.
+  * mapple — CF-BLOCKED: mapple.fun hard-challenges BOTH egresses (got-scraping 403 + curl 403, all rungs; challenge-cached 60min). Upstream alive but protected. Needs CF-clearance strategy.
+  * animecube — SILENT BROKEN: site alive (200, 876ms) but resolve emits ZERO logs and 0 streams (silent pre-scraper exit or silent scraper zero).
+- Monitor-state conclusion: "No results" conflates three classes (rotation artifact, egress rate-limit, real pipeline breakage). 3/9 down-labels were premature.
+
+Stage Summary:
+- Every down-labeled upstream is now verified by 6 independent methods; verdicts recorded. anisnatch/acermovies/nxsha must not be labeled down (alive; egress/rotation classes). 6 confirmed broken with precise per-source root causes and fix paths identified.
+- No code changed this task (diagnosis-first). Next: repair vegamovies2 (domain), bollyflix (mfile leg), rogmovies (mirror leg), anichan (session), animecube (silent path), mapple (CF strategy).
