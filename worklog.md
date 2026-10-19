@@ -175,3 +175,22 @@ Work Log:
 Stage Summary:
 - The formatter is confirmed correct; the metadata pipeline now delivers sizes wherever a size exists (provider tokens or Range probes), the probe budget lands where it can actually add fields, and gated CDNs get probed with the player's own headers. Honest absences (HLS size, per-stream duration) are documented as contracts, and the coverage-audit script pattern (scripts/task298_meta_audit.mjs) is the tool for any future "metadata missing" report.
 - Prod = commit 14e9318, v1.9.84.
+---
+Task ID: 299
+Agent: Super Z (main)
+Task: User: "Our source is timing out check why its broken again and not adopting our configured timeouts. Fix it"
+
+Work Log:
+- Session: repo clean on main @ a687fc5 (v1.9.84). DIAGNOSED FIRST, all live-measured: /debug/stream through the user's uuid (a75ec923…, 45s "Patient" stored config, title tmdb:977942) → clientBudgetMs 45000 (the Task 98 budget wiring ADOPTS the config — not the bug), sourceCount 74 (config attached), response shipped 37.2s via late early-ship, per-source timings: moviesdrivev2 dead at 34.8s count 0 (the fixed 35s cap), imdbplay/animo unsettled; /api/status monitor: animo (35.3s) + imdbplay (36.7s) "Probe timed out" at the monitor's own fixed 35s cap. Root cause: the configured Load timeout reached ONLY the response budget; the per-source race (SOURCE_TIMEOUT_MS=35_000, env-only overrides) and the monitor's scheduled probes (35s fixed) both IGNORED it.
+- First probe-method lesson: ?sync_id= as a QUERY param does not attach a store config (middleware resolves sync from URL SEGMENTS only) — the first measurement (clientBudgetMs 40000, sourceCount 75) was an unconfigured request, not the user's path; re-measured through /stremio/<uuid>/debug/stream.
+- FIXED ①: StreamResolver configuredSourceCeilingMs = max(35000, maxTimeoutSec*1000) into sourceTimeoutMs()'s chain (env per-source → env global → configured ceiling → 35s floor); ≤35s configs + legacy byte-identical; _lastPerSourceTimeoutMs telemetry stash.
+- FIXED ②: SourceMonitor noteConfiguredBudgetSec() (round-first-then-window 5..45, junk→null) → scheduledProbeTimeoutMs() = max(35s, configured) for SCHEDULED probes; forced re-checks keep 15s; getMonitorInfo exposes the adopted cap.
+- FIXED ③: index.js /stream + /debug/stream report the configured budget to the monitor; /debug/stream echoes perSourceTimeoutMs. SELF-CAUGHT: the first /debug/stream edit dropped the Task 285 r17.2 ctx.subSyncId line — restored + pinned in the battery.
+- E2E local v1.9.85: 45s → 45000/45000; 10s → 10000/35000; legacy → 40000/35000 (all three exact).
+- Batteries (ALL GREEN): task299_timeout_unit 38/0 NEW; task298 15/0; task285_meta_probe 75/0; task143 26/0; task141 22/0; task296_monitor_persist 10/0; task124 52/0; r26 59/0; r28 38/0; r29 42/0; task110_config_sync 43/0; task293_ui_probe 14/14.
+- SHIP: VERSION 1.9.85 (src-only, no buster), commit 090613d (remote token redacted AGAIN by the sandbox — reinstalled standing token before push, 3rd occurrence). Render deploy polled to 1.9.85. PROD VERIFIED: user's uuid → clientBudgetMs 45000 + perSourceTimeoutMs 45000 ADOPTION VERIFIED (74 sources, 39 streams); 10s query → 10000/35000; legacy → 40000/35000.
+- Docs: memory §118, rules 105.
+
+Stage Summary:
+- The configured Load timeout now governs the whole wait chain: response budget (already, Task 98) + per-source race cap + status-monitor scheduled probes. Floors and env precedence preserve every pinned original-parity contract; debug surfaces echo the adopted values so adoption is provable by curl.
+- Prod = commit 090613d, v1.9.85. Artifacts: src/utils/StreamResolver.js, src/utils/SourceMonitor.js, src/index.js, scripts/task299_timeout_unit.mjs.
