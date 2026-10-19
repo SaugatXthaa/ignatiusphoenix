@@ -2749,6 +2749,11 @@ function App() {
   // spins for the whole sweep and statuses refresh as each probe lands.
   const [sweepRunning, setSweepRunning] = useState(false);
   const statusPollRef = useRef(null);
+  // Task 297: flips true once the status embed's postMessage height channel
+  // answers — the same-origin scrollHeight fallback nudge then stands down.
+  // Reset on every Status-tab mount (the iframe is recreated each switch,
+  // and the fresh embed may be a cached pre-297 page that needs the nudge).
+  const embedTalkedRef = useRef(false);
 
   // Local config versions (Account tab) — Task 198: SERVER-SIDE ONLY, same
   // model as the formatter library: boots EMPTY, rides the saved config
@@ -3261,30 +3266,56 @@ function App() {
   }, []);
 
   // Task 285 (user: "fix exact fitting box with page for this status section")
-  // + r29 (user: "Fix this status box to full size", img_5192/5193): the embed
-  // box fills the viewport EXACTLY from its top edge to the bottom — no 20px
-  // dead strip, no 72vh guesswork — and CSS pulls it edge-to-edge across the
-  // content column (padding cancelled). The inline 72vh is GONE: React used
-  // to re-impose it on every re-render, fighting this effect (the reported
-  // box that never stayed full-size). Re-fits on resize and once more after
-  // the layout settles (mobile font swap changes the tab-head height).
+  // + r29 (user: "Fix this status box to full size", img_5192/5193) sized this
+  // box by VIEWPORT measurement (innerHeight - top). img_5218 (user: "Fix the
+  // status box to show fitting full") broke that model a THIRD time: a
+  // viewport guess can never equal the embedded document's real height, so
+  // the provider list was cut mid-card or dead space sat under the box.
+  // Task 297 = CONTENT sizing: the embed measures its own document and posts
+  // {type:"phoenix-status-height"} (status.html postEmbedHeight) on every
+  // data pass / resize / font swap; this box grows to exactly that height
+  // (+ borders + slack), the full provider list renders, and the OUTER page
+  // scrolls — no inner scrollbar, no cut, no dead strip. The r29 full-bleed
+  // CSS (edge-to-edge, no radius) is unchanged.
   useEffect(() => {
     if (activeTab !== "status") return;
-    const fit = () => {
-      const el = document.querySelector(".status-embed-box");
-      if (!el) return;
-      const top = el.getBoundingClientRect().top;
-      const h = Math.max(420, Math.round(window.innerHeight - top));
-      el.style.height = h + "px";
+    embedTalkedRef.current = false;
+    const boxOf = () => document.querySelector(".status-embed-box");
+    const apply = (h) => {
+      const box = boxOf(); if (!box) return;
+      const next = Math.max(420, Math.round(h) + 6); // +2 borders + sub-pixel slack
+      if (Math.abs(box.offsetHeight - next) > 1) box.style.height = next + "px";
     };
-    const t0 = window.setTimeout(fit, 0);
-    const t1 = window.setTimeout(fit, 400);
-    window.addEventListener("resize", fit);
-    window.addEventListener("orientationchange", fit);
+    const onMsg = (e) => {
+      if (e.origin !== window.location.origin) return;
+      if (!e.data || e.data.type !== "phoenix-status-height") return;
+      embedTalkedRef.current = true;
+      apply(e.data.height);
+    };
+    // Fallback for a cached pre-297 embed (no postMessage channel): same-origin
+    // read every few seconds until the channel answers. Measures the embed's
+    // .app-shell bottom — NEVER documentElement.scrollHeight (it never goes
+    // below the iframe viewport = the box height we set → +6 ratchet loop).
+    const nudge = () => {
+      if (embedTalkedRef.current) return;
+      const fr = boxOf()?.querySelector("iframe");
+      try {
+        const d = fr?.contentDocument;
+        const sh = d && d.querySelector(".app-shell");
+        if (sh) apply(sh.getBoundingClientRect().bottom + (d.defaultView?.scrollY || 0));
+      } catch { /* not same-origin (never on this deployment) — ignore */ }
+    };
+    window.addEventListener("message", onMsg);
+    const t0 = window.setTimeout(nudge, 600);
+    const t1 = window.setTimeout(nudge, 1600);
+    const iv = window.setInterval(nudge, 4000);
+    window.addEventListener("resize", nudge);
+    window.addEventListener("orientationchange", nudge);
     return () => {
-      window.clearTimeout(t0); window.clearTimeout(t1);
-      window.removeEventListener("resize", fit);
-      window.removeEventListener("orientationchange", fit);
+      window.removeEventListener("message", onMsg);
+      window.clearTimeout(t0); window.clearTimeout(t1); window.clearInterval(iv);
+      window.removeEventListener("resize", nudge);
+      window.removeEventListener("orientationchange", nudge);
     };
   }, [activeTab]);
 
@@ -7705,12 +7736,15 @@ function App() {
           // theme flips sync through the same-origin storage event.
           // r29 (user: "Fix this status box to full size", img_5192/5193):
           // full-bleed + full-height. .status-embed-box (configure.css)
-          // cancels the content column's side padding and drops the radius;
-          // the statusEmbedFit effect above sizes it from its top edge to the
-          // viewport bottom. The inline height is gone — React re-imposed
-          // 72vh on every re-render and the box never stayed full-size.
+          // cancels the content column's side padding and drops the radius.
+          // Task 297 (user, img_5218 "Fix the status box to show fitting
+          // full"): the viewport-fill guess is REPLACED by content sizing —
+          // the embed posts its exact document height (postEmbedHeight) and
+          // statusEmbedFit grows the box to fit ALL of it; the outer page
+          // scrolls. ?v= busts the framed document itself, so a returning
+          // browser never re-renders a pre-297 embed from cache.
           h("div", { className: "status-embed-box", style: { overflow: "hidden", background: "var(--surface)" } },
-            h("iframe", { src: `/status?embed=1&theme=${theme === "light" ? "light" : "dark"}`, title: "PhoeniX status", style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
+            h("iframe", { src: `/status?embed=1&theme=${theme === "light" ? "light" : "dark"}&v=247`, title: "PhoeniX status", style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
           ),
         ) : null,
 

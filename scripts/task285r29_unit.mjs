@@ -94,8 +94,11 @@ check('deps no longer contain look.tiltDeg', !/\}, \[look\.tilt, look\.glow, loo
 
 console.log('\n== 5. Status box full size ==');
 check('inline 72vh gone from the embed box', !/height: "72vh"/.test(js));
-check('fit effect: exact fill (no -20 gap)', /Math\.round\(window\.innerHeight - top\)\)/.test(js) && !/window\.innerHeight - top - 20/.test(js));
-check('fit effect re-fits after layout settles (400ms)', /window\.setTimeout\(fit, 400\)/.test(js));
+// Task 297 (user, img_5218 "show fitting full"): the viewport-fill guess
+// (innerHeight - top) was replaced by content sizing — the embed posts its
+// real document height and the box fits it exactly, both directions.
+check('fit effect: content sizing replaces the viewport guess (Task 297)', /"phoenix-status-height"/.test(js) && !/window\.innerHeight - top/.test(js));
+check('fit effect re-fits on resize + orientationchange', /window\.addEventListener\("resize", nudge\)/.test(js) && /window\.addEventListener\("orientationchange", nudge\)/.test(js));
 check('CSS full-bleed: content padding cancelled', /\.status-embed-box \{[\s\S]*?margin-left: -24px;/.test(css));
 check('CSS mobile full-bleed (-16px)', /@media \(max-width: 900px\) \{\s*\.status-embed-box \{ margin-left: -16px; margin-right: -16px; \}/.test(css));
 check('status.html embed shell is full width', /body\.embed-mode \.app-shell \{[\s\S]*?width: 100%;/.test(statusHtml));
@@ -117,7 +120,7 @@ check('search cache present', /searchCache/.test(animoSrc) && /SEARCH_TTL/.test(
 
 console.log('\n== 8. Version + busters bumped in the same release ==');
 check('addon VERSION semver (version-agnostic per r21 rule)', /const VERSION = '\d+\.\d+\.\d+';/.test(readFileSync(new URL('../src/index.js', import.meta.url), 'utf8')));
-check('configure.html serves v=246 js / v=195 css', /configure\.css\?v=195/.test(html) && /configure\.js\?v=246/.test(html));
+check('configure.html serves v=246 js / v=195 css', /configure\.css\?v=195/.test(html) && /configure\.js\?v=247/.test(html));
 
 console.log(`\n${'='.repeat(52)}\ntask285r29_unit: ${pass} pass, ${fail} fail\n`);
 process.exit(fail ? 1 : 0);

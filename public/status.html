@@ -1034,6 +1034,10 @@ function updateData() {
   } else {
     chrome.grid.append(h("div", { class: "empty-state", text: q ? 'No providers match. Clear the search or pick All.' : 'No sources match "' + filter + '".' }));
   }
+  // Task 297: the data pass can change this document's height (rows added as
+  // the sweep fills in, search shrinks the list, sweep banner text wraps) —
+  // tell the parent box so it always fits the content exactly.
+  postEmbedHeight();
 }
 
 // Full render = theme change or first boot (chrome is static otherwise).
@@ -1053,6 +1057,43 @@ window.addEventListener("storage", (e) => {
   theme = e.newValue;
   render();
 });
+
+// Task 297 (user, img_5218: "Fix the status box to show fitting full"): the
+// dashboard's Status tab frames this page inside .status-embed-box. A
+// parent-side viewport guess can never equal this document's real height —
+// three rounds of it (Task 285, r29, img_5218) always ended with the provider
+// list cut mid-card or dead space under the box. Embed mode now measures its
+// OWN layout and posts the exact height to the parent whenever it changes
+// (every data pass, resize, font swap, theme flip); the parent grows the box
+// to fit, the full list renders, and the OUTER page scrolls — no inner
+// scrollbar, no cut.
+// ⚠ The measurement MUST be the content's own bottom edge — NOT
+// documentElement.scrollHeight. The html element's scrollHeight never goes
+// below the iframe's viewport height (= the box height the parent SET), so a
+// scrollHeight report ratchets: box H → report H → apply H+6 → box H+6 → …
+// forever (measured: 22.7k → 40k px in 90s). The .app-shell border-box bottom
+// is viewport-independent — it can shrink as well as grow, and the +6 parent
+// slack stays a harmless 4px of same-colour background.
+let embedPostedHeight = 0;
+function postEmbedHeight() {
+  if (!EMBED_MODE || window.parent === window) return; // standalone page: nothing to tell
+  const shell = document.querySelector(".app-shell");
+  if (!shell) return;
+  const h = Math.max(0, Math.ceil(shell.getBoundingClientRect().bottom + window.scrollY));
+  if (h === embedPostedHeight) return; // post on real changes only (kills the ratchet)
+  embedPostedHeight = h;
+  try { window.parent.postMessage({ type: "phoenix-status-height", height: h }, "*"); } catch { /* parent navigated away */ }
+}
+// Layout changes without a data pass (late font swap, image decode, wrap
+// changes) — observe and re-post, rAF-throttled.
+if (EMBED_MODE && window.parent !== window && typeof ResizeObserver === "function") {
+  let embedRoRaf = 0;
+  new ResizeObserver(() => {
+    if (embedRoRaf) return;
+    embedRoRaf = requestAnimationFrame(() => { embedRoRaf = 0; postEmbedHeight(); });
+  }).observe(document.body);
+  window.addEventListener("load", () => { postEmbedHeight(); window.setTimeout(postEmbedHeight, 600); });
+}
 
 async function load() {
   refreshing = true;

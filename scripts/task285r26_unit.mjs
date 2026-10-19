@@ -186,7 +186,7 @@ ok("client merges the server feed shape-gated", jsSrc.includes("activitySame(pre
 ok("sync is signed-in-gated (signed-out stays local-only)", /scheduleActivitySync = useCallback\(\(delay = 2500\) => \{\s*\n\s*const cred = activityCredRef\.current;\s*\n\s*if \(!cred\?\.uuid \|\| !cred\.password\) return;/s.test(jsSrc));
 ok("accountApplyAuth seeds the sync credentials", /accountApplyAuth\(uuid, password\) \{[\s\S]{0,400}activityCredRef\.current = \{ uuid, password/.test(srvSrc) || /function accountApplyAuth\(uuid, password\) \{[\s\S]{0,400}activityCredRef\.current = \{ uuid, password/.test(jsSrc));
 ok("sign-out stops the sync", /function accountSignOut\(\) \{[\s\S]{0,300}activityCredRef\.current = \{ uuid: null, password: null \}/.test(jsSrc));
-ok("version + busters bumped (r30)", htmlSrc.includes("configure.js?v=246") && htmlSrc.includes("configure.css?v=195"));
+ok("version + busters bumped (r30)", htmlSrc.includes("configure.js?v=247") && htmlSrc.includes("configure.css?v=195"));
 
 console.log(`\n${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
