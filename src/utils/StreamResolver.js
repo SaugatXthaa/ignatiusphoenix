@@ -1739,7 +1739,6 @@ export class StreamResolver {
     // poll still covers it).
     let raceFinish = null;
     let raceSettled = false;
-    const settleCut = () => { if (!raceSettled && raceFinish) raceFinish(false); };
     const raceT0 = Date.now();
     const allSourcePromises = scheduledSources.map(s =>
       // Task 177: .catch(() => {}) hardening — handleSource covers its body in
@@ -1750,7 +1749,7 @@ export class StreamResolver {
       handleSource(s).catch(() => {}).finally(() => {
         settledCount++;
         if (wave0Ids.has(s.id)) wave0Settled++; // Task 70: gate early ship on wave-0 completion
-        if (Date.now() - raceT0 >= HARD_SHIP_MS) settleCut(); // Task 171: fires at budget−reserve (171b), not the raw budget
+        evaluateShipGates(); // Task 300: EVERY gate is settle-driven now — hard-ship alone was (171b's original scope)
       })
     );
 
@@ -1817,37 +1816,66 @@ export class StreamResolver {
     let wave0Settled = 0;
     let earlyShipFired = false;
     let earlyShipLate = false;
+    // Task 300 (user: "House of the Dragon S01E1 still timeout, no streams"):
+    // UNIFIED SHIP-GATE EVALUATOR — the single owner of every ship decision.
+    // The 250ms poll below AND every source's settle event (finally) call
+    // this same function, so a gate fires on the FIRST evaluation where it
+    // opens, no matter how starved the timer is.
+    //
+    // Why: Task 171's settle-event doctrine ("checking the budget HERE fires
+    // the cut an order of magnitude closer to the wire") was implemented for
+    // the HARD-SHIP gate ONLY — the early-ship (20s), late early-ship (30s)
+    // and raw-budget gates lived exclusively in the 250ms setInterval poll.
+    // Measured on prod v1.9.85 (House of the Dragon S01E01, the user's 45s
+    // config, 74 sources): anisnatch settled at 32.9s with only 7 sources
+    // outstanding (≤10) — the late-early-ship gate was OPEN at that settle,
+    // but the starved poll never ticked between ~20s and 45s; the debug
+    // echo reported earlyShip {fired:false, late:false} while the response
+    // shipped at 47.8s — ~15s AFTER its own gate had opened. The player
+    // reads that class as a total timeout and renders nothing. Every gate
+    // now gets the settle-event treatment Task 171 gave the budget.
+    //
+    // Gate ORDER and thresholds below are the pinned Task 69/70/171/171b
+    // contract, byte-for-byte the poll's former body — this refactor adds
+    // no ship condition and removes none; it only adds CALLERS (the settle
+    // events) so the gates cannot be starved. The poll stays as the backstop
+    // for the zero-settles-in-the-window case (all chains mid-TLS).
+    // TDZ note: settles are async promise jobs — they can never run before
+    // this const initializes (the race executor + poll start synchronously
+    // right below, before any await yields).
+    const evaluateShipGates = () => {
+      if (raceSettled || !raceFinish) return;
+      if (settledCount >= scheduledSources.length) return raceFinish(true);
+      const elapsed = Date.now() - raceT0;
+      if (elapsed >= CLIENT_BUDGET_MS) return raceFinish(false);
+      if (EARLY_SHIP_AFTER_MS > 0 && elapsed >= EARLY_SHIP_AFTER_MS &&
+          (scheduledSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING &&
+          wave0Settled >= wave0Ids.size) {
+        earlyShipFired = true;
+        this.logger.info(`StreamResolver: early ship at ${elapsed}ms — ${scheduledSources.length - settledCount} stragglers (≤${EARLY_SHIP_MAX_REMAINING}) keep resolving in background`);
+        return raceFinish(false);
+      }
+      // Task 171: late early-ship — past EARLY_SHIP_LATE_MS the wave-0
+      // gate no longer binds (the stragglers were heading for the budget
+      // cut anyway; evidence in the EARLY_SHIP_LATE_MS comment).
+      if (EARLY_SHIP_LATE_MS > 0 && elapsed >= EARLY_SHIP_LATE_MS &&
+          (scheduledSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING) {
+        earlyShipLate = true;
+        this.logger.info(`StreamResolver: late early-ship at ${elapsed}ms — ${scheduledSources.length - settledCount} stragglers keep resolving in background (wave-0 gate expired at ${EARLY_SHIP_LATE_MS}ms)`);
+        return raceFinish(false);
+      }
+      // Task 171b: hard ship — the budget promise beats completeness.
+      if (HARD_SHIP_MS > 0 && elapsed >= HARD_SHIP_MS) {
+        earlyShipLate = true;
+        this.logger.info(`StreamResolver: hard ship at ${elapsed}ms — ${scheduledSources.length - settledCount} sources still outstanding, shipping partial to protect the player budget (${CLIENT_BUDGET_MS}ms)`);
+        return raceFinish(false);
+      }
+    };
     const allSettled = await new Promise(resolve => {
       let done = false;
       const finish = (v) => { if (!done) { done = true; raceSettled = true; clearInterval(poll); resolve(v); } };
       raceFinish = finish;
-      const poll = setInterval(() => {
-        if (settledCount >= scheduledSources.length) return finish(true);
-        const elapsed = Date.now() - raceT0;
-        if (elapsed >= CLIENT_BUDGET_MS) return finish(false);
-        if (EARLY_SHIP_AFTER_MS > 0 && elapsed >= EARLY_SHIP_AFTER_MS &&
-            (scheduledSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING &&
-            wave0Settled >= wave0Ids.size) {
-          earlyShipFired = true;
-          this.logger.info(`StreamResolver: early ship at ${elapsed}ms — ${scheduledSources.length - settledCount} stragglers (≤${EARLY_SHIP_MAX_REMAINING}) keep resolving in background`);
-          return finish(false);
-        }
-        // Task 171: late early-ship — past EARLY_SHIP_LATE_MS the wave-0
-        // gate no longer binds (the stragglers were heading for the budget
-        // cut anyway; evidence in the EARLY_SHIP_LATE_MS comment).
-        if (EARLY_SHIP_LATE_MS > 0 && elapsed >= EARLY_SHIP_LATE_MS &&
-            (scheduledSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING) {
-          earlyShipLate = true;
-          this.logger.info(`StreamResolver: late early-ship at ${elapsed}ms — ${scheduledSources.length - settledCount} stragglers keep resolving in background (wave-0 gate expired at ${EARLY_SHIP_LATE_MS}ms)`);
-          return finish(false);
-        }
-        // Task 171b: hard ship — the budget promise beats completeness.
-        if (HARD_SHIP_MS > 0 && elapsed >= HARD_SHIP_MS) {
-          earlyShipLate = true;
-          this.logger.info(`StreamResolver: hard ship at ${elapsed}ms — ${scheduledSources.length - settledCount} sources still outstanding, shipping partial to protect the player budget (${CLIENT_BUDGET_MS}ms)`);
-          return finish(false);
-        }
-      }, 250);
+      const poll = setInterval(evaluateShipGates, 250);
     });
     this._lastEarlyShip = { fired: earlyShipFired, late: earlyShipLate, afterMs: EARLY_SHIP_AFTER_MS, maxRemaining: EARLY_SHIP_MAX_REMAINING };
 
