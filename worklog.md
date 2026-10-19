@@ -194,3 +194,23 @@ Work Log:
 Stage Summary:
 - The configured Load timeout now governs the whole wait chain: response budget (already, Task 98) + per-source race cap + status-monitor scheduled probes. Floors and env precedence preserve every pinned original-parity contract; debug surfaces echo the adopted values so adoption is provable by curl.
 - Prod = commit 090613d, v1.9.85. Artifacts: src/utils/StreamResolver.js, src/utils/SourceMonitor.js, src/index.js, scripts/task299_timeout_unit.mjs.
+---
+Task ID: 300
+Agent: Super Z (main)
+Task: User: "Still same issue for house of dragon season 1 eps 1 still timeout. No streams no results. Check if any sources are not returning streams or timeout issue. Check and fix it."
+
+Work Log:
+- Session: repo on main @ de89d3e (v1.9.85), token reinstalled (4th sandbox redaction), userStore unavailable locally (uuid configs 503 — config simulated via max_timeout query param where needed).
+- WRONG-ID LESSON (self-caught): my earlier "tt10391528" was my own bad assumption, never the user's traffic (exists only in my diag files). Cinemeta+TMDB verified: House of the Dragon = tt11198330. The wrong id genuinely returns TMDB NotFound (10-min notFoundCache) → 0 streams — a red herring I created.
+- DIAGNOSED FIRST, all live-measured: correct id via user's uuid → REAL /stream returns 353 streams (6.1MB) in 47.4s on v1.9.85 — the addon SERVES the title; HTTP layer fine. /debug/stream echo: clientBudgetMs 45000 + perSourceTimeoutMs 45000 (Task 299 adoption intact) but earlyShip {fired:false, late:false} on a 47.8s resolve. Census: 37/74 delivered; 12 zero-count = monitor-down (animo, bollyflix, gogoanime, anisnatch…); 19 honest zeros (anime-only etc.); 7 never settled in 45s (uhdmovies, hdhub4uv2, cinejoyaio, acermovies, verhdlink, playimdb, mapple — background tail). Cinemeta upstream 504/307 flapping (external).
+- ROOT CAUSE: the 250ms ship-gate POLL was starved (0.1-CPU + 74 chains): early-ship (20s, ≤10, wave-0), late early-ship (30s, ≤10) and raw-budget gates lived ONLY in the poll — Task 171's settle-event doctrine was implemented for HARD-SHIP only. Proof: anisnatch settled 32.9s with 7 outstanding ≤10 → late gate OPEN, but no poll tick ran 20s→45s; response shipped ~15s after its own gate opened. Player reads that as total timeout → renders nothing ("no streams no results").
+- FIX: ONE evaluateShipGates() owns every ship decision — the poll AND every source's settle finally call it; gate order/thresholds byte-preserve Task 69/70/171/171b (all-settled → budget → early → late → hard); warm all-settled finishes true instantly (was ≤250ms tick); hard-ship settle-cut now reports earlyShipLate=true (truthful). No new ship condition, only new callers.
+- VERIFIED locally: cold open hard-ship at 40442ms (pinned 40000) — 40 streams; warm open early-ship at 20144ms (3 stragglers ≤10) → 388 streams at 25.4s. Sandbox 44s-wall anomaly traced to background-tail event-loop starvation AFTER the on-time budget cut (log: "client budget 15000ms hit" exact) — artifact, not prod.
+- Batteries (ALL GREEN): task300_shipgate_unit 13/0 NEW (incl. live E2E warm-open contract); task299 38/0; task298 15/0; task285 75/0; task143 26/0; task296 10/0; task124 52/0; r26 59/0; r28 38/0; r29 42/0; task110 43/0; task293 14/14.
+- SHIP: VERSION 1.9.86 (src-only, no buster), commit e3fdd5a pushed (token reinstalled pre-push), Render polled to 1.9.86. PROD VERIFIED (user's uuid, tt11198330:1:1): debug echo totalMs 44002 INSIDE the 45000 budget with earlyShip late:true (nxsha settle 33.1s, 7 outstanding → late gate via settle event); warm #2 hard-ship at exactly 40402ms; CLEAN single open (after 150s drain): 41.6s wall, 271 streams, 4.7MB. Back-to-back self-tests (50-66s wall) are synthetic contention — my own tails grinding 0.1-CPU; not user-representative.
+- Docs: memory §119, rules 106.
+
+Stage Summary:
+- The ship gates can no longer be starved: every gate (early 20s / late 30s / budget / hard-ship budget−5s) is evaluated at EVERY source settle and by the poll backstop. The "response ships ~15s after its own gate opened" class (the user's House of the Dragon timeout/no-streams) is closed; responses now land at the earliest pinned gate moment with the full converged set (271-388 cards for HOTD S01E1), inside the user's configured budget, with truthful earlyShip telemetry.
+- Source census answer for the user: 37/74 sources deliver for this title; the 12 monitor-down + 19 anime-only/lack-title zeros are honest absences; 7 heavy chains converge via the background tail between opens.
+- Prod = commit e3fdd5a, v1.9.86. Artifacts: src/utils/StreamResolver.js, src/index.js (VERSION), scripts/task300_shipgate_unit.mjs.
