@@ -1339,15 +1339,39 @@ export class StreamResolver {
     // kept (opt-in only, no behavior change while unset):
     //   HTTP_STREAMING_TIMEOUT_MS_<SOURCE_ID>  (per source, wins)
     //   HTTP_STREAMING_TIMEOUT_MS              (global)
+    // Task 299 (user: "sources timing out … not adopting our configured
+    // timeouts"): the configured Load timeout (Playback tab, max_timeout)
+    // previously governed ONLY the response budget (CLIENT_BUDGET_MS) — the
+    // per-source race stayed at the fixed 35s original cap, so a source that
+    // needed 36-45s was killed ("source X timed out after 35000ms") even when
+    // the user explicitly configured 45s of patience. Measured live on prod
+    // with the user's own 45s install: the budget echoed 45000 while sources
+    // were still cut at 35s (imdbplay/animo unsettled at 37.2s,
+    // moviesdrivev2 dead at 34.8s with count 0). A configured budget ABOVE
+    // the original 35s now raises the per-source cap to match it — queue time
+    // still counts against the cap (Task 56 note below), and chains that
+    // finish after the hard-ship line land in the per-source caches for the
+    // next open exactly like every background-tail result ("Nothing is
+    // discarded", the UI's own contract). Configured budgets BELOW 35s keep
+    // the 35s floor (the response budget cuts earlier anyway; original-parity
+    // semantics for Speedy/Fast/Balanced installs). Env overrides are kept
+    // (opt-in only) and still WIN over the config:
+    //   HTTP_STREAMING_TIMEOUT_MS_<SOURCE_ID>  (per source, wins)
+    //   HTTP_STREAMING_TIMEOUT_MS              (global)
     const parseTimeoutOverride = (v) => {
       if (v == null || v === '') return null;
       const n = parseInt(v, 10);
       return Number.isFinite(n) && n > 0 ? n : null;
     };
+    const configuredSourceCeilingMs = ctx.addonConfig?.maxTimeoutSec != null
+      ? Math.max(SOURCE_TIMEOUT_MS, Math.round(ctx.addonConfig.maxTimeoutSec) * 1000)
+      : null;
+    this._lastPerSourceTimeoutMs = configuredSourceCeilingMs ?? SOURCE_TIMEOUT_MS;
     const sourceTimeoutMs = (sourceId) => {
       const envKey = 'HTTP_STREAMING_TIMEOUT_MS_' + String(sourceId).replace(/[^a-z0-9]+/gi, '_').replace(/^_+|_+$/g, '').toUpperCase();
       return parseTimeoutOverride(process.env[envKey])
           ?? parseTimeoutOverride(process.env.HTTP_STREAMING_TIMEOUT_MS)
+          ?? configuredSourceCeilingMs
           ?? SOURCE_TIMEOUT_MS;
     };
     // Limit concurrency to prevent CPU starvation on Render's free tier.

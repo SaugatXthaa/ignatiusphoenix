@@ -66,6 +66,33 @@ const BACKGROUND_SWEEP_CONCURRENCY = Math.max(1, Number(process.env.PHOENIX_SWEE
 const FORCED_SWEEP_CONCURRENCY = Math.max(1, Number(process.env.PHOENIX_FORCED_SWEEP_CONCURRENCY) || 5);
 const FORCED_PROBE_TIMEOUT_MS = Math.max(5_000, Number(process.env.PHOENIX_FORCED_PROBE_TIMEOUT_MS) || 15_000);
 
+// ── Task 299: configured-patience adoption ──
+// The scheduled probe cap used to be the fixed 35s Task-38 background cap no
+// matter what the user configured in the Playback tab — a source that answers
+// inside the USER'S configured Load timeout (e.g. imdbplay at ~36.7s under a
+// 45s "Patient" install) was painted "Probe timed out"/down on the status
+// page while working in that user's app (measured on prod 2026-10-19: animo
+// + imdbplay both timeout-flagged at the 35s cap under the user's 45s
+// config). The /stream route reports every active install's configured
+// budget here; the SCHEDULED probe cap rides at max(35s, configured) so the
+// status page asks "can this source deliver within the user's patience"
+// instead of a hardcoded constant. Multi-tenant honesty: the ceiling is the
+// LATEST active configured budget (single-user deploys = exactly their own
+// patience); a shorter-budget install still gets its own shorter response
+// budget — this only widens what the monitor is willing to WAIT, never what
+// the resolver serves. Forced re-checks KEEP their 15s cap (the
+// user-triggered live check must stay minutes-short — the 2026-10-15
+// sweep-speed order) and env overrides still win.
+let configuredProbeCeilingSec = null;
+export function noteConfiguredBudgetSec(sec) {
+  // Round FIRST, then window-check — a fractional 45.4s report must clamp to
+  // 45, not be rejected as out-of-window (45.4 > 45 before rounding).
+  const n = Math.round(Number(sec));
+  configuredProbeCeilingSec = Number.isFinite(n) && n >= 5 && n <= 45 ? n : null;
+}
+const scheduledProbeTimeoutMs = () =>
+  Math.max(PROBE_TIMEOUT_MS, (configuredProbeCeilingSec | 0) * 1000);
+
 // ── Task 188: LONG-WINDOW FLUCTUATION TRACKING ──
 // The user asked for "longer tracking monitoring for the status fluctuation
 // observer": the Task 98 monitor kept only the LATEST verdict per source
@@ -534,7 +561,9 @@ async function runSweep(sources, animeOnlyIds, isAborted = () => false) {
     try {
       await waitWhilePlayback();
       if (!started || isAborted()) return;
-      await probeWithFallback(source, primary, secondary);
+      // Task 299: scheduled probes adopt the configured Load timeout
+      // (max(35s, configured)) — see the noteConfiguredBudgetSec block above.
+      await probeWithFallback(source, primary, secondary, { timeoutMs: scheduledProbeTimeoutMs() });
     } catch {
       // probeSource already records errors; a throw here must never kill the loop
     }
@@ -750,6 +779,10 @@ export function getMonitorInfo() {
     lastSweepFinishedAt,
     tracked: state.size,
     probeTimeoutMs: PROBE_TIMEOUT_MS,
+    // Task 299: the effective scheduled cap (config adoption) + the raw
+    // configured value, so /debug and status surfaces can prove adoption.
+    scheduledProbeTimeoutMs: scheduledProbeTimeoutMs(),
+    configuredProbeCeilingSec,
     gapMs: GAP_BETWEEN_PROBES_MS,
     backgroundConcurrency: BACKGROUND_SWEEP_CONCURRENCY,
     forcedConcurrency: FORCED_SWEEP_CONCURRENCY,

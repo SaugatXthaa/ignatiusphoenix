@@ -137,7 +137,7 @@ import { decodeDl, resolveDl } from './utils/playtimeResolve.js';
 // Task 98: same-to-same configure UI — addon config layer (URL-segment
 // decode + query normalization), real-time per-source health monitor
 // (background prober feeding /api/status), and the custom formatter engine.
-import { startSourceMonitor, getMonitorStatus, getMonitorInfo, requestForcedSweep, getMonitorHistory, setSourceEventSink, restoreMonitorFromStore } from './utils/SourceMonitor.js';
+import { startSourceMonitor, getMonitorStatus, getMonitorInfo, requestForcedSweep, getMonitorHistory, setSourceEventSink, restoreMonitorFromStore, noteConfiguredBudgetSec } from './utils/SourceMonitor.js';
 import addonConfig from './utils/addonConfig.cjs';
 const { decodeSegment, configFromQuery, normalizeConfig, SOURCE_TAGS } = addonConfig;
 // Task 110: capability registry — single source of truth for per-source
@@ -199,7 +199,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.84';
+const VERSION = '1.9.85';
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt
@@ -1518,6 +1518,15 @@ app.get('/stream/:type/:id.json', async (req, res) => {
     : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
   const normalizedAddonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
   ctx.addonConfig = normalizedAddonConfig;
+  // Task 299: report this install's configured Load timeout to the source
+  // monitor — the status page's SCHEDULED probe cap adopts it (max(35s,
+  // configured)) so "Probe timed out" means "outside the user's own
+  // patience", never a fixed 35s constant that contradicts the configured
+  // value. Setter is a cheap value-guarded store; forced re-checks keep
+  // their 15s cap (sweep-speed contract).
+  if (normalizedAddonConfig.hasAny && normalizedAddonConfig.maxTimeoutSec != null) {
+    noteConfiguredBudgetSec(normalizedAddonConfig.maxTimeoutSec);
+  }
   // Task 285 r17.2: the subtitle engine's search fingerprint namespaces by
   // syncId — without this the /stream path searched under syncId '' while
   // the /subtitles route searched under the install's real id: TWO upstream
@@ -3859,7 +3868,17 @@ app.get('/debug/stream', async (req, res) => {
     ? { ...(req.rawConfig || {}) }
     : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
   ctx.addonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
+  // Task 285 r17.2 (RESTORED — self-caught during Task 299): the subtitle
+  // engine's search fingerprint namespaces by syncId; dropping this line in
+  // the first Task-299 edit would have re-split the /debug/stream search
+  // fingerprint from the /stream one.
   ctx.subSyncId = String(req.configSyncId || rawAddonConfig.sync_id || '');
+  // Task 299: same configured-patience report the real /stream route makes —
+  // a Diagnose press must tell the monitor (and read the resolver's) adopted
+  // ceiling exactly like the app path.
+  if (ctx.addonConfig.hasAny && ctx.addonConfig.maxTimeoutSec != null) {
+    noteConfiguredBudgetSec(ctx.addonConfig.maxTimeoutSec);
+  }
   // Task 266: subtitle key vault seed — same contract as /stream.
   rememberSubKeys(req.configSyncId || rawAddonConfig.sync_id, rawAddonConfig);
   // Task 245: same config-identity scoping as the real /stream route — the
@@ -3917,6 +3936,10 @@ app.get('/debug/stream', async (req, res) => {
       // whenever the env var was unset (real budget 40s since Task 56).
       partial: resolveResult.partial === true,
       clientBudgetMs: streamResolver._clientBudgetMs || 40000,
+      // Task 299: the per-source race cap this resolve actually used — proves
+      // the configured Load timeout adoption (45s config → 45000 here, ≤35s
+      // configs and legacy installs stay at the 35000 original floor).
+      perSourceTimeoutMs: streamResolver._lastPerSourceTimeoutMs || 35000,
       // Task 69 early-ship telemetry — fired=true means the response shipped
       // before the budget because only ≤ maxRemaining stragglers were left.
       earlyShip: streamResolver._lastEarlyShip || null,
