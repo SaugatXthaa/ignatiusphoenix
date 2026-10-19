@@ -60,6 +60,43 @@ const { fetchWithCurlStatus, isChallengeBody } = require('../utils/cf-fetch.cjs'
 const { isPrivateHost, isPublicHttpUrl, assertPublicDns } = require('../utils/egress-guard.cjs');
 
 const BASE_URL = 'https://mapple.fun';
+// Task 301 (measured 2026-10-20): mapple's canonical domain ROTATES — the
+// apex (mapple.fun) now hard-challenges both egresses while www.mapple.fun
+// still answers unchallenged and 301s to the CURRENT canonical. Track it:
+// when the apex session fails with cloudflare-challenge, resolve www's
+// redirect target once per hour and adopt it when it validates (DNS-live +
+// non-challenge 200). While nothing validates, the source ships honest
+// zeros exactly as before — no behavior change, self-healing on rotation.
+let _baseOverride = null;
+let _baseCheckedAt = 0;
+function activeBaseUrl() { return _baseOverride || BASE_URL; }
+function playbackHeaders() { const b = activeBaseUrl(); return { Referer: `${b}/`, Origin: b }; }
+async function adoptRedirectBase() {
+  if (Date.now() - _baseCheckedAt < 3600000) return false;
+  _baseCheckedAt = Date.now();
+  try {
+    const gs = await gotScraping();
+    if (!gs) return false;
+    const res = await gs({
+      url: 'https://www.mapple.fun/',
+      headers: { 'User-Agent': MBILE_UA, Accept: 'text/html' },
+      timeout: { request: 12000 },
+      throwHttpErrors: false,
+      followRedirect: true,
+    });
+    const finalUrl = res && res.url ? String(res.url) : '';
+    if (!finalUrl || res.statusCode >= 400) return false;
+    const u = new URL(finalUrl);
+    const origin = u.origin;
+    if (origin === BASE_URL) return false; // apex itself — nothing new
+    if (!isPublicHttpUrl(origin)) return false;
+    const body = typeof res.body === 'string' ? res.body : '';
+    if (!body || isChallengeBody(body)) return false; // target gated — stay honest
+    _baseOverride = origin;
+    console.log(`apple] base adopted from www redirect: ${origin}`);
+    return true;
+  } catch { return false; }
+}
 const DSKTP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
 const MBILE_UA = 'Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/153.0.0.0 Safari/537.36';
 
@@ -244,11 +281,12 @@ function setCookieHeaderOf(headers) {
 }
 
 function apiHeaders(refererPath, isJson, cookie) {
+  const B = activeBaseUrl();
   const headers = {
     'User-Agent': MBILE_UA,
     'Accept': '*/*',
-    'Origin': BASE_URL,
-    'Referer': `${BASE_URL}${refererPath}`,
+    'Origin': B,
+    'Referer': `${B}${refererPath}`,
   };
   if (isJson) headers['Content-Type'] = 'application/json';
   if (cookie) headers['Cookie'] = cookie;
@@ -528,12 +566,12 @@ function parseMaster(body, masterUrl) {
 
 // ─── Session (request-token → playback-init [+PoW]) ──────────────────────────
 async function createSession(tmdbId, mediaType, tvSlug, refererPath, { fetcher, ctx, deadlineMs = Infinity } = {}) {
-  const jar = createCookieJar();
   const t0 = Date.now();
+  const jar = createCookieJar();
   const left = () => deadlineMs - (Date.now() - t0);
 
   // 1. home — seeds cookies (incl. any CF clearance the edge wants to set)
-  const home = await mreq(`${BASE_URL}/`, {
+  let home = await mreq(`${activeBaseUrl()}/`, {
     headers: { 'User-Agent': MBILE_UA, Accept: 'text/html' }, fetcher, ctx, jar, timeoutMs: 9000, tag: 'home',
   });
   if (!home.ok && home.status !== 403) {
@@ -541,12 +579,28 @@ async function createSession(tmdbId, mediaType, tvSlug, refererPath, { fetcher, 
     return { jar, error: `home ${home.status}` };
   }
   if (home.challenge || (home.status === 403 && isChallengeBody(home.data))) {
+    // Task 301: apex gated — the canonical may have moved. Try the www
+    // redirect adoption once per hour; if a NEW base validates, redo home on it.
+    if (await adoptRedirectBase()) {
+      const jar2 = createCookieJar();
+      const home2 = await mreq(`${activeBaseUrl()}/`, {
+        headers: { 'User-Agent': MBILE_UA, Accept: 'text/html' }, fetcher, ctx, jar: jar2, timeoutMs: 9000, tag: 'home2',
+      });
+      if (home2.ok && !home2.challenge && !(home2.status === 403 && isChallengeBody(home2.data))) {
+        return proceedSession(jar2, tmdbId, mediaType, tvSlug, refererPath, { fetcher, ctx, deadlineMs, t0 });
+      }
+    }
     return { jar, error: 'cloudflare-challenge' };
   }
+  return proceedSession(jar, tmdbId, mediaType, tvSlug, refererPath, { fetcher, ctx, deadlineMs, t0 });
+}
+
+async function proceedSession(jar, tmdbId, mediaType, tvSlug, refererPath, { fetcher, ctx, deadlineMs, t0 }) {
+  const left = () => deadlineMs - (Date.now() - t0);
 
   // 2. request-token
   if (left() < 1500) return { jar, error: 'deadline' };
-  const tokenRes = await mreq(`${BASE_URL}/api/request-token`, {
+  const tokenRes = await mreq(`${activeBaseUrl()}/api/request-token`, {
     method: 'POST', headers: apiHeaders(refererPath, true, jar.serialize()),
     body: '', fetcher, ctx, jar, tag: 'request-token',
   });
@@ -558,7 +612,7 @@ async function createSession(tmdbId, mediaType, tvSlug, refererPath, { fetcher, 
 
   // 3. playback-init (+PoW when required)
   const payload = { mediaId: Number(tmdbId), mediaType, tv_slug: tvSlug, requestToken };
-  const initPlayback = async (body) => mreq(`${BASE_URL}/api/playback-init`, {
+  const initPlayback = async (body) => mreq(`${activeBaseUrl()}/api/playback-init`, {
     method: 'POST', headers: apiHeaders(refererPath, true, jar.serialize()),
     body: JSON.stringify(body), fetcher, ctx, jar, tag: 'playback-init',
   });
@@ -592,7 +646,7 @@ async function fetchServerStreams(server, tmdbId, mediaType, tvSlug, refererPath
   const fetcher = preloaded?.fetcher;
   const ctx = preloaded?.ctx;
 
-  const encRes = await mreq(`${BASE_URL}/api/encrypt`, {
+  const encRes = await mreq(`${activeBaseUrl()}/api/encrypt`, {
     method: 'POST',
     headers: apiHeaders(refererPath, true, jar.serialize()),
     body: JSON.stringify({
@@ -620,9 +674,9 @@ async function fetchServerStreams(server, tmdbId, mediaType, tvSlug, refererPath
   // honestly (the stream_url rung below keeps its own egress policy).
   let endpoint;
   try {
-    endpoint = new URL(encrypted.url, BASE_URL);
+    endpoint = new URL(encrypted.url, activeBaseUrl());
   } catch { console.log(`[mapple] ${server.name}: unparseable encrypt url`); return null; }
-  if (endpoint.hostname !== new URL(BASE_URL).hostname) {
+  if (endpoint.hostname !== new URL(activeBaseUrl()).hostname) {
     console.log(`[mapple] ${server.name}: encrypt url left the site origin (${endpoint.hostname}) — dropped`);
     return null;
   }
@@ -653,7 +707,7 @@ async function fetchServerStreams(server, tmdbId, mediaType, tvSlug, refererPath
 // variants exist fetch the first one and check it has real segments.
 async function validateMaster(streamUrl, session, preloaded, { withDeadline }) {
   const master = await withDeadline(mreq(streamUrl, {
-    headers: { ...PLAYBACK_HEADERS, 'User-Agent': DSKTP_UA },
+    headers: { ...playbackHeaders(), 'User-Agent': DSKTP_UA },
     fetcher: preloaded?.fetcher, ctx: preloaded?.ctx, jar: session.jar, timeoutMs: MASTER_TIMEOUT_MS, tag: 'master',
   }));
   if (!master || !master.ok) return { error: `master ${master ? master.status : 'no-response'}` };
@@ -673,7 +727,7 @@ async function validateMaster(streamUrl, session, preloaded, { withDeadline }) {
   // first-variant sanity: real segment lines + placeholder scan
   const v0 = parsed.variants[0];
   const vBody = await withDeadline(mreq(v0.url, {
-    headers: { ...PLAYBACK_HEADERS, 'User-Agent': DSKTP_UA },
+    headers: { ...playbackHeaders(), 'User-Agent': DSKTP_UA },
     fetcher: preloaded?.fetcher, ctx: preloaded?.ctx, jar: session.jar, timeoutMs: MASTER_TIMEOUT_MS, tag: 'variant',
   }));
   if (vBody && vBody.ok) {
@@ -691,8 +745,8 @@ async function validateMaster(streamUrl, session, preloaded, { withDeadline }) {
 function wrapSubUrl(u, selfOrigin) {
   if (!u || !selfOrigin) return u;
   return `${selfOrigin}/proxy?url=${encodeURIComponent(u)}` +
-    `&origin=${encodeURIComponent(BASE_URL)}` +
-    `&referer=${encodeURIComponent(BASE_URL + '/')}`;
+    `&origin=${encodeURIComponent(activeBaseUrl())}` +
+    `&referer=${encodeURIComponent(activeBaseUrl() + '/')}`;
 }
 
 // ─── Main ────────────────────────────────────────────────────────────────────
@@ -763,7 +817,7 @@ async function getStreams(tmdbId, mediaType, season, episode, preloaded) {
             quality,
             title: `Mapple • ${server.name} • ${titleSuffix}`,
             name: 'Mapple',
-            headers: PLAYBACK_HEADERS,
+            headers: playbackHeaders(),
             ...(subs.length ? { subtitles: subs } : {}),
             ...(audioTracks && audioTracks.length ? { audioTracks } : {}),
           });

@@ -67,12 +67,102 @@ import { webcrypto } from 'node:crypto';
 const BASE = 'https://anichan.to';
 const ANILIST_GQL = 'https://graphql.anilist.co';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const XWK = 'e0f57fa5';
-// Site-bundle crypto constants (chunk 7621, Task 259 rotation): AES key = HMAC-SHA256(P⊕I, n)
-const AC_P = Buffer.from('+T+vxHNovMhrFRUhfSCkfkl6ddSxETpTTON7ThqbLos=', 'base64');
-const AC_I = Buffer.from('HbG/7KBQPwGap3ObWFNnH6O0EceBnoKZknNl4OZcCzU=', 'base64');
-const AC_XOR = Buffer.alloc(AC_P.length);
-for (let i = 0; i < AC_P.length; i++) AC_XOR[i] = AC_P[i] ^ AC_I[i];
+// Task 301 (measured 2026-10-20): the X-Wk header value AND the AES key
+// material ROTATE with the site's frontend deploys — the pinned pair went
+// stale (every /servers call answered 200 {"servers":[]}, the silent-gate
+// class). Runtime values below; when the site rotates again, healSiteKeys()
+// re-extracts them from the site's own frontend chunk (self-healing — no
+// code edit needed), with these measured values as the fallback seed.
+const XWK_SEED = 'e575c4d3';
+const AC_P_SEED = Buffer.from('sdbVqbc9H/L0v74AWUih1hgbGQeat/EsYTrqPwApl2w=', 'base64');
+const AC_I_SEED = Buffer.from('gGBor1uJajZ1LEWRJtgV2mn8/1Fq44mV4rYDQFP6l04=', 'base64');
+let XWK = XWK_SEED;
+let AC_P = AC_P_SEED;
+let AC_I = AC_I_SEED;
+let AC_XOR = xorKeys(AC_P, AC_I);
+function xorKeys(a, b) {
+  const out = Buffer.alloc(a.length);
+  for (let i = 0; i < a.length; i++) out[i] = a[i] ^ b[i];
+  return out;
+}
+// ── Self-healing key extraction (Task 301) ──
+// The site's watch chunk (the one carrying 'anichan_ws_exp') declares the
+// X-Wk value and the k/b AES seed pair as minified consts. When a servers
+// round comes back empty or the envelope decrypt fails, we re-extract the
+// CURRENT values from the frontend and keep going — survives future rotations.
+const HEAL_TTL_MS = 6 * 60 * 60 * 1000;
+let _healedAt = 0;
+let _healing = null;
+async function healSiteKeys() {
+  if (Date.now() - _healedAt < HEAL_TTL_MS) return false;
+  if (_healing) return _healing;
+  _healing = (async () => {
+    try {
+      const { gotScraping } = await import('got-scraping');
+      const home = await gotScraping.get(`${BASE}/`, {
+        headers: { 'User-Agent': UA, Accept: 'text/html' },
+        timeout: { request: 12000 }, throwHttpErrors: false, http2: false,
+      });
+      if (home.statusCode !== 200) return false;
+      const chunks = [...String(home.body).matchAll(/\/(?:_next\/static\/[a-z0-9-]+\/)chunks\/[a-z0-9-]+\.js/gi)]
+        .map(m => `${BASE}${m[0]}`);
+      const unique = [...new Set(chunks)].slice(0, 16);
+      const found = null;
+      for (const chunkUrl of unique) {
+        try {
+          const res = await gotScraping.get(chunkUrl, {
+            headers: { 'User-Agent': UA },
+            timeout: { request: 12000 }, throwHttpErrors: false, http2: false,
+          });
+          if (res.statusCode !== 200) continue;
+          const js = String(res.body);
+          if (!js.includes('anichan_ws_exp')) continue; // not the watch chunk
+          const healed = extractKeysFromChunk(js);
+          if (healed) {
+            XWK = healed.xwk;
+            AC_P = healed.p;
+            AC_I = healed.i;
+            AC_XOR = xorKeys(AC_P, AC_I);
+            _healedAt = Date.now();
+            console.log(`[AniChan] site keys healed from chunk (xwk=${XWK.slice(0, 2)}…) `);
+            return true;
+          }
+          break; // watch chunk found but extraction failed — don't scan further
+        } catch { /* next chunk */ }
+      }
+      return false;
+    } catch { return false; }
+  })().finally(() => { _healing = null; });
+  return _healing;
+}
+function extractKeysFromChunk(js) {
+  try {
+    // X-Wk: the header object references a minified const — {"X-Wk":Ab}
+    const xwkRef = js.match(/["']X-Wk["']\s*[:}]\s*(\w+)/) || js.match(/["']X-Wk["'][^\w]{0,4}(\w+)/);
+    let xwk = null;
+    if (xwkRef) {
+      const nm = xwkRef[1].replace(/[:}]/g, '');
+      const v = js.match(new RegExp('\\b' + nm.replace(/[$]/g, '\\$') + '\\s*=\\s*"([0-9a-f]{6,16})"'));
+      if (v) xwk = v[1];
+    }
+    if (!xwk) {
+      // structural fallback: a bare 8-hex const anywhere in the watch chunk
+      const v = js.match(/\b([0-9a-f]{8})\b(?=[,;])/);
+      if (v) xwk = v[1];
+    }
+    // k/b pair: the decrypt fn reads G(k),G(b) — two base64 32-byte consts
+    const pairRef = js.match(/=G\((\w+)\)\s*,\s*\w+=G\((\w+)\)/);
+    let p = null, i = null;
+    if (pairRef) {
+      const pk = pairRef[1], pi = pairRef[2];
+      const vk = js.match(new RegExp('\\b' + pk.replace(/[$]/g, '\\$') + '\\s*=\\s*"([A-Za-z0-9+/]{40,50}={0,2})"'));
+      const vi = js.match(new RegExp('\\b' + pi.replace(/[$]/g, '\\$') + '\\s*=\\s*"([A-Za-z0-9+/]{40,50}={0,2})"'));
+      if (vk && vi) { p = Buffer.from(vk[1], 'base64'); i = Buffer.from(vi[1], 'base64'); }
+    }
+    if (xwk && p && i && p.length === 32 && i.length === 32) return { xwk, p, i };
+    return null;
+  } catch { return null; }
+}
 
 const SERVERS_TIERS = ['fast', 'rest'];
 
@@ -299,6 +389,15 @@ export class AniChan extends Source {
       for (const tier of SERVERS_TIERS) {
         let data = await apiGet(`/api/watch/servers?anilistId=${anilistId}&ep=${epNum}&category=${type}&tier=${tier}`, session);
         if (isSessionRejected(data)) {
+          session = (await mintSession()) || session;
+          data = await apiGet(`/api/watch/servers?anilistId=${anilistId}&ep=${epNum}&category=${type}&tier=${tier}`, session);
+        }
+        // Task 301: empty tuple (stale X-Wk/keys class) or envelope decrypt
+        // failure → try ONE self-heal from the site's frontend chunk, then
+        // re-mint and retry this tier once. Seed values cover the common case;
+        // this path covers the site's next key rotation without a code edit.
+        const staleGate = !data || data.__status || (Array.isArray(data?.servers) && data.servers.length === 0);
+        if (staleGate && (await healSiteKeys())) {
           session = (await mintSession()) || session;
           data = await apiGet(`/api/watch/servers?anilistId=${anilistId}&ep=${epNum}&category=${type}&tier=${tier}`, session);
         }

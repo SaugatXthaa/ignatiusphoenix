@@ -203,7 +203,12 @@ function extractMeta(headerText) {
 // ─── Nexdrive → mirror buttons → resolvable direct URLs ─────────────────────
 const VEGADRIVE_RE = /https?:\/\/one\.vegadrive\.(?:app|me)\/s\/[A-Za-z0-9]+/i;
 const MEGAUP_RE = /https?:\/\/megaup\.net\/[^"'<>\s]+\.mkv/i;
-const FASTDL_RE = /https?:\/\/(?:fastdl\.[a-z]+)\/embed\.php\?download=[A-Za-z0-9]+/i;
+// Task 301 (measured 2026-10-20): the embed .php-ness ROTATES by post age —
+// current nexdrive.beer pages carry `fastdl.beer/embed?download=<id>` (no
+// .php) while older ones use `/embed.php?download=`. Accept both (the same
+// lesson vegamovies.cjs extractFastdlMap pinned as Task 210) or the whole
+// source resolves to zero again on the next rotation.
+const FASTDL_RE = /https?:\/\/(?:fastdl\.[a-z]+)\/embed(?:\.php)?\?download=[A-Za-z0-9]+/i;
 // some nexdrive pages carry a DIRECT gofile link (measured: 480p page ships
 // gofile.io/d/{code} alongside the vegadrive bridge — skips a whole hop)
 const GOFILE_LINK_RE = /https?:\/\/gofile\.io\/d\/([A-Za-z0-9]+)/i;

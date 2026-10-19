@@ -30,7 +30,45 @@
 'use strict';
 
 const PROVIDER_NAME = 'VegaMovies';
-const MAIN_URL = 'https://vegamovies.gallery';
+// Task 301 (measured 2026-10-20): vegamovies.gallery 301s to a shell — its
+// ts-search.php answers HTML (the "JSON parse error <!DOCTYPE" class that
+// zeroed every resolve). The LIVE Typesense leg is new1.vegamovies.lease
+// (measured: ts-search.php?q=RRR → Typesense JSON 200). Durable fix: resolve
+// the base from the shared phisher98/TVVVV domains.json tracker (same pattern
+// as bollyflix.cjs/moviesmod.cjs) and VALIDATE each candidate with a real
+// ts-search JSON probe before caching — the next rotation self-absorbs via
+// the tracker instead of needing a code edit.
+const MAIN_URL = 'https://new1.vegamovies.lease';
+const LEGACY_BASES = ['https://new1.vegamovies.lease', 'https://vegamovies.gallery'];
+const DOMAINS_URL = 'https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json';
+const domainCache = { url: MAIN_URL, ts: 0 };
+
+async function validateVegaBase(base) {
+  try {
+    const data = await fetchJson(base + '/ts-search.php?q=test&page=1', { referer: base + '/', timeoutMs: 12000 });
+    return !!(data && Array.isArray(data.hits));
+  } catch (e) { return false; }
+}
+
+async function getMainUrl() {
+  const now = Date.now();
+  if (now - domainCache.ts < 3600000) return domainCache.url;
+  let trackerHit = null;
+  try {
+    const r = await fetch(DOMAINS_URL, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(12000) });
+    if (r.ok) {
+      const j = await r.json();
+      if (j && j.vegamovies && /^https?:\/\//.test(j.vegamovies)) trackerHit = j.vegamovies.replace(/\/+$/, '');
+    }
+  } catch (e) { /* tracker unreachable — candidates below still apply */ }
+  const candidates = [...new Set([trackerHit, ...LEGACY_BASES].filter(Boolean))];
+  for (const c of candidates) {
+    if (await validateVegaBase(c)) { domainCache.url = c; domainCache.ts = now; return c; }
+  }
+  // nothing validated now — keep the previous url but do not hammer: retry after the window
+  domainCache.ts = now;
+  return domainCache.url;
+}
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
            '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -107,9 +145,10 @@ function decodeWpEntities(s) {
 
 async function searchVegamovies(query, perPage) {
   perPage = perPage || 10;
-  const url = MAIN_URL + '/ts-search.php?q=' + encodeURIComponent(query) + '&page=1';
+  const MU = await getMainUrl();
+  const url = MU + '/ts-search.php?q=' + encodeURIComponent(query) + '&page=1';
   try {
-    const data = await fetchJson(url, { referer: MAIN_URL + '/?s=' + encodeURIComponent(query) });
+    const data = await fetchJson(url, { referer: MU + '/?s=' + encodeURIComponent(query) });
     if (!data || !Array.isArray(data.hits)) return [];
     return data.hits.slice(0, perPage).map(h => {
       const doc = h.document || {};
@@ -234,8 +273,9 @@ function detectSourceType(text) {
  * Returns [{ url, label }].
  */
 async function getNexdriveLinks(permalink) {
-  const url = permalink.startsWith('http') ? permalink : (MAIN_URL + permalink);
-  const html = (await fetchText(url, { referer: MAIN_URL + '/' }))
+  const MU = await getMainUrl();
+  const url = permalink.startsWith('http') ? permalink : (MU + permalink);
+  const html = (await fetchText(url, { referer: MU + '/' }))
     .replace(/&amp;/g, '&').replace(/&#039;/g, "'").replace(/&quot;/g, '"')
     .replace(/&nbsp;/g, ' ').replace(/&#8211;|&ndash;/g, '–').replace(/&#x26a1;/g, ' ');
   const items = [];
@@ -265,7 +305,8 @@ async function getNexdriveLinks(permalink) {
 
 // ─── Nexdrive page → fastdl embed id (+ per-episode map for season packs) ─
 async function fetchNexdrivePage(nexdriveUrl) {
-  const html = (await fetchText(nexdriveUrl, { referer: MAIN_URL + '/' }))
+  const MU = await getMainUrl();
+  const html = (await fetchText(nexdriveUrl, { referer: MU + '/' }))
     .replace(/&amp;/g, '&');
   return html;
 }

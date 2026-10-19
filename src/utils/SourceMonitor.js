@@ -149,6 +149,11 @@ const ANIME_PROBES = [
   { raw: 'tmdb:134667:2:2', label: 'Sword S2E2', type: 'series', tmdb: 134667 },
   { raw: 'tmdb:127532:1:1', label: 'Solo Leveling S1E1', type: 'series', tmdb: 127532 },
   { raw: 'tmdb:209867:2:1', label: 'Frieren S2E1', type: 'series', tmdb: 209867 },
+  // Task 301: the rotation above is ALL Japanese anime — donghua sources
+  // (animecube.live: 59-title Chinese catalog) could NEVER deliver on any of
+  // them, so the monitor structurally painted animecube "down" regardless of
+  // its real health (measured: it delivers The Demon Hunter S1E1 end-to-end).
+  { raw: 'tmdb:229192:1:1', label: 'Demon Hunter S1E1', type: 'series', tmdb: 229192 },
 ];
 
 const state = new Map(); // sourceId -> record
