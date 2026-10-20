@@ -37,10 +37,14 @@
 // getCookie() reads — prod carries the singular). Without any token: honest
 // zero + guidance log.
 //
-// Cards: sign-only shegu.net files (2Peckle extractor class, plays without
-// Referer). Metadata: height (up to 4K), bytes, codec, sourceType, hdr,
-// bitDepth, audioCodec, dub/sub language tokens → countryCodes, and the fem
-// subtitle tracks on every card.
+// Cards (transport split, fix6 measured): v4 HLS tiers ship RAW — the
+// cookie-authenticated resolve issues KEY8-filled URLs whose master/variant/
+// segments all play direct from any IP, signs valid ~4h (verified 200/206
+// cookie-less, fMP4 + ENG 5.1 audio groups); direct files (KEY1/KEY2 ORG mkv)
+// stay cookie-gated and ride requestHeaders → /proxy cookie injection.
+// Metadata: height (up to 4K), bytes, codec, sourceType, hdr, bitDepth,
+// audioCodec, dub/sub language tokens → countryCodes, and the fem subtitle
+// tracks (16, /subfix-wrapped srt) on every card.
 
 import * as cheerio from 'cheerio';
 import CryptoJS from 'crypto-js';
@@ -565,12 +569,19 @@ export class Aether extends Source {
     }
 
     // 6) Ship-time validation — the shegu CDN leech-locked on 2026-10-21:
-    //    only ship URLs that answer 200/206 WITH the session cookie, and ride
-    //    requestHeaders (Cookie) so /proxy injects them at play time.
+    //    only ship URLs that answer 200/206 WITH the session cookie.
+    //    Transport split (measured, fix6): the v4 HLS tier URLs (KEY8-filled
+    //    by the cookie-authenticated resolve) play DIRECT from any IP —
+    //    master/variant/segment all 200/206 cookie-less, signs valid ~4h —
+    //    so HLS cards ship RAW (CDN-served, zero Render relay). The direct
+    //    files (KEY1/KEY2 ORG mkv class) stay cookie-gated → they ride
+    //    requestHeaders (Cookie) → /proxy proxyHeaders injection at play.
     let finalCards = results;
     if (results.length) {
       finalCards = await validateShegu(results, cookieHeader, log);
-      for (const c of finalCards) c.requestHeaders = { 'User-Agent': UA, Cookie: cookieHeader };
+      for (const c of finalCards) {
+        if (c.format !== Format.hls) c.requestHeaders = { 'User-Agent': UA, Cookie: cookieHeader };
+      }
       log(`validation: ${results.length} → ${finalCards.length} playable cards`);
     }
 

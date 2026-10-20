@@ -368,7 +368,8 @@ await t('module API leg: qualities → cards with requestHeaders; validation kee
   const r = await mk().handleInternal(ctx(), 'movie', { id: '693134' });
   assert.equal(r.length, 2, 'both module cards validated through');
   assert.equal(r[0].meta.height, 2160, '4K first');
-  assert.ok(r[0].requestHeaders && r[0].requestHeaders.Cookie === 'ui=t', 'session cookie on card headers');
+  assert.ok(!r[0].requestHeaders, 'hls card ships direct (no headers)');
+  assert.ok(r[1].requestHeaders && r[1].requestHeaders.Cookie === 'ui=t', 'ORG direct-file rides the cookie for /proxy');
   assert.ok(r[1].meta.title.includes('Original'), 'ORG labeled');
   assert.ok(logs.some((l) => l.includes('module API: 2 qualities')), 'module leg logged');
   assert.ok(logs.some((l) => l.includes('validation: 2 → 2')), 'validation pass logged');
