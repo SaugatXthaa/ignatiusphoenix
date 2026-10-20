@@ -8,30 +8,42 @@
 //     gateway — the self-documented Fem API (https://fembox.aether.cx/):
 //       GET /movie/:id?ui=TOKEN        → { sources:[...], subtitles:[...] }
 //       GET /tv/:id-:s-:e?ui=TOKEN     → { sources:[...], subtitles:[...] }
-//       GET /hls/movie/:id?ui=TOKEN    → HLS master + subtitles
-//       GET /hls/tv/:id/:s/:e?ui=TOKEN → HLS master + subtitles
 //       GET /info/:type/:id            → { tmdb, superstream } mapping (NO token)
 //     where :id is the TMDB id and TOKEN is the user's febbox `ui` cookie
 //     (exactly what aether.ist / cinecat onboarding ask their users to paste).
+//   • PLAYABILITY MEASUREMENT (the decisive one): the fem stream URLs carry
+//     the febbox player-internal anti-leech (KEY7=video_quality_list_v4 with
+//     EMPTY KEY8). Fetching them answers a {"url":…} refresh-envelope LOOP on
+//     the issuing egress and a hard 403 on other IPs — NOT directly playable
+//     by Stremio players. The playable URL class is the sign-only one from
+//     febbox.com/console/video_quality_list (2Peckle's URL class — prod-proven
+//     200/206 for years). So: Leg A (cards) rides the 2Peckle chain —
+//     fem /info (token-free) → superstream id → showbox.media/index/share_link
+//     → febbox file_share_list (TV: season-folder walk + SxxExx match) →
+//     console/video_quality_list with the febbox cookie → ORG direct MKV +
+//     4K/1080/720/360 sign-only HLS tiers. Leg B (subtitles) rides the fem
+//     JSON — 60+ srt tracks per title, truncated lang names ('engli'/'germa')
+//     resolved to ISO codes, per-language dedup + priority order, /subfix-wrapped
+//     (extension-less sub bodies), cap 16.
 //   • Anonymous SuperStream modules verified live on mbpapi.shegu.net
-//     (TripleDES moviebox protocol, from the @movie-web/providers febbox
-//     embed): Movie_detail/TV_detail are open; download modules are
-//     uid-gated — so streams/subs legitimately ride the token gateway.
+//     (TripleDES moviebox protocol): Movie_detail/TV_detail open; download
+//     modules uid-gated — the cookie-gated video_quality_list is the
+//     legitimate playable path.
 //   • Mirrors: fembox.aether.mom (docs base) is DNS-dead today (measured);
 //     kept in the rotation with health marking for auto-recovery.
 //
 // Token ladder: per-user config `febbox_ui_token` > env FEBBOX_COOKIES /
-// FEBBOX_API_KEY / FEBBOX_JWT (same vars 2Peckle uses — the instance token
-// that already delivers on prod). Without any token: honest zero + guidance
-// log (the gateway answers 200 {sources:[],subtitles:[]} for junk tokens, so
-// "empty" is ambiguous by design — we log which rung served the call).
+// FEBBOX_COOKIE / FEBBOX_API_KEY / FEBBOX_JWT (the same four names 2Peckle's
+// getCookie() reads — prod carries the singular). Without any token: honest
+// zero + guidance log.
 //
-// Cards: direct SuperStream CDN files (shegu.net family — the 2Peckle
-// extractor class, plays without Referer, verified 200/206) and/or the fem
-// HLS master. Metadata: height (up to 4K), bytes, codec, sourceType, hdr,
-// bitDepth, audioCodec, dub/sub language tokens → countryCodes / audioTracks,
-// and source-provided subtitle tracks (srt/vtt) on every card.
+// Cards: sign-only shegu.net files (2Peckle extractor class, plays without
+// Referer). Metadata: height (up to 4K), bytes, codec, sourceType, hdr,
+// bitDepth, audioCodec, dub/sub language tokens → countryCodes, and the fem
+// subtitle tracks on every card.
 
+import * as cheerio from 'cheerio';
+import { gotScraping } from 'got-scraping';
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, TmdbId } from '../utils/index.js';
 import { countryCodeTable as countryCodeMap } from '../utils/language.js';
@@ -226,6 +238,122 @@ function parseStreamMeta(fileName, qualityToken, langToken) {
   return { meta, codes };
 }
 
+// ─── Leg A: the PLAYABLE chain (2Peckle-proven, prod-verified for years) ───
+// The fem gateway's stream URLs are player-internal (KEY7/KEY8 anti-leech —
+// the shegu CDN answers them with a {url:…} refresh envelope loop, measured
+// 2026-10-21; end-user IPs get hard 403). The playable URL class is the
+// sign-only one from febbox.com/console/video_quality_list — exactly what
+// 2Peckle ships. Chain: fem /info (token-free) → superstream id →
+// showbox.media share_link → febbox file_share_list → (TV: season folder)
+// → console/video_quality_list with the febbox cookie.
+// The chain rides one injectable transport (unit battery swaps it; prod =
+// got-scraping).
+const FEBBOX_BASE = 'https://www.febbox.com';
+const SHOWBOX_BASE = 'https://showbox.media';
+const VIDEO_EXT = /\.(mkv|mp4|m4v|mov|avi|ts|webm)$/i;
+
+export const __aetherTestHooks = {
+  chainTransport: {
+    async get(url, headers = {}, timeoutMs = 12000) {
+      const res = await gotScraping.get(url, {
+        headers: { 'User-Agent': UA, Accept: 'application/json', ...headers },
+        timeout: { request: timeoutMs }, throwHttpErrors: false,
+      });
+      return { status: res.statusCode, text: String(res.body ?? '') };
+    },
+  },
+};
+
+async function chainGet(url, headers = {}, timeoutMs = 12000) {
+  try {
+    const r = await __aetherTestHooks.chainTransport.get(url, headers, timeoutMs);
+    if (r.status !== 200) return { status: r.status };
+    return JSON.parse(r.text);
+  } catch (e) {
+    return { error: e?.cause?.code || e?.message || String(e) };
+  }
+}
+
+async function getShareCode(superstreamId, type) {
+  const url = new URL(`${SHOWBOX_BASE}/index/share_link`);
+  url.searchParams.set('id', String(superstreamId));
+  url.searchParams.set('type', String(type));
+  const data = await chainGet(url.href, {
+    'X-Requested-With': 'XMLHttpRequest', Referer: `${SHOWBOX_BASE}/`,
+  }, 9000);
+  if (data.code !== 1 || !data.data?.link) return null;
+  const link = String(data.data.link).replace(/\/$/, '');
+  const code = link.split('/').pop();
+  return code ? { code, link } : null;
+}
+
+async function listShareFiles(shareCode, parentId) {
+  const url = new URL(`${FEBBOX_BASE}/file/file_share_list`);
+  url.searchParams.set('share_key', shareCode);
+  if (parentId) url.searchParams.set('parent_id', String(parentId));
+  const data = await chainGet(url.href, { Referer: `${FEBBOX_BASE}/share/${shareCode}` });
+  if (data.code !== 1) return [];
+  return Array.isArray(data.data?.file_list) ? data.data.file_list : [];
+}
+
+function matchEpisodeFile(name, season, episode) {
+  const s = String(season);
+  const e = String(episode);
+  const re = new RegExp(`[._\\s-]?[Ss]0*${s}[Ee]0*${e}[._\\s-]`);
+  if (re.test(name)) return true;
+  // season-folder layouts name files bare ("E01.mkv", "1.mkv") — accept an
+  // episode-only match when the caller already walked the season folder.
+  const bare = new RegExp(`(?:^|[._\\s-])E?0*${e}(?:[._\\s-]|$)`);
+  return bare.test(name);
+}
+
+async function pickEpisodeFile(shareCode, files, season, episode, log) {
+  const dirs = files.filter((f) => f.is_dir === 1 || f.is_dir === '1');
+  const seasonFolder = dirs.find((d) => String(d.file_name || '').toLowerCase().replace(/[^a-z0-9]/g, '').includes(`season${season}`))
+    ?? dirs[0];
+  if (seasonFolder) {
+    const episodes = await listShareFiles(shareCode, seasonFolder.fid);
+    const videos = episodes.filter((f) => !(f.is_dir === 1 || f.is_dir === '1') && VIDEO_EXT.test(f.file_name || ''));
+    const hit = videos.find((f) => matchEpisodeFile(f.file_name || '', season, episode));
+    if (hit) return hit;
+    log(`episode file not matched in "${seasonFolder.file_name}" (${videos.length} videos)`);
+  }
+  // fallback: top-level video files with an episode marker
+  const topVideos = files.filter((f) => !(f.is_dir === 1 || f.is_dir === '1') && VIDEO_EXT.test(f.file_name || ''));
+  return topVideos.find((f) => matchEpisodeFile(f.file_name || '', season, episode)) || null;
+}
+
+async function getQualityRows(shareCode, fid, cookieHeader, log) {
+  const url = new URL(`${FEBBOX_BASE}/console/video_quality_list`);
+  url.searchParams.set('fid', String(fid));
+  url.searchParams.set('share_key', shareCode);
+  try {
+    const res = await __aetherTestHooks.chainTransport.get(url.href, {
+      'User-Agent': UA, Accept: 'application/json',
+      Cookie: cookieHeader, Referer: `${FEBBOX_BASE}/share/${shareCode}`,
+    }, 10000);
+    if (res.status !== 200) { log(`video_quality_list HTTP ${res.status}`); return []; }
+    const data = JSON.parse(res.text);
+    if (data.code !== 1 || !data.html) return [];
+    const $ = cheerio.load(data.html);
+    const rows = [];
+    $('div.file_quality').each((_, el) => {
+      rows.push({
+        url: $(el).attr('data-url'),
+        quality: $(el).attr('data-quality'),
+        size: $(el).find('.size').text().trim(),
+      });
+    });
+    return rows;
+  } catch (e) {
+    log(`video_quality_list failed: ${e?.message || e}`);
+    return [];
+  }
+}
+
+// Pure helpers exported for the unit battery (shape/parse pins).
+export const __aetherInternals = { parseHeight, parseSizeBytes, parseStreamMeta, matchEpisodeFile, resolveFemLang };
+
 export class Aether extends Source {
   constructor(fetcher) {
     super();
@@ -243,8 +371,9 @@ export class Aether extends Source {
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const isTv = Boolean(tmdbId.season);
 
-    // 1) Anonymous mapping leg — proves the gateway sees the title and gives
-    //    us the SuperStream id for the log trail (no token needed).
+    // 1) Anonymous mapping leg — the fem /info route (token-free) gives the
+    //    SuperStream id that anchors the playable share chain.
+    let ssid = null;
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 8000);
@@ -253,130 +382,113 @@ export class Aether extends Source {
         signal: ctrl.signal,
       }).finally(() => clearTimeout(timer)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       if (info?.superstream?.id) {
-        log(`mapping tmdb:${tmdbId.id} → superstream ${info.superstream.id} "${info.superstream.title ?? ''}"`);
+        ssid = info.superstream.id;
+        log(`mapping tmdb:${tmdbId.id} → superstream ${ssid} "${info.superstream.title ?? ''}"`);
       }
     } catch { /* mapping is best-effort enrichment */ }
 
-    // 2) Token ladder.
+    // 2) Token ladder (cookie powers video_quality_list; ui token powers the
+    //    fem subtitle leg).
     const tok = resolveToken(ctx);
     if (!tok) {
       log('no febbox token (set per-user febbox_ui_token config or FEBBOX_COOKIES env) — the Fem API (fembox.aether.cx) needs the febbox ui token aether.ist/cinecat onboarding asks for');
       return [];
     }
+    const cookieHeader = `ui=${tok.token}`;
 
-    // 3) Streams leg: JSON routes first, HLS master as fallback rung.
-    const path = isTv
-      ? `/tv/${tmdbId.id}-${tmdbId.season}-${tmdbId.episode || 1}`
-      : `/movie/${tmdbId.id}`;
-    const hlsPath = isTv
-      ? `/hls/tv/${tmdbId.id}/${tmdbId.season}/${tmdbId.episode || 1}`
-      : `/hls/movie/${tmdbId.id}`;
-
-    let fem = await femJson(path, tok.token, log);
-    if (!fem || fem.data?.error) {
-      log(`json leg ${fem?.data?.error ? `error: ${fem.data.error}` : 'unreachable'} — trying HLS rung`);
-      fem = null;
-    }
-    let hls = null;
-    const sources = fem?.data?.sources;
-    const shaped = Array.isArray(sources) && sources.length > 0;
-    if (!shaped) {
-      if (fem) log(`json leg returned ${Array.isArray(sources) ? 'empty sources' : `shape keys [${Object.keys(fem.data || {}).join(',')}]`} (token invalid or no streams) — trying HLS rung`);
-      hls = await femJson(hlsPath, tok.token, log);
-      if (!hls || hls.data?.error) {
-        log(`hls rung ${hls?.data?.error ? `error: ${hls.data.error}` : 'unreachable'} — honest zero`);
-        return [];
-      }
-    }
-
-    // 4) Parse into cards.
     const titleBase = isTv ? `S${String(tmdbId.season).padStart(2, '0')}E${String(tmdbId.episode || 1).padStart(2, '0')}` : '';
     const results = [];
     const seen = new Set();
-    // Subtitle tracks from whichever leg answered — truncated lang names →
-    // ISO codes, per-language dedup (priority order), /subfix-wrapped (srt
-    // sanitization + proper Content-Type; some febbox sub files have no
-    // extension — measured on prod). Cap 16.
-    const subList = (shaped ? fem?.data?.subtitles : hls?.data?.subtitles) ?? [];
-    let subs = [];
-    try {
-      const hostUrl = ctx?.hostUrl ? new URL(ctx.hostUrl) : null;
-      const byLang = new Map();
-      for (const s of (Array.isArray(subList) ? subList : [])) {
-        const rawUrl = s?.url || s?.file_path || s?.link;
-        const rawLang = s?.lang || s?.language || s?.lang_code;
-        const cc = resolveFemLang(rawLang);
-        if (!rawUrl || !cc || byLang.has(cc)) continue;
-        byLang.set(cc, String(rawUrl));
-      }
-      const ordered = [...byLang.entries()].sort((a, b) => {
-        const ia = SUB_LANG_PRIORITY.indexOf(a[0]); const ib = SUB_LANG_PRIORITY.indexOf(b[0]);
-        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-      });
-      subs = ordered.slice(0, 16).map(([cc, url], i) => {
-        let finalUrl = url;
-        if (hostUrl) {
-          const sf = new URL('/subfix', hostUrl);
-          sf.searchParams.set('url', url);
-          finalUrl = sf.href;
+
+    // 3) PLAYABLE leg — febbox share chain (2Peckle URL class).
+    if (ssid) {
+      const sc = await getShareCode(ssid, isTv ? 2 : 1) ?? await getShareCode(ssid, 1);
+      if (sc) {
+        const files = await listShareFiles(sc.code);
+        let target = null;
+        if (isTv) target = await pickEpisodeFile(sc.code, files, tmdbId.season, tmdbId.episode || 1, log);
+        else {
+          const videos = files.filter((f) => !(f.is_dir === 1 || f.is_dir === '1') && VIDEO_EXT.test(f.file_name || ''));
+          // prefer the largest file (the real rip; samples/thumbs are tiny)
+          target = videos.sort((a, b) => (b.file_size || b.size || 0) - (a.file_size || a.size || 0))[0] || null;
         }
-        return { id: `aether-sub-${cc}-${i}`, url: finalUrl, lang: cc, label: femLangLabel(cc) };
-      });
-    } catch { /* no hostUrl — subs ship direct */ }
-
-    const pushCard = (urlStr, fmt, qToken, sizeTok, fileName, langTok) => {
-      let u;
-      try { u = new URL(urlStr); } catch { return; }
-      if (!/^https?:$/.test(u.protocol)) return;
-      if (seen.has(u.href)) return;
-      seen.add(u.href);
-      const { meta: parsed, codes } = parseStreamMeta(fileName, qToken, langTok);
-      const bytes = parseSizeBytes(sizeTok);
-      const countryCodes = new Set([CountryCode.multi, ...codes]);
-      if (!codes.length) countryCodes.add('en');
-      const isOriginal = !parsed.height
-        && (/org(inal)?/i.test(String(qToken || '')) || /\.original\./i.test(String(fileName || '')));
-      const hLabel = parsed.height === 2160 ? '4K' : parsed.height ? `${parsed.height}p` : isOriginal ? 'Original' : 'Auto';
-      results.push({
-        url: u,
-        format: fmt,
-        meta: {
-          countryCodes: [...countryCodes],
-          title: `Aether • FemBox • ${hLabel}${titleBase ? ` • ${titleBase}` : ''}`,
-          sourceId: this.id,
-          sourceLabel: this.label,
-          ...(subs.length ? { subtitles: subs } : {}),
-          ...parsed,
-          ...(isFinite(bytes) && bytes > 0 ? { bytes } : {}),
-        },
-      });
-    };
-
-    if (shaped) {
-      // Defensive shape walk: entries may be URL strings or objects whose
-      // url/path/link carries the stream and quality/size fields ride beside.
-      for (const s of sources) {
-        if (typeof s === 'string') { pushCard(s, /\.m3u8(\?|$)/i.test(s) ? Format.hls : Format.mp4); continue; }
-        if (!s || typeof s !== 'object') continue;
-        const urlStr = s.url || s.path || s.link || s.file_path || s.play_url;
-        if (!urlStr) continue;
-        const fmt = /\.m3u8(\?|$)/i.test(String(urlStr)) ? Format.hls : Format.mp4;
-        pushCard(urlStr, fmt, s.quality ?? s.real_quality ?? s.label, s.size ?? s.size_str ?? s.bytes, s.file_name ?? s.name ?? '', s.lang ?? s.language ?? s.audio);
+        if (target) {
+          log(`share file: "${target.file_name}" (fid ${target.fid})`);
+          const rows = await getQualityRows(sc.code, target.fid, cookieHeader, log);
+          for (const row of rows) {
+            if (!row.url) continue;
+            let u;
+            try { u = new URL(row.url); } catch { continue; }
+            if (!/^https?:$/.test(u.protocol) || seen.has(u.href)) continue;
+            seen.add(u.href);
+            const { meta: parsed, codes } = parseStreamMeta(target.file_name, row.quality, '');
+            const bytes = parseSizeBytes(row.size);
+            const countryCodes = new Set([CountryCode.multi, ...codes]);
+            if (!codes.length) countryCodes.add('en');
+            const isOriginal = !parsed.height && /org/i.test(String(row.quality || ''));
+            const hLabel = parsed.height === 2160 ? '4K' : parsed.height ? `${parsed.height}p` : isOriginal ? 'Original' : 'Auto';
+            results.push({
+              url: u,
+              format: /\.m3u8(\?|$)/i.test(u.pathname + u.search) ? Format.hls : Format.mp4,
+              meta: {
+                countryCodes: [...countryCodes],
+                title: `Aether • FemBox • ${hLabel}${titleBase ? ` • ${titleBase}` : ''}`,
+                sourceId: this.id,
+                sourceLabel: this.label,
+                ...parsed,
+                ...(isFinite(bytes) && bytes > 0 ? { bytes } : {}),
+              },
+            });
+          }
+          log(`quality rows: ${rows.length} → ${results.length} cards`);
+        } else {
+          log(isTv ? 'no episode file matched in the share' : 'no video file in the share');
+        }
+      } else {
+        log('share_link returned no code (no share for this title)');
       }
-      // Shape discovery: entries arrived but none parsed → dump a sample so
-      // the first prod round teaches us the real vocabulary.
-      if (results.length === 0 && sources.length > 0) {
-        log(`sources arrived but 0 parsed — sample: ${JSON.stringify(sources.slice(0, 2)).slice(0, 1200)}`);
-      }
-    } else if (hls) {
-      // HLS rung: { url | m3u8 | playlist } master.
-      const master = hls.data?.url || hls.data?.m3u8 || hls.data?.playlist || hls.data?.stream_url;
-      if (master) {
-        pushCard(master, Format.hls, hls.data?.quality, hls.data?.size, '', '');
-      } else if (hls.data) {
-        log(`hls rung shape keys [${Object.keys(hls.data).join(',')}] — sample: ${JSON.stringify(hls.data).slice(0, 600)}`);
-      }
+    } else {
+      log('no superstream mapping — share chain skipped');
     }
+
+    // 4) SUBTITLE leg — fem /movie|/tv JSON (token; the fem stream URLs are
+    //    player-internal, but its subtitle tracks are the real deal —
+    //    truncated lang names → ISO codes, per-lang dedup, /subfix-wrapped,
+    //    cap 16).
+    let subs = [];
+    const femPath = isTv ? `/tv/${tmdbId.id}-${tmdbId.season}-${tmdbId.episode || 1}` : `/movie/${tmdbId.id}`;
+    const fem = await femJson(femPath, tok.token, log);
+    const subList = fem?.data?.subtitles;
+    if (Array.isArray(subList) && subList.length) {
+      try {
+        const hostUrl = ctx?.hostUrl ? new URL(ctx.hostUrl) : null;
+        const byLang = new Map();
+        for (const s of subList) {
+          const rawUrl = s?.url || s?.file_path || s?.link;
+          const rawLang = s?.lang || s?.language || s?.lang_code;
+          const cc = resolveFemLang(rawLang);
+          if (!rawUrl || !cc || byLang.has(cc)) continue;
+          byLang.set(cc, String(rawUrl));
+        }
+        const ordered = [...byLang.entries()].sort((a, b) => {
+          const ia = SUB_LANG_PRIORITY.indexOf(a[0]); const ib = SUB_LANG_PRIORITY.indexOf(b[0]);
+          return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+        });
+        subs = ordered.slice(0, 16).map(([cc, url], i) => {
+          let finalUrl = url;
+          if (hostUrl) {
+            const sf = new URL('/subfix', hostUrl);
+            sf.searchParams.set('url', url);
+            finalUrl = sf.href;
+          }
+          return { id: `aether-sub-${cc}-${i}`, url: finalUrl, lang: cc, label: femLangLabel(cc) };
+        });
+        log(`fem subtitles: ${subList.length} → ${subs.length} tracks`);
+      } catch { /* no hostUrl — subs ship direct */ }
+    } else if (fem) {
+      log(`fem subtitles: ${Array.isArray(subList) ? 0 : 'shape ' + JSON.stringify(fem.data ?? {}).slice(0, 200)}`);
+    }
+    if (subs.length) for (const r of results) r.meta.subtitles = subs;
 
     // Cap: the gateway returns a handful of quality tiers; 12 is generous.
     const QUALITY_RANK = { 2160: 0, 1440: 1, 1080: 2, 720: 3, 480: 4, 360: 5 };
