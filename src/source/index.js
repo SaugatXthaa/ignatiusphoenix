@@ -99,6 +99,11 @@ import { AniDoor } from './AniDoor.js';
 import { Pantyflix } from './Pantyflix.js';
 import { AnimeGG } from './AnimeGG.js';
 import { Peckle } from './Peckle.js';
+// aether.ist / beta.cinecat.eu family — Fem API gateway (fembox.aether.cx)
+// powering the sites' flagship Febbox/SuperStream engine: direct CDN files up
+// to 4K, source-provided srt/vtt subtitle tracks, dub-language tokens
+// (token: per-user febbox_ui_token config > FEBBOX_COOKIES env, 2Peckle parity)
+import { Aether } from './Aether.js';
 import { HiAnime } from './HiAnime.js';
 import { AnimeKai } from './AnimeKai.js';
 import { AniChan } from './AniChan.js';
@@ -291,7 +296,11 @@ export const createSources = (fetcher) => {
     // animegg.org — anime sub+dub direct MP4 (720p/1080p)
     new AnimeGG(fetcher),
     // 2peckle / ShowBox — movies/series via FebBox (requires FEBBOX_COOKIE)
+    // 2Peckle — ShowBox share flow → FebBox (FEBBOX_COOKIES token)
     new Peckle(fetcher),
+    // aether — Aether/Cinecat family via the Fem API gateway (fembox.aether.cx):
+    // SuperStream direct files up to 4K + srt/vtt subs + dub tokens (Task 303)
+    new Aether(fetcher),
     // hianime.at — anime sub+dub HLS (pure JS, no Playwright)
     new HiAnime(fetcher),
     // animekai.at — anime sub+dub HLS via zokoanime.video (pure JS, uses curl)

@@ -37,6 +37,8 @@ import { Pantyflix as PantyflixExtractor } from './Pantyflix.js';
 import { AnimeGG as AnimeGGExtractor } from './AnimeGG.js';
 // 2Peckle — passthrough for shegu.net direct MKV/HLS URLs
 import { Peckle as PeckleExtractor } from './Peckle.js';
+// Aether — passthrough for Fem API (fembox.aether.cx) / SuperStream CDN URLs
+import { Aether as AetherExtractor } from './Aether.js';
 // HiAnime — routes aniwatchtv.uk HLS through /proxy with Referer
 import { HiAnime as HiAnimeExtractor } from './HiAnime.js';
 // AnimeKai — routes aniwatchtv.uk HLS through /proxy with Referer (same backend as HiAnime)
@@ -94,6 +96,9 @@ export const createExtractors = (fetcher, logger) => {
     new AnimeGGExtractor(fetcher, logger),
     // 2Peckle — passthrough for shegu.net direct MKV/HLS URLs
     new PeckleExtractor(fetcher, logger),
+    // Aether — passthrough for Fem API / SuperStream CDN URLs (keeps meta:
+    // subtitles + audioTracks + quality riding through to the resolver)
+    new AetherExtractor(fetcher, logger),
     // HiAnime — routes aniwatchtv.uk HLS through /proxy with Referer
     new HiAnimeExtractor(fetcher, logger),
     // AnimeKai — routes aniwatchtv.uk HLS through /proxy with Referer

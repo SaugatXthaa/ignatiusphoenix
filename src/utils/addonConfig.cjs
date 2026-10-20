@@ -346,6 +346,13 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     if (typeof v === 'string' && v.trim()) subKeys[k] = v.trim().slice(0, 300);
   }
   if (Object.keys(subKeys).length) { cfg.subKeys = subKeys; cfg.hasAny = true; }
+  // Task 303: Aether (fembox.aether.cx Fem API) per-user febbox ui token —
+  // the same token aether.ist/cinecat onboarding asks for. Per-user first,
+  // instance env (FEBBOX_COOKIES, 2Peckle parity) as the resolver fallback.
+  if (typeof raw.febbox_ui_token === 'string' && raw.febbox_ui_token.trim()) {
+    cfg.febboxUiToken = raw.febbox_ui_token.trim().slice(0, 300);
+    cfg.hasAny = true;
+  }
   const primaryLangs = langList(raw.sub_langs_primary);
   const secondaryLangs = langList(raw.sub_langs_secondary);
   if (primaryLangs.length) { cfg.subPrimaryLangs = primaryLangs; cfg.hasAny = true; }
