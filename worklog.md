@@ -240,3 +240,22 @@ Work Log:
 Stage Summary:
 - Every down-labeled upstream is now verified by 6 independent methods; verdicts recorded. anisnatch/acermovies/nxsha must not be labeled down (alive; egress/rotation classes). 6 confirmed broken with precise per-source root causes and fix paths identified.
 - No code changed this task (diagnosis-first). Next: repair vegamovies2 (domain), bollyflix (mfile leg), rogmovies (mirror leg), anichan (session), animecube (silent path), mapple (CF strategy).
+
+---
+Task ID: 302c
+Agent: main
+Task: "Extend the h/m runtime parsing to more release-name shapes for even wider estimate coverage."
+
+Work Log:
+- 6th sandbox drift detected at task start (dead task143-integration + redacted token + dirty task149 file) — restored per standing procedure (token re-set, checkout -B main origin/main, branch delete).
+- Located the single title-runtime parser: StreamResolver.js enrichMeta §10b (grep-verified no other durationMinutes writer; formatter only reads meta.duration/durationMinutes).
+- Replaced the two fixed forms with an ordered 6-shape ladder (most-specific first, first-match-wins): h+m+s seconds; h+m with [. _-:] separators + plural tails + spelled-out; H:MM:SS 2-digit stamps; minutes + bare "95m"; hour-only with \b + (?!\d{2}) codec guards; hMM French style. Range guards 40..300 (min-form 40..240) preserved; deny list pinned.
+- Caught and fixed ladder-order bug before ship: seconds shape must precede plain h+m (m-tail \b passes when a space follows). Caught own test-arithmetic slip: 2h48m = 168 not 108.
+- Discovered formatter testing gotcha: single-token templates that render empty fall back to native card text — absence pins must use multi-token templates.
+- Built scripts/task302c_probe.mjs: server-as-child-process boot (sandbox reaps background servers between calls) + REMOTE=1 prod mode; walks /debug/source (pre-enrich output — enrichMeta runs at StreamResolver.js:1983 downstream) and the full /stream pipeline.
+- Full-pipeline verification local: 82 RRR cards, ~X Mbps speed lines render; playimdb live "⏱️ 187 min" stash confirmed; fourkhdhubone bytes (69.7GB) intact.
+
+Stage Summary:
+- v1.9.90 shipped: commits c79d37f + 6ef3b64, Render polled (~80s), prod verified (warm /stream: 120 RRR cards, "~5.79 Mbps" speed lines on IMDBPlay/Videasy.to; /debug/source playimdb 3, moviesdrivev2 5, fourkhdhubone 5).
+- Batteries green: task302_unit 68/68 (+31 pins), task100 104, task124 52, task143 26, task144 21, r26 59, r28 38, r29 42, task296 10. task142_unit 20/4 pre-existing on clean main @ 5b6a60a (stash-verified; untouched per do-not-modify-unmentioned).
+- Docs: memory.md §122, rules.md rule 109 (guard-contract doctrine for widening release-name parsers + first-hit-wins + single-token-template testing gotcha).
