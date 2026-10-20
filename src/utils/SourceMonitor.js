@@ -154,6 +154,11 @@ const ANIME_PROBES = [
   // them, so the monitor structurally painted animecube "down" regardless of
   // its real health (measured: it delivers The Demon Hunter S1E1 end-to-end).
   { raw: 'tmdb:229192:1:1', label: 'Demon Hunter S1E1', type: 'series', tmdb: 229192 },
+  // Task 304: Demon Hunter currently zeroes upstream (the DM005-era removals;
+  // measured honest-zero with the hardened source) while Swallowed Star
+  // S1E1 delivers 2160p end-to-end (2026-10-21) — a real-catalog probe so
+  // the monitor reflects animecube's actual health.
+  { raw: 'tmdb:101172:1:1', label: 'Swallowed Star S1E1', type: 'series', tmdb: 101172 },
 ];
 
 const state = new Map(); // sourceId -> record

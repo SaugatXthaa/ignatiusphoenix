@@ -104,7 +104,12 @@ async function healSiteKeys() {
         timeout: { request: 12000 }, throwHttpErrors: false, http2: false,
       });
       if (home.statusCode !== 200) return false;
-      const chunks = [...String(home.body).matchAll(/\/(?:_next\/static\/[a-z0-9-]+\/)chunks\/[a-z0-9-]+\.js/gi)]
+      // Task 304: the site alternates between the nested build-id layout
+      // (/_next/static/<buildid>/chunks/<name>.js — Task 301 era) and the
+      // classic layout (/_next/static/chunks/<name>.js — measured 2026-10-21,
+      // the revert that silently broke the heal: chunks list = 0 → no scan →
+      // stale keys forever). Accept BOTH (middle segment optional).
+      const chunks = [...String(home.body).matchAll(/\/_next\/static\/(?:[a-z0-9-]+\/)?chunks\/[a-z0-9-]+\.js/gi)]
         .map(m => `${BASE}${m[0]}`);
       const unique = [...new Set(chunks)].slice(0, 16);
       const found = null;

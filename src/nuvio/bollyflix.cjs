@@ -17,9 +17,13 @@ var PROVIDER_NAME = "BollyFlix";
 // "BollyFlix | Official Site" title, 24 latestPost articles on /,
 // /search/<q> 200 with results (measured). Upstream domains.json also maps
 // bollyflix → https://bollyflix.photo. Fallback updated to match.
+// 2026-10-21 (Task 304): bollyflix.photo is DNS-dead; the tracker moved to
+// bollyflix1.lol which 302s to the NEW canonical bollyflix.co.za (search 200,
+// measured). Fallback updated to the measured canonical; the tracker stays
+// the primary resolver so future rotations self-absorb.
 // NOTE: unlike framextv, this site has NO separate API host — everything
 // (search, posts, links) lives on the one WordPress domain.
-var FALLBACK_BASE_URL = "https://bollyflix.photo";
+var FALLBACK_BASE_URL = "https://bollyflix.co.za";
 var TMDB_API_KEY = "1c29a5198ee1854bd5eb45dbe8d17d92";
 var DOMAINS_URL =
   "https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json";

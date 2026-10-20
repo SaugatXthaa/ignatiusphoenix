@@ -83,12 +83,28 @@ export class AnimeCube extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
+    const log = (m) => console.log(`[animecube] ${m}`);
+    try {
+      return await this._resolve(ctx, id, log);
+    } catch (e) {
+      // Task 304 durability: the TMDB prelude (getTmdbNameAndYear) rethrows
+      // raw fetcher errors during TMDB flaps — measured as a bare `error:
+      // "Error"` on the debug probe with zero telemetry. Any prelude/upstream
+      // throw is now a LOGGED honest zero, never a masked failure.
+      log(`resolve failed (${e?.message || e?.constructor?.name || e}) — honest zero`);
+      return [];
+    }
+  }
+
+  async _resolve(ctx, id, log) {
     const mod = getScraperModule();
     if (!mod || typeof mod.getStreams !== 'function') return [];
 
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
-    const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
-    const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
+    // TMDB flaps rethrow raw (tmdbFetch rethrows non-429) — degrade per call:
+    // title → "TMDB <id>", isAnime already catches internally.
+    const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId).catch(() => [null, null]);
+    const title = (name || `TMDB ${tmdbId.id}`) + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year || ''})`);
     const isAnime = await isAnimeContent(this.fetcher, ctx, tmdbId);
 
     const mediaType = tmdbId.season ? 'tv' : 'movie';
