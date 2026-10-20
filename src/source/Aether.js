@@ -43,6 +43,7 @@
 // subtitle tracks on every card.
 
 import * as cheerio from 'cheerio';
+import CryptoJS from 'crypto-js';
 import { gotScraping } from 'got-scraping';
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, TmdbId } from '../utils/index.js';
@@ -354,6 +355,90 @@ async function getQualityRows(shareCode, fid, cookieHeader, log) {
 // Pure helpers exported for the unit battery (shape/parse pins).
 export const __aetherInternals = { parseHeight, parseSizeBytes, parseStreamMeta, matchEpisodeFile, resolveFemLang };
 
+// ─── Leg 0: the APP-CLASS module API (ShowBox/SuperStream moviebox protocol) ───
+// Contract extracted from the @movie-web/providers febbox embed and verified
+// live: mbpapi.shegu.net answers anonymous detail modules (Movie_detail code=1
+// measured) and gates the download modules on uid — the febbox ui token IS
+// that uid (fem gateway passes it the same way). This is how the febbox/
+// ShowBox APPS play: the API issues the CDN URLs signed for the session.
+// The share-chain URLs (Leg 3) went leech-locked on 2026-10-21 (KEY7/KEY8 v4
+// + 403 on fresh ORG, both egresses, cookie-less) — measured; Leg 0 first.
+const MODULE_API_URLS = [
+  'https://showbox.shegu.net/api/api_client/index/',
+  'https://mbpapi.shegu.net/api/api_client/index/',
+];
+const SS_IV = atob('d0VpcGhUbiE=');
+const SS_KEY = atob('MTIzZDZjZWRmNjI2ZHk1NDIzM2FhMXc2');
+const SS_APP_KEY = atob('bW92aWVib3g=');
+const SS_APP_ID = atob('Y29tLnRkby5zaG93Ym94');
+
+function ssEncrypt(str) {
+  return CryptoJS.TripleDES.encrypt(str, CryptoJS.enc.Utf8.parse(SS_KEY), {
+    iv: CryptoJS.enc.Utf8.parse(SS_IV),
+  }).toString();
+}
+const ssMd5 = (s) => CryptoJS.MD5(s).toString();
+const ssRandomId = () => [...Array(32)].map(() => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+
+export const __aetherTestHooks2 = { moduleTransport: null }; // unit override
+
+async function ssSend(data, uid, apiIdx = 0) {
+  const payload = {
+    childmode: '0', app_version: '11.5', appid: SS_APP_ID, lang: 'en',
+    expired_date: `${Math.floor(Date.now() / 1e3 + 3600 * 12)}`,
+    platform: 'android', channel: 'Website', uid: uid || '',
+    ...data,
+  };
+  const encryptedData = ssEncrypt(JSON.stringify(payload));
+  const verify = ssMd5(ssMd5(SS_APP_KEY) + SS_KEY + encryptedData);
+  const body = JSON.stringify({ app_key: ssMd5(SS_APP_KEY), verify, encrypt_data: encryptedData });
+  const form = new URLSearchParams();
+  form.append('data', Buffer.from(body).toString('base64'));
+  form.append('appid', '27');
+  form.append('platform', 'android');
+  form.append('version', '129');
+  form.append('medium', 'Website');
+  form.append('token', ssRandomId());
+  const doFetch = __aetherTestHooks2.moduleTransport
+    ?? (async (url, init) => {
+      const res = await fetch(url, init);
+      return { status: res.status, text: await res.text() };
+    });
+  const res = await doFetch(MODULE_API_URLS[apiIdx], {
+    method: 'POST',
+    headers: { Platform: 'android', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'okhttp/3.2.0' },
+    body: form.toString(),
+  });
+  try { return { status: res.status, ...JSON.parse(res.text) }; } catch {
+    return { status: res.status, parseError: String(res.text || '').slice(0, 100) };
+  }
+}
+
+// Ship-time validation: the shegu CDN went leech-locked on 2026-10-21 (403
+// class measured on fresh ORG + v4 HLS, cookie-less). Only ship what answers
+// 200/206 — probed with the session cookie exactly as the player's proxy
+// will fetch it (requestHeaders ride the card → /proxy proxyHeaders).
+async function validateShegu(results, cookieHeader, log) {
+  const kept = [];
+  await Promise.all(results.map(async (r) => {
+    try {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 8000);
+      const res = await fetch(r.url.href, {
+        headers: { 'User-Agent': UA, Cookie: cookieHeader, Range: 'bytes=0-64' },
+        signal: ctrl.signal,
+      }).finally(() => clearTimeout(timer));
+      if (res.status === 200 || res.status === 206) kept.push(r);
+      else log(`validation: ${r.meta.title} → HTTP ${res.status} (dropped)`);
+    } catch (e) {
+      log(`validation: ${r.meta.title} → ${e?.name === 'AbortError' ? 'timeout' : (e?.message || e)} (dropped)`);
+    }
+  }));
+  const rank = (r) => ({ 2160: 0, 1440: 1, 1080: 2, 720: 3, 480: 4, 360: 5 }[r.meta.height] ?? 9);
+  kept.sort((a, b) => rank(a) - rank(b));
+  return kept;
+}
+
 export class Aether extends Source {
   constructor(fetcher) {
     super();
@@ -400,8 +485,55 @@ export class Aether extends Source {
     const results = [];
     const seen = new Set();
 
-    // 3) PLAYABLE leg — febbox share chain (2Peckle URL class).
+    const buildCard = (urlStr, fmt, qToken, sizeTok, fileName, langTok) => {
+      let u;
+      try { u = new URL(urlStr); } catch { return null; }
+      if (!/^https?:$/.test(u.protocol) || seen.has(u.href)) return null;
+      seen.add(u.href);
+      const { meta: parsed, codes } = parseStreamMeta(fileName, qToken, langTok);
+      const bytes = parseSizeBytes(sizeTok);
+      const countryCodes = new Set([CountryCode.multi, ...codes]);
+      if (!codes.length) countryCodes.add('en');
+      const isOriginal = !parsed.height
+        && (/org/i.test(String(qToken || '')) || /\.original\./i.test(String(fileName || '')));
+      const hLabel = parsed.height === 2160 ? '4K' : parsed.height ? `${parsed.height}p` : isOriginal ? 'Original' : 'Auto';
+      return {
+        url: u,
+        format: fmt,
+        meta: {
+          countryCodes: [...countryCodes],
+          title: `Aether • FemBox • ${hLabel}${titleBase ? ` • ${titleBase}` : ''}`,
+          sourceId: this.id,
+          sourceLabel: this.label,
+          ...parsed,
+          ...(isFinite(bytes) && bytes > 0 ? { bytes } : {}),
+        },
+      };
+    };
+
+    // 3) Leg 0 — the app-class module API (uid = the febbox token): this is
+    //    how the febbox/ShowBox apps themselves play. downloadurl_v3 issues
+    //    session-signed CDN paths + real sizes; srt lists ride the same API.
     if (ssid) {
+      const mod = isTv
+        ? await ssSend({ module: 'TV_downloadurl_v3', tid: ssid, season: tmdbId.season, episode: tmdbId.episode || 1, oss: '1', group: '' }, tok.token)
+        : await ssSend({ module: 'Movie_downloadurl_v3', mid: ssid, oss: '1', group: '' }, tok.token);
+      if (mod?.code === 1 && Array.isArray(mod.data?.list) && mod.data.list.length) {
+        for (const q of mod.data.list) {
+          if (!q?.path) continue;
+          const card = buildCard(q.path, /\.m3u8(\?|$)/i.test(String(q.path)) ? Format.hls : Format.mp4,
+            q.real_quality, q.size_str ?? q.size, q.file_name ?? '', q.lang ?? '');
+          if (card) results.push(card);
+        }
+        log(`module API: ${mod.data.list.length} qualities → ${results.length} cards`);
+      } else {
+        log(`module API: ${mod?.code === 0 ? JSON.stringify(mod.msg) : `code=${mod?.code} status=${mod?.status}`}${mod?.parseError ? ' (non-JSON)' : ''} — falling to the share chain`);
+      }
+    }
+
+    // 4) Leg 3 — febbox share chain (2Peckle URL class). Run only when Leg 0
+    //    came up empty; all shegu cards validated + cookie-header'd at ship.
+    if (results.length === 0 && ssid) {
       const sc = await getShareCode(ssid, isTv ? 2 : 1) ?? await getShareCode(ssid, 1);
       if (sc) {
         const files = await listShareFiles(sc.code);
@@ -417,28 +549,9 @@ export class Aether extends Source {
           const rows = await getQualityRows(sc.code, target.fid, cookieHeader, log);
           for (const row of rows) {
             if (!row.url) continue;
-            let u;
-            try { u = new URL(row.url); } catch { continue; }
-            if (!/^https?:$/.test(u.protocol) || seen.has(u.href)) continue;
-            seen.add(u.href);
-            const { meta: parsed, codes } = parseStreamMeta(target.file_name, row.quality, '');
-            const bytes = parseSizeBytes(row.size);
-            const countryCodes = new Set([CountryCode.multi, ...codes]);
-            if (!codes.length) countryCodes.add('en');
-            const isOriginal = !parsed.height && /org/i.test(String(row.quality || ''));
-            const hLabel = parsed.height === 2160 ? '4K' : parsed.height ? `${parsed.height}p` : isOriginal ? 'Original' : 'Auto';
-            results.push({
-              url: u,
-              format: /\.m3u8(\?|$)/i.test(u.pathname + u.search) ? Format.hls : Format.mp4,
-              meta: {
-                countryCodes: [...countryCodes],
-                title: `Aether • FemBox • ${hLabel}${titleBase ? ` • ${titleBase}` : ''}`,
-                sourceId: this.id,
-                sourceLabel: this.label,
-                ...parsed,
-                ...(isFinite(bytes) && bytes > 0 ? { bytes } : {}),
-              },
-            });
+            const card = buildCard(row.url, /\.m3u8(\?|$)/i.test(String(row.url)) ? Format.hls : Format.mp4,
+              row.quality, row.size, target.file_name, '');
+            if (card) results.push(card);
           }
           log(`quality rows: ${rows.length} → ${results.length} cards`);
         } else {
@@ -447,11 +560,21 @@ export class Aether extends Source {
       } else {
         log('share_link returned no code (no share for this title)');
       }
-    } else {
+    } else if (results.length === 0) {
       log('no superstream mapping — share chain skipped');
     }
 
-    // 4) SUBTITLE leg — fem /movie|/tv JSON (token; the fem stream URLs are
+    // 6) Ship-time validation — the shegu CDN leech-locked on 2026-10-21:
+    //    only ship URLs that answer 200/206 WITH the session cookie, and ride
+    //    requestHeaders (Cookie) so /proxy injects them at play time.
+    let finalCards = results;
+    if (results.length) {
+      finalCards = await validateShegu(results, cookieHeader, log);
+      for (const c of finalCards) c.requestHeaders = { 'User-Agent': UA, Cookie: cookieHeader };
+      log(`validation: ${results.length} → ${finalCards.length} playable cards`);
+    }
+
+    // 7) SUBTITLE leg — fem /movie|/tv JSON (token; the fem stream URLs are
     //    player-internal, but its subtitle tracks are the real deal —
     //    truncated lang names → ISO codes, per-lang dedup, /subfix-wrapped,
     //    cap 16).
@@ -488,11 +611,9 @@ export class Aether extends Source {
     } else if (fem) {
       log(`fem subtitles: ${Array.isArray(subList) ? 0 : 'shape ' + JSON.stringify(fem.data ?? {}).slice(0, 200)}`);
     }
-    if (subs.length) for (const r of results) r.meta.subtitles = subs;
+    if (subs.length) for (const r of finalCards) r.meta.subtitles = subs;
 
     // Cap: the gateway returns a handful of quality tiers; 12 is generous.
-    const QUALITY_RANK = { 2160: 0, 1440: 1, 1080: 2, 720: 3, 480: 4, 360: 5 };
-    results.sort((a, b) => (QUALITY_RANK[a.meta.height ?? 9] ?? 9) - (QUALITY_RANK[b.meta.height ?? 9] ?? 9));
-    return results.slice(0, 12);
+    return finalCards.slice(0, 12);
   }
 }

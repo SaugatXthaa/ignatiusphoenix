@@ -8,18 +8,25 @@ import assert from 'node:assert/strict';
 const mod = await import('/home/z/my-project/phoenix-analysis/src/source/Aether.js');
 const { Aether, __aetherTestHooks, __aetherInternals } = mod;
 
-// ---------- fetch stub (fem legs) ----------
+// ---------- fetch stub (fem legs + module API + validation probes) ----------
 let calls = [];
 let fetchPlan = () => ({ status: 404, json: {} });
+let modulePlan = () => ({ code: 0, msg: 'stub: module API off' });
+let validationStatus = 200;
 globalThis.fetch = async (url, opts = {}) => {
   const u = new URL(url);
-  calls.push({ host: u.host, path: u.pathname, ui: u.searchParams.get('ui'), headers: opts.headers || {} });
+  const isModule = u.host.endsWith('shegu.net') && u.pathname.includes('api_client');
+  const isValidation = opts.headers && opts.headers.Range === 'bytes=0-64';
+  calls.push({ host: u.host, path: u.pathname, ui: u.searchParams.get('ui'), headers: opts.headers || {}, kind: isModule ? 'module' : isValidation ? 'validation' : 'fem' });
   const plan = fetchPlan(u);
   if (plan.throw) { const e = new Error('fetch failed'); e.cause = { code: plan.throw }; throw e; }
+  const body = isModule ? modulePlan() : plan.json;
+  const status = isModule ? 200 : (isValidation ? validationStatus : (plan.status ?? 200));
   return {
-    ok: (plan.status ?? 200) >= 200 && (plan.status ?? 200) < 400,
-    status: plan.status ?? 200,
-    json: async () => plan.json,
+    ok: status >= 200 && status < 400,
+    status,
+    json: async () => body,
+    text: async () => JSON.stringify(body),
   };
 };
 
@@ -38,7 +45,13 @@ const logs = [];
 const realLog = console.log;
 console.log = (...a) => { const s = a.join(' '); if (s.startsWith('[aether]')) logs.push(s); else realLog(...a); };
 
-function resetAll() { calls = []; chainCalls = []; logs.length = 0; fetchPlan = () => ({ status: 404, json: {} }); chainPlan = () => ({ status: 404, text: '{}' }); }
+function resetAll() {
+  calls = []; chainCalls = []; logs.length = 0;
+  fetchPlan = () => ({ status: 404, json: {} });
+  chainPlan = () => ({ status: 404, text: '{}' });
+  modulePlan = () => ({ code: 0, msg: 'stub: module API off' });
+  validationStatus = 200;
+}
 
 const ctx = (cfg, hostUrl) => ({ addonConfig: cfg ?? {}, ...(hostUrl ? { hostUrl } : {}) });
 
@@ -344,6 +357,50 @@ await t('internals: parseHeight/parseSize/matchEpisode/resolveFemLang pins', asy
   } else { fail++; realLog('NOK - addonConfig normalize not located'); }
 }
 
-console.log = realLog;
+// ---------- 17: module API leg — app-class qualities → validated cards ----------
+await t('module API leg: qualities → cards with requestHeaders; validation keeps 200s', async () => {
+  process.env.FEBBOX_COOKIE = 'ui=t';
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 49959 } } } : { json: { sources: [], subtitles: FEM_SUBS } };
+  modulePlan = () => ({ code: 1, data: { list: [
+    { real_quality: '4K', path: 'https://hls.shegu.net/99.m3u8?sign=mod4k&t=1', size_str: '9.6 GB', file_name: 'Dune.2160p.WEB-DL.HEVC.mkv' },
+    { real_quality: 'ORG', path: 'https://usa7-as11.shegu.net/vip/p1/org_movie/x/movie.original.mkv?KEY1=A&KEY2=1', size_str: '18.2 GB', file_name: 'movie.original.mkv' },
+  ] } });
+  const r = await mk().handleInternal(ctx(), 'movie', { id: '693134' });
+  assert.equal(r.length, 2, 'both module cards validated through');
+  assert.equal(r[0].meta.height, 2160, '4K first');
+  assert.ok(r[0].requestHeaders && r[0].requestHeaders.Cookie === 'ui=t', 'session cookie on card headers');
+  assert.ok(r[1].meta.title.includes('Original'), 'ORG labeled');
+  assert.ok(logs.some((l) => l.includes('module API: 2 qualities')), 'module leg logged');
+  assert.ok(logs.some((l) => l.includes('validation: 2 → 2')), 'validation pass logged');
+  clearEnv();
+});
+
+// ---------- 18: validation drops 403s ----------
+await t('validation drops 403 cards honestly', async () => {
+  process.env.FEBBOX_COOKIE = 'ui=t';
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 49959 } } } : { json: {} };
+  modulePlan = () => ({ code: 1, data: { list: [
+    { real_quality: '4K', path: 'https://hls.shegu.net/dead.m3u8?sign=x', size_str: '9 GB' },
+    { real_quality: '1080p', path: 'https://hls.shegu.net/alive.m3u8?sign=y', size_str: '3 GB' },
+  ] } });
+  validationStatus = 403;
+  const r = await mk().handleInternal(ctx(), 'movie', { id: '693134' });
+  assert.equal(r.length, 0, 'all 403 → honest zero');
+  assert.ok(logs.some((l) => l.includes('validation: 2 → 0')), 'validation drop logged');
+  clearEnv();
+});
+
+// ---------- 19: module API failure → falls to share chain ----------
+await t('module API gate message → falls to the share chain', async () => {
+  process.env.FEBBOX_COOKIE = 'ui=t';
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059 } } } : { json: {} };
+  modulePlan = () => ({ code: 0, msg: 'Please upgrade the app to the latest version.' });
+  planMovieChain();
+  const r = await mk().handleInternal(ctx(), 'movie', { id: '27205' });
+  assert.equal(r.length, 3, 'chain delivered after module gate');
+  assert.ok(logs.some((l) => l.includes('module API: "Please upgrade')), 'gate message logged');
+  clearEnv();
+});
+
 realLog(`\ntask303_aether_unit FINAL: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);
