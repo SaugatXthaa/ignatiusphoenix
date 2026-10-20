@@ -722,24 +722,44 @@ export function enrichMeta(urlResult) {
   // 10b. Task 285 — runtime (minutes) where the source stashes it (e.g.
   // playimdb's "⏱️ 96 min" line). Enables the bitrate estimate below and
   // {stream.duration} for custom templates when a source never set it.
+  // Task 302c — ordered shape ladder, most-specific first. First match
+  // wins and a hit that fails the range guard does NOT fall through to a
+  // looser shape (the same first-hit semantics the two-form version had):
+  //   1. h+m+s: "1h28m45s" "01h28m00s" "2h 05m 30 sec"
+  //   2. h+m, sep [. _-:]: "3h 2m" "1h58m" "2H05M" "1h.48m" "2h-48m"
+  //      "2h:48m" "2hrs 5mins" "1hr28min" "2 hours 30 minutes" "1 h 28 m"
+  //   3. H:MM:SS (MM/SS must be 2-digit): "1:28:00" "00:42:17" — duration
+  //      stamps some direct-file hosts bake into filenames
+  //   4. minutes: "96 min" "95mins" "104 minutes" "95m"
+  //   5. hour-only: "2h" "2hr" "2 hrs" "2 hours" — the trailing \b (kills
+  //      "H265"/"1H265" mid-word) plus the (?!\d{2}) lookahead (kills
+  //      "H.265", "1H 265", "2h 1080p", "2h 480p") keep codec junk out
+  //   6. hMM French style, no m token: "2h05" "2h55" "1h12" "2h 30"
+  // Guards: total 40..300 min (min-form keeps its 40..240 floor via the
+  // shape-4 total check), word boundaries everywhere so "60H265M",
+  // "5.1H265", "64kbps", "300MB"/"300 MB" never fabricate a runtime.
+  // Never fabricated when absent.
   if (!meta.duration && !meta.durationMinutes) {
-    const dur = title.match(/\b(\d{2,3})\s*min(?:s|utes)?\b/i);
-    if (dur) {
-      const m = parseInt(dur[1], 10);
-      if (m >= 40 && m <= 240) meta.durationMinutes = m;
-    } else {
-      // Task 302: h/m release forms ("3h 2m", "1h58m", "2H05M") — the same
-      // title-stash class as the min-form, common on Bollywood direct-file
-      // release names. The tight \b-h-\d-m shape + 40..300 total guard keeps
-      // junk out ("60H265M" can't match: \d{1,2} caps at 2 digits then needs
-      // m immediately; codec tokens like "5.1H265" lack the m). Unlocks the
-      // §10c bytes÷runtime bitrate estimate for sources that stash runtime
-      // this way — never fabricated when absent.
-      const hm = title.match(/\b(\d{1,2})\s*h(?:r|our)?s?[\s.]*(\d{1,2})\s*m(?:in)?\b/i);
-      if (hm) {
-        const t = parseInt(hm[1], 10) * 60 + parseInt(hm[2], 10);
-        if (t >= 40 && t <= 300) meta.durationMinutes = t;
-      }
+    const shapes = [
+      [/\b(\d{1,2})\s*h(?:r|our)?s?[\s._:-]*(\d{1,2})\s*m(?:in(?:ute)?s?)?[\s.]*(\d{1,2})\s*s(?:ec(?:ond)?s?)?\b/i,
+        (g) => parseInt(g[1], 10) * 60 + parseInt(g[2], 10) + Math.round(parseInt(g[3], 10) / 60)],
+      [/\b(\d{1,2})\s*h(?:r|our)?s?[\s._:-]*(\d{1,2})\s*m(?:in(?:ute)?s?)?\b/i,
+        (g) => parseInt(g[1], 10) * 60 + parseInt(g[2], 10)],
+      [/\b(\d{1,2}):([0-5]\d):([0-5]\d)\b/,
+        (g) => parseInt(g[1], 10) * 60 + parseInt(g[2], 10) + Math.round(parseInt(g[3], 10) / 60)],
+      [/\b(\d{2,3})\s*m(?:in(?:ute)?s?)?\b/i,
+        (g) => parseInt(g[1], 10)],
+      [/\b(\d{1,2})\s*h(?:r|our)?s?\b(?![\s._-]?\d{2})/i,
+        (g) => parseInt(g[1], 10) * 60],
+      [/\b(\d{1,2})\s*h(?:r|our)?s?[\s.]*(\d{2})(?!\d)\b/i,
+        (g) => parseInt(g[1], 10) * 60 + parseInt(g[2], 10)],
+    ];
+    for (const [re, calc] of shapes) {
+      const mo = title.match(re);
+      if (!mo) continue;
+      const t = calc(mo);
+      if (t >= 40 && t <= 300) meta.durationMinutes = t;
+      break;
     }
   }
 

@@ -84,7 +84,64 @@ const enrich = (title, extra = {}) => {
   ok(Number(m.bitrateEstimate) > 0 && Math.abs(m.bitrateEstimate - Math.round(2469606195 * 8 / (182 * 60))) < 2, '10c: h/m runtime unlocks bytes÷runtime estimate', String(m.bitrateEstimate));
 }
 
-// ── 5. default card (buildTitle) smart speed line ──
+// ── 4b. Task 302c — runtime shape ladder widened (user: "Extend the h/m
+// runtime parsing to more release-name shapes for even wider estimate
+// coverage.") Same enrich harness; every shape range-guarded 40..300.
+{
+  // h+m variants: plural tails (broke the old \b), new separators, spelled-out
+  ok(enrich('Movie.2024.1080p.2hrs 5mins.x264').durationMinutes === 125, 'ladder: "2hrs 5mins" plural tails → 125', String(enrich('Movie.2024.1080p.2hrs 5mins.x264').durationMinutes));
+  ok(enrich('Movie.2024.1hr28min.WEB-DL').durationMinutes === 88, 'ladder: "1hr28min" → 88');
+  ok(enrich('Movie 2024 2 hours 30 minutes 1080p').durationMinutes === 150, 'ladder: "2 hours 30 minutes" spelled → 150');
+  ok(enrich('Movie 2024 1 h 28 m 1080p').durationMinutes === 88, 'ladder: "1 h 28 m" spaced → 88');
+  ok(enrich('Movie.2024.2h-48m.x264').durationMinutes === 168, 'ladder: "2h-48m" dash sep → 168', String(enrich('Movie.2024.2h-48m.x264').durationMinutes));
+  ok(enrich('Movie.2024.2h:48m.x264').durationMinutes === 168, 'ladder: "2h:48m" colon sep → 168');
+  // h+m+seconds (padded + spaced + spelled sec)
+  ok(enrich('Movie.2024.1h28m45s.x264').durationMinutes === 89, 'ladder: "1h28m45s" seconds round → 89', String(enrich('Movie.2024.1h28m45s.x264').durationMinutes));
+  ok(enrich('Movie.2024.01h28m00s.x264').durationMinutes === 88, 'ladder: "01h28m00s" padded+seconds → 88');
+  ok(enrich('Movie.2024.2h 05m 30 sec.x264').durationMinutes === 126, 'ladder: "2h 05m 30 sec" → 126');
+  // colon H:MM:SS stamps
+  ok(enrich('Movie.2024.1080p.WEB-DL.1:28:00.x264').durationMinutes === 88, 'ladder: "1:28:00" colon stamp → 88');
+  ok(enrich('Show.S01E05.1080p.00:42:17.mkv').durationMinutes === 42, 'ladder: "00:42:17" episode stamp → 42');
+  // minutes bare-m
+  ok(enrich('Movie.2024.1080p.95m.x264').durationMinutes === 95, 'ladder: "95m" bare → 95');
+  ok(enrich('Movie.2024.95 MIN.x264').durationMinutes === 95, 'ladder: "95 MIN" caps → 95');
+  // hour-only (codec-junk-proof)
+  ok(enrich('Movie.2024.1080p.2h.x264').durationMinutes === 120, 'ladder: "2h" hour-only → 120', String(enrich('Movie.2024.1080p.2h.x264').durationMinutes));
+  ok(enrich('Movie.2024.1080p.2hr.WEB-DL').durationMinutes === 120, 'ladder: "2hr" → 120');
+  ok(enrich('Movie 2024 2 hrs WEB-DL').durationMinutes === 120, 'ladder: "2 hrs" → 120');
+  ok(enrich('Movie 2024 2 hours WEB-DL').durationMinutes === 120, 'ladder: "2 hours" → 120');
+  ok(enrich('Movie.2024.1080p.WEB-DL.DDP5.1.H.265.2h.x264').durationMinutes === 120, 'ladder: hour-only survives codec pile ("...H.265.2h") → 120');
+  ok(enrich('Movie.2024.2h.5.1.Atmos.x264').durationMinutes === 120, 'ladder: "2h.5.1.Atmos" audio-channel neighbor → 120');
+  // hMM French style
+  ok(enrich('Le.Film.2024.1080p.2h05.FRENCH').durationMinutes === 125, 'ladder: "2h05" French → 125');
+  ok(enrich('Movie.2024.1080p.2h55.x264').durationMinutes === 175, 'ladder: "2h55" → 175');
+  // junk stays denied
+  ok(enrich('Movie.2024.5.1H.265.x264').durationMinutes == null, 'ladder junk: "5.1H.265" audio+codec denied', String(enrich('Movie.2024.5.1H.265.x264').durationMinutes));
+  ok(enrich('Movie.2h.1080p.WEB-DL.x264').durationMinutes == null, 'ladder junk: "2h.1080p" ambiguous denied');
+  ok(enrich('Movie.2024.300MB.x264').durationMinutes == null, 'ladder junk: "300MB" size denied');
+  ok(enrich('Movie.2024.300 MB.x264').durationMinutes == null, 'ladder junk: "300 MB" spaced size denied');
+  ok(enrich('Movie.2024.64kbps.audio.x264').durationMinutes == null, 'ladder junk: "64kbps" audio denied');
+  ok(enrich('Movie.2024.12:30:45.x264').durationMinutes == null, 'ladder junk: "12:30:45" time-of-day out of range denied');
+  ok(enrich('Movie.2024.480m.x264').durationMinutes == null, 'ladder junk: "480m" out of range denied');
+  ok(enrich('Movie.2024.2h.480p.x264').durationMinutes == null, 'ladder junk: "2h.480p" ambiguous denied');
+  ok(enrich('Movie.2024.6h.x264').durationMinutes == null, 'ladder junk: "6h" 360min out of range denied');
+  ok(enrich('Movie.2024.1080m.x264').durationMinutes == null, 'ladder junk: "1080m" digit-run denied');
+  // first-hit-wins: a hit that fails the guard does NOT fall through looser shapes
+  ok(enrich('Movie.2024.6h 30m.x264').durationMinutes == null, 'ladder: "6h 30m" out-of-range hit does not fall through → null');
+}
+
+// ── 4c. estimate coverage end-to-end on the NEW shapes (bytes÷runtime §10c) ──
+{
+  const m = enrich('Movie.2024.1080p.2h-48m.x264', { bytes: 6.7 * 1024 ** 3 });
+  ok(m.bitrateEstimate > 0, 'coverage: "2h-48m" (168min) unlocks bitrate estimate', String(m.bitrateEstimate));
+  const m2 = enrich('Show.S01E05.1080p.00:42:17.mkv', { bytes: 1024 ** 3 });
+  ok(m2.bitrateEstimate > 0, 'coverage: "00:42:17" (42min) unlocks bitrate estimate', String(m2.bitrateEstimate));
+  // NOTE: multi-token template — a single-token template whose whole render
+  // is empty falls back to the native card text (formatter anti-blank, Task
+  // 118/143 semantics), which would mask the absence we are pinning here.
+  const d = fmt({ ...enrich('Movie.2024.2h 1080p.x264') }, '{stream.duration::time}|');
+  ok(d === '|', 'coverage: ambiguous "2h 1080p" never fabricates a duration', JSON.stringify(d));
+}
 {
   const proto = StreamResolver.prototype;
   const t1 = proto.buildTitle({ meta: { title: 'Movie', bandwidth: 20000000 }, label: 'Src' });
