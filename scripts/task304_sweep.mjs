@@ -1,7 +1,7 @@
 // Task 304 — 6-source durable repair: prod re-verification sweep.
 // vegamovies2 / rogmovies / anichan (fixed in Task 301 fix phase — must STILL
 // deliver), bollyflix / animecube / mapple (honest zeros — re-attempt).
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
 
 const PROBES = [
   { id: 'vegamovies2', type: 'movie', tid: 'tmdb:693134', label: 'Dune2 (Bollywood-adjacent catalog)' },

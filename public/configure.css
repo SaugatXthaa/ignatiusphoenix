@@ -1023,6 +1023,33 @@
         font-weight: 700;
       }
 
+      /* Task 306 (user img 5226): the formatter section tabs grow into a real
+         tool box — the control stretches beside the section title instead of
+         hugging its labels, the buttons got taller touch targets, and
+         Preview (the read-mostly tab) owns the widest share. Editor stays
+         first, Saved stays in the middle. Scoped to .formatter-tabs so the
+         scenario/group/sort/timeout segmented controls keep their compact
+         size. */
+      .formatter-tabs {
+        flex: 1 1 300px;
+        max-width: 540px;
+        gap: 6px;
+        padding: 6px;
+        border-radius: 10px;
+      }
+
+      .formatter-tabs .segmented-btn {
+        min-height: 42px;
+        padding: 0 18px;
+        font-size: 0.9rem;
+        letter-spacing: 0.01em;
+      }
+
+      /* User order: Editor (1fr) → Saved (1fr, middle) → Preview (1.5fr). */
+      .formatter-tabs .segmented-btn[data-tab="preview"] {
+        flex: 1.5;
+      }
+
       .size-fields {
         display: grid;
         grid-template-columns: 1fr 1fr;
@@ -1573,6 +1600,19 @@
         .segmented-btn {
           min-height: 36px;
           font-size: 0.8rem;
+        }
+
+        /* Task 306: on phones the formatter tool box takes the full row
+           under the section title — three big thumb-friendly tabs,
+           Preview still the widest of the three. */
+        .formatter-tabs {
+          flex-basis: 100%;
+          max-width: none;
+        }
+
+        .formatter-tabs .segmented-btn {
+          min-height: 48px;
+          font-size: 0.94rem;
         }
       }
 

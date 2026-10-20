@@ -7057,7 +7057,12 @@ function App() {
               h("section", { className: "section" },
                 h("div", { className: "section-header" },
                   h("h3", { className: "section-title" }, h(WandIcon, { size: 14 }), "Formatter selection"),
-                  h("div", { className: "segmented", role: "tablist", "aria-label": "Formatter sections" },
+                  // Task 306 (user img 5226): .formatter-tabs grows the tool
+                  // box — bigger touch targets, the box stretches beside the
+                  // section title (full-width row on phones), and the Preview
+                  // tab owns the widest share via data-tab. Order stays:
+                  // Editor first, Saved in the middle, Preview last.
+                  h("div", { className: "segmented formatter-tabs", role: "tablist", "aria-label": "Formatter sections" },
                     [
                       ["editor", "Editor"],
                       // Task 110: the count suffix ("Saved (2)") is noise — the
@@ -7065,7 +7070,7 @@ function App() {
                       // formats exist. Plain "Saved" at all times.
                       ["saved", "Saved"],
                       ["preview", "Preview"],
-                    ].map(([tabId, label]) => h("button", { type: "button", key: tabId, role: "tab", "aria-selected": formatterUiTab === tabId, className: `segmented-btn${formatterUiTab === tabId ? " is-active" : ""}`, onClick: () => setFormatterUiTab(tabId) }, label)),
+                    ].map(([tabId, label]) => h("button", { type: "button", key: tabId, role: "tab", "data-tab": tabId, "aria-selected": formatterUiTab === tabId, className: `segmented-btn${formatterUiTab === tabId ? " is-active" : ""}`, onClick: () => setFormatterUiTab(tabId) }, label)),
                   ),
                 ),
                 // ── Editor tab — Task 140 layout (user-ordered): the
