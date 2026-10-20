@@ -12,8 +12,7 @@ const { Aether, __aetherTestHooks, __aetherInternals } = mod;
 let calls = [];
 let fetchPlan = () => ({ status: 404, json: {} });
 let modulePlan = () => ({ code: 0, msg: 'stub: module API off' });
-let validationStatus = 200;       // gate 1: probed WITH the session cookie
-let validationDirectStatus = 200; // gate 2: same url probed cookie-less (transport class)
+let validationStatus = 200; // gate 1: probed WITH the session cookie
 globalThis.fetch = async (url, opts = {}) => {
   const u = new URL(url);
   const isModule = u.host.endsWith('shegu.net') && u.pathname.includes('api_client');
@@ -22,8 +21,7 @@ globalThis.fetch = async (url, opts = {}) => {
   const plan = fetchPlan(u);
   if (plan.throw) { const e = new Error('fetch failed'); e.cause = { code: plan.throw }; throw e; }
   const body = isModule ? modulePlan() : plan.json;
-  const gateStatus = isValidation ? (opts.headers.Cookie ? validationStatus : validationDirectStatus) : (plan.status ?? 200);
-  const status = isModule ? 200 : gateStatus;
+  const status = isModule ? 200 : (isValidation ? validationStatus : (plan.status ?? 200));
   return {
     ok: status >= 200 && status < 400,
     status,
@@ -53,7 +51,6 @@ function resetAll() {
   chainPlan = () => ({ status: 404, text: '{}' });
   modulePlan = () => ({ code: 0, msg: 'stub: module API off' });
   validationStatus = 200;
-  validationDirectStatus = 200;
 }
 
 const ctx = (cfg, hostUrl) => ({ addonConfig: cfg ?? {}, ...(hostUrl ? { hostUrl } : {}) });
@@ -361,7 +358,7 @@ await t('internals: parseHeight/parseSize/matchEpisode/resolveFemLang pins', asy
 }
 
 // ---------- 17: module API leg — app-class qualities → validated cards ----------
-await t('module API leg: qualities → cards; gate2=200 → ALL cards measured direct (no headers)', async () => {
+await t('module API leg: qualities → cards; cookie rides EVERY card (proxyHeaders transport)', async () => {
   process.env.FEBBOX_COOKIE = 'ui=t';
   fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 49959 } } } : { json: { sources: [], subtitles: FEM_SUBS } };
   modulePlan = () => ({ code: 1, data: { list: [
@@ -371,29 +368,11 @@ await t('module API leg: qualities → cards; gate2=200 → ALL cards measured d
   const r = await mk().handleInternal(ctx(), 'movie', { id: '693134' });
   assert.equal(r.length, 2, 'both module cards validated through');
   assert.equal(r[0].meta.height, 2160, '4K first');
-  assert.ok(!r[0].requestHeaders, 'hls card ships direct (gate 2 = 200)');
-  assert.ok(!r[1].requestHeaders, 'ORG card ALSO ships direct when cookie-less probe passes — transport is measured, not format-assumed');
+  assert.ok(r[0].requestHeaders && r[0].requestHeaders.Cookie === 'ui=t', 'hls card carries the cookie — the resolved sign is egress-bound (1.9.99 lesson), never ship raw');
+  assert.ok(r[1].requestHeaders && r[1].requestHeaders.Cookie === 'ui=t', 'ORG direct-file carries the cookie too');
   assert.ok(r[1].meta.title.includes('Original'), 'ORG labeled');
   assert.ok(logs.some((l) => l.includes('module API: 2 qualities')), 'module leg logged');
-  assert.ok(logs.some((l) => l.includes('validation: 2 → 2 playable cards (2 direct, 0 cookie-proxied)')), 'validation pass logged with transport split');
-  clearEnv();
-});
-
-// ---------- 17b: transport classification — cookie-gated HLS rides /proxy ----------
-await t('transport classified per measurement: cookie-gated HLS (gate2 403) rides requestHeaders → /proxy', async () => {
-  process.env.FEBBOX_COOKIE = 'ui=t';
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 49959 } } } : { json: {} };
-  modulePlan = () => ({ code: 1, data: { list: [
-    { real_quality: '4K', path: 'https://hls.shegu.net/gated.m3u8?sign=x', size_str: '9.6 GB', file_name: 'Dune.2160p.WEB-DL.HEVC.mkv' },
-    { real_quality: 'ORG', path: 'https://usa7-as11.shegu.net/vip/p1/org_movie/x/movie.original.mkv?KEY1=A&KEY2=1', size_str: '18.2 GB', file_name: 'movie.original.mkv' },
-  ] } });
-  validationStatus = 200; // alive WITH the cookie (gate 1)
-  validationDirectStatus = 403; // cookie-less denied — the 2026-10-21 re-lock class ('KEY7 and KEY8 are required')
-  const r = await mk().handleInternal(ctx(), 'movie', { id: '693134' });
-  assert.equal(r.length, 2, 'gated cards kept — the cookie probe passed');
-  assert.ok(r[0].requestHeaders && r[0].requestHeaders.Cookie === 'ui=t', 'gated HLS card rides the cookie for /proxy when cookie-less 403s');
-  assert.ok(r[1].requestHeaders && r[1].requestHeaders.Cookie === 'ui=t', 'gated ORG card rides the cookie too — any format, per measurement');
-  assert.ok(logs.some((l) => l.includes('(0 direct, 2 cookie-proxied)')), 'transport split logged');
+  assert.ok(logs.some((l) => l.includes('validation: 2 → 2 playable cards (cookie rides every card via proxyHeaders)')), 'validation pass logged with transport note');
   clearEnv();
 });
 
