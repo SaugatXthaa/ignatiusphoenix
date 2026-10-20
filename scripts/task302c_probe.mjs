@@ -9,6 +9,7 @@ import { spawn } from 'child_process';
 
 const BASE = process.env.BASE || 'http://127.0.0.1:7199';
 const PORT = new URL(BASE).port || '7199';
+const REMOTE = !!process.env.REMOTE; // REMOTE=1 → probe an already-running BASE (prod), no local child
 const probes = [
   ['playimdb', 'movie', 'tt8178634'],       // RRR — playimdb "⏱️ 96 min" title stash
   ['bollyflix', 'movie', 'tt8178634'],      // RRR — Bollywood direct-file class
@@ -16,14 +17,16 @@ const probes = [
   ['fourkhdhubone', 'movie', 'tt2119532'],  // Hacksaw Ridge — sizes provenance
 ];
 
-const child = spawn('node', ['src/index.js'], {
+const child = REMOTE ? null : spawn('node', ['src/index.js'], {
   cwd: process.cwd(),
   env: { ...process.env, PORT },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
 let boot = '';
-child.stdout.on('data', (d) => { boot += d; });
-child.stderr.on('data', (d) => { boot += d; });
+if (child) {
+  child.stdout.on('data', (d) => { boot += d; });
+  child.stderr.on('data', (d) => { boot += d; });
+}
 
 const waitListening = async () => {
   for (let i = 0; i < 60; i++) {
@@ -33,11 +36,11 @@ const waitListening = async () => {
   return false;
 };
 
-const up = await waitListening();
+const up = REMOTE ? true : await waitListening();
 if (!up) {
   console.log('BOOT FAIL — last log lines:');
   console.log(boot.split('\n').slice(-15).join('\n'));
-  child.kill('SIGKILL');
+  child?.kill('SIGKILL');
   process.exit(1);
 }
 console.log('server up');
@@ -89,5 +92,5 @@ try {
   console.log(`== /stream probe error: ${e.message}`);
 }
 
-child.kill('SIGKILL');
+child?.kill('SIGKILL');
 process.exit(0);
