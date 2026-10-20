@@ -1033,15 +1033,18 @@
       .formatter-tabs {
         flex: 1 1 300px;
         max-width: 540px;
-        gap: 6px;
-        padding: 6px;
-        border-radius: 10px;
+        gap: 5px;
+        padding: 5px;
+        border-radius: 9px;
       }
 
+      /* Task 307 (user img 5227): 42px read as chunky — dialed to the
+         in-between: a little bigger than the original 32px, smaller than
+         Task 306's 42px. */
       .formatter-tabs .segmented-btn {
-        min-height: 42px;
-        padding: 0 18px;
-        font-size: 0.9rem;
+        min-height: 36px;
+        padding: 0 14px;
+        font-size: 0.84rem;
         letter-spacing: 0.01em;
       }
 
@@ -1597,22 +1600,42 @@
           justify-content: center;
         }
 
+        /* Task 307 (user img 5227): the scenario-fields tab strip (6 tabs)
+           overflowed its card on phones — "Release" landed outside the box
+           (flex items refuse to shrink below their label's min-content).
+           Segmented rows now scroll edge-to-edge instead of clipping:
+           buttons grow from natural width (equal fill when everything fits,
+           never squeezed), the track scrolls with no visible scrollbar.
+           .formatter-tabs re-asserts its proportional 1/1/1.5 fill — its
+           three short labels always fit the full-width row. */
+        .segmented {
+          overflow-x: auto;
+          scrollbar-width: none;
+          -webkit-overflow-scrolling: touch;
+        }
+
+        .segmented::-webkit-scrollbar { display: none; }
+
         .segmented-btn {
+          flex: 1 0 auto;
           min-height: 36px;
           font-size: 0.8rem;
+          white-space: nowrap;
         }
 
         /* Task 306: on phones the formatter tool box takes the full row
-           under the section title — three big thumb-friendly tabs,
-           Preview still the widest of the three. */
+           under the section title — Preview still the widest of the three.
+           Task 307 (user img 5227): 48px was too tall — in-between sizing,
+           a little bigger than the original 36px, smaller than Task 306. */
         .formatter-tabs {
           flex-basis: 100%;
           max-width: none;
         }
 
         .formatter-tabs .segmented-btn {
-          min-height: 48px;
-          font-size: 0.94rem;
+          flex: 1;
+          min-height: 40px;
+          font-size: 0.85rem;
         }
       }
 
