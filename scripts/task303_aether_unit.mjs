@@ -54,7 +54,7 @@ const mk = () => new Aether({ json: async () => ({}), text: async () => '' });
 
 // ---------- 1: no token → honest zero + guidance ----------
 await t('no token → honest zero with guidance log', async () => {
-  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_API_KEY; delete process.env.FEBBOX_JWT;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE; delete process.env.FEBBOX_COOKIE; delete process.env.FEBBOX_API_KEY; delete process.env.FEBBOX_JWT;
   fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 49959, title: 'Dune: Part Two' } } } : { json: {} };
   const r = await mk().handleInternal(ctx(), 'movie', { id: '693134' });
   assert.equal(r.length, 0);
@@ -73,7 +73,7 @@ await t('config token beats env token (ui= stripped)', async () => {
   const streamCalls = calls.filter((c) => c.path.startsWith('/movie/'));
   assert.ok(streamCalls.length >= 1, 'movie leg called');
   assert.ok(streamCalls.every((c) => c.ui === 'cfgtok'), 'config token used');
-  delete process.env.FEBBOX_COOKIES;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE;
 });
 
 // ---------- 3: env token used when no config ----------
@@ -83,7 +83,19 @@ await t('env token fallback (FEBBOX_COOKIES, ui= stripped, first of list)', asyn
   await mk().handleInternal(ctx(), 'movie', { id: '27205' });
   const streamCalls = calls.filter((c) => c.path.startsWith('/movie/'));
   assert.ok(streamCalls.length >= 1 && streamCalls.every((c) => c.ui === 'envtok1'), 'env token used');
-  delete process.env.FEBBOX_COOKIES;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE;
+});
+
+// ---------- 3b: FEBBOX_COOKIE (singular, the name prod actually carries) ----------
+await t('FEBBOX_COOKIE singular env fallback (2Peckle exact env names)', async () => {
+  process.env.FEBBOX_COOKIE = 'ui=singulartok';
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059 } } }
+    : { json: { sources: SRC_OBJ_SHAPE, subtitles: [] } };
+  const r = await mk().handleInternal(ctx(), 'movie', { id: '27205' });
+  assert.equal(r.length, 3, 'cards parsed via singular env');
+  const streamCalls = calls.filter((c) => c.path.startsWith('/movie/'));
+  assert.ok(streamCalls.every((c) => c.ui === 'singulartok'), 'singular env token used');
+  delete process.env.FEBBOX_COOKIE;
 });
 
 // ---------- 4: full parse — 4K first, bytes, codec, subs ----------
@@ -109,7 +121,7 @@ await t('object sources parse: 4K ranks first, bytes/codec/hdr parsed, subs atta
     assert.equal(c.meta.subtitles[0].lang, 'en');
     assert.ok(c.meta.sourceId === 'aether' && c.meta.title.includes('Aether • FemBox'), 'source labels');
   }
-  delete process.env.FEBBOX_COOKIES;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE;
 });
 
 // ---------- 5: string-URL entries ----------
@@ -122,7 +134,7 @@ await t('string-URL source entries accepted', async () => {
   assert.equal(r.length, 2);
   assert.equal(r[0].format, 'mp4');
   assert.equal(r[1].format, 'hls');
-  delete process.env.FEBBOX_COOKIES;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE;
 });
 
 // ---------- 6: TV path shape + SxxEyy title ----------
@@ -134,7 +146,7 @@ await t('TV path /tv/:id-:s-:e + SxxEyy in card title', async () => {
   assert.ok(calls.some((c) => c.path === '/tv/127532-1-1'), `tv path called: ${calls.map((c) => c.path).join()}`);
   assert.ok(r[0].meta.title.includes('S01E01'), 'SxxEyy in title');
   assert.ok(r[0].meta.countryCodes.includes('ja'), 'japanese token → ja');
-  delete process.env.FEBBOX_COOKIES;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE;
 });
 
 // ---------- 7: empty sources → HLS fallback rung ----------
@@ -150,7 +162,7 @@ await t('empty sources → HLS rung; master + subs shipped', async () => {
   assert.equal(r[0].format, 'hls');
   assert.ok(calls.some((c) => c.path === '/hls/movie/27205'), 'hls leg called after empty json');
   assert.equal(r[0].meta.subtitles.length, 2, 'hls subs attached');
-  delete process.env.FEBBOX_COOKIES;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE;
 });
 
 // ---------- 8: hls error → honest zero, both rungs logged ----------
@@ -161,7 +173,7 @@ await t('both rungs fail → honest zero with rung logs', async () => {
   assert.equal(r.length, 0);
   assert.ok(logs.some((l) => l.includes('trying HLS rung')), 'json leg unreachable log');
   assert.ok(logs.some((l) => l.includes('honest zero')), 'honest zero log');
-  delete process.env.FEBBOX_COOKIES;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE;
 });
 
 // ---------- 9: mirror health-marking ----------
@@ -179,7 +191,7 @@ await t('.mom ENOTFOUND → health-marked, .cx keeps serving', async () => {
   const momCalls = calls.filter((c) => c.host === 'fembox.aether.mom').length;
   assert.ok(momCalls >= 1, 'mom tried');
   assert.ok(cxCalls >= 1, 'cx tried');
-  delete process.env.FEBBOX_COOKIES;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE;
 });
 
 // ---------- 10: unknown shape → sample dump ----------
@@ -189,7 +201,7 @@ await t('unknown sources shape → sample-dump log, zero cards', async () => {
   const r = await mk().handleInternal(ctx(), 'movie', { id: '27205' });
   assert.equal(r.length, 0);
   assert.ok(logs.some((l) => l.includes('0 parsed') && l.includes('sample')), 'sample dumped');
-  delete process.env.FEBBOX_COOKIES;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE;
 });
 
 // ---------- 11: cap at 12 ----------
@@ -199,7 +211,7 @@ await t('card cap at 12', async () => {
   fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: {} } : { json: { sources: many, subtitles: [] } };
   const r = await mk().handleInternal(ctx(), 'movie', { id: '27205' });
   assert.equal(r.length, 12);
-  delete process.env.FEBBOX_COOKIES;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE;
 });
 
 // ---------- 12: junk URL entries refused ----------
@@ -208,7 +220,7 @@ await t('non-http url refused honestly', async () => {
   fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: {} } : { json: { sources: [{ real_quality: '4k', path: 'ftp://bad/x.mkv' }, { real_quality: '4k', path: 'not a url' }], subtitles: [] } };
   const r = await mk().handleInternal(ctx(), 'movie', { id: '27205' });
   assert.equal(r.length, 0);
-  delete process.env.FEBBOX_COOKIES;
+  delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE;
 });
 
 console.log.restore?.();

@@ -112,11 +112,14 @@ async function femJson(path, token, log) {
   return null;
 }
 
-// Token ladder: per-user config first, instance env second (2Peckle parity).
+// Token ladder: per-user config first, instance env second (2Peckle parity —
+// the same four env names Peckle's getCookie() reads; prod carries the
+// singular FEBBOX_COOKIE).
 function resolveToken(ctx) {
   const cfgTok = typeof ctx?.addonConfig?.febboxUiToken === 'string' ? ctx.addonConfig.febboxUiToken.trim() : '';
   if (cfgTok) return { token: cfgTok.replace(/^ui=/, ''), rung: 'config' };
-  const raw = process.env.FEBBOX_COOKIES || process.env.FEBBOX_API_KEY || process.env.FEBBOX_JWT || '';
+  const raw = process.env.FEBBOX_COOKIES || process.env.FEBBOX_COOKIE ||
+              process.env.FEBBOX_API_KEY || process.env.FEBBOX_JWT || '';
   const envTok = raw.split(',').map((c) => c.trim()).filter(Boolean)[0];
   if (envTok) return { token: envTok.replace(/^ui=/, ''), rung: 'env' };
   return null;
