@@ -31,9 +31,20 @@ const PROBE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (
 // (variants live in the first KBs; a huge body is an error page / abuse).
 const MAX_MANIFEST_BYTES = 192 * 1024;
 
-// Candidates probed per resolve — cards are capped well below this anyway.
-const MAX_CANDIDATES = 24;
-const CONCURRENCY = 6;
+// Candidates probed per resolve. Task 302: raised 24 → 96 — the probe phase
+// is wall-clock bounded (windowMs + per-probe deadline + concurrency 6), so
+// the WINDOW is the latency and work bound; the cap is only a backstop.
+// Measured on prod (v1.9.88): a 99-card resolve had ~60 HLS candidates from
+// early-settling sources alone, so the 24-slot cap gave late-settling
+// sources (anichan, ~14s) ZERO slots — 0 speed lines despite masters
+// answering in <600ms. With the source-interleaved order below, a raised cap
+// lets the window sweep breadth-first across sources (cache hits fill free,
+// misses run until the window closes — unchanged latency).
+const MAX_CANDIDATES = 96;
+const CONCURRENCY = 10;
+// Task 302: round-robin cursor — advances once per candidatesFor() call so
+// consecutive resolves rotate which source's HLS cards enter the probe slice.
+let _rrCursor = 0;
 const PER_PROBE_TIMEOUT_MS = 3000;
 
 // Direct-file extensions that carry a meaningful Content-Length total.
@@ -473,7 +484,55 @@ function candidatesFor(results) {
       }
     }
   }
-  return [...direct, ...hls].slice(0, MAX_CANDIDATES);
+  // Task 302: source-interleave the HLS remainder. The completion-order HLS
+  // list let early-settling sources fill the entire cap (prod-measured:
+  // anichan's 12 late-settling masters got 0 of 24 slots in a 99-card
+  // resolve → 0 speed lines on cards whose masters answer in <600ms).
+  // Round-robin one card per source (meta.sourceId) guarantees per-source
+  // representation inside the same cap/window — the wall-clock window stays
+  // the only latency bound, and the 10-min per-URL cache keeps warm
+  // requests free. Direct files stay first (Task 298 doctrine unchanged).
+  const bySource = new Map();
+  for (const c of hls) {
+    const sid = c.r.meta?.sourceId || '';
+    if (!bySource.has(sid)) bySource.set(sid, []);
+    bySource.get(sid).push(c);
+  }
+  const groups = [...bySource.values()];
+  // Task 302: per-resolve rotation of the group start. The probe window
+  // (1.8-3.5s) only completes the first ~15-30 probes, so a FIXED order
+  // would probe the same first groups forever and starve the rest.
+  // Rotating the round-robin start each call spreads the window across
+  // different sources per resolve, and the 10-min per-URL positive cache
+  // ACCUMULATES the coverage: after a few opens every reachable source's
+  // masters are cached and their cards render speed lines.
+  const start = groups.length > 1 ? (_rrCursor++ % groups.length) : 0;
+  const rotatedGroups = groups.slice(start).concat(groups.slice(0, start));
+  const interleaved = [];
+  let added = true;
+  while (added) {
+    added = false;
+    for (const arr of rotatedGroups) {
+      if (arr.length) { interleaved.push(arr.shift()); added = true; }
+    }
+  }
+  // Task 302: 1:1 class interleave. Pure direct-first ordering let the direct
+  // group fill the head of the miss list on EVERY resolve — prod-measured on
+  // a 159-card partial round (the COMMON case: windowMs=1200, ~15-20 probes
+  // complete): 40 direct candidates consumed the first 40 slots and NOT ONE
+  // HLS card was reached → 0 speed lines on any card, any resolve, even
+  // though the same masters answer in <600ms in isolation. Zipping the two
+  // classes 1:1 keeps both doctrines honest — sizes AND speeds progress
+  // within whatever window the resolve has, with within-class order
+  // preserved (direct files keep their Task-298 priority inside their own
+  // half; HLS keeps the source-interleave breadth inside the other half).
+  const zipped = [];
+  const maxLen = Math.max(direct.length, interleaved.length);
+  for (let i = 0; i < maxLen; i++) {
+    if (i < direct.length) zipped.push(direct[i]);
+    if (i < interleaved.length) zipped.push(interleaved[i]);
+  }
+  return zipped.slice(0, MAX_CANDIDATES);
 }
 
 // Merge a probe result into a stream's meta — ONLY missing fields, never

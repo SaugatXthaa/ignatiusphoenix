@@ -22,6 +22,7 @@ import { enrichMeta, StreamResolver } from '../src/utils/StreamResolver.js';
 import { createRequire } from 'module';
 const require = createRequire(import.meta.url);
 const { formatStream, formatBitrate, formatSmartBitrate } = require('../src/utils/formatter.cjs');
+const { __internals: __internalsMeta } = await import('../src/utils/metaProbe.js');
 
 let pass = 0, fail = 0;
 const ok = (c, n, d = '') => { if (c) { pass++; console.log(`PASS ${n}${d ? ' :: ' + d : ''}`); } else { fail++; console.log(`FAIL ${n}${d ? ' :: ' + d : ''}`); } };
@@ -94,6 +95,47 @@ const enrich = (title, extra = {}) => {
   ok(/~9\.99 Mbps/.test(t3), 'default card: estimate provenance renders', (t3.split('\n').find(l => l.includes('Mbps')) || '').slice(0, 90));
   const t4 = proto.buildTitle({ meta: { title: 'Movie' }, label: 'Src' });
   ok(!/~\d/.test(t4.split('\n').find(l => l.startsWith('[')) || ''), 'default card: no speed line without provenance');
+}
+
+// ── 6. candidatesFor: source-interleaved HLS (Task 302 cap fairness) ──
+{
+  const { candidatesFor } = __internalsMeta;
+  const mk = (url, extra = {}, format) => ({
+    meta: { title: 'T', ...extra }, url: new URL(url), ...(format ? { format } : {}),
+  });
+  // 30 HLS cards from sourceA (early settler) + 6 from sourceB (late settler):
+  // completion order would give A the whole cap; interleave must represent B.
+  const results = [];
+  for (let i = 0; i < 30; i++) results.push(mk(`https://cdn.example/a${i}/index.m3u8`, { sourceId: 'sourceA' }, 'hls'));
+  for (let i = 0; i < 6; i++) results.push(mk(`https://cdn.example/b${i}/index.m3u8`, { sourceId: 'sourceB' }, 'hls'));
+  const c = candidatesFor(results);
+  const srcs = c.map(x => x.r.meta.sourceId);
+  ok(c.length === 36, 'interleave: all 36 HLS candidates kept (under cap 96)', `n=${c.length}`);
+  // rotation: the round-robin start rotates per call — each source's first
+  // card stays within its group's block ordering; every source represented.
+  ok(new Set(srcs).size === 2, 'interleave: both sources represented under rotation');
+  // alternation holds while BOTH groups have pending cards (2×6 = the first
+  // 12 slots for A:30/B:6); the longer group's remainder then trails (the
+  // same zip-tail semantics as the direct/hls classes).
+  const zone = Math.min(srcs.length, 2 * Math.min(
+    srcs.filter(x => x === 'sourceA').length,
+    srcs.filter(x => x === 'sourceB').length));
+  let alternating = true;
+  for (let i = 1; i < zone; i++) {
+    if (srcs[i] === srcs[i - 1]) { alternating = false; break; }
+  }
+  ok(alternating, 'interleave: alternation holds in the both-pending zone regardless of rotation start', `zone=${zone}`);
+  // cap interaction: direct files still precede interleaved HLS
+  const mixed = [];
+  for (let i = 0; i < 3; i++) mixed.push(mk(`https://cdn.example/d${i}.mkv`, { sourceId: 'srcD' }));
+  for (let i = 0; i < 50; i++) mixed.push(mk(`https://cdn.example/x${i}/i.m3u8`, { sourceId: i % 2 ? 'srcX' : 'srcY' }, 'hls'));
+  const c4 = candidatesFor(mixed);
+  // Task 302: 1:1 class zip — the 3 direct files land on even slots, HLS on
+  // odd slots; both sources of the HLS half keep alternating.
+  ok(c4.length === 53, 'all 53 candidates kept (under cap 96)', `n=${c4.length}`);
+  ok(c4.slice(0, 6).map(x => x.kind).join(',') === 'direct,hls,direct,hls,direct,hls', 'zip: classes alternate 1:1 from slot 0', c4.slice(0, 8).map(x => x.kind[0]).join(''));
+  const hlsHalf = c4.filter(x => x.kind === 'hls').map(x => x.r.meta.sourceId);
+  ok(new Set(hlsHalf).size === 2 && hlsHalf.filter(x => x === 'srcX').length >= 15 && hlsHalf.filter(x => x === 'srcY').length >= 15, 'zip: both HLS sources represented across the window-cut zone', `X=${hlsHalf.filter(x=>x==='srcX').length} Y=${hlsHalf.filter(x=>x==='srcY').length}`);
 }
 
 console.log(`\n${pass}/${pass + fail}`);

@@ -1974,8 +1974,15 @@ export class StreamResolver {
       // is additive, the budget promise is not. The old min(3500, …) let the
       // probe eat up to 3.5s of the hard-ship reserve and measured +7-12s
       // response overshoot on prod; partial now caps at 1.2s.
+      // Task 302: partial-round window 1200 → 1800. The 1.2s pin dates from
+      // the pre-Task-300 starved-ship-gate era (+7-12s overshoot measured
+      // then); with evaluateShipGates owning every ship decision the window
+      // is a plain additive phase still hard-guarded by the budget reserve
+      // (-800ms). The +0.6s buys ~2x probe completions on the COMMON case
+      // (partial rounds) — measured: only ~6 probes completed in 1.2s, so
+      // speeds/sizes landed on almost no cards per resolve.
       const probeWindowMs = Math.min(
-        allSettled ? 3500 : 1200,
+        allSettled ? 3500 : 1800,
         CLIENT_BUDGET_MS - (Date.now() - resolveT0) - 800);
       await probeMissingMeta(urlResults, { windowMs: probeWindowMs });
     } catch { /* probes are strictly additive — never block the response */ }

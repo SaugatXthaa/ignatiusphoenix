@@ -40,14 +40,21 @@ const mkResult = (url, meta = {}, format = 'mp4') => ({
   const { candidatesFor } = __internals;
   const c = candidatesFor(results);
   ok(c.length === 18, 'all candidates kept (under cap)', `n=${c.length}`);
-  ok(c.slice(0, 6).every(x => x.kind === 'direct'), 'first six candidates are the DIRECT files');
-  ok(c.slice(6).every(x => x.kind === 'hls'), 'HLS candidates follow');
-  // cap behavior: 30 direct + 10 hls → 24 all direct
+  // Task 302 re-pin: 1:1 class zip (direct[0], hls[0], direct[1], hls[1] …)
+  // — both sizes AND speeds progress inside any probe window.
+  // zip semantics: 1:1 while BOTH classes remain, then the longer class's
+  // remainder trails (6 direct + 12 hls → dhdhdhdhdhdh + hhhhhh).
+  const kinds = c.map(x => x.kind[0]).join('');
+  ok(kinds === 'dhdhdhdhdhdhhhhhhh', 'classes zip 1:1 then remainder trails', `kinds=${kinds}`);
+  // Task 302 re-pin: cap raised 24 → 40 (window stays the latency bound).
+  // 30 direct + 10 hls → all 40 kept: 30 direct first, then the 10 HLS.
   const big = [];
   for (let i = 0; i < 30; i++) big.push(mkResult(`https://cdn.example/d${i}.mp4`, {}));
   for (let i = 0; i < 10; i++) big.push(mkResult(`https://cdn.example/h${i}.m3u8`, {}, 'hls'));
   const c2 = candidatesFor(big);
-  ok(c2.length === 24 && c2.every(x => x.kind === 'direct'), 'cap=24 fills with direct files first', `n=${c2.length}, kinds=${new Set(c2.map(x => x.kind)).size === 1 ? 'all-direct' : 'mixed'}`);
+  // Task 302 re-pin: cap 96; 30 direct + 10 hls → zipped 1:1, all 40 kept.
+  ok(c2.length === 40, 'cap=96 keeps the 30 direct + 10 hls set', `n=${c2.length}`);
+  ok(c2.filter((x, i) => i % 2 === 0).length === 20 && c2.filter((x, i) => i % 2 === 0).every(x => x.kind === 'direct'), 'zipped: direct files occupy the even slots first (order preserved within class)');
   // probeHeadersFor ride-along on candidates
   const gated = [mkResult('https://cdn.example/g.mkv', { nuvioReferer: 'https://src.example/', nuvioUserAgent: 'UA-1' })];
   const c3 = candidatesFor(gated);
