@@ -25,9 +25,14 @@ export class Aether extends Extractor {
 
   async extractInternal(_ctx, url, meta) {
     const isHls = /\.m3u8(\?|$)/i.test(url.pathname + url.search);
+    // requestHeaders (session Cookie for the leech-locked shegu CDN) must ride
+    // at the RESULT level — StreamResolver turns them into proxyHeaders so
+    // /proxy injects the cookie at play time. Measured dropped by the plain
+    // passthrough (proxyHeaders: null on prod, task 303 fix5).
     return [{
       url,
       format: isHls ? Format.hls : Format.mp4,
+      ...(meta?.requestHeaders ? { requestHeaders: meta.requestHeaders } : {}),
       meta: { ...meta },
     }];
   }

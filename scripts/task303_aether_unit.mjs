@@ -402,5 +402,18 @@ await t('module API gate message → falls to the share chain', async () => {
   clearEnv();
 });
 
+// ---------- 20: extractor passthrough keeps requestHeaders at result level ----------
+await t('Aether extractor re-exposes requestHeaders (proxyHeaders wiring)', async () => {
+  const { Aether: AetherExtractor } = await import('/home/z/my-project/phoenix-analysis/src/extractor/Aether.js');
+  const ex = new AetherExtractor({ json: async () => ({}) }, console);
+  const url = new URL('https://hls.shegu.net/1.m3u8?sign=a');
+  const out = await ex.extractInternal({}, url, { sourceId: 'aether', requestHeaders: { Cookie: 'ui=tok' }, subtitles: [{ lang: 'en', url: 'x' }] });
+  assert.equal(out.length, 1);
+  assert.equal(out[0].requestHeaders.Cookie, 'ui=tok', 'requestHeaders at result level');
+  assert.equal(out[0].format, 'hls');
+  assert.equal(out[0].meta.sourceId, 'aether');
+  assert.ok(out[0].meta.subtitles.length === 1, 'meta intact');
+});
+
 realLog(`\ntask303_aether_unit FINAL: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);
