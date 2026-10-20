@@ -34,6 +34,7 @@
 
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, TmdbId } from '../utils/index.js';
+import { countryCodeTable as countryCodeMap } from '../utils/language.js';
 import { Source } from './Source.js';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -145,6 +146,57 @@ function langCodesFrom(text) {
   return out;
 }
 
+// ─── fem subtitle lang resolution ───
+// The gateway truncates language NAMES to 5 chars ('engli', 'germa', 'spani',
+// 'russi', measured on prod 2026-10-21). Resolve truncated names (and ISO
+// shapes) to our country-code table via alias prefix matching; unknown values
+// pass through as their own lang token (players render them verbatim).
+const FEM_LANG_ALIASES = [
+  ['en', ['english']], ['de', ['german', 'deutsch']], ['fr', ['french', 'francais']],
+  ['es', ['spanish', 'castilian', 'espanol', 'latin']], ['mx', ['latino']],
+  ['ru', ['russian']], ['ar', ['arabic']], ['it', ['italian']],
+  ['pt', ['portuguese']], ['ja', ['japanese', 'japan']], ['ko', ['korean']],
+  ['zh', ['chinese', 'mandarin']], ['hi', ['hindi']], ['ta', ['tamil']],
+  ['te', ['telugu']], ['ml', ['malayalam']], ['mr', ['marathi']], ['bl', ['bengali', 'bangla']],
+  ['gu', ['gujarati']], ['pa', ['punjabi']], ['kn', ['kannada']],
+  ['nl', ['dutch']], ['pl', ['polish']], ['tr', ['turkish']], ['th', ['thai']],
+  ['vi', ['vietnamese']], ['id', ['indonesian']], ['hu', ['hungarian']],
+  ['cs', ['czech']], ['ro', ['romanian']], ['el', ['greek']], ['fa', ['persian', 'farsi']],
+  ['he', ['hebrew']], ['uk', ['ukrainian']], ['sv', ['swedish']], ['da', ['danish']],
+  ['fi', ['finnish']], ['no', ['norwegian']], ['bg', ['bulgarian']], ['hr', ['croatian']],
+  ['sk', ['slovak']], ['sl', ['slovenian']], ['sr', ['serbian']], ['et', ['estonian']],
+  ['lv', ['latvian']], ['lt', ['lithuanian']], ['al', ['albanian']],
+];
+// extend with language.js names ('Castilian Spanish' → 'casti', etc.) — the
+// canonical table stays the single source of truth for display names.
+for (const [cc, info] of Object.entries(countryCodeMap)) {
+  const key = String(info.language || '').toLowerCase().replace(/[^a-z]/g, '').slice(0, 5);
+  if (key.length >= 4 && !FEM_LANG_ALIASES.some(([, aliases]) => aliases.includes(key))) {
+    FEM_LANG_ALIASES.push([cc, [key]]);
+  }
+}
+
+function resolveFemLang(rawLang) {
+  const v = String(rawLang ?? '').toLowerCase().trim();
+  if (!v) return null;
+  if (/^[a-z]{2}(?:[-_][a-z]{2,4})?$/.test(v)) return v.slice(0, 2);
+  for (const [cc, aliases] of FEM_LANG_ALIASES) {
+    for (const a of aliases) {
+      if (v === a || (a.length > v.length ? a.startsWith(v) : v.startsWith(a))) return cc;
+    }
+  }
+  return v.slice(0, 5);
+}
+
+function femLangLabel(cc) {
+  const known = countryCodeMap[cc];
+  if (known) return known.language;
+  return cc.toUpperCase();
+}
+
+// Priority order for the per-language dedup (blockbuster-first), then rest.
+const SUB_LANG_PRIORITY = ['en', 'hi', 'es', 'mx', 'fr', 'de', 'ar', 'ru', 'ja', 'ko', 'zh', 'pt', 'it', 'tr'];
+
 function parseStreamMeta(fileName, qualityToken, langToken) {
   const name = String(fileName || '');
   const meta = {};
@@ -241,17 +293,36 @@ export class Aether extends Source {
     const titleBase = isTv ? `S${String(tmdbId.season).padStart(2, '0')}E${String(tmdbId.episode || 1).padStart(2, '0')}` : '';
     const results = [];
     const seen = new Set();
-    // Subtitle tracks from whichever leg answered.
+    // Subtitle tracks from whichever leg answered — truncated lang names →
+    // ISO codes, per-language dedup (priority order), /subfix-wrapped (srt
+    // sanitization + proper Content-Type; some febbox sub files have no
+    // extension — measured on prod). Cap 16.
     const subList = (shaped ? fem?.data?.subtitles : hls?.data?.subtitles) ?? [];
-    const subs = [];
-    for (const s of (Array.isArray(subList) ? subList : [])) {
-      const url = s?.url || s?.file_path || s?.link;
-      const lang = String(s?.lang || s?.language || s?.lang_code || '').split(/[-_,]/)[0].toLowerCase().slice(0, 5);
-      if (!url || !lang) continue;
-      if (seen.has(`sub:${url}`)) continue;
-      seen.add(`sub:${url}`);
-      subs.push({ id: `aether-sub-${lang}-${subs.length}`, url, lang, label: s?.title || s?.label || lang.toUpperCase() });
-    }
+    let subs = [];
+    try {
+      const hostUrl = ctx?.hostUrl ? new URL(ctx.hostUrl) : null;
+      const byLang = new Map();
+      for (const s of (Array.isArray(subList) ? subList : [])) {
+        const rawUrl = s?.url || s?.file_path || s?.link;
+        const rawLang = s?.lang || s?.language || s?.lang_code;
+        const cc = resolveFemLang(rawLang);
+        if (!rawUrl || !cc || byLang.has(cc)) continue;
+        byLang.set(cc, String(rawUrl));
+      }
+      const ordered = [...byLang.entries()].sort((a, b) => {
+        const ia = SUB_LANG_PRIORITY.indexOf(a[0]); const ib = SUB_LANG_PRIORITY.indexOf(b[0]);
+        return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+      });
+      subs = ordered.slice(0, 16).map(([cc, url], i) => {
+        let finalUrl = url;
+        if (hostUrl) {
+          const sf = new URL('/subfix', hostUrl);
+          sf.searchParams.set('url', url);
+          finalUrl = sf.href;
+        }
+        return { id: `aether-sub-${cc}-${i}`, url: finalUrl, lang: cc, label: femLangLabel(cc) };
+      });
+    } catch { /* no hostUrl — subs ship direct */ }
 
     const pushCard = (urlStr, fmt, qToken, sizeTok, fileName, langTok) => {
       let u;
@@ -263,7 +334,9 @@ export class Aether extends Source {
       const bytes = parseSizeBytes(sizeTok);
       const countryCodes = new Set([CountryCode.multi, ...codes]);
       if (!codes.length) countryCodes.add('en');
-      const hLabel = parsed.height === 2160 ? '4K' : parsed.height ? `${parsed.height}p` : 'Auto';
+      const isOriginal = !parsed.height
+        && (/org(inal)?/i.test(String(qToken || '')) || /\.original\./i.test(String(fileName || '')));
+      const hLabel = parsed.height === 2160 ? '4K' : parsed.height ? `${parsed.height}p` : isOriginal ? 'Original' : 'Auto';
       results.push({
         url: u,
         format: fmt,

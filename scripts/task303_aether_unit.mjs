@@ -241,5 +241,51 @@ console.log = realLog;
     else { fail++; console.log(`NOK - addonConfig febbox_ui_token: got ${JSON.stringify(cfg.febboxUiToken)}`); }
   } else { fail++; console.log('NOK - addonConfig normalize not located'); }
 }
+// ---------- 14: prod-measured shapes — truncated lang names + /subfix + dedup ----------
+await t('prod shapes: truncated lang names resolve, per-lang dedup, /subfix wrap, priority', async () => {
+  process.env.FEBBOX_COOKIES = 'ui=t';
+  const subs70 = [];
+  for (let i = 0; i < 10; i++) subs70.push({ lang: 'engli', file_path: `https://images.febbox.com/subtilte/en${i}.srt` });
+  for (const [lang, u] of [['germa', 'https://images.febbox.com/g.srt'], ['spani', 'https://images.febbox.com/es.srt'],
+    ['russi', 'https://images.febbox.com/ru.srt'], ['frenc', 'https://images.febbox.com/fr.srt'],
+    ['arabi', 'https://images.febbox.com/ar.srt'], ['kling', 'https://images.febbox.com/x.srt']]) {
+    subs70.push({ lang, file_path: u });
+  }
+  subs70.push({ lang: 'en', url: 'https://images.febbox.com/dup-en.srt' });
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: {} } : { json: { sources: [{ real_quality: '4K', path: 'https://hls.shegu.net/1.m3u8?sign=a' }], subtitles: subs70 } };
+  const r = await mk().handleInternal({ addonConfig: {}, hostUrl: 'https://ignatiusphoenix.onrender.com' }, 'movie', { id: '27205' });
+  assert.equal(r.length, 1);
+  const subs = r[0].meta.subtitles;
+  assert.equal(subs[0].lang, 'en', 'en first (priority)');
+  assert.equal(subs[0].label, 'English', 'proper label');
+  assert.ok(subs[0].url.startsWith('https://ignatiusphoenix.onrender.com/subfix?url='), 'subfix-wrapped');
+  assert.ok(subs[0].url.includes('images.febbox.com'), 'target url carried');
+  const langs = subs.map((s) => s.lang);
+  assert.ok(new Set(langs).size === langs.length, 'per-lang dedup');
+  assert.ok(langs.includes('de') && langs.includes('es') && langs.includes('ru') && langs.includes('fr') && langs.includes('ar'), 'truncated names resolved');
+  assert.ok(langs.includes('kling'), 'unknown lang passes through');
+  assert.ok(!langs.includes('en') || langs.filter((l) => l === 'en').length === 1, 'en deduped');
+  assert.ok(subs.length <= 16, 'cap 16');
+  delete process.env.FEBBOX_COOKIES;
+});
+
+// ---------- 15: ORG mkv → Original label (prod shape, no quality height) ----------
+await t('ORG mkv (prod shape) → Original label + mp4 format', async () => {
+  process.env.FEBBOX_COOKIES = 'ui=t';
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: {} } : {
+    json: { sources: [
+      { real_quality: 'ORG', path: 'https://usa7-as11.shegu.net/vip/p1/org_movie/8/4/9/49959/movie.49959.2024.original.2235648.20240415153637.mkv?KEY1=A&KEY2=1792532', size_str: '18.23 GB', file_name: 'movie.49959.2024.original.2235648.20240415153637.mkv' },
+      { real_quality: '4K', path: 'https://hls.shegu.net/9937486.m3u8?sign=a&t=1792533176&client=febbox&KEY7=febbox_video_quality_list_v4', size_str: '9.59 GB', file_name: 'dune2-4k.mkv' },
+    ], subtitles: [] },
+  };
+  const r = await mk().handleInternal(ctx(), 'movie', { id: '693134' });
+  assert.equal(r.length, 2);
+  assert.equal(r[0].meta.height, 2160, '4K ranked first');
+  assert.equal(r[1].meta.title.includes('Original'), true, 'ORG labeled Original');
+  assert.equal(r[1].format, 'mp4', 'mkv → mp4 container');
+  assert.ok(Math.abs(r[1].meta.bytes - 18.23 * 1024 ** 3) < 1024, 'ORG bytes');
+  delete process.env.FEBBOX_COOKIES;
+});
+
 console.log(`\ntask303_aether_unit FINAL: ${pass} pass / ${fail} fail`);
 process.exit(fail ? 1 : 0);
