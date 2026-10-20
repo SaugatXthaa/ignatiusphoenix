@@ -298,3 +298,21 @@ Work Log:
 Stage Summary:
 - All 6 sources of the durable-repair mandate closed: 3 re-verified durable (vegamovies2, rogmovies, mapple), 3 repaired (anichan dual-layout heal, animecube TMDB-degradation hardening + honest logging, bollyflix domain rotation to .co.za with CAPTCHA-gated mfile honest-zero). Self-healing designs (rotation adoption, chunk-layout-agnostic keys, TMDB degradation) = the durability mandate, not one-time patches.
 - Prod = commit 6507ef5, v1.9.98 — DEPLOY PENDING: Render service suspended (user must reactivate from dashboard); local 1.9.98 fully battery-green. Artifacts: scripts/task304_*.mjs (3), AniChan/AnimeCube/bollyflix fixes, SourceMonitor ANIME_PROBES.
+
+---
+Task ID: 305
+Agent: Super Z (main)
+Task: "Here is the new deployment of render. https://ignatiusphoenix-r82q.onrender.com/ — Immediately re-run the prod sweep (task304_sweep.mjs), confirm manifest v1.9.98, and re-verify all 6 repaired sources + Aether on prod."
+
+Work Log:
+- New deployment confirmed at v1.9.98 on first probe; task304_sweep (BASE env, 12 probes): vegamovies2 ✅ 4+2, rogmovies ✅ 2 (RRR), anichan ✅ 11+11 (keys healed), mapple ✅ 12+3 (PoW ~2s), bollyflix 0 = documented CAPTCHA-gated honest zero, animecube 0 on sweep probes but ✅ 1 card on the catalog probe (Swallowed Star 2160p Dailymotion HLS).
+- Aether re-verified on /debug (5 cards Dune2 5→5 validated + 16 sub tracks; 4/4 SoloLeveling) — but the PLAYER-FACING /stream cards failed the actual-play test: fresh-sign HLS master + ORG both 403 'KEY7 and KEY8 are required' from a foreign IP, while the same URLs answer 200 from Render's own egress. The resolved signs are EGRESS-BOUND.
+- 1.9.99 (fix1, REVERTED): added a gate-2 cookie-less probe to classify direct vs proxied per card — WRONG: the probe runs on the ISSUING egress, which always passes, so it classified everything 'direct' and shipped raw unplayable cards (measured regression on prod /stream: proxyHeaders absent). Doctrine: never classify transport from a probe on the issuing egress.
+- 1.9.100 (fix2, the measured revert): back to fix4's always-on cookie transport — gate-1 liveness (cookie probe) + requestHeaders {UA, Cookie} on EVERY surviving card → behaviorHints.proxyHeaders → player injects the session cookie at play. Cookie-unlock is the cross-IP-measured class (fix4: both egresses + cookie = 200/206), so cards play from any vantage in both CDN modes.
+- /stream STILL showed proxyHeaders-less cards after the 1.9.100 deploy → root cause #2: Task 225's durable DB rows are the only cross-restart card persistence and were VERSION-BLIND — 1.9.99-era header-less rows hydrated straight into card-build (skipping scrape+extract) on every new deploy.
+- 1.9.101 (fix3, root cause): keyOf() folds the addon VERSION into content_key (v<VERSION>:type:id) — every deploy orphans prior-version rows wholesale (they expire by ttl, cleanupExpired purges, MAX_ROWS bounds growth); index.js stamps setSchemaVersion(VERSION) at boot. Hydration can never resurrect a pre-deploy card shape.
+- FINAL PROD PROOF (v1.9.101): /stream movie tt15239678 → aether 4-5 cards ALL cookie-carried (proxyHeaders.request.Cookie present, notWebReady, 48 sub tracks, real bytes); /stream series tt21209876:1:1 → aether 4 cards (1080p DUB mp4 + HLS tiers, Audio: English, 8 subs) + anichan 11; /debug aether 5/5 and 4/4 with the validation log 'cookie rides every card via proxyHeaders'.
+- Batteries: task303_aether_unit 20/0 (17 rewritten: cookie rides EVERY card; two-gate 17b removed), task225 8/0, task273 27/0, task124 52/0, task110 43/0, task296 10/0, task302 68/68. VERSION 1.9.98 → 1.9.99 (reverted) → 1.9.100 → 1.9.101.
+
+Stage Summary:
+- New deployment fully verified: all 6 repaired sources re-confirmed + Aether playable end-to-end with the player-path measured (cookie-carried cards, subs, sizes, audio). Two production bugs found and fixed en route (issuing-egress transport misclassification; version-blind durable-row hydration) — both recorded as doctrines. Prod = commit cddf5e0, v1.9.101. Artifacts: src/source/Aether.js, src/utils/streamCacheStore.cjs, src/index.js, scripts/task303_aether_unit.mjs.
