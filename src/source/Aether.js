@@ -418,10 +418,18 @@ async function ssSend(data, uid, apiIdx = 0) {
   }
 }
 
-// Ship-time validation: the shegu CDN went leech-locked on 2026-10-21 (403
-// class measured on fresh ORG + v4 HLS, cookie-less). Only ship what answers
-// 200/206 — probed with the session cookie exactly as the player's proxy
-// will fetch it (requestHeaders ride the card → /proxy proxyHeaders).
+// Ship-time validation with MEASURED transport classification (two gates):
+//   Gate 1 (liveness): the shegu CDN leech-locked on 2026-10-21 — only ship
+//   URLs that answer 200/206 WITH the session cookie (the probe uses the
+//   exact fetch the player's /proxy will make; what fails here is dead).
+//   Gate 2 (transport): probe the SAME url cookie-less. The v4 HLS tiers
+//   flipped classes within a day — fix6 measured them direct-playable from
+//   any IP, the same day's later rounds measured them cookie-gated again
+//   ('KEY7 and KEY8 are required' 403 on the master, from Render's egress
+//   too). Classify per card per resolve, never assume: cookie-less 200/206
+//   → ship RAW (CDN-served, zero Render relay); otherwise attach
+//   requestHeaders (Cookie) → /proxy proxyHeaders injection at play.
+//   Callers read r._directPlay (deleted after use).
 async function validateShegu(results, cookieHeader, log) {
   const kept = [];
   await Promise.all(results.map(async (r) => {
@@ -432,8 +440,21 @@ async function validateShegu(results, cookieHeader, log) {
         headers: { 'User-Agent': UA, Cookie: cookieHeader, Range: 'bytes=0-64' },
         signal: ctrl.signal,
       }).finally(() => clearTimeout(timer));
-      if (res.status === 200 || res.status === 206) kept.push(r);
-      else log(`validation: ${r.meta.title} → HTTP ${res.status} (dropped)`);
+      if (res.status !== 200 && res.status !== 206) {
+        log(`validation: ${r.meta.title} → HTTP ${res.status} (dropped)`);
+        return;
+      }
+      r._directPlay = false;
+      try {
+        const ctrl2 = new AbortController();
+        const timer2 = setTimeout(() => ctrl2.abort(), 8000);
+        const res2 = await fetch(r.url.href, {
+          headers: { 'User-Agent': UA, Range: 'bytes=0-64' },
+          signal: ctrl2.signal,
+        }).finally(() => clearTimeout(timer2));
+        r._directPlay = res2.status === 200 || res2.status === 206;
+      } catch { /* unreachable from here → cookie-gated transport */ }
+      kept.push(r);
     } catch (e) {
       log(`validation: ${r.meta.title} → ${e?.name === 'AbortError' ? 'timeout' : (e?.message || e)} (dropped)`);
     }
@@ -568,21 +589,25 @@ export class Aether extends Source {
       log('no superstream mapping — share chain skipped');
     }
 
-    // 6) Ship-time validation — the shegu CDN leech-locked on 2026-10-21:
-    //    only ship URLs that answer 200/206 WITH the session cookie.
-    //    Transport split (measured, fix6): the v4 HLS tier URLs (KEY8-filled
-    //    by the cookie-authenticated resolve) play DIRECT from any IP —
-    //    master/variant/segment all 200/206 cookie-less, signs valid ~4h —
-    //    so HLS cards ship RAW (CDN-served, zero Render relay). The direct
-    //    files (KEY1/KEY2 ORG mkv class) stay cookie-gated → they ride
-    //    requestHeaders (Cookie) → /proxy proxyHeaders injection at play.
+    // 6) Ship-time validation + MEASURED transport classification (two gates,
+    //    see validateShegu): gate 1 kills dead URLs (cookie probe), gate 2
+    //    classifies survivors cookie-less → ship raw vs requestHeaders
+    //    (Cookie) → /proxy. The shegu CDN flipped the HLS tier class between
+    //    direct-playable and cookie-gated WITHIN a day — the split is now
+    //    per-card per-resolve measured, never assumed from the format.
     let finalCards = results;
     if (results.length) {
       finalCards = await validateShegu(results, cookieHeader, log);
+      const directN = finalCards.filter((c) => c._directPlay).length;
       for (const c of finalCards) {
-        if (c.format !== Format.hls) c.requestHeaders = { 'User-Agent': UA, Cookie: cookieHeader };
+        // Transport per MEASUREMENT (gate 2), not per format: direct-playable
+        // cards ship raw; cookie-gated ones (any format — the CDN has moved
+        // BOTH the ORG files and the HLS tiers between classes) ride
+        // requestHeaders (Cookie) → /proxy injection at play.
+        if (!c._directPlay) c.requestHeaders = { 'User-Agent': UA, Cookie: cookieHeader };
+        delete c._directPlay;
       }
-      log(`validation: ${results.length} → ${finalCards.length} playable cards`);
+      log(`validation: ${results.length} → ${finalCards.length} playable cards (${directN} direct, ${finalCards.length - directN} cookie-proxied)`);
     }
 
     // 7) SUBTITLE leg — fem /movie|/tv JSON (token; the fem stream URLs are
