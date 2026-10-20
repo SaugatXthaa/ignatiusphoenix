@@ -153,7 +153,14 @@ function parsePostPage(html) {
   $('h5, h3').each((i, el) => {
     const text = $(el).text().trim();
     if (!/480p|720p|1080p|2160p|4[kK]/i.test(text)) return;
-    // find the nexdrive link among the following siblings (≤4 hops)
+    // Task 302 (A/B measured): the selectors below shipped MALFORMED —
+    // 'aref*="nexdrive"]' (missing the a[ prefix), which throws "Unmatched
+    // selector" in css-select on any page whose quality rows have following
+    // siblings — the flake class the user kept hitting (2 streams one open,
+    // 0 the next). Correct spelling restores the Task-301 census's exact
+    // 16 rows on the RRR post; the VegaDrive /d/ leg below was likewise
+    // never enumerable (its throw was swallowed by the bridge's catch —
+    // the "mirror leg converts 0" diagnosis) and is reachable again.
     let nextEl = $(el).next();
     let attempts = 0;
     let nexdriveLink = null;

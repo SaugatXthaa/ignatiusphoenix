@@ -2111,6 +2111,12 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
   const uSubCodes = filterByUserLang(subCodes, userSubCodeSet);
   const uSubEmojis = filterByUserLang(subEmojis, userSubCodeSet);
 
+  // Task 302: the card's bitrate in bps — ANY obtainable provenance (see the
+  // streamSection.bitrate note): real manifest BANDWIDTH, else the honest
+  // direct-file estimate/declaration. Computed once, feeds bitrate+bitrateMbps.
+  const bitrateBps = Number(meta?.bandwidth) > 0 ? Number(meta.bandwidth)
+    : Number(meta?.bitrateEstimate) > 0 ? Number(meta.bitrateEstimate) : null;
+
   const streamSection = {
     ...sectionDefaults('stream'),
     // scenario overrides first: explicit filename/folderName input beats URL
@@ -2121,10 +2127,19 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     extension,
     size: bytes,
     folderSize: pvPos(meta?.folderSize),
-    bitrate: Number(meta?.bandwidth) > 0 ? Number(meta.bandwidth) : null,
+    // Task 302: bitrate rides ANY obtainable provenance — the HLS manifest's
+    // real BANDWIDTH first, then the honest direct-file figure (enrichMeta
+    // §10c bytes÷runtime estimate, §10d explicit "X kbps" title tokens).
+    // bitrateEstimate previously never reached custom templates at all, so a
+    // direct-file card could not render {stream.bitrate} even when the
+    // estimate existed — the "20Mbps/20Kbps speed for all sources that
+    // support it" gap. Manifest bandwidth keeps priority (measured beats
+    // derived); {stream.bitrate} renders through formatBitrate's auto-unit
+    // ladder (bps→Kbps→Mbps→Gbps), so Kbps-class figures show as Kbps.
+    bitrate: bitrateBps,
     // Task 137: bitrate as Mbps (one decimal) — directly renders the
     // "20mb speed" class of metadata the HLS manifests report.
-    bitrateMbps: Number(meta?.bandwidth) > 0 ? Math.round(Number(meta.bandwidth) / 100000) / 10 : null,
+    bitrateMbps: bitrateBps > 0 ? Math.round(bitrateBps / 100000) / 10 : null,
     // Task 217: {stream.mediaInfoQuality} was REGISTERED but never fed — any
     // template carrying it rendered empty on every card. The honest source is
     // the metaProbe HLS RESOLUTION attribute (quality measured off the actual
@@ -2250,7 +2265,13 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     seeders: pvNonNeg(meta?.seeders),
     age: pvAge(meta?.age),
     ageHours: pvAgeHours(meta?.age),
-    duration: pvPos(meta?.duration),
+    // Task 302: durationMinutes (enrichMeta §10b — the source-stashed
+    // runtime: playimdb's "⏱️ 96 min" lines and the h/m release forms) now
+    // renders through {stream.duration}. normaliseDuration treats <1000 as
+    // minutes→ms, so the minutes stash flows through the same pattern
+    // renderer without touching sources that carry real seconds/ms values.
+    // The Task-298 audit measured duration 0/82 — this was the feed gap.
+    duration: pvPos(meta?.duration) ?? pvPos(meta?.durationMinutes),
     infoHash: pvStr(meta?.infoHash, 64),
     message: pvStr(meta?.message, 300),
     library: pvBool(meta?.library) ?? false,
@@ -2505,5 +2526,12 @@ module.exports = {
   humanBytes: humanSize,
   cleanReleaseTitle,
   tidyRenderedText,
+  // Task 302: shared bitrate formatters — formatBitrate (fixed 2-decimals
+  // auto-unit ladder) + formatSmartBitrate (precision-adaptive: "20 Mbps",
+  // "716 Kbps", "1.12 Mbps") — the default-template renderer consumes the
+  // smart variant so the built-in card and custom templates speak the same
+  // speed language without misleading one-decimal-Mbps-only figures.
+  formatBitrate,
+  formatSmartBitrate,
   FIELDS: FIELD_REGISTRY,
 };

@@ -1,0 +1,100 @@
+// Task 302 — unit battery: metadata feed completeness + smart-bitrate speed
+// language (user: "re-run the metadata-coverage audit on the revived sources
+// to confirm sizes/formatter output end-to-end. Also make sure to get
+// 20Mbps/20Kbps speed bitrates as well for all sources that supports. Make
+// every metadata gets and supports by our formatter and formats.")
+//
+// Pinned contracts:
+//   1. {stream.bitrate}/{stream.bitrateMbps} feed from ANY provenance —
+//      manifest bandwidth first, then the honest bitrateEstimate (§10c/§10d)
+//      — the direct-file cards could previously NEVER render bitrate.
+//   2. {stream.duration} feeds from durationMinutes (the §10b runtime stash)
+//      — the Task-298 audit measured duration 0/82; this was the feed gap.
+//   3. formatBitrate/formatSmartBitrate exported; the smart ladder renders
+//      "20 Mbps", "716 Kbps", "1.12 Mbps", "5.3 Mbps" (the 20Mbps/20Kbps ask).
+//   4. enrichMeta §10b h/m release forms ("3h 2m", "1h58m", "2H05M") parse;
+//      junk ("60H265M", "5.1H265", "64kbps audio") never fabricates runtime.
+//   5. The default card (buildTitle) renders the smart speed line for both
+//      bandwidth and estimate provenance, Kbps-class included.
+//
+// Run: node scripts/task302_unit.mjs
+import { enrichMeta, StreamResolver } from '../src/utils/StreamResolver.js';
+import { createRequire } from 'module';
+const require = createRequire(import.meta.url);
+const { formatStream, formatBitrate, formatSmartBitrate } = require('../src/utils/formatter.cjs');
+
+let pass = 0, fail = 0;
+const ok = (c, n, d = '') => { if (c) { pass++; console.log(`PASS ${n}${d ? ' :: ' + d : ''}`); } else { fail++; console.log(`FAIL ${n}${d ? ' :: ' + d : ''}`); } };
+
+const fmt = (meta, desc) => formatStream({
+  nameTemplate: 'n', descriptionTemplate: desc || '{stream.bitrate::sbitrate}|{stream.bitrateMbps}|{stream.duration::time}',
+  meta, stream: { name: 'n', title: 't' }, addonName: 'Phoenix', config: {}, url: 'https://x/f.mp4',
+}).description;
+
+// ── 1. bitrate feed: estimate fallback + bandwidth priority ──
+{
+  const d = fmt({ bitrateEstimate: 9166667 });
+  ok(d.split('|')[0].trim() === '9.17 Mbps', 'bitrate: estimate reaches {stream.bitrate::sbitrate}', d);
+  ok(d.split('|')[1].trim() === '9.2', 'bitrateMbps: estimate fallback (one decimal)', d);
+  const d2 = fmt({ bandwidth: 5300000, bitrateEstimate: 9166667 });
+  ok(d2.split('|')[0].trim() === '5.3 Mbps', 'bitrate: manifest bandwidth WINS over estimate', d2);
+  ok(d2.split('|')[1].trim() === '5.3', 'bitrateMbps: bandwidth priority', d2);
+  const d3 = fmt({ title: 'plain' });
+  ok(d3.split('|')[0].trim() === '' && d3.split('|')[1].trim() === '', 'bitrate: absent stays absent (no fabrication)', d3);
+}
+
+// ── 2. duration feed: durationMinutes renders ──
+{
+  const d = fmt({ durationMinutes: 96 }, '{stream.duration::time}');
+  // Reference convention (Task 136 pin): <1000 = MINUTES, >=1000 = ms. 96min -> 1h:36m:0s.
+  ok(d.trim() === '1h:36m:0s', 'duration: durationMinutes renders (96min -> 1h:36m:0s, unpadded single digit)', d);
+  const d2 = fmt({ duration: 5025000 }, '{stream.duration::time}');
+  ok(d2.trim() === '1h:23m:45s', 'duration: real ms source unchanged (Task 100 pin shape)', d2);
+}
+
+// ── 3. speed-language ladders ──
+{
+  ok(formatSmartBitrate(20000000) === '20 Mbps', 'smart: 20Mbps renders "20 Mbps"', formatSmartBitrate(20000000));
+  ok(formatSmartBitrate(716189) === '716 Kbps', 'smart: Kbps-class renders "716 Kbps"', formatSmartBitrate(716189));
+  ok(formatSmartBitrate(1117000) === '1.12 Mbps', 'smart: sub-2Mbps keeps precision "1.12 Mbps"', formatSmartBitrate(1117000));
+  ok(formatSmartBitrate(5300000) === '5.3 Mbps', 'smart: "5.3 Mbps"', formatSmartBitrate(5300000));
+  ok(formatSmartBitrate(800000) === '800 Kbps', 'smart: "800 Kbps"', formatSmartBitrate(800000));
+  ok(formatBitrate(5300000) === '5.3 Mbps', 'plain export: 2-decimal ladder', formatBitrate(5300000));
+  ok(typeof formatBitrate === 'function' && typeof formatSmartBitrate === 'function', 'exports: both formatters exported');
+}
+
+// ── 4. enrichMeta §10b h/m release forms ──
+const enrich = (title, extra = {}) => {
+  const r = { meta: { title, ...extra }, url: new URL('https://example.com/f.mkv') };
+  enrichMeta(r);
+  return r.meta;
+};
+{
+  ok(enrich('RRR (2022) 1080p 3h 2m x264').durationMinutes === 182, 'h/m: "3h 2m" → 182', String(enrich('RRR (2022) 1080p 3h 2m x264').durationMinutes));
+  ok(enrich('Movie.2024.1080p.1h58m.WEB-DL').durationMinutes === 118, 'h/m: "1h58m" → 118');
+  ok(enrich('Movie.2024.1080p.2H05M.x264').durationMinutes === 125, 'h/m: "2H05M" → 125');
+  ok(enrich('Movie.2024.2h.05m.x264').durationMinutes === 125, 'h/m: "2h.05m" dotted → 125');
+  ok(enrich('Movie.2024.60H265M.x264').durationMinutes == null, 'h/m junk: "60H265M" denied', String(enrich('Movie.2024.60H265M.x264').durationMinutes));
+  ok(enrich('Movie.2024.5.1H265.x264').durationMinutes == null, 'h/m junk: "5.1H265" (no m) denied');
+  ok(enrich('Movie.2024.1080p.96min').durationMinutes === 96, 'min-form unchanged: "96min" → 96');
+  ok(enrich('Movie.2024.1080p', { durationMinutes: 120, title: 'X 2h 30m' }).durationMinutes === 120, 'h/m: pre-existing stash never overwritten');
+  // 10c unlock: h/m runtime + real bytes → estimate
+  const m = enrich('Movie.2024.1080p.3h 2m.x264', { bytes: 2469606195 });
+  ok(Number(m.bitrateEstimate) > 0 && Math.abs(m.bitrateEstimate - Math.round(2469606195 * 8 / (182 * 60))) < 2, '10c: h/m runtime unlocks bytes÷runtime estimate', String(m.bitrateEstimate));
+}
+
+// ── 5. default card (buildTitle) smart speed line ──
+{
+  const proto = StreamResolver.prototype;
+  const t1 = proto.buildTitle({ meta: { title: 'Movie', bandwidth: 20000000 }, label: 'Src' });
+  ok(/~20 Mbps/.test(t1), 'default card: manifest 20Mbps → "~20 Mbps"', (t1.split('\n').find(l => l.includes('Mbps') || l.includes('Kbps')) || '').slice(0, 90));
+  const t2 = proto.buildTitle({ meta: { title: 'Movie', bandwidth: 716189 }, label: 'Src' });
+  ok(/~716 Kbps/.test(t2), 'default card: Kbps-class manifest → "~716 Kbps" (was "~0.7 Mbps")', (t2.split('\n').find(l => l.includes('Kbps') || l.includes('Mbps')) || '').slice(0, 90));
+  const t3 = proto.buildTitle({ meta: { title: 'Movie', bytes: 6.7 * 1024 ** 3, durationMinutes: 96, bitrateEstimate: Math.round((6.7 * 1024 ** 3 * 8) / (96 * 60)) }, label: 'Src' });
+  ok(/~9\.99 Mbps/.test(t3), 'default card: estimate provenance renders', (t3.split('\n').find(l => l.includes('Mbps')) || '').slice(0, 90));
+  const t4 = proto.buildTitle({ meta: { title: 'Movie' }, label: 'Src' });
+  ok(!/~\d/.test(t4.split('\n').find(l => l.startsWith('[')) || ''), 'default card: no speed line without provenance');
+}
+
+console.log(`\n${pass}/${pass + fail}`);
+process.exit(fail ? 1 : 0);

@@ -103,7 +103,10 @@ const enrich = (title, releaseName, base = {}) => {
 {
   const proto = StreamResolver.prototype;
   const t1 = proto.buildTitle({ meta: { title: 'Movie (2024)', bytes: 6.7 * 1024 ** 3, durationMinutes: 96, bitrateEstimate: Math.round((6.7 * 1024 ** 3 * 8) / (96 * 60)) }, label: 'Src' });
-  ok(/~10\.0 Mbps/.test(t1), 'buildTitle: bitrate estimate renders', t1.replace(/\n/g, ' | ').slice(0, 120));
+  // Task 302 re-pin: the default card now renders through the formatter's
+  // formatSmartBitrate (auto-unit, precision-adaptive). 6.7GiB/96min =
+  // 9,989,745 bps → "~9.99 Mbps" (was the old one-decimal "~10.0 Mbps").
+  ok(/~9\.99 Mbps/.test(t1), 'buildTitle: bitrate estimate renders', t1.replace(/\n/g, ' | ').slice(0, 120));
   const t2 = proto.buildTitle({ meta: { title: 'Movie (2024)', subtitles: [{ lang: 'en' }, { lang: 'ar' }, { lang: 'hi' }, { lang: 'ko' }, { lang: 'ja' }] }, label: 'Src' });
   ok(/Subs: /.test(t2) && /\+\d more/.test(t2), 'buildTitle: Subs line with +N more', (t2.split('\n').find((l) => l.startsWith('Subs:')) || '').slice(0, 80));
   const t3 = proto.buildTitle({ meta: { title: 'Movie (2024)' }, label: 'Src' });
@@ -211,7 +214,9 @@ const enrich = (title, releaseName, base = {}) => {
   const m = enrich('Inception (2010) [Rive primevids 1280x536 720p 23.974fps ~1117kbps multi]', null);
   ok(m.bitrateEstimate === 1117000, '285c kbps: explicit token parsed', String(m.bitrateEstimate));
   const t = StreamResolver.prototype.buildTitle({ meta: { title: 'Movie', bitrateEstimate: 1117000 }, label: 'Src' });
-  ok(/~1\.1 Mbps/.test(t), '285c kbps: renders ~1.1 Mbps', (t.split('\n').find((l) => l.includes('Mbps')) || '').slice(0, 60));
+  // Task 302 re-pin: same smart-bitrate render — 1,117,000 bps → "~1.12 Mbps"
+  // (precision-adaptive; the old one-decimal form was "~1.1 Mbps").
+  ok(/~1\.12 Mbps/.test(t), '285c kbps: renders ~1.12 Mbps', (t.split('\n').find((l) => l.includes('Mbps')) || '').slice(0, 60));
   const m2 = enrich('Movie 64kbps audio', null);
   ok(m2.bitrateEstimate == null, '285c kbps: sub-100 audio bitrate denied', String(m2.bitrateEstimate));
   // PT-BR token (AnimesDigital measured)

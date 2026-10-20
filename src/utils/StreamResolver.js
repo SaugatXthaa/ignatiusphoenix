@@ -727,6 +727,19 @@ export function enrichMeta(urlResult) {
     if (dur) {
       const m = parseInt(dur[1], 10);
       if (m >= 40 && m <= 240) meta.durationMinutes = m;
+    } else {
+      // Task 302: h/m release forms ("3h 2m", "1h58m", "2H05M") — the same
+      // title-stash class as the min-form, common on Bollywood direct-file
+      // release names. The tight \b-h-\d-m shape + 40..300 total guard keeps
+      // junk out ("60H265M" can't match: \d{1,2} caps at 2 digits then needs
+      // m immediately; codec tokens like "5.1H265" lack the m). Unlocks the
+      // §10c bytes÷runtime bitrate estimate for sources that stash runtime
+      // this way — never fabricated when absent.
+      const hm = title.match(/\b(\d{1,2})\s*h(?:r|our)?s?[\s.]*(\d{1,2})\s*m(?:in)?\b/i);
+      if (hm) {
+        const t = parseInt(hm[1], 10) * 60 + parseInt(hm[2], 10);
+        if (t >= 40 && t <= 300) meta.durationMinutes = t;
+      }
     }
   }
 
@@ -2661,16 +2674,17 @@ export class StreamResolver {
     if (urlResult.format === Format.hls) specs.push('HLS');
     else if (urlResult.format === Format.mp4) specs.push('MP4');
 
-    // Bitrate (if available from HLS manifest)
-    if (meta.bandwidth) {
-      const Mbps = (meta.bandwidth / 1000000).toFixed(1);
-      specs.push(`~${Mbps} Mbps`);
-    } else if (meta.bitrateEstimate) {
-      // Task 285 — direct files: real bytes ÷ parsed runtime (enrichMeta §10c).
-      // Same "~" convention: an honest estimate, never a fabricated figure.
-      const Mbps = (meta.bitrateEstimate / 1000000).toFixed(1);
-      specs.push(`~${Mbps} Mbps`);
-    }
+    // Bitrate — Task 302: auto-unit through the formatter's formatBitrate so
+    // the built-in card speaks the user's "20Mbps/20Kbps" speed language:
+    // ≥1 Mbps renders "~20 Mbps", sub-Mbps figures render "~716 Kbps" (the
+    // old renderer hardcoded one-decimal Mbps, so Kbps-class streams showed
+    // a misleading "~0.7 Mbps"). Provenance order unchanged: real HLS
+    // BANDWIDTH first, then the honest direct-file estimate (bytes÷runtime,
+    // §10c) or explicit title token (§10d). The "~" honesty convention: an
+    // estimate/manifest figure, never presented as exact.
+    const bitrateBps = Number(meta.bandwidth) > 0 ? Number(meta.bandwidth)
+      : Number(meta.bitrateEstimate) > 0 ? Number(meta.bitrateEstimate) : null;
+    if (bitrateBps) specs.push(`~${formatter.formatSmartBitrate(bitrateBps)}`);
 
     if (specs.length > 0) titleLines.push(specs.join(' · '));
 
