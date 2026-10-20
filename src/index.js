@@ -199,7 +199,13 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.100';
+const VERSION = '1.9.101';
+// Task 305: stamp the durable stream-cache rows with this boot's VERSION —
+// the content_key namespace flips on every deploy, so stale-shape rows from
+// a previous version (the 1.9.99 header-less aether cards) can never hydrate
+// into the new instance's card-build. Rows of old versions expire on their
+// own ttl and are purged by cleanupExpired — bounded growth.
+streamCacheStore.setSchemaVersion(VERSION);
 const { newSourcesForSnapshot } = sourceRegistry;
 
 // Task 74: reliable boot telemetry. /debug/env reads globalThis.__phoenixBootAt

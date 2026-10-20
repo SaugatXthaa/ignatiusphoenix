@@ -118,7 +118,19 @@ function initialize() {
   return state.initPromise;
 }
 
-const keyOf = (type, id) => `${type}:${id}`;
+// Task 305: SCHEMA VERSIONING for the durable rows. The bundle cache is the
+// ONLY cross-restart card persistence — if a deploy changes the CARD SHAPE
+// (e.g. Task 305: Aether cards gained mandatory requestHeaders; the 1.9.99
+// rows had none), the next instance hydrates the STALE shape straight into
+// card-build and ships broken cards while /debug (handleInternal-direct)
+// shows the fixed shape. keyOf() therefore folds the addon VERSION into the
+// content key: every version bump orphans the previous version's rows
+// wholesale (they expire on their own ttl and cleanupExpired purges them —
+// bounded row growth per MAX_ROWS), and hydration can never resurrect a
+// pre-deploy shape. index.js calls setSchemaVersion(VERSION) at boot.
+let SCHEMA_V = '0';
+function setSchemaVersion(v) { SCHEMA_V = String(v || '0'); }
+const keyOf = (type, id) => `v${SCHEMA_V}:${type}:${id}`;
 
 // ─── generic card serialization ───
 // urlResult objects carry URL instances (and must keep EVERY other field:
@@ -324,4 +336,4 @@ async function cleanupExpired() {
   return purged;
 }
 
-module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, reviveCards, warm, cleanupExpired, rowsCount };
+module.exports = { enabled, loadBundle, saveEntries, stats, serializeCards, reviveCards, warm, cleanupExpired, rowsCount, setSchemaVersion };
