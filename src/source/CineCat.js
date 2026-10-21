@@ -45,10 +45,82 @@ import { getTmdbId, getTmdbNameAndYear } from '../utils/index.js';
 import { Source } from './Source.js';
 import { loadCinecatProviders, CINECAT_SOURCE_IDS, prettyServerName } from '../vendor/cinecat/shim.mjs';
 
-const SOURCE_TIMEOUT_MS = 14_000;   // per p-stream source (apollo 522 measured 19.7s — cut it)
-const EMBED_TIMEOUT_MS = 10_000;    // per named server
+const SOURCE_TIMEOUT_MS = 14_000;   // per p-stream source
+// Task 310 measured: apollo (hls.lol origin) takes 19.4s to return its
+// Cloudflare 522 and has yielded ZERO streams in every round (sandbox AND
+// Render egress) — a per-source override cuts that dead tail so it cannot
+// dominate the sweep budget. If the origin heals, 10s still ships real answers
+// (every other source settles in <5s).
+const SOURCE_TIMEOUT_OVERRIDES = { apollo: 10_000 };
+const EMBED_TIMEOUT_MS = 12_000;    // per named server (raised 10→12: relay chains measured needing headroom)
 const PROBE_TIMEOUT_MS = 4_000;     // master.m3u8 height probe
-const MAX_EMBEDS_PER_SOURCE = 8;
+// Task 310: tokyo alone carries 9 anime servers (barcelona/marrakesh/seville/
+// florence SUB+DUB, kyoto SUB/HSUB/DUB) — the old cap of 8 silently dropped
+// one variant from EVERY anime request.
+const MAX_EMBEDS_PER_SOURCE = 12;
+// Hard wall for the whole cinecat sweep. The resolver gives each source 35s
+// and the client budget is 40s — cinecat's own wall (incl. overlapped embed
+// fan-out) must land inside with margin for TMDB lookups + height probes.
+const TOTAL_BUDGET_MS = 28_000;
+
+// ─── Task 310 measured hazard: the hm-decoy edge ────────────────────────────
+// nesterov/tokyo relay embeds resolve to atlantic.st/edge-*/hm-decoy/* — a
+// TITLE-AGNOSTIC edge (same path for Frieren, AOT, Inception...) that serves
+// ONE fixed show regardless of the request (the AOT prod round shipped a card
+// whose extractor-baked content was a different series entirely). Wrong
+// content is worse than no content (Task 146 doctrine) → drop at card level
+// and mark the feeding server noisy.
+const DECOY_RE = /decoy/i;
+
+// ─── Task 310: per-server reputation (in-process) ───────────────────────────
+// Noisy servers (embed timeouts, errors, decoy hits with zero clean yields)
+// demote for 30min: their cards sort below clean servers' cards. A success
+// clears the demotion, so recovery is automatic on the next round.
+const serverStats = new Map();
+const DEMOTE_AFTER_BAD = 3;
+const DEMOTE_TTL_MS = 30 * 60 * 1000;
+function markServer(label, ok) {
+  if (!label) return;
+  const s = serverStats.get(label) || { good: 0, bad: 0, demotedUntil: 0 };
+  if (ok) { s.good += 1; s.demotedUntil = 0; }
+  else {
+    s.bad += 1;
+    if (s.bad >= DEMOTE_AFTER_BAD && s.good === 0) s.demotedUntil = Date.now() + DEMOTE_TTL_MS;
+  }
+  serverStats.set(label, s);
+}
+function serverDemoted(label) {
+  const s = label && serverStats.get(label);
+  return !!(s && s.demotedUntil > Date.now());
+}
+
+// ─── Task 310: relay-variant decode (velora family) ─────────────────────────
+// p-stream relay embeds ship `hls|<…/master.m3u8?q=<base64url JSON>>` where q
+// decodes to { v: [{ q: '2160p', u: <variant playlist> }], h: { origin,
+// referer } } — the DIRECT per-quality variant playlists. Measured 2026-10-22:
+// the relay master's own variant chain (zstream-proxy payloads) hard-gates
+// datacenter egress (403 "nope" / 30s hang on every header combo), but the
+// decoded variants fetch 200 (zenoak playlists need the embedded movy.sx
+// Referer; stormhive init/segments are open, ftyp/moof magic verified) —
+// shipping them with nuvioReferer → /proxy is the playable path, 4K included.
+function decodeRelayVariants(rawUrl) {
+  const s = String(rawUrl || '');
+  if (!s.startsWith('hls|')) return null;
+  let u;
+  try { u = new URL(s.slice(4)); } catch { return null; }
+  const q = u.searchParams.get('q');
+  if (!q) return null;
+  try {
+    const j = JSON.parse(Buffer.from(q, 'base64url').toString('utf8'));
+    if (!Array.isArray(j.v) || !j.v.length) return null;
+    const variants = j.v.filter((x) => x && x.u && /^https?:\/\//i.test(String(x.u)));
+    if (!variants.length) return null;
+    let referer = j.h?.referer || null;
+    let origin = j.h?.origin || null;
+    if (referer && !origin) { try { origin = new URL(referer).origin; } catch { /* leave null */ } }
+    return { variants, referer, origin };
+  } catch { return null; }
+}
 
 // Height probe cache — playlist → { height, ts } (30min; tokens rotate).
 const probeCache = new Map();
@@ -128,53 +200,136 @@ export class CineCat extends Source {
 
     const loggers = { warn() { }, info() { }, debug() { }, error() { } };
 
-    // 3. Sweep all 9 sources in parallel; each fails closed independently
+    // 3+4. Sweep all 9 sources; each source's named servers fan out THE MOMENT
+    // that source settles (overlapped — fast sources' embeds run during apollo's
+    // known-dead tail instead of after it). Every source/embed fails closed
+    // independently under its own timeout; the whole sweep honors one hard wall
+    // (TOTAL_BUDGET_MS) so the resolver's 35s per-source timeout is never met
+    // from the outside.
+    const t0wall = Date.now();
+    const deadline = t0wall + TOTAL_BUDGET_MS;
+    const seenEmbeds = new Set();
+    const embedJobs = [];
+    const embedResults = [];
+
+    const launchEmbeds = (sid, embeds) => {
+      for (const emb of embeds.slice(0, MAX_EMBEDS_PER_SOURCE)) {
+        const eid = emb?.embedId;
+        if (!eid || seenEmbeds.has(eid) || !emb.url) continue;
+        seenEmbeds.add(eid);
+        // Relay-variant decode first (velora family): if the embed URL carries
+        // the direct variant manifest, the server ALREADY answered — decode
+        // beats the embed scraper (whose relay master chains through the
+        // datacenter-gated zstream-proxy).
+        const relay = decodeRelayVariants(emb.url);
+        const job = (async () => {
+          try {
+            if (relay) {
+              markServer(prettyServerName(eid), true);
+              const streams = relay.variants.map((v) => ({
+                type: 'hls',
+                playlist: String(v.u),
+                _forcedHeight: parseInt(v.q, 10) || undefined,
+              }));
+              const out = { embedId: eid, sid, streams, relayHeaders: relay };
+              embedResults.push(out);
+              return;
+            }
+            let res = null, timedOut = false;
+            try {
+              res = await Promise.race([
+                providers.runEmbedScraper({ id: eid, url: emb.url, media, loggers }),
+                new Promise((r) => setTimeout(() => { timedOut = true; r(null); }, EMBED_TIMEOUT_MS)),
+              ]);
+            } catch (e) {
+              log(`${eid}: ${(e?.message || e).toString().slice(0, 120)}`);
+              markServer(prettyServerName(eid), false);
+              embedResults.push({ embedId: eid, sid, streams: [] });
+              return;
+            }
+            if (timedOut || !res) {
+              log(`${eid}: timeout (${EMBED_TIMEOUT_MS}ms)`);
+              markServer(prettyServerName(eid), false);
+              embedResults.push({ embedId: eid, sid, streams: [] });
+              return;
+            }
+            const streams = Array.isArray(res.stream) ? res.stream : [];
+            markServer(prettyServerName(eid), streams.length > 0);
+            embedResults.push({ embedId: eid, sid, streams });
+          } catch (e) {
+            log(`${eid}: ${(e?.message || e).toString().slice(0, 120)}`);
+            markServer(prettyServerName(eid), false);
+            embedResults.push({ embedId: eid, sid, streams: [] });
+          }
+        })();
+        job.catch(() => { }); // never let a detached embed reject unhandled
+        embedJobs.push(job);
+      }
+    };
+
     const srcRes = await Promise.all(CINECAT_SOURCE_IDS.map(async (sid) => {
       try {
         const res = await Promise.race([
           providers.runSourceScraper({ id: sid, media, loggers }),
-          new Promise((r) => setTimeout(() => r(null), SOURCE_TIMEOUT_MS)),
+          new Promise((r) => setTimeout(() => r(null), SOURCE_TIMEOUT_OVERRIDES[sid] || SOURCE_TIMEOUT_MS)),
         ]);
-        if (!res) { log(`${sid}: timeout (${SOURCE_TIMEOUT_MS}ms)`); return { sid, streams: [], embeds: [] }; }
-        return { sid, streams: Array.isArray(res.stream) ? res.stream : [], embeds: Array.isArray(res.embeds) ? res.embeds : [] };
+        if (!res) { log(`${sid}: timeout (${SOURCE_TIMEOUT_OVERRIDES[sid] || SOURCE_TIMEOUT_MS}ms)`); return { sid, streams: [], embeds: [] }; }
+        const streams = Array.isArray(res.stream) ? res.stream : [];
+        const embeds = Array.isArray(res.embeds) ? res.embeds : [];
+        if (embeds.length) launchEmbeds(sid, embeds);
+        return { sid, streams, embeds };
       } catch (e) {
         log(`${sid}: ${(e?.message || e).toString().slice(0, 120)}`);
         return { sid, streams: [], embeds: [] };
       }
     }));
 
-    // 4. Fan out to named servers (embeds) — dedupe by embedId, bounded
-    const seenEmbeds = new Set();
-    const embedJobs = [];
-    for (const { sid, embeds } of srcRes) {
-      for (const emb of embeds.slice(0, MAX_EMBEDS_PER_SOURCE)) {
-        const eid = emb?.embedId;
-        if (!eid || seenEmbeds.has(eid) || !emb.url) continue;
-        seenEmbeds.add(eid);
-        embedJobs.push({ sid, emb });
-      }
-    }
-    const embedRes = await Promise.all(embedJobs.map(async ({ sid, emb }) => {
-      try {
-        const res = await Promise.race([
-          providers.runEmbedScraper({ id: emb.embedId, url: emb.url, media, loggers }),
-          new Promise((r) => setTimeout(() => r(null), EMBED_TIMEOUT_MS)),
-        ]);
-        if (!res) { log(`${emb.embedId}: timeout`); return { embedId: emb.embedId, sid, streams: [] }; }
-        return { embedId: emb.embedId, sid, streams: Array.isArray(res.stream) ? res.stream : [] };
-      } catch (e) {
-        log(`${emb.embedId}: ${(e?.message || e).toString().slice(0, 120)}`);
-        return { embedId: emb.embedId, sid, streams: [] };
-      }
-    }));
+    // Embeds launched as their parents settled — wait for the stragglers only
+    // until the hard wall (never past it; late results are discarded).
+    const remainingMs = Math.max(0, deadline - Date.now());
+    await Promise.race([Promise.all(embedJobs), new Promise((r) => setTimeout(r, remainingMs))]);
+    // Snapshot whatever settled. Late arrivals keep running under their own
+    // EMBED_TIMEOUT but never extend the request.
 
     // 5. Flatten p-stream entries → (entry, serverLabel) tuples
     const entries = [];
     for (const { sid, streams } of srcRes) {
-      for (const st of streams) entries.push({ st, server: prettyServerName(sid) });
+      for (const st of streams) entries.push({ st, server: prettyServerName(sid), tier: 0 });
     }
-    for (const { embedId, streams } of embedRes) {
-      for (const st of streams) entries.push({ st, server: prettyServerName(embedId) });
+    for (const { embedId, streams, relayHeaders } of embedResults) {
+      for (const st of streams) {
+        entries.push({
+          st,
+          server: prettyServerName(embedId),
+          // Decoded relay variants: deterministic height (no probe needed) and
+          // the relay's own headers for the /proxy whole-tree routing.
+          headers: relayHeaders ? { referer: relayHeaders.referer, origin: relayHeaders.origin } : null,
+          forcedHeight: st._forcedHeight || null,
+          // tier 0 = decoded direct variants (measured playable); tier 1 =
+          // relay masters and everything whose chain is unverified.
+          tier: st._forcedHeight ? 0 : 1,
+        });
+      }
+    }
+
+    // Stellar fallback (Task 310): the bundle's stellar source scrapes
+    // vixsrc.to server-side — CF-blocks DATACENTER egress (measured 403
+    // challenge from sandbox AND Render, same wall the addon's own VixSrc
+    // source documents in Task 41/48/51). When it yields nothing, ship the
+    // proven VixSrc playlist contract under the Stellar label: the card goes
+    // out DIRECT with proxyHeaders so the PLAYER's residential IP fetches it.
+    const stellar = srcRes.find((r) => r.sid === 'stellar');
+    if (stellar && !stellar.streams.length && !stellar.embeds.length) {
+      const plPath = isTv
+        ? `/api/playlist/${tmdbId.id}/${tmdbId.season}/${tmdbId.episode || 1}?token=`
+        : `/api/playlist/${tmdbId.id}?token=`;
+      entries.push({
+        st: { type: 'hls', playlist: `https://vixsrc.to${plPath}` },
+        server: 'Stellar',
+        headers: { referer: 'https://vixsrc.to/', origin: 'https://vixsrc.to' },
+        directShip: true,   // vixsrc.to 403s datacenter IPs — /proxy can never fetch it
+        tier: 1,
+      });
     }
     if (!entries.length) return [];
 
@@ -209,7 +364,8 @@ export class CineCat extends Source {
       return height;
     };
 
-    await Promise.all(entries.map(async ({ st, server }) => {
+    await Promise.all(entries.map(async (entry) => {
+      const { st, server } = entry;
       if (!st) return;
       const captions = Array.isArray(st.captions)
         ? st.captions.filter((c) => c && c.url).map((c) => ({
@@ -224,6 +380,14 @@ export class CineCat extends Source {
         let u;
         try { u = new URL(urlStr); } catch { return; }
         if (!/^https?:$/.test(u.protocol)) return;
+        // Task 310 decoy filter — atlantic.st/edge-*/hm-decoy/* serves ONE
+        // fixed show regardless of the requested title (measured wrong content
+        // on prod rounds). Drop at card level, mark the server noisy.
+        if (DECOY_RE.test(u.pathname)) {
+          log(`decoy dropped: ${u.host}${u.pathname.slice(0, 60)}`);
+          markServer(server, false);
+          return;
+        }
         // Per-title URL FRAGMENT discriminator. Fragments never reach the
         // upstream server (HTTP spec) but DO change url.href, which gives
         // every title its own ExtractorRegistry.urlResultCache key. Measured
@@ -236,15 +400,26 @@ export class CineCat extends Source {
         u.hash = `phx-${tmdbId.id}${isTv ? `s${tmdbId.season}e${tmdbId.episode || 1}` : ''}`;
         if (seen.has(u.href)) return;
         seen.add(u.href);
-        const height = heightRank(st._h);
+        const height = entry.forcedHeight ? heightRank(entry.forcedHeight) : heightRank(st._h);
         results.push({
           url: u,
           format: st.type === 'file' ? Format.mp4 : Format.hls,
+          _tier: entry.tier || 0,
+          _server: server,
           meta: {
             countryCodes: [CountryCode.multi, CountryCode.en],
             title: `${titleBase} • ${server}${label ? ` • ${label}` : ''}`,
             sourceId: this.id,
             sourceLabel: this.label,
+            // Relay-variant headers (velora/zenoak class): nuvioReferer →
+            // NuvioExtractor routes the whole HLS tree through /proxy with
+            // the headers the upstream demands (measured: zenoak 403s
+            // without its embedded movy.sx Referer).
+            ...(entry.headers?.referer ? { nuvioReferer: entry.headers.referer } : {}),
+            ...(entry.headers?.origin ? { nuvioOrigin: entry.headers.origin } : {}),
+            // Stellar/vixsrc class: datacenter-blocked host — ship DIRECT
+            // with proxyHeaders so the PLAYER's residential IP fetches it.
+            ...(entry.directShip ? { nuvioDirectWithHeaders: true } : {}),
             ...(height ? { height } : {}),
             ...(subtitles ? { subtitles } : {}),
             ...(releaseName ? { releaseName } : {}),
@@ -254,8 +429,10 @@ export class CineCat extends Source {
 
       if (st.type === 'hls' && (st.playlist || st.url)) {
         const playlistUrl = st.playlist || st.url;
-        st._h = await probeHeight(playlistUrl);
-        pushCard(playlistUrl, heightLabel(st._h));
+        // Decoded relay variants carry a deterministic height (skip the probe);
+        // directShip hosts are datacenter-blocked (the probe can never pass).
+        if (!entry.forcedHeight && !entry.directShip) st._h = await probeHeight(playlistUrl);
+        pushCard(playlistUrl, entry.forcedHeight ? heightLabel(entry.forcedHeight) : heightLabel(st._h));
         return;
       }
       if (st.type === 'file' && st.url) {
@@ -278,13 +455,20 @@ export class CineCat extends Source {
       }
     }));
 
-    // 4K-first, then by probed height
+    // Task 310 ordering: tier (decoded direct variants first) → noisy-server
+    // demotion (clean servers' cards above demoted ones) → 4K-first, then by
+    // probed height.
     results.sort((a, b) => {
+      const ta = a._tier || 0; const tb = b._tier || 0;
+      if (ta !== tb) return ta - tb;
+      const da = serverDemoted(a._server) ? 1 : 0; const db = serverDemoted(b._server) ? 1 : 0;
+      if (da !== db) return da - db;
       const ha = heightRank(a.meta.height); const hb = heightRank(b.meta.height);
       return hb - ha;
     });
 
-    log(`${results.length} cards from ${entries.length} entries (srcs ${srcRes.filter((r) => r.streams.length || r.embeds.length).length}/${CINECAT_SOURCE_IDS.length})`);
+    const demoted = [...serverStats.entries()].filter(([, s]) => s.demotedUntil > Date.now()).map(([k]) => k);
+    log(`${results.length} cards from ${entries.length} entries (srcs ${srcRes.filter((r) => r.streams.length || r.embeds.length).length}/${CINECAT_SOURCE_IDS.length}, wall ${Date.now() - t0wall}ms${demoted.length ? `, demoted: ${demoted.join(',')}` : ''})`);
     return results;
   }
 }
