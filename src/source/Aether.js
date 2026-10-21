@@ -50,7 +50,7 @@ import * as cheerio from 'cheerio';
 import CryptoJS from 'crypto-js';
 import { gotScraping } from 'got-scraping';
 import { CountryCode, Format } from '../types.js';
-import { getTmdbId, TmdbId } from '../utils/index.js';
+import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { countryCodeTable as countryCodeMap } from '../utils/language.js';
 import { Source } from './Source.js';
 
@@ -474,6 +474,13 @@ export class Aether extends Source {
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const isTv = Boolean(tmdbId.season);
 
+    // Task 308: card titles = the REQUESTED title + year (what the user asked
+    // for — "showing femboy instead of obsession"), never provider branding.
+    // Cached + inflight-deduped in utils (same call Mapple/CineJoy use).
+    const [metaName, metaYear] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
+    const safeName = String(metaName || '').trim() || 'Aether'; // never-empty guard
+    const safeYear = metaYear ? String(metaYear) : '';
+
     // 1) Anonymous mapping leg — the fem /info route (token-free) gives the
     //    SuperStream id that anchors the playable share chain.
     let ssid = null;
@@ -520,7 +527,7 @@ export class Aether extends Source {
         format: fmt,
         meta: {
           countryCodes: [...countryCodes],
-          title: `Aether • FemBox • ${hLabel}${titleBase ? ` • ${titleBase}` : ''}`,
+          title: `${safeName}${safeYear ? ` (${safeYear})` : ''}${titleBase ? ` • ${titleBase}` : ''} • ${hLabel}`,
           sourceId: this.id,
           sourceLabel: this.label,
           ...parsed,

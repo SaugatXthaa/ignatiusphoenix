@@ -199,7 +199,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.103';
+const VERSION = '1.9.104';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -1904,6 +1904,18 @@ app.get('/proxy', async (req, res) => {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
       'Accept': '*/*',
     };
+    // Task 308: nua=1 — omit User-Agent entirely. Measured mapple class
+    // (2026-10-21): <sub>.proxy2.jordanblackwell.bid sits behind a CF edge that
+    // 403s EVERY browser UA (any Referer/Origin) while UA-less requests with
+    // Referer https://mapple.fun/ get 200 #EXTM3U (tokens were valid — the
+    // hardcoded Chrome UA here was the sole 403 cause, all 12 mapple cards
+    // dead for everyone). nua=1 requests never send a UA on any path below.
+    const nua = req.query.nua === '1';
+    if (nua) delete proxyHeaders['User-Agent'];
+    // Task 308: set by the buffered path's UA-less fallback tier (tier 1 win) —
+    // makes the m3u8 rewrite stamp nua=1 onto every child so the whole tree
+    // stays UA-less instead of re-paying one 403 round-trip per node.
+    let ualessWin = false;
     // Task 255: gofile store hosts (cold4/store-*.gofile.io/download/web/…)
     // gate direct file bytes behind a valid `accountToken` cookie (302 → the
     // /d/ page for cookie-less clients; measured: same request + cookie → 206
@@ -1989,6 +2001,9 @@ app.get('/proxy', async (req, res) => {
       proxyHeaders['Sec-Fetch-Mode'] = 'cors';
       proxyHeaders['Sec-Fetch-Site'] = 'cross-site';
     }
+    // Task 308: re-assert after the browser-header tiers (Netlio's
+    // HeaderGenerator Object.assign re-adds a UA) — nua=1 must win.
+    if (nua) delete proxyHeaders['User-Agent'];
 
     // Check if this is an HLS playlist by URL extension OR by content.
     // Some CDNs (Netlio, AniNeko) disguise HLS playlists with .txt
@@ -2162,39 +2177,57 @@ app.get('/proxy', async (req, res) => {
         // behavior change for healthy upstreams.
         if (m3u8Res.statusCode >= 400) {
           const origStatus = m3u8Res.statusCode;
-          try {
-            const alt = await fetch(targetUrl.href, {
-              headers: proxyHeaders,
-              redirect: 'follow',
-              signal: AbortSignal.timeout(15000),
-            });
-            // Task 253 run-2: name check + DNS re-check of the FINAL host —
-            // a name-only check cannot see private redirect-hop resolutions.
-            await assertEgressFinalHop(alt);
-            if (alt.ok) {
-              // Task 167: arrayBuffer, not .text() — same binary-preservation
-              // rule as the primary fetch (key/segment URLs land here too).
-              // Task 253 run-2: bounded read (12MB counting destroyer) —
-              // alt.arrayBuffer() accumulated without any cap.
-              const reader = alt.body.getReader();
-              const abChunks = []; let abTotal = 0; let abOver = false;
-              for (;;) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                abTotal += value.byteLength;
-                if (abTotal > PROXY_BUFFER_CAP) { abOver = true; try { await reader.cancel(); } catch {} break; }
-                abChunks.push(Buffer.from(value));
+          // Task 54 fix3: plain-fetch fingerprint tier (vidking family 404s
+          // got-scraping but 200s plain undici). Task 308: + one UA-LESS tier —
+          // the mapple class (measured 2026-10-21: <sub>.proxy2.jordanblackwell.bid
+          // CF edge 403s every browser UA with valid tokens; UA-less + the card's
+          // Referer = 200 #EXTM3U). Tiers run in order, first OK wins; the tier
+          // that wins with UA removed also flips ualessWin so the rewrite below
+          // stamps nua=1 onto every child (the whole tree stays UA-less instead
+          // of re-paying one 403 round-trip per node). Only reachable on the
+          // previously-broken path — zero behavior change for healthy upstreams.
+          const headerTiers = [proxyHeaders];
+          if (!nua && proxyHeaders['User-Agent']) {
+            const noUa = { ...proxyHeaders };
+            delete noUa['User-Agent'];
+            headerTiers.push(noUa);
+          }
+          for (let tier = 0; tier < headerTiers.length && m3u8Res.statusCode >= 400; tier++) {
+            try {
+              const alt = await fetch(targetUrl.href, {
+                headers: headerTiers[tier],
+                redirect: 'follow',
+                signal: AbortSignal.timeout(15000),
+              });
+              // Task 253 run-2: name check + DNS re-check of the FINAL host —
+              // a name-only check cannot see private redirect-hop resolutions.
+              await assertEgressFinalHop(alt);
+              if (alt.ok) {
+                // Task 167: arrayBuffer, not .text() — same binary-preservation
+                // rule as the primary fetch (key/segment URLs land here too).
+                // Task 253 run-2: bounded read (12MB counting destroyer) —
+                // alt.arrayBuffer() accumulated without any cap.
+                const reader = alt.body.getReader();
+                const abChunks = []; let abTotal = 0; let abOver = false;
+                for (;;) {
+                  const { done, value } = await reader.read();
+                  if (done) break;
+                  abTotal += value.byteLength;
+                  if (abTotal > PROXY_BUFFER_CAP) { abOver = true; try { await reader.cancel(); } catch {} break; }
+                  abChunks.push(Buffer.from(value));
+                }
+                if (abOver) throw Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' });
+                const ab = Buffer.concat(abChunks);
+                m3u8Res = {
+                  statusCode: alt.status,
+                  headers: { get: (k) => alt.headers.get(k) },
+                  body: Buffer.from(ab),
+                };
+                if (tier === 1) ualessWin = true;
+                logger.log(`[${ADDON_NAME}] proxy ${tier === 0 ? 'fingerprint-fallback' : 'no-UA fallback'} OK for ${targetUrl.hostname} (got-scraping got ${origStatus})`);
               }
-              if (abOver) throw Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' });
-              const ab = Buffer.concat(abChunks);
-              m3u8Res = {
-                statusCode: alt.status,
-                headers: { get: (k) => alt.headers.get(k) },
-                body: Buffer.from(ab),
-              };
-              logger.log(`[${ADDON_NAME}] proxy fingerprint-fallback OK for ${targetUrl.hostname} (got-scraping got ${origStatus})`);
-            }
-          } catch { /* keep the got-scraping failure */ }
+            } catch { /* keep the previous failure */ }
+          }
         }
         if (m3u8Res.statusCode >= 400) {
           logger.error(`[${ADDON_NAME}] proxy upstream ${m3u8Res.statusCode} for ${targetUrl.hostname}`);
@@ -2328,6 +2361,11 @@ app.get('/proxy', async (req, res) => {
           // Task 285 r20: propagate the subtitle-sanitize marker through the
           // whole declared-subtitle subtree (media playlist → .vtt segments).
           if (req.query.subsan === '1') hlsExtra.subsan = '1';
+          // Task 308: propagate the UA-less marker so variant/segment fetches
+          // never present a browser UA (mapple CF class — measured unlock),
+          // both for explicit nua=1 requests and for trees the UA-less
+          // fallback tier just rescued.
+          if (nua || ualessWin) hlsExtra.nua = '1';
           // Task 287: Atlantic ares cards — propagate the play-time re-resolve
           // eligibility onto every rewritten child. The payload-tree DECAY lives
           // in the CHILDREN (the master stays a valid m3u8 while its child
@@ -2519,6 +2557,19 @@ app.get('/proxy', async (req, res) => {
     if ((isAtlanticPayload || isStellarPayload) && response.statusCode >= 400) {
       try { stream.destroy(); } catch {}
       if (await proxyPlainFetchPipe(res, targetUrl, proxyHeaders, isStellarPayload ? 'stellar' : 'atlantic')) return;
+    }
+
+    // Task 308: mapple-class 403 on the STREAMING path — segments/MP4s whose
+    // URLs match no m3u8 pattern land here without nua=1 (cards stamped before
+    // the propagation existed, or first-level requests). Measured unlock:
+    // same request minus User-Agent (Referer/Origin kept) → 200. One UA-less
+    // plain-fetch retry, unbuffered pipe; generic — fires only on 403 with a
+    // UA still present, never for nua=1 requests (they never send a UA).
+    if (response.statusCode === 403 && !nua && proxyHeaders['User-Agent']) {
+      try { stream.destroy(); } catch {}
+      const noUaHeaders = { ...proxyHeaders };
+      delete noUaHeaders['User-Agent'];
+      if (await proxyPlainFetchPipe(res, targetUrl, noUaHeaders, 'nua 403-retry')) return;
     }
 
     if (response.statusCode >= 400) {
