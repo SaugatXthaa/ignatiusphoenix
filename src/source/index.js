@@ -104,6 +104,12 @@ import { Peckle } from './Peckle.js';
 // to 4K, source-provided srt/vtt subtitle tracks, dub-language tokens
 // (token: per-user febbox_ui_token config > FEBBOX_COOKIES env, 2Peckle parity)
 import { Aether } from './Aether.js';
+// cinecat — beta.cinecat.eu via the site's OWN @p-stream/providers bundle,
+// vendored verbatim (src/vendor/cinecat/, task 309): 9 stream sources /
+// 38 named servers (Apollo 4K, ZCDN, Nesterov, Velora, Vienna, Chase,
+// Stellar, Tokyo anime SUB/DUB/HSUB, Shibuya), direct HLS up to 4K,
+// per-request signed APIs handled inside the bundle
+import { CineCat } from './CineCat.js';
 import { HiAnime } from './HiAnime.js';
 import { AnimeKai } from './AnimeKai.js';
 import { AniChan } from './AniChan.js';
@@ -301,6 +307,11 @@ export const createSources = (fetcher) => {
     // aether — Aether/Cinecat family via the Fem API gateway (fembox.aether.cx):
     // SuperStream direct files up to 4K + srt/vtt subs + dub tokens (Task 303)
     new Aether(fetcher),
+    // cinecat — beta.cinecat.eu P-Stream family (task 309): vendored
+    // providers bundle sweeps 9 sources + named servers (ZCDN direct 4K
+    // HLS cors-allowed; anime SUB/DUB/HSUB via Tokyo servers); each source
+    // fails closed independently so upstream outages never zero the class
+    new CineCat(fetcher),
     // hianime.at — anime sub+dub HLS (pure JS, no Playwright)
     new HiAnime(fetcher),
     // animekai.at — anime sub+dub HLS via zokoanime.video (pure JS, uses curl)
