@@ -109,10 +109,12 @@ check('decoy filter active if decoys seen (log)', decoyLogs.length === 0 || logs
 const wallLine = logs.find((l) => /cards from .* wall \d+ms/.test(l));
 check('wall-time logged', !!wallLine, wallLine || 'missing');
 
-// 9. AOT honesty round (zcdn not-built upstream): must be decoy-free regardless of count
+// 9. Honesty round (tmdb 63351 = Narcos; zcdn not-built upstream): must be
+// decoy-free regardless of count. (The old census file mislabeled 63351 as
+// AOT — Narcos is what TMDB resolves; still the perfect decoy-canary title.)
 const dbgAot = await j(BASE + '/debug/source/cinecat?type=series&id=tmdb:63351:1:1&wait=2000&full=1', {}, 80000);
 const aotDecoy = (dbgAot.json?.results || []).some((r) => /decoy/i.test(r.url || ''));
-check('AOT round decoy-free', dbgAot.status === 200 && !aotDecoy, `count=${dbgAot.json?.count}`);
+check('honesty round (63351) decoy-free', dbgAot.status === 200 && !aotDecoy, `count=${dbgAot.json?.count}`);
 
 fs.writeFileSync('/tmp/task310_verify_out.json', JSON.stringify(out, null, 1));
 const failed = out.checks.filter((c) => !c.ok);
