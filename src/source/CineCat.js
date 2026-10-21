@@ -223,7 +223,18 @@ export class CineCat extends Source {
       const pushCard = (urlStr, label, releaseName) => {
         let u;
         try { u = new URL(urlStr); } catch { return; }
-        if (!/^https?:$/.test(u.protocol) || seen.has(u.href)) return;
+        if (!/^https?:$/.test(u.protocol)) return;
+        // Per-title URL FRAGMENT discriminator. Fragments never reach the
+        // upstream server (HTTP spec) but DO change url.href, which gives
+        // every title its own ExtractorRegistry.urlResultCache key. Measured
+        // prod hazard without it: tokyo embeds hand out TITLE-AGNOSTIC edge
+        // URLs (atlantic.st/edge-*/hm-decoy/master.m3u8) — the second title
+        // reusing the same href hit the 30min extractor cache and shipped
+        // the FIRST title's baked meta ("Inception (2010) • Barcelona" on a
+        // Frieren request). The fragment also protects tokenized URLs from
+        // serving a sibling title's stale token through that same cache.
+        u.hash = `phx-${tmdbId.id}${isTv ? `s${tmdbId.season}e${tmdbId.episode || 1}` : ''}`;
+        if (seen.has(u.href)) return;
         seen.add(u.href);
         const height = heightRank(st._h);
         results.push({
