@@ -15,11 +15,11 @@ for (let i = 0; i < 20; i++) {
   try {
     const m = await (await fetch(`${BASE}/manifest.json`, { signal: AbortSignal.timeout(20000) })).json();
     ver = m.version;
-    if (ver === '1.9.116') break;
+    if (ver === '1.9.117') break;
   } catch { /* render warming */ }
   await new Promise(r => setTimeout(r, 20000));
 }
-ok('prod is v1.9.116', ver === '1.9.116', `got ${ver}`);
+ok('prod is v1.9.117', ver === '1.9.117', `got ${ver}`);
 
 // 1) configure.js v=250 carries the new UI markers
 const cj = await (await fetch(`${BASE}/public/configure.js?v=250`, { signal: AbortSignal.timeout(20000) })).text();
