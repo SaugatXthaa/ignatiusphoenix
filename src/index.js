@@ -4294,6 +4294,13 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         primaryLangs: ac.subPrimaryLangs || ['en'],
         secondaryLangs: ac.subSecondaryLangs || [],
         dual: Boolean(ac.subDual),
+        // Task 315: the /subtitles route has no card deadline attached — a
+        // bigger inline verify budget means a direct picker-open verifies
+        // nearly the whole set BEFORE the response ships (the /stream card
+        // path keeps its tight budget + the background upgrade). Sized to
+        // fit INSIDE the route's race window (see SUBS_RACE_MS below):
+        // searchers ≤4.5s + 12s verify ≈ 16.5s < 18s race.
+        verifyInlineBudgetMs: 12000,
         // Task 267: subsource-reference preferences ride the same config.
         subTypes: ac.subTypes,
         subHi: ac.subHi,
@@ -4324,7 +4331,15 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
     // 2x contention headroom; a finished search lands in-picker instead of
     // only in the cache for the NEXT open. Env hatch:
     //   SUBTITLES_RACE_MS (the promise always continues and caches either way)
-    const SUBS_RACE_MS = Math.max(4000, parseInt(process.env.SUBTITLES_RACE_MS, 10) || 9_000);
+    // Task 315: 9s → 18s — full-coverage content verification added an inline
+    // verify wall (route budget 12s) ON TOP of the adapter budgets; at 9s the
+    // race expired BEFORE a finished search on every oversized set (natsuki
+    // 107-row buckets) and the picker shipped EMPTY while the search went on
+    // to fill the cache — measured locally: Inception 85 tracks in-picker,
+    // Obsession 0 in-picker then 176 in cache. 18s = 4.5s searchers + 12s
+    // verify + contention headroom; cold-picker latency is one-time (6h
+    // cache), and the bg upgrade still completes whoever remains.
+    const SUBS_RACE_MS = Math.max(4000, parseInt(process.env.SUBTITLES_RACE_MS, 10) || 18_000);
     const engineResult = await Promise.race([
       enginePromise,
       new Promise(resolve => setTimeout(() => resolve(null), SUBS_RACE_MS)),

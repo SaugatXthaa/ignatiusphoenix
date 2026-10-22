@@ -2180,8 +2180,11 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // Arabic/Devanagari/Han files reached the picker labeled "English"
     // (img_5237/5238: track labeled English rendering Arabic). Whatever this
     // wall-clock budget leaves behind is verified fire-and-forget below and
-    // the cached set is upgraded in place.
-    const vr = await verifyCandidatesDetailed(fetcher, ctx, filtered, langSet, log, { headersFor: probeHeadersForCandidate });
+    // the cached set is upgraded in place. The inline budget adapts to the
+    // caller: the /subtitles route (no card deadline attached) passes a
+    // larger window so a direct picker-open verifies nearly everything
+    // inline; the /stream card path keeps the tight default.
+    const vr = await verifyCandidatesDetailed(fetcher, ctx, filtered, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: Number(opts.verifyInlineBudgetMs) > 0 ? Number(opts.verifyInlineBudgetMs) : SUB_VERIFY_INLINE_BUDGET_MS });
     const verified = vr.verified;
 
     const langLabel = (code) => SUB_LANG_BY_CODE[code]?.name || code;
@@ -2316,8 +2319,9 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       (async () => {
         const bg = await verifyCandidatesDetailed(fetcher, ctx, leftBehind, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: SUB_VERIFY_BACKGROUND_BUDGET_MS });
         if (!bg.verified.length) return;
-        const mergedCodes = new Set([...inlineCodes, ...bg.relabeledCodes]);
-        const rebuilt = buildTrackSet([...verified, ...bg.verified], mergedCodes);
+        const mergedCodes = new Set([...inlineCodes, ...bg.relabeledCodes]);      const leftSet = new Set(leftBehind);
+      const kept = verified.filter((c) => !leftSet.has(c));   // vr.verified already carries the unprobed tail pushed-through — the bg copies REPLACE them, never stack (Task 315 double-count fix)
+      const rebuilt = buildTrackSet([...kept, ...bg.verified], mergedCodes);
         if (rebuilt.length) {
           const upLogs = [...logs, `lang-verify bg: +${bg.verified.length} verified → cache upgraded (${rebuilt.length} tracks)`];
           searchCache.set(fp, { ts: Date.now(), tracks: rebuilt.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs: upLogs, rich: richOk });

@@ -12,12 +12,12 @@ const t = async (name, fn) => {
 const AR_CUES = ['WEBVTT', ...Array.from({ length: 20 }, (_, i) => `00:0${i % 10}:00.000 --> 00:0${i % 10}:04.000\nالسيناريه هنا جملة عربية رقم ${i + 1} للمشهد`).join('\n\n')].join('\n\n');
 const EN_CUES = ['WEBVTT', ...Array.from({ length: 20 }, (_, i) => `00:0${i % 10}:00.000 --> 00:0${i % 10}:04.000\ncue line ${i + 1} with plenty of latin padding text`).join('\n\n')].join('\n\n');
 const HI_CUES = ['WEBVTT', ...Array.from({ length: 20 }, (_, i) => `00:0${i % 10}:00.000 --> 00:0${i % 10}:04.000\nयह एक हिंदी उदाहरण वाक्य है ${i + 1}`).join('\n\n')].join('\n\n');
-const body = (txt) => ({ status: 200, data: Buffer.from(txt, 'utf8') });
-
 const mkCand = (i, code, url) => ({ provider: 'natsuki', langCode: code, langName: 'x', release: '', hi: false, machineTranslated: false, foreignOnly: false, ref: { p: 'natsuki', u: url || `https://natsuki.hls.lol/f${i}.vtt`, l: code } });
 
 // fakeFetcher: routes by URL pattern
 const fakeFetcher = (routes) => ({ fetchWithTimeout: async (ctx, url) => { const u = String(url); for (const [re, v] of routes) if (re.test(u)) return typeof v === 'function' ? v(u) : v; throw new Error('no route ' + u.slice(0, 60)); } });
+// engine fget/fetchWithTimeout contract: files come back on `data` (r17 shape)
+const body = (txt) => ({ status: 200, headers: {}, data: Buffer.from(txt, 'utf8') });
 
 await t('T1 tail coverage: Arabic file at position 25 of 30 en-claims is RELABELED to wanted ar (was: unprobed tail shipped "English")', async () => {
   const cands = Array.from({ length: 30 }, (_, i) => mkCand(i, 'en'));
@@ -97,6 +97,38 @@ await t('T10 legacy array contract: __verifyForTest still returns the candidate 
   const routes = [[/\.vtt$/, body(EN_CUES)]];
   const out = await sp.__verifyForTest(fakeFetcher(routes), {}, cands, new Set(['en']), () => {}, { budgetMs: 30000 });
   assert.ok(Array.isArray(out) && out.length === 1 && out[0].langCode === 'en');
+});
+
+await t('T11 background-upgrade merge: unprobed tail is REPLACED, never double-counted (prod 159-en-dupes bug)', async () => {
+  const GRANITE_JSON = JSON.stringify([
+    ...Array.from({ length: 20 }, (_, i) => ({ label: `English${i || ''}`, file: `https://cache.vdrk.site/v1/vtt/movie/27205/English${i || ''}.vtt` })),
+    { label: 'English77', file: 'https://cache.vdrk.site/v1/vtt/movie/27205/Arabic77.vtt' },
+  ]);
+  const AR_BODY = body(['WEBVTT', ...Array.from({ length: 20 }, (_, i) => `00:0${i % 10}:00.000 --> 00:0${i % 10}:04.000\nالسيناريه هنا جملة عربية رقم ${i + 1}`).join('\n\n')].join('\n\n'));
+  const routes = [
+    [/^https:\/\/sub\.vdrk\.site\/v1\/movie\//, () => ({ status: 200, headers: {}, data: GRANITE_JSON })],
+    [/Arabic77\.vtt/, AR_BODY],
+    [/cache\.vdrk\.site/, body(EN_CUES)],
+  ];
+  const f = fakeFetcher(routes);
+  const opts = { tmdbId: 27205, type: 'movie', hostUrl: 'https://addon.test', syncId: '', primaryLangs: ['en'], secondaryLangs: [], dual: false, keysDisabled: false, verifyInlineBudgetMs: 0 };
+  const first = await sp.fetchProviderSubtitles(f, {}, { ...opts });
+  const firstUrls = new Set(first.tracks.map((t) => t.url));
+  assert.equal(first.tracks.length, firstUrls.size, 'inline set: no duplicate URLs');
+  // wait for the fire-and-forget background upgrade to replace the cache
+  let upgraded = null;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    const second = await sp.fetchProviderSubtitles(f, {}, { ...opts });
+    const arTracks = second.tracks.filter((t) => t.lang === 'ar');
+    const urls = new Set(second.tracks.map((t) => t.url));
+    if (arTracks.length > 0 && second.tracks.length === urls.size) { upgraded = second; break; }
+  }
+  assert.ok(upgraded, 'background upgrade landed (ar track present + no dup URLs)');
+  const arT = upgraded.tracks.filter((t) => t.lang === 'ar');
+  assert.equal(arT.length, 1, `exactly ONE arabic track (got ${arT.length} — double-count would stack)`);
+  assert.equal(arT[0].langName, 'Arabic');
+  assert.ok(!upgraded.tracks.some((t) => t.lang === 'en' && /Arabic77/.test(t.url)), 'no unverified en copy of the arabic file survives the upgrade');
 });
 
 console.log(`\ntask315_sublabel_unit: ${pass} pass, ${fail} fail`);
