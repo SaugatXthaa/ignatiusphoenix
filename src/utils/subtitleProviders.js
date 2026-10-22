@@ -2248,12 +2248,28 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // Both are real "dual subtitles are not working" reports. Single tracks
     // for BOTH lists follow as fallbacks — turning the toggle off or picking
     // a single track in the player both behave as expected.
-    if (opts.dual && primary.length && secondary.length) {
+    // Task 316 (user: "Make dual subtitles work for any language for both
+    // dual subtitles language"): the pair list must not depend on which box
+    // the user put the languages in. Measured live: any primary×secondary
+    // pair materializes (ar+fr, zh+ko, es+pt-br all verified end-to-end on
+    // prod), but selecting BOTH languages in the PRIMARY list (secondary
+    // empty) silently produced ZERO duals — `primary.length &&
+    // secondary.length` gated the whole loop on the second list. That is
+    // the configure UI's most natural gesture for "dual X+Y" and it shipped
+    // nothing. Now: when the secondary list is empty and ≥2 primaries are
+    // selected, the pair list IS the primary set (first-listed = primary
+    // side of each pair, both orders bounded by MAX_DUAL_TRACKS). The
+    // explicit primary×secondary contract is unchanged.
+    const dualPrimaries = opts.dual && primary.length
+      ? (secondary.length ? primary : (primary.length >= 2 ? primary : []))
+      : [];
+    const dualSecondaries = opts.dual && secondary.length ? secondary : (opts.dual && !secondary.length ? primary : []);
+    if (dualPrimaries.length && dualSecondaries.length) {
       dualLoop:
-      for (const pl of primary) {
+      for (const pl of dualPrimaries) {
         const pCands = (bl.get(pl) || []).filter(ship);
         if (!pCands.length) { log(`dual: no candidates for primary ${pl}`); continue; }
-        for (const sl of secondary) {
+        for (const sl of dualSecondaries) {
           if (pl === sl) continue; // same-language dual is meaningless (strelingo guard) — skip, don't stop
           const sCands = (bl.get(sl) || []).filter(ship);
           if (!sCands.length) continue;

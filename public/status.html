@@ -576,6 +576,13 @@
         white-space: nowrap;
       }
       .st-tests .st-fail { color: var(--danger); font-size: 0.76rem; font-weight: 600; }
+      /* Task 316: per-title check chips — delivered titles glow green with
+         their stream count, empty titles stay muted red-tinted. The X/Y
+         summary chip ends the row. */
+      .st-tests em.t-ok { color: var(--success); border-color: color-mix(in srgb, var(--success) 35%, var(--line)); }
+      .st-tests em.t-miss { color: var(--muted); opacity: 0.72; }
+      .st-tests em.t-miss::before { content: "\2715  "; opacity: 0.7; }
+      .st-tests em.t-summ { background: transparent; border-style: dashed; font-weight: 600; }
       .st-hist { display: flex; gap: 2px; align-items: flex-end; height: 22px; }
       .st-hist u { width: 4px; height: 100%; border-radius: 2px; background: var(--success); opacity: 0.75; }
       .st-hist u.x { background: var(--danger); }
@@ -824,17 +831,33 @@ function providerCard(p, sweepActive) {
   if (p.staticContent) {
     tests.append(h("span", { class: "st-fail", title: p.error || "", text: "Same content for different titles — filtered" }));
   } else {
-    const movies = p.workingMovies || [];
-    const shown = movies.slice(0, 4);
-    if (p.error && !shown.length) {
+    // Task 316: render the FULL multi-title check — every probed title as a
+    // chip (delivered = green + stream count, empty = muted ✕), then the
+    // X/Y honesty summary. The user order: "only show down if none of the
+    // 4-5 titles get any streams" — the card now SHOWS that math instead
+    // of one working title hiding the rest of the check.
+    const tested = p.testedMovies || [];
+    const working = p.workingMovies || [];
+    const okCount = working.length;
+    const shown = tested.slice(0, 5);
+    const okByLabel = new Map(working.map((m) => [m.label, m.streams]));
+    if (!tested.length && p.error) {
       tests.append(h("span", { class: "st-fail", title: p.error, text: p.error }));
-    } else if (shown.length) {
-      for (const m of shown) tests.append(h("em", { title: m.label + (m.streams ? ` — ${m.streams} streams` : ""), text: m.label }));
+    } else if (!tested.length) {
+      tests.append(h("em", { text: sweepActive && !p.lastCheck ? "Checking…" : "No check yet" }));
     } else {
-      tests.append(h("em", { text: sweepActive && !p.lastCheck ? "Checking…" : "No working titles" }));
+      for (const m of shown) {
+        const n = okByLabel.get(m.label);
+        if (n != null) {
+          tests.append(h("em", { class: "t-ok", title: `${m.label} — ${n} stream${n === 1 ? "" : "s"}`, text: `${m.label} ✓${n}` }));
+        } else {
+          tests.append(h("em", { class: "t-miss", title: `${m.label}${m.error ? " — " + m.error : " — no results"}`, text: m.label }));
+        }
+      }
+      const overflow = tested.length - shown.length;
+      if (overflow > 0) tests.append(h("em", { class: "t-summ", text: "+" + overflow }));
+      tests.append(h("em", { class: "t-summ", title: "Titles that delivered at least one stream, out of all titles checked", text: `${okCount}/${tested.length} titles` }));
     }
-    const overflow = movies.length - shown.length;
-    if (overflow > 0) tests.append(h("em", { text: "+" + overflow + " more" }));
   }
   card.append(tests);
 

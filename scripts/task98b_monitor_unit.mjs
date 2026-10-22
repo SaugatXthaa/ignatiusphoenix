@@ -16,7 +16,9 @@ const ok = (name, cond, extra = '') => {
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // stub source: empty on the FIRST probe title each sweep, delivers on the
-// second (catalog-gap class — the exact false-negative we are fixing)
+// second (catalog-gap class — the exact false-negative we are fixing).
+// Task 316: results carry PER-TITLE URLs — the basket probes 5 titles in
+// one sweep and the static-content gate compares fingerprints across them.
 let calls = [];
 const catalogGapSource = {
   id: 'stubgap',
@@ -25,13 +27,13 @@ const catalogGapSource = {
   async handleInternal(ctx, type, id) {
     calls.push(id.id);
     if (calls.length % 2 === 1) return []; // odd calls (primary) → empty
-    return [{ url: 'https://example.invalid/a.m3u8', meta: {} }];
+    return [{ url: `https://example.invalid/gap-${id.id}.m3u8`, meta: {} }];
   },
 };
 
 const alwaysUp = {
   id: 'stubup', label: 'Stub Up', contentTypes: ['movie'],
-  async handleInternal() { return [{ url: 'https://example.invalid/b.mkv', meta: {} }]; },
+  async handleInternal(ctx, type, id) { return [{ url: `https://example.invalid/up-${id.id}.mkv`, meta: {} }]; },
 };
 
 const alwaysDown = {
@@ -55,13 +57,25 @@ while (Date.now() - t0 < 90_000) {
 stopSourceMonitor();
 
 ok('monitor started + probed all stubs', snap?.monitoring === true && Object.keys(snap.providers).length === 3);
-ok('catalog-gap source rescued to UP by fallback probe', snap.providers.stubgap?.status === 'up',
+// Task 316 contract: the multi-title BASKET replaces the primary+fallback
+// pair. A catalog-gap source is rescued because ANY delivering title wins
+// the verdict — no second-chance ladder needed.
+ok('catalog-gap source rescued to UP by basket verdict (any title delivering)', snap.providers.stubgap?.status === 'up',
   `calls=[${calls.join(',')}]`);
 ok('always-up source is UP', snap.providers.stubup?.status === 'up');
-ok('always-down source is DOWN with error', snap.providers.stubdown?.status === 'down'
-  && String(snap.providers.stubdown?.error || '').includes('stub'));
-ok('fallback kept probe count bounded (≤2 per source)', calls.length <= 4, `total stub calls=${calls.length}`);
-ok('probe rotation actually alternates titles', new Set(calls).size === 2, `distinct probe ids=${[...new Set(calls)].join(',')}`);
+ok('always-down source is DOWN with aggregate error', snap.providers.stubdown?.status === 'down'
+  && String(snap.providers.stubdown?.error || '').includes('No results across'),
+  `error="${snap.providers.stubdown?.error}"`);
+ok('per-title errors preserved on the down source (stub error visible)',
+  (snap.providers.stubdown?.testedMovies || []).length >= 4
+  && (snap.providers.stubdown?.testedMovies || []).every((t) => String(t.error || '').includes('stub')));
+ok('basket covered the full anime-only basket (≥4 titles probed)', calls.length >= 4, `total stub calls=${calls.length}`);
+ok('basket walks distinct pool titles (rotation inside the basket)', new Set(calls).size >= 4, `distinct probe ids=${[...new Set(calls)].join(',')}`);
+ok('titlesTested/titlesDelivered surfaced for the up source',
+  snap.providers.stubup?.titlesTested >= 4 && snap.providers.stubup?.titlesDelivered >= 4,
+  `tested=${snap.providers.stubup?.titlesTested} delivered=${snap.providers.stubup?.titlesDelivered}`);
+ok('workingMovies carry per-title stream counts',
+  (snap.providers.stubup?.workingMovies || []).every((m) => m.streams >= 1));
 
 console.log(`\nRESULT: ${pass} PASS / ${fail} FAIL`);
 process.exit(fail ? 1 : 0);

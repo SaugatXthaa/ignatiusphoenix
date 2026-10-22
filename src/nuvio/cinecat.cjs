@@ -420,6 +420,106 @@ async function legFebbox(imdbId, mediaType, season, episode, uiToken, log) {
   return febboxQualityCards(r.json.streams);
 }
 
+// ─── leg 2b: FEM — the SuperStream module API (Task 316) ─────────────────
+// febbox.andresdev.org is DNS-dead (ENOTFOUND, measured 2026-10-23 — cinecat's
+// public proxy host is gone), which silently amputated the whole febbox 4K-HDR
+// class from cinecat. The SAME capacity lives behind the Fem API gateway
+// (fembox.aether.cx — alive) + the SuperStream app API the febbox apps use,
+// identical to the Aether source's module leg (Aether.js ssSend). Token-gated:
+// the febbox ui token the addon already asks for (per-user febbox_ui_token or
+// FEBBOX_COOKIES) rides as uid; without it the leg honest-skips (same contract
+// as Aether). Crypto constants byte-identical to Aether.js (ShowBox app class).
+const CryptoJS = require('crypto-js');
+const SS_IV = atob('d0VpcGhUbiE=');
+const SS_KEY = atob('MTIzZDZjZWRmNjI2ZHk1NDIzM2FhMXc2');
+const SS_APP_KEY = atob('bW92aWVib3g=');
+const SS_APP_ID = atob('Y29tLnRkby5zaG93Ym94');
+const SS_MODULE_URLS = [
+  'https://showbox.shegu.net/api/api_client/index/',
+  'https://mbpapi.shegu.net/api/api_client/index/',
+];
+const FEM_BASE = 'https://fembox.aether.cx';
+function ssEncrypt(str) {
+  return CryptoJS.TripleDES.encrypt(str, CryptoJS.enc.Utf8.parse(SS_KEY), {
+    iv: CryptoJS.enc.Utf8.parse(SS_IV),
+  }).toString();
+}
+const ssMd5 = (s) => CryptoJS.MD5(s).toString();
+const ssRandomId = () => [...Array(32)].map(() => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+
+async function ssSend(data, uid, apiIdx = 0) {
+  const payload = {
+    childmode: '0', app_version: '11.5', appid: SS_APP_ID, lang: 'en',
+    expired_date: `${Math.floor(Date.now() / 1e3 + 3600 * 12)}`,
+    platform: 'android', channel: 'Website', uid: uid || '',
+    ...data,
+  };
+  const encryptedData = ssEncrypt(JSON.stringify(payload));
+  const verify = ssMd5(ssMd5(SS_APP_KEY) + SS_KEY + encryptedData);
+  const body = JSON.stringify({ app_key: ssMd5(SS_APP_KEY), verify, encrypt_data: encryptedData });
+  const form = new URLSearchParams();
+  form.append('data', Buffer.from(body).toString('base64'));
+  form.append('appid', '27');
+  form.append('platform', 'android');
+  form.append('version', '129');
+  form.append('medium', 'Website');
+  form.append('token', ssRandomId());
+  const res = await fetch(SS_MODULE_URLS[apiIdx], {
+    method: 'POST',
+    headers: { Platform: 'android', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'okhttp/3.2.0' },
+    body: form.toString(),
+    signal: AbortSignal.timeout(9000),
+  });
+  const text = await res.text();
+  try { return { status: res.status, ...JSON.parse(text) }; } catch {
+    return { status: res.status, parseError: String(text || '').slice(0, 100) };
+  }
+}
+
+async function legFem(tmdbId, mediaType, season, episode, uiToken, log) {
+  if (!uiToken) {
+    log('fem: no febbox token (per-user febbox_ui_token / FEBBOX_COOKIES) — honest skip');
+    return [];
+  }
+  // token-free tmdb → superstream id mapping (fem /info)
+  let ssid = null;
+  try {
+    const info = await jfetch(`${FEM_BASE}/info/${mediaType === 'tv' ? 'tv' : 'movie'}/${tmdbId}`);
+    if (info.ok && info.json?.superstream?.id) ssid = info.json.superstream.id;
+  } catch { /* mapping best-effort */ }
+  if (!ssid) {
+    log('fem: no superstream mapping for this title');
+    return [];
+  }
+  const mod = mediaType === 'tv'
+    ? await ssSend({ module: 'TV_downloadurl_v3', tid: ssid, season: season || 1, episode: episode || 1, oss: '1', group: '' }, uiToken)
+    : await ssSend({ module: 'Movie_downloadurl_v3', mid: ssid, oss: '1', group: '' }, uiToken);
+  if (mod?.code !== 1 || !Array.isArray(mod.data?.list)) {
+    log(`fem module API: ${mod?.code === 0 ? String(mod.msg || '').slice(0, 60) : `code=${mod?.code}`}${mod?.parseError ? ' (non-JSON)' : ''}`);
+    return [];
+  }
+  const cards = [];
+  for (const q of mod.data.list) {
+    if (!q?.path || !String(q.path).startsWith('http')) continue;
+    const label = String(q.real_quality || q.quality || '');
+    const isHls = /\.m3u8(\?|$)/i.test(String(q.path));
+    let quality;
+    if (/^(4k_hdr|4k|2160)$/i.test(label)) quality = /hdr/i.test(label) ? '4K HDR' : '4K';
+    else if (/^\d{3,4}$/.test(label)) quality = `${label}p`;
+    else if (/^org/i.test(label)) quality = 'Original';
+    else quality = isHls ? 'Auto (HLS)' : (label || 'Auto');
+    cards.push({
+      url: String(q.path),
+      quality,
+      server: 'FEB',
+      headers: { 'User-Agent': UA },
+      subtitles: [],
+    });
+  }
+  log(`fem module API: ${mod.data.list.length} qualities → ${cards.length} cards`);
+  return cards;
+}
+
 // ─── leg 3: XPRIME backend (13 servers) ─────────────────────────────────────
 function xprimeSubtitleList(subs) {
   // shape A: { langLabel: fileUrl }  shape B: [{label,file}]
@@ -493,7 +593,7 @@ async function legLumen(tmdbId, mediaType, season, episode, log) {
     log(`lumen ${path} → HTTP ${r.status}`);
     return [];
   }
-  const playlist = r.json.playlist || r.json.url;
+  const playlist = r.json.playlist || r.json.url || r.json.stream;
   if (!playlist || !String(playlist).startsWith('http')) {
     log('lumen: no playlist');
     return [];
@@ -569,10 +669,18 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
   const type = mediaType === 'tv' || mediaType === 'series' ? 'tv' : 'movie';
 
   const jobs = [];
-  // zcdn + lumen + febbox + ENGINE (Task 311: 9 named sources wave) + subs
+  // zcdn + lumen + febbox(FEB→FEM cascade) + ENGINE (Task 311: 9 named sources
+  // wave) + subs. Task 316: FEB's andresdev proxy is DNS-dead, so the febbox
+  // slot now cascades — the old proxy first (4ms DNS fail, auto-recovers if
+  // the host returns), then the token-gated Fem module API (Aether-class
+  // SuperStream capacity).
   jobs.push(legZcdn(tmdbId, type, season, episode, log).catch((e) => { log(`zcdn threw: ${e?.message || e}`); return []; }));
   jobs.push(legLumen(tmdbId, type, season, episode, log).catch((e) => { log(`lumen threw: ${e?.message || e}`); return []; }));
-  jobs.push(legFebbox(imdbId, type, season, episode, uiToken, log).catch((e) => { log(`febbox threw: ${e?.message || e}`); return []; }));
+  jobs.push((async () => {
+    const feb = await legFebbox(imdbId, type, season, episode, uiToken, log).catch((e) => { log(`febbox threw: ${e?.message || e}`); return []; });
+    if (feb.length) return feb;
+    return legFem(tmdbId, type, season, episode, uiToken, log).catch((e) => { log(`fem threw: ${e?.message || e}`); return []; });
+  })());
   jobs.push(legEngine({ tmdbId, mediaType: type, season, episode, imdbId, log }));
   // Task 312: Tokyo kyoto relay — anime only (AniList-keyed); mint works from
   // every egress measured, payload fetch is device-IP-class (payload-existence
@@ -608,6 +716,7 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
   ]);
 
   const vdrk = vdrkSubs || [];
+
   const cards = [];
   for (const group of [...zcdn, ...lumen, ...febbox, ...(engineCards || []), ...(tokyoCards || [])]) cards.push(group);
   let xprimeHits = 0;
@@ -618,6 +727,47 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
     }
   }
 
+  // Task 316 ship-time probe for the legs the engine's own probe doesn't
+  // cover (Lumen's new workers.dev stream shape + FEM module paths): a card
+  // that cannot answer with a playlist/video shape from THIS egress is dead
+  // upstream — drop it honestly instead of shipping a dead card (fail-honest
+  // doctrine; auto-recovers when the upstream heals). AFTER assembly + dedupe
+  // so the probe budget only spends on distinct URLs.
+  const PROBE_MS = 4500;
+  const probeOk = async (c) => {
+    try {
+      const r = await fetch(c.url, {
+        headers: { 'User-Agent': UA, ...(c.headers || {}) },
+        signal: AbortSignal.timeout(PROBE_MS),
+      });
+      const ct = (r.headers.get('content-type') || '').toLowerCase();
+      if (r.status === 206) return true;
+      const head = (await r.text()).slice(0, 512);
+      if (head.includes('#EXTM3U')) return true;
+      if (ct.includes('video/') || ct.includes('mpegurl') || ct.includes('octet-stream')) return true;
+      return false;
+    } catch { return false; }
+  };
+  const probeTargets = [];
+  {
+    const seenProbe = new Set();
+    for (const c of cards) {
+      if (c.server !== 'Lumen' && c.server !== 'FEB') continue;
+      const k = String(c.url).split('?')[0];
+      if (seenProbe.has(k)) continue;
+      seenProbe.add(k);
+      probeTargets.push(c);
+    }
+  }
+  if (probeTargets.length) {
+    const verdicts = await Promise.all(probeTargets.map(async (c) => ({ c, ok: await probeOk(c) })));
+    const dead = verdicts.filter((v) => !v.ok);
+    if (dead.length) {
+      const deadSet = new Set(dead.map((v) => v.c));
+      for (let i = cards.length - 1; i >= 0; i--) if (deadSet.has(cards[i])) cards.splice(i, 1);
+      log(`ship-probe: ${dead.length} Lumen/FEB card(s) dead upstream — dropped (${verdicts.length - dead.length} passed)`);
+    }
+  }
   // attach merged subs (provider-provided first, vdrk fills the rest)
   const byServerSubs = new Map();
   for (const c of cards) {
@@ -644,4 +794,4 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
   return deduped;
 }
 
-module.exports = { getStreams, _internals: { febboxQualityCards, vdrkLang, mergeSubs, legZcdn, legFebbox, legXprimeServer, legLumen, legVdrkSubs, legTokyoKyoto, resolveAniList, mintTitleMatches, kyotoPlayUrl } };
+module.exports = { getStreams, _internals: { febboxQualityCards, vdrkLang, mergeSubs, legZcdn, legFebbox, legFem, ssSend, legXprimeServer, legLumen, legVdrkSubs, legTokyoKyoto, resolveAniList, mintTitleMatches, kyotoPlayUrl } };

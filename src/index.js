@@ -199,7 +199,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.113';
+const VERSION = '1.9.114';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -4610,6 +4610,10 @@ app.get('/api/status', (req, res) => {
       lastCheck,
       workingMovies: m?.workingMovies || [],
       testedMovies: m?.testedMovies || [],
+      // Task 316: basket coverage counts (status page honesty line +
+      // any external consumer of the multi-title check).
+      titlesTested: m?.titlesTested ?? (m?.testedMovies ? m.testedMovies.length : 0),
+      titlesDelivered: m?.titlesDelivered ?? (m?.workingMovies ? m.workingMovies.length : 0),
       error,
       totalStreamsFound: streamsFound,
       responseTimeMs,

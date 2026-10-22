@@ -112,6 +112,23 @@ const scheduledProbeTimeoutMs = () =>
 // Memory bound: 69 sources × 480 × ~80B ≈ 2.6MB worst case, fixed-shape.
 const HISTORY_MAX = 480;
 
+// ── Task 316: MULTI-TITLE STATUS CHECKS (user order) ──
+// "make all the sources check streams for at least 4 to 5 movies and series,
+// and for animes also at least 4 to 5 movies animes, series animes. Only
+// show down if none of the 4 to 5 titles get any streams or the site is
+// fully down." The one-title-per-sweep probe (Task 98 heritage) painted
+// honest catalog gaps as DOWN — the screenshot class: CinebyRocks "No
+// results" on a Hacksaw Ridge probe while the site delivers on other
+// titles. Every source is now probed with a BASKET of titles per sweep:
+//   general sources        → 3 movies + 2 series episodes (5 probes)
+//   anime-capable sources  → the 5 above + 2 anime series + 1 anime movie (8)
+//   anime-only sources     → 3 anime series + 2 anime movies (5)
+// Probes run in parallel (I/O-bound scrapes — the same weight as one real
+// user resolve, which scrapes every source concurrently). Verdict: UP if ANY
+// title delivers; DOWN only when the WHOLE basket comes back empty (with the
+// Task 174 two-sweep grace for previously-working sources). Per-title
+// results ride testedMovies/workingMovies to the status page.
+
 // Probe titles (movie) — rotated every sweep for diversity. These are the
 // same titles the Task 78 audit used, chosen because nearly every source in
 // the registry carries them (mainstream + a regional + a classic).
@@ -160,6 +177,143 @@ const ANIME_PROBES = [
   // the monitor reflects animecube's actual health.
   { raw: 'tmdb:101172:1:1', label: 'Swallowed Star S1E1', type: 'series', tmdb: 101172 },
 ];
+
+// Task 316: SERIES probes — the general basket previously tested movies
+// ONLY ("series-capable sources get the movie too" — they are all movie+
+// series scrapers), so a source whose TV catalog works but whose movie
+// catalog rotted was structurally painted down. All ids delivery-proven
+// mainstream TV (TMDB ids: Breaking Bad 1396, Game of Thrones 1399,
+// Stranger Things 66732, The Office (US) 2316).
+const SERIES_PROBES = [
+  { raw: 'tmdb:1396:1:1', label: 'Breaking Bad S1E1', type: 'series', tmdb: 1396 },
+  { raw: 'tmdb:1399:1:1', label: 'Game of Thrones S1E1', type: 'series', tmdb: 1399 },
+  { raw: 'tmdb:66732:1:1', label: 'Stranger Things S1E1', type: 'series', tmdb: 66732 },
+  { raw: 'tmdb:2316:1:1', label: 'The Office S1E1', type: 'series', tmdb: 2316 },
+];
+// Task 316: ANIME MOVIE probes — the anime basket previously tested series
+// episodes ONLY, so an anime source carrying movies but with a stale series
+// catalog (or vice versa) read down. All ids delivery-proven anime films
+// (Your Name 372058, Spirited Away 129, Suzume 994631).
+const ANIME_MOVIE_PROBES = [
+  { raw: 'tmdb:372058', label: 'Your Name', type: 'movie', tmdb: 372058 },
+  { raw: 'tmdb:129', label: 'Spirited Away', type: 'movie', tmdb: 129 },
+  { raw: 'tmdb:994631', label: 'Suzume', type: 'movie', tmdb: 994631 },
+];
+
+// Basket builder — rotation offsets ride sweepCount so consecutive sweeps
+// walk each pool (catalog diversity across sweeps; the whole pool is
+// covered every ceil(pool/basketSlice) sweeps). Sizes per the Task 316
+// user contract: 5 general / 5 anime / 8 mixed (5 general + 3 anime).
+function basketFor(source, isAnimeOnly, sweepN) {
+  const tags = Array.isArray(source.tags) ? source.tags : [];
+  const animeCapable = !isAnimeOnly && tags.includes('Anime');
+  const pick = (pool, n, off) => Array.from({ length: Math.min(n, pool.length) },
+    (_, i) => pool[(off + i) % pool.length]);
+  if (isAnimeOnly) {
+    return [
+      ...pick(ANIME_PROBES, 3, sweepN),
+      ...pick(ANIME_MOVIE_PROBES, 2, sweepN),
+    ];
+  }
+  const basket = [
+    ...pick(MOVIE_PROBES, 3, sweepN),
+    ...pick(SERIES_PROBES, 2, sweepN),
+  ];
+  if (animeCapable) basket.push(...pick(ANIME_PROBES, 2, sweepN), ...pick(ANIME_MOVIE_PROBES, 1, sweepN));
+  return basket;
+}
+
+// Bounded basket probe — all titles in parallel (I/O-bound; the per-probe
+// timeout caps the wall). Never throws.
+async function probeBasket(source, basket, opts = {}) {
+  const tested = await Promise.all(basket.map((p) =>
+    probeSource(source, p, { ...opts, silent: true }).catch((e) => ({
+      id: p.raw, label: p.label, type: p.type || 'movie', success: false,
+      streamCount: 0, responseTimeMs: 0, error: String(e?.message || e).slice(0, MAX_ERROR_LEN),
+    }))));
+  return tested;
+}
+
+// Probe a source with its full Task 316 basket + finalize the record once.
+async function probeSourceBasket(source, isAnimeOnly, sweepN, opts = {}) {
+  const basket = basketFor(source, isAnimeOnly, sweepN);
+  const rec = record(source.id, source.label || source.id);
+  const testedList = await probeBasket(source, basket, opts);
+  finalizeBasket(rec, testedList, opts.timeoutMs === FORCED_PROBE_TIMEOUT_MS ? 'f' : 'b');
+  return testedList.some((t) => t.success);
+}
+
+// Verdict from a settled basket — the Task 316 rules. Returns the final
+// tested row list; mutates the record once (verdict + history + events).
+// rec.status is untouched by silent probes, so at finalize time it still
+// holds the PRE-basket value — that is the health-shift baseline.
+function finalizeBasket(rec, testedList, kind) {
+  const t0 = rec._basketT0 || Date.now();
+  delete rec._basketT0;
+  const successes = testedList.filter((t) => t.success);
+  const anyCollision = testedList.some((t) => t.staticContent);
+  const wallMs = Date.now() - t0;
+  const now = Date.now();
+  const statusBefore = rec.status;
+
+  rec.totalStreamsFound = successes.reduce((s, t) => s + (t.streamCount | 0), 0);
+  rec.responseTimeMs = wallMs;
+  rec.lastCheck = new Date(now).toISOString();
+  rec.sweep = sweepCount;
+  rec.monitorError = null;
+  rec.testedMovies = testedList.slice(0, 12);
+  rec.workingMovies = successes.slice(0, 6).map((t) => ({
+    id: t.id, label: t.label, type: t.type, streams: t.streamCount, lastWorking: rec.lastCheck,
+  }));
+
+  if (successes.length > 0) {
+    // Any delivery wins (catalog-gap zeros on the rest must not bury it).
+    // The static-content flag clears when ANY title returned genuine
+    // per-title results (run-5 doctrine: the flag must not stick over real
+    // variety) — a colliding title among delivering ones stays a per-title
+    // failure via testedMovies, not a source-wide kill.
+    rec.staticContent = false;
+    rec.error = anyCollision ? 'One title returned the same content as another — filtered' : null;
+    rec.status = 'up';
+    rec.upStreak++; rec.downStreak = 0;
+  } else {
+    rec.downStreak++; rec.upStreak = 0;
+    const allTimeout = testedList.length > 0 && testedList.every((t) => t.error === 'timeout');
+    if (anyCollision) {
+      rec.staticContent = true;
+      rec.status = 'down';
+      rec.error = 'Same content returned for different titles — results filtered';
+    } else if (rec.status === 'up' && rec.downStreak < 2) {
+      // Task 174 grace, basket-scaled: a whole empty basket on a working
+      // source gets ONE grace sweep before the down verdict — transient
+      // upstream contention must not repaint a working source.
+      rec.status = 'up';
+      rec.error = `No results across ${testedList.length} titles — re-checking next sweep`;
+    } else {
+      rec.status = 'down';
+      rec.error = allTimeout
+        ? `Probe timed out (${testedList.length} titles)`
+        : `No results across ${testedList.length} titles`;
+    }
+  }
+
+  // Task 188 ring: ONE aggregate entry per sweep (basket wall time, summed
+  // streams) — per-probe rows would burn the ring 5-8× faster and the
+  // fluctuation signal lives at the sweep level anyway.
+  rec.history.push({
+    s: sweepCount, v: successes.length > 0 ? 'up' : 'down',
+    n: rec.totalStreamsFound | 0, ms: wallMs | 0, at: rec.lastCheck, k: kind,
+  });
+  if (rec.history.length > HISTORY_MAX) rec.history.shift();
+  emitSourceEvents(rec, statusBefore, {
+    success: successes.length > 0,
+    streamCount: rec.totalStreamsFound,
+    responseTimeMs: wallMs,
+    label: successes[0]?.label || testedList[0]?.label || '',
+    error: rec.error,
+  }, null);
+  return testedList;
+}
 
 const state = new Map(); // sourceId -> record
 let monitorTimer = null;
@@ -269,9 +423,10 @@ function contentFingerprint(results) {
   return { name: names.length ? hash(names) : null, path: paths.length ? hash(paths) : null };
 }
 
-async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {}) {
+async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS, silent = false } = {}) {
   const t0 = Date.now();
   const rec = record(source.id, source.label || source.id);
+  if (silent) rec._basketT0 = rec._basketT0 || t0;
   rec.lastMonitorAttempt = new Date().toISOString();
   const statusBefore = rec.status; // r26: for the health-shift event below
   const tested = {
@@ -286,7 +441,7 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {})
   try {
     let parsedId;
     if (probe.tmdb) {
-      parsedId = { id: probe.tmdb, season: 1, episode: 1 };
+      parsedId = { id: probe.tmdb, season: probe.type === 'movie' ? undefined : 1, episode: probe.type === 'movie' ? undefined : 1 };
     } else {
       parsedId = ImdbId.fromString(probe.raw); // tt ids parse directly; anime probe uses tmdb
     }
@@ -304,15 +459,12 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {})
     tested.responseTimeMs = dt;
     if (results?.__timeout) {
       tested.error = 'timeout';
-      rec.status = 'down';
-      rec.error = 'Probe timed out';
-      rec.downStreak++; rec.upStreak = 0;
+      if (!silent) { rec.status = 'down'; rec.error = 'Probe timed out'; rec.downStreak++; rec.upStreak = 0; }
     } else {
       const n = Array.isArray(results) ? results.length : 0;
       tested.streamCount = n;
       tested.success = n > 0;
-      rec.totalStreamsFound = n;
-      rec.responseTimeMs = dt;
+      if (!silent) { rec.totalStreamsFound = n; rec.responseTimeMs = dt; }
       if (n > 0) {
         // r24 STATIC-CONTENT GATE (user order — see contentFingerprint above):
         // the same result set for a DIFFERENT probe title means the source is
@@ -347,33 +499,32 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {})
           }
         }
         if (collides) {
-          rec.staticContent = true;
-          rec.status = 'down';
-          rec.error = 'Same content returned for different titles — results filtered';
-          rec.downStreak++; rec.upStreak = 0;
+          tested.staticContent = true;
           tested.success = false;
           tested.error = 'static-content (same result set for two titles)';
+          if (!silent) {
+            rec.staticContent = true;
+            rec.status = 'down';
+            rec.error = 'Same content returned for different titles — results filtered';
+            rec.downStreak++; rec.upStreak = 0;
+          }
         } else {
-          rec.staticContent = false;
-          rec.error = null;
-          rec.status = 'up';
-          rec.upStreak++; rec.downStreak = 0;
+          if (!silent) { rec.staticContent = false; rec.error = null; rec.status = 'up'; rec.upStreak++; rec.downStreak = 0; }
         }
       } else {
-        rec.downStreak++; rec.upStreak = 0;
-        // Task 174: ONE empty sweep = 2 probe titles tried. A catalog gap
-        // (the source simply does not carry either title) must not repaint a
-        // previously-working source as "down" — the user-visible symptom was
-        // sources that play fine on the website showing down in the config
-        // UI. Require TWO consecutive empty sweeps (4 titles) for "down";
-        // keep the last known-good verdict with an honest annotation
-        // otherwise. Never-probed sources still record 'down' immediately.
-        if (rec.status === 'up' && rec.downStreak < 2) {
-          rec.status = 'up';
-          rec.error = null;
-        } else {
-          rec.status = 'down';
-          rec.error = 'No results';
+        // Task 174 grace (single-probe path): two consecutive empty sweeps
+        // for "down"; previously-working sources keep their verdict with no
+        // annotation until then. Basket probes run silent — the basket
+        // verdict (finalizeBasket) owns the record.
+        if (!silent) {
+          rec.downStreak++; rec.upStreak = 0;
+          if (rec.status === 'up' && rec.downStreak < 2) {
+            rec.status = 'up';
+            rec.error = null;
+          } else {
+            rec.status = 'down';
+            rec.error = 'No results';
+          }
         }
       }
     }
@@ -381,9 +532,14 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS } = {})
     const dt = Date.now() - t0;
     tested.responseTimeMs = dt;
     tested.error = String(e?.message || e).slice(0, MAX_ERROR_LEN);
-    rec.status = 'down';
-    rec.error = tested.error;
-    rec.downStreak++; rec.upStreak = 0;
+    if (!silent) { rec.status = 'down'; rec.error = tested.error; rec.downStreak++; rec.upStreak = 0; }
+  }
+  if (silent) {
+    // Basket mode: the probe is a per-title data point only — verdict,
+    // history, events and the testedMovies/workingMovies surfaces belong to
+    // finalizeBasket (one aggregate write, no per-probe clobber races).
+    // Returns the full tested ROW (the basket verdict needs per-title data).
+    return tested;
   }
   rec.lastCheck = new Date().toISOString();
   rec.sweep = sweepCount;
@@ -496,19 +652,10 @@ function emitSourceEvents(rec, statusBefore, tested, source) {
   } catch { /* events must never break a probe */ }
 }
 
-// Second-chance probe for accuracy: an empty first probe can be a per-title
-// catalog gap rather than an outage (the same false-negative class the probe
-// rotation above addresses — production-measured on animeflix/animezey).
-// Before recording "down", retry ONCE with the next probe title in the same
-// rotation class. Bounded: at most 2 scrapes per source per sweep, and the
-// empty path is the fast path (dead sources fail in seconds, not at the cap).
-async function probeWithFallback(source, primary, secondary, opts = {}) {
-  const ok = await probeSource(source, primary, opts);
-  if (ok || !started || !secondary) return ok;
-  await waitWhilePlayback();
-  if (!started) return false;
-  return probeSource(source, secondary, opts);
-}
+// Second-chance probing is RETIRED in Task 316: the multi-title basket
+// probes 5-8 titles per source every sweep (parallel), so the "empty first
+// probe → retry with another title" ladder is structurally superseded —
+// per-title catalog gaps no longer reach the verdict at all.
 
 // Bounded worker pool — runs worker(list[i], hasMore) over ALL indices with
 // at most `concurrency` live at once, preserving the sequential safety rule
@@ -544,36 +691,17 @@ async function runSweep(sources, animeOnlyIds, isAborted = () => false) {
   await runPool(sources, BACKGROUND_SWEEP_CONCURRENCY, async (source, hasMore) => {
     if (!started || isAborted()) return; // shut down mid-sweep / yield to a forced sweep
     const isAnimeOnly = animeOnlyIds.has(source.id);
-    let primary, secondary;
-    if (isAnimeOnly) {
-      primary = ANIME_PROBES[sweepCount % ANIME_PROBES.length];
-      secondary = ANIME_PROBES[(sweepCount + 1) % ANIME_PROBES.length];
-    } else {
-      primary = MOVIE_PROBES[sweepCount % MOVIE_PROBES.length];
-      secondary = MOVIE_PROBES[(sweepCount + 1) % MOVIE_PROBES.length];
-    }
-    // Task 174: sticky preference — a source that delivered on a probe title
-    // in a PREVIOUS sweep gets that title probed as the FALLBACK (it is
-    // known-carried; a 0 there is a strong signal) while the diversity rotation
-    // always probes first. run-5 security-audit rework: the old primary-pin
-    // (sticky.type === primary.type) pinned anime primaries to ONE title for the
-    // boot — the static-content gate's cross-title comparison could never run —
-    // and the movie-side demotion re-probed the stored title right after the
-    // flag was raised, auto-clearing it in the same sweep. Secondary-only for
-    // every class preserves the Task-174 fallback value and guarantees the
-    // rotation title (cross-title diversity) leads every sweep.
-    const rec0 = state.get(source.id);
-    if (rec0?.workingMovies?.length) {
-      const stickyId = rec0.workingMovies[0].id;
-      const sticky = [...MOVIE_PROBES, ...ANIME_PROBES].find(pr => pr.raw === stickyId);
-      if (sticky) secondary = sticky;
-    }
+    // Task 316: the whole multi-title basket replaces the primary/secondary
+    // pair. Cross-title diversity is inherent (5-8 titles probed every
+    // sweep — the static-content gate compares across them in the same
+    // sweep), so the Task 174 sticky fallback is retired: every pool title
+    // is already walked by the rotation inside basketFor.
     try {
       await waitWhilePlayback();
       if (!started || isAborted()) return;
       // Task 299: scheduled probes adopt the configured Load timeout
       // (max(35s, configured)) — see the noteConfiguredBudgetSec block above.
-      await probeWithFallback(source, primary, secondary, { timeoutMs: scheduledProbeTimeoutMs() });
+      await probeSourceBasket(source, isAnimeOnly, sweepCount, { timeoutMs: scheduledProbeTimeoutMs() });
     } catch {
       // probeSource already records errors; a throw here must never kill the loop
     }
@@ -644,13 +772,13 @@ export function requestForcedSweep(sources, animeOnlyIds) {
       await runPool(list, FORCED_SWEEP_CONCURRENCY, async (source, hasMore) => {
         if (!started) return;
         const isAnimeOnly = set.has(source.id);
-        const probes = isAnimeOnly ? ANIME_PROBES : MOVIE_PROBES;
-        const primary = probes[sweepCount % probes.length];
-        const secondary = probes[(sweepCount + 1) % probes.length];
+        // Task 316: forced live re-check runs the same multi-title basket —
+        // probes are parallel under the 15s per-probe cap, so the wall per
+        // source stays ≈ one probe while the verdict covers 5-8 titles.
         try {
           await waitWhilePlayback(10_000);
           if (!started) return;
-          await probeWithFallback(source, primary, secondary, { timeoutMs: FORCED_PROBE_TIMEOUT_MS });
+          await probeSourceBasket(source, isAnimeOnly, sweepCount, { timeoutMs: FORCED_PROBE_TIMEOUT_MS });
         } catch { /* recorded by probeSource */ }
         if (hasMore()) await sleep(1_200); // short per-worker gap — forced sweeps should finish in minutes
       });
@@ -687,8 +815,8 @@ function snapshotMonitor() {
       ms: r.responseTimeMs ?? null,
       c: r.totalStreamsFound | 0,
       e: r.error || null,
-      wm: Array.isArray(r.workingMovies) ? r.workingMovies.slice(0, 3) : [],
-      tm: Array.isArray(r.testedMovies) ? r.testedMovies.slice(0, 2) : [],
+      wm: Array.isArray(r.workingMovies) ? r.workingMovies.slice(0, 6) : [],
+      tm: Array.isArray(r.testedMovies) ? r.testedMovies.slice(0, 8) : [],
       us: r.upStreak | 0,
       ds: r.downStreak | 0,
       sc: r.staticContent ? 1 : 0,
@@ -720,8 +848,8 @@ export function restoreMonitorSnapshot(data) {
     rec.responseTimeMs = Number.isFinite(row.ms) ? row.ms : null;
     rec.totalStreamsFound = row.c | 0;
     rec.error = typeof row.e === 'string' ? row.e.slice(0, MAX_ERROR_LEN) : null;
-    rec.workingMovies = Array.isArray(row.wm) ? row.wm.slice(0, 3) : [];
-    rec.testedMovies = Array.isArray(row.tm) ? row.tm.slice(0, 2) : [];
+    rec.workingMovies = Array.isArray(row.wm) ? row.wm.slice(0, 6) : [];
+    rec.testedMovies = Array.isArray(row.tm) ? row.tm.slice(0, 8) : [];
     rec.upStreak = row.us | 0;
     rec.downStreak = row.ds | 0;
     rec.staticContent = row.sc === 1;
@@ -766,6 +894,11 @@ export function getMonitorStatus() {
       lastMonitorAttempt: r.lastMonitorAttempt,
       upStreak: r.upStreak,
       downStreak: r.downStreak,
+      // Task 316: per-title check coverage — how many titles the latest
+      // basket probed and how many delivered (the status page renders the
+      // "X/Y titles" honesty line from these).
+      titlesTested: Array.isArray(r.testedMovies) ? r.testedMovies.length : 0,
+      titlesDelivered: Array.isArray(r.workingMovies) ? r.workingMovies.length : 0,
       // r24: static-content flag (same result set across different titles) —
       // surfaced to /api/status + the resolver gate.
       staticContent: !!r.staticContent,
