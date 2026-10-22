@@ -23,7 +23,7 @@ for (let i = 1; i <= N; i++) {
   }
   const metas = (body?.streams || []).map((s) => {
     const m = s.title || '';
-    const src = s.behaviorHints?.group || '';
+    const src = s._src || s.behaviorHints?.group || '';
     return { src, name: (s.name || '').slice(0, 40) };
   });
   const srcSet = [...new Set(metas.map((m) => m.src).filter(Boolean))];

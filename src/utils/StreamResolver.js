@@ -999,6 +999,23 @@ const WAVE1_SOURCE_ORDER = [
   // cache could take them. Early start = the same fix pattern as
   // desiflix (Task 70) and cinewave (Task 66).
   'hindmoviez',    // 16 @15.3s isolated — chain too long for a late start
+  // Task 314: cinecat PROMOTED to wave-0 — the flappy anime merged-round class,
+  // measured end to end on prod (ignatiusphoenix-r82q, v1.9.108/109): solo
+  // /debug/source rounds deliver 4/4 (7.3-8.3s, ZCDN 4K) but MERGED rounds cut
+  // with cinecat absent — as an UNCLASSIFIED source it started wave-1 behind
+  // ~25 scheduled sources (queueMs) and under 0.1-CPU contention was regularly
+  // among the ≤10 stragglers when the Task 69 early-ship fired at 20s
+  // (/debug/stream echo: earlyShip.fired=true, 73/77 settled, no cinecat row;
+  // battery rounds missed round A AND the immediate re-roll while the light
+  // JSON-only rounds passed 5/5). Wave-0 fixes all three layers at once: it
+  // starts FIRST (no queue time against its chain), the Task 70 gate now HOLDS
+  // the response until it settles (up to the 30s late-gate), and its
+  // budget raise (runner zcdn 15s / engine 30s / tokyo leg 24s, same task)
+  // keeps the chain itself inside the 35s per-source floor. Same measured
+  // class as hindmoviez above ("chain too long for a late start") and the
+  // anisnatch Task 120 starvation signature; user-named source (Task 310-313,
+  // 9 engines + 38 named embeds verified) and the addon's ZCDN 4K anime lane.
+  'cinecat',       // 1-6 @7.3-8.3s solo prod (ZCDN 4K + Kyoto SUB/DUB payload-class)
   'primeshows',    // 6 @4.0s
   // meinecloud REMOVED Task 126 (domain pivoted to "DeVideoSRC" — old flow dead)
   // raflix REMOVED Task 148 (Vercel 402 DEPLOYMENT_DISABLED)

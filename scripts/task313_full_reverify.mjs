@@ -204,7 +204,7 @@ for (const T of TITLES) {
 
 // identity + honest classes
 console.log(`\n═══ identity + honest classes ═══`);
-try { const h = await (await jfetch(`${BASE}/health`, 30000)).json(); results.health = { version: h.version, status: h.status }; ok(h.status === 'ok' && h.version === '1.9.109', `health ok @ 1.9.109 (got ${h.status} ${h.version})`); } catch (e) { ok(false, `health reachable`); }
+try { const h = await (await jfetch(`${BASE}/health`, 30000)).json(); results.health = { version: h.version, status: h.status }; ok(h.status === 'ok' && h.version === '1.9.110', `health ok @ 1.9.110 (got ${h.status} ${h.version})`); } catch (e) { ok(false, `health reachable`); }
 results.pass = PASS; results.fail = FAIL; results.fails = fails; results.finishedAt = new Date().toISOString();
 writeFileSync(OUT, JSON.stringify(results, null, 1));
 console.log(`\n═══ ${LABEL}: ${PASS} PASS / ${FAIL} FAIL ═══`);

@@ -127,13 +127,14 @@ const BUDGETS = {
   shibuya: 6500,   // same host family — fast-fail
 };
 const PROBE_TIMEOUT_MS = 4500;
-// Task 314: 24000 → 32000 (env CINECAT_ENGINE_DEADLINE_MS). The old 24s sat
+// Task 314: 24000 → 30000 (env CINECAT_ENGINE_DEADLINE_MS). The old 24s sat
 // inside the legacy 25s callNuvioProvider race — a race Cinecat.js never rides
 // (it calls the provider directly under the resolver's 35s floor / configured
-// per-source ceiling). 32s still leaves ≥3s for the probe+assemble phase
-// inside the 35s floor and fits the 45s configured installs outright.
+// per-source ceiling). 30000 (not 32000) because the probe phase needs its own
+// 4.5s INSIDE the same 35s per-source floor: 30s wave + 4.5s probes = 34.5s ≤
+// 35s, and cinecat is wave-0 as of this task (starts at t≈0, no queue burn).
 const OVERALL_DEADLINE_MS = Math.max(24000,
-  parseInt(process.env.CINECAT_ENGINE_DEADLINE_MS, 10) || 32000);
+  parseInt(process.env.CINECAT_ENGINE_DEADLINE_MS, 10) || 30000);
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 

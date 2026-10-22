@@ -334,3 +334,19 @@ Work Log:
 
 Stage Summary:
 - The flappy anime cinecat round class is attacked at its measured root: budgets no longer clip below the source's own prod wall time, the anime-detect prelude no longer burns the race sequentially, and every knob is env-tunable without code edits. VERSION 1.9.108 → 1.9.109.
+
+---
+Task ID: 314-fix2
+Agent: Super Z (main)
+Task: Prod re-verify of the 1.9.109 budget raise exposed a deeper layer of the flappy round class — fix and re-verify.
+
+Work Log:
+- 1.9.109 deployed + prod-verified: warm merged rounds 5/5 with cinecat (light JSON rounds, scripts/task314_merged_probe_results.json), but the task313 battery STILL missed Frieren cinecat 2 runs in a row (round A + re-roll each). The difference: the battery probes ~64 card URLs THROUGH the instance between rounds — far heavier 0.1-CPU contention than JSON-only rounds.
+- /debug/stream echo on prod caught the real mechanism: clientBudgetMs 40000, perSourceTimeoutMs 35000, earlyShip {fired: true, afterMs: 20000, maxRemaining: 10}, 73/77 sources settled, NO cinecat row — as an UNCLASSIFIED source cinecat started wave-1 behind ~25 scheduled sources (queueMs against its chain) and was regularly among the ≤10 stragglers when the Task 69 early-ship cut the response at 20s. The 1.9.109 budget raise fixed the chain's internal clips but not the scheduling layer.
+- FIX (src/utils/StreamResolver.js): cinecat PROMOTED TO WAVE-0 (WAVE1_SOURCE_ORDER, after hindmoviez — the same measured "chain too long for a late start" class as the Task 70/120 promotions). Wave-0 = starts first (no queue time), and the Task 70 gate now HOLDS the response until cinecat settles (up to the 30s late-gate) instead of shipping without it at 20s.
+- Tuning with it (src/nuvio/cinecat-engine/runner.mjs): engine deadline default 32000 → 30000 — the probe phase needs its own 4.5s inside the same 35s per-source floor (30 + 4.5 = 34.5 ≤ 35), and wave-0 start removes the queue burn that made 32s tempting.
+- LOCAL PROOF (v1.9.110): task313 battery 28/28 with cinecat present on Inception/Dune2/Frieren (Frieren _src set LEADS with cinecat — wave-0 start ordering confirmed under the battery's own heavy post-round probing load); task300_shipgate_unit 12/0, task225_unit 8/0, task124_unit 52/0, task143_unit 26/0, task110_config_sync 43/0, task124_e2e_sync 21/0.
+- Prod re-verify (post-deploy 1.9.110): battery + merged-round sweep below.
+
+Stage Summary:
+- The flappy class had TWO layers: budget clips (fixed in 1.9.109: zcdn 15s, engine 30s env-tunable, tokyo leg 24s, anime-detect parallelized) and the scheduling/early-ship layer (fixed here: wave-0 promotion + gate hold). VERSION 1.9.109 → 1.9.110.
