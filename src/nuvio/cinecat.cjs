@@ -490,21 +490,98 @@ async function ssSend(data, uid, apiIdx = 0) {
   return last;
 }
 
-async function legFem(tmdbId, mediaType, season, episode, uiToken, log) {
+async function legFem(tmdbId, mediaType, season, episode, uiToken, log, reqTitle) {
   if (!uiToken) {
     log('fem: no febbox token (per-user febbox_ui_token / FEBBOX_COOKIES) — honest skip');
     return [];
   }
-  // token-free tmdb → superstream id mapping (fem /info)
+  // Task 319 GUARD: the mapping title is the trust oracle for every
+  // fem-sourced card/sub. The same numeric TMDB id can be BOTH a TV show and
+  // a movie (measured: tmdb 1396 = "Breaking Bad" on /info/tv, "Mirror" 1975
+  // on /info/movie), and the upstream mapping can drift — a type-confused or
+  // drifted mapping serves the WRONG TITLE's files under this request. Verify
+  // the /info title against the requested title (word-exact ≥2 or ≥3-char
+  // containment — short-word titles like "It"/"Up" must not honest-skip)
+  // before ANY fem content ships; otherwise honest zero.
   let ssid = null;
+  let oracleTitle = '';
   try {
     const info = await jfetch(`${FEM_BASE}/info/${mediaType === 'tv' ? 'tv' : 'movie'}/${tmdbId}`);
-    if (info.ok && info.json?.superstream?.id) ssid = info.json.superstream.id;
-  } catch { /* mapping best-effort */ }
-  if (!ssid) {
-    log('fem: no superstream mapping for this title');
+    if (info.ok && info.json?.superstream?.id) {
+      ssid = info.json.superstream.id;
+      oracleTitle = String(info.json.superstream.title ?? '');
+    }
+  } catch { /* oracle fetch failed → unverified below */ }
+  // short-word class ("It"/"Up"/"Us"): mintTitleMatches filters <3-char words,
+  // so an exact ≥2-char word match is accepted here as well (word-EXACT only —
+  // no substring at this length: "us" ⊄ "house").
+  const shortTitleOk = (() => {
+    const tok = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    const up = tok(oracleTitle);
+    const req = tok(reqTitle || '');
+    if (!up.length || !req.length) return false;
+    const rs = new Set(req);
+    return up.some((w) => w.length >= 2 && rs.has(w));
+  })();
+  if (!ssid || (!mintTitleMatches(oracleTitle, reqTitle || '', null) && !shortTitleOk)) {
+    log(`fem: mapping ${ssid ? `"${oracleTitle}" is NOT "${reqTitle}"` : 'unavailable for this title'} — corrupt/unverified mapping, fem legs skipped`);
     return [];
   }
+  // Task 319: the fem gateway mints sources DIRECTLY from the TMDB id —
+  // measured live: {sources:[{url,quality,size}],subtitles:[{url,lang}]} with
+  // uid-signed v4 HLS tiers + ORG mp4 answering 200/206 cookie-less (KEY8
+  // embeds the token's uid). TV route = SLASH shape (/tv/:id/:s/:e, measured
+  // 200 contract; the docs' dash shape 404s). Tried FIRST since the module
+  // API below has answered the upstream "upgrade the app" wall since
+  // 2026-10-21; that wall's rung stays as the fallback (rule 21). The gateway
+  // flaps between live and {sources:[],subtitles:[]} windows (measured) — an
+  // empty window falls through to the module rung, never fakes a card.
+  const femCard = (url, label) => {
+    const isHls = /\.m3u8(\?|$)/i.test(String(url));
+    let quality;
+    if (/^(4k_hdr|4k|2160)$/i.test(label)) quality = /hdr/i.test(label) ? '4K HDR' : '4K';
+    else if (/^\d{3,4}$/.test(label)) quality = `${label}p`;
+    else if (/^org/i.test(label)) quality = 'Original';
+    else quality = isHls ? 'Auto (HLS)' : (label || 'Auto');
+    return { url: String(url), quality, server: 'FEB', headers: { 'User-Agent': UA }, subtitles: [] };
+  };
+  const gwPath = mediaType === 'tv' ? `/tv/${tmdbId}/${season || 1}/${episode || 1}` : `/movie/${tmdbId}`;
+  try {
+    const gw = await jfetch(`${FEM_BASE}${gwPath}?ui=${encodeURIComponent(uiToken)}`);
+    if (gw.ok && gw.json && Array.isArray(gw.json.sources) && gw.json.sources.length) {
+      const cards = [];
+      for (const s of gw.json.sources) {
+        if (!s?.url || !String(s.url).startsWith('http')) continue;
+        cards.push(femCard(s.url, String(s.quality || '')));
+      }
+      // gateway subtitles ride the FEB server group ({lang,url} merged with
+      // vdrk at ship — same tolerant key chain Aether reads: lang|language|lang_code)
+      let subs = [];
+      if (Array.isArray(gw.json.subtitles) && gw.json.subtitles.length) {
+        const seen = new Set();
+        for (const s of gw.json.subtitles) {
+          const rawUrl = s?.url || s?.file_path || s?.link;
+          const rawLang = s?.lang || s?.language || s?.lang_code || s?.label;
+          if (!rawUrl || !rawLang) continue;
+          const lang = vdrkLang(String(rawLang));
+          if (!lang || seen.has(lang)) continue;
+          seen.add(lang);
+          subs.push({ lang, url: String(rawUrl) });
+          if (subs.length >= 16) break;
+        }
+      }
+      for (const c of cards) c.subtitles = subs;
+      log(`fem gateway: ${gw.json.sources.length} tiers → ${cards.length} cards${subs.length ? ` + ${subs.length} subs` : ''}`);
+      if (cards.length) return cards;
+    } else if (gw.ok) {
+      log(`fem gateway: window closed (${gw.json ? `${(gw.json.sources || []).length} tiers` : 'shape'}) — module rung`);
+    } else {
+      log(`fem gateway → HTTP ${gw.status} — module rung`);
+    }
+  } catch (e) {
+    log(`fem gateway failed: ${e?.message || e} — module rung`);
+  }
+  // module rung anchor = the same verified mapping fetched above
   const mod = mediaType === 'tv'
     ? await ssSend({ module: 'TV_downloadurl_v3', tid: ssid, season: season || 1, episode: episode || 1, oss: '1', group: '' }, uiToken)
     : await ssSend({ module: 'Movie_downloadurl_v3', mid: ssid, oss: '1', group: '' }, uiToken);
@@ -515,20 +592,7 @@ async function legFem(tmdbId, mediaType, season, episode, uiToken, log) {
   const cards = [];
   for (const q of mod.data.list) {
     if (!q?.path || !String(q.path).startsWith('http')) continue;
-    const label = String(q.real_quality || q.quality || '');
-    const isHls = /\.m3u8(\?|$)/i.test(String(q.path));
-    let quality;
-    if (/^(4k_hdr|4k|2160)$/i.test(label)) quality = /hdr/i.test(label) ? '4K HDR' : '4K';
-    else if (/^\d{3,4}$/.test(label)) quality = `${label}p`;
-    else if (/^org/i.test(label)) quality = 'Original';
-    else quality = isHls ? 'Auto (HLS)' : (label || 'Auto');
-    cards.push({
-      url: String(q.path),
-      quality,
-      server: 'FEB',
-      headers: { 'User-Agent': UA },
-      subtitles: [],
-    });
+    cards.push(femCard(String(q.path), String(q.real_quality || q.quality || '')));
   }
   log(`fem module API: ${mod.data.list.length} qualities → ${cards.length} cards`);
   return cards;
@@ -693,7 +757,7 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
   jobs.push((async () => {
     const feb = await legFebbox(imdbId, type, season, episode, uiToken, log).catch((e) => { log(`febbox threw: ${e?.message || e}`); return []; });
     if (feb.length) return feb;
-    return legFem(tmdbId, type, season, episode, uiToken, log).catch((e) => { log(`fem threw: ${e?.message || e}`); return []; });
+    return legFem(tmdbId, type, season, episode, uiToken, log, extra.name || extra.title || '').catch((e) => { log(`fem threw: ${e?.message || e}`); return []; });
   })());
   jobs.push(legEngine({ tmdbId, mediaType: type, season, episode, imdbId, log }));
   // Task 312: Tokyo kyoto relay — anime only (AniList-keyed); mint works from

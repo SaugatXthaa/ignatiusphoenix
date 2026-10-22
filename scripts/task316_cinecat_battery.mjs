@@ -1,6 +1,6 @@
 // Task 316 — cinecat per-title battery on the LOCAL server (full chain),
 // measuring per-leg card counts from the /debug/source captured logs.
-const BASE = 'http://localhost:7161';
+const BASE = process.env.BATTERY_BASE || 'http://localhost:7199';
 const TITLES = [
   { label: 'Hacksaw Ridge', type: 'movie', id: 'tmdb:324786' },
   { label: 'Inception', type: 'movie', id: 'tmdb:27205' },

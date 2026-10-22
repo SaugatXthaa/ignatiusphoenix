@@ -77,7 +77,17 @@ await t('ssSend host fallback: non-JSON host 0 falls through to host 1', async (
     return { ok: false, status: 404, text: async () => '{}', json: async () => ({}) };
   };
   try {
-    const src = new Aether({ json: async () => ({}), text: async () => '' });
+    const src = new Aether({
+      // Task 319: the fem mapping-title guard resolves the requested title via
+      // TMDB first (safeName) — this fetcher must answer the details call or
+      // the never-empty fallback ('Aether') honest-skips the module leg.
+      json: async (_ctx, url) => {
+        const u = String(url);
+        if (u.includes('/movie/693134')) return { title: 'Dune: Part Two', release_date: '2024-02-27' };
+        return {};
+      },
+      text: async () => '',
+    });
     const realLog = console.log; console.log = () => {};
     let cards = [];
     try {

@@ -85,7 +85,23 @@ async function t(name, fn) {
   catch (e) { fail++; realLog(`NOK ${fail} - ${name}: ${e.message}`); }
 }
 
-const mk = () => new Aether({ json: async () => ({}), text: async () => '' });
+const TMDB_TITLES = {
+  '/movie/693134': { title: 'Dune: Part Two', release_date: '2024-02-27' },
+  '/movie/27205': { title: 'Inception', release_date: '2010-07-16' },
+  '/tv/127532': { name: 'Solo Leveling', first_air_date: '2024-01-06' },
+  '/tv/999': { name: 'Stub Show', first_air_date: '2020-01-01' },
+};
+const mk = () => new Aether({
+  // Task 319: the mapping-title guard resolves the requested title via TMDB
+  // (safeName) — the stub answers the details route per test id so the guard
+  // verifies against the SAME title the /info stub claims.
+  json: async (_ctx, url) => {
+    const u = String(url);
+    for (const [p, body] of Object.entries(TMDB_TITLES)) if (u.includes(p)) return body;
+    return {};
+  },
+  text: async () => '',
+});
 const clearEnv = () => { delete process.env.FEBBOX_COOKIES; delete process.env.FEBBOX_COOKIE; delete process.env.FEBBOX_API_KEY; delete process.env.FEBBOX_JWT; };
 
 // ---------- 1: no token → honest zero + guidance ----------
@@ -103,7 +119,7 @@ await t('no token → honest zero with guidance log', async () => {
 // ---------- 2: config token beats env ----------
 await t('config token beats env token (ui= stripped)', async () => {
   process.env.FEBBOX_COOKIES = 'ui=envtok,ui=second';
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059 } } } : { json: { sources: [], subtitles: FEM_SUBS } };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059, title: 'Inception' } } } : { json: { sources: [], subtitles: FEM_SUBS } };
   planMovieChain();
   await mk().handleInternal(ctx({ febboxUiToken: 'cfgtok' }), 'movie', { id: '27205' });
   const vq = chainCalls.find((c) => c.path === '/console/video_quality_list');
@@ -117,7 +133,7 @@ await t('config token beats env token (ui= stripped)', async () => {
 // ---------- 3: env token fallback (plural) ----------
 await t('env token fallback (FEBBOX_COOKIES first of list)', async () => {
   process.env.FEBBOX_COOKIES = 'ui=envtok1,ui=second';
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059 } } } : { json: { sources: [], subtitles: [] } };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059, title: 'Inception' } } } : { json: { sources: [], subtitles: [] } };
   planMovieChain();
   await mk().handleInternal(ctx(), 'movie', { id: '27205' });
   const vq = chainCalls.find((c) => c.path === '/console/video_quality_list');
@@ -128,7 +144,7 @@ await t('env token fallback (FEBBOX_COOKIES first of list)', async () => {
 // ---------- 4: singular FEBBOX_COOKIE (prod's name) ----------
 await t('FEBBOX_COOKIE singular env fallback', async () => {
   process.env.FEBBOX_COOKIE = 'ui=singulartok';
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059 } } } : { json: { sources: [], subtitles: FEM_SUBS } };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059, title: 'Inception' } } } : { json: { sources: [], subtitles: FEM_SUBS } };
   planMovieChain();
   const r = await mk().handleInternal(ctx(), 'movie', { id: '27205' });
   assert.equal(r.length, 3, 'cards from chain');
@@ -140,7 +156,7 @@ await t('FEBBOX_COOKIE singular env fallback', async () => {
 // ---------- 5: full chain movie — 4K first, bytes, subs attached ----------
 await t('chain movie: 4K ranks first, bytes/codec parsed, fem subs on every card', async () => {
   process.env.FEBBOX_COOKIE = 'ui=t';
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 49959 } } } : { json: { sources: [], subtitles: FEM_SUBS } };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 49959, title: 'Dune: Part Two' } } } : { json: { sources: [], subtitles: FEM_SUBS } };
   planMovieChain();
   const r = await mk().handleInternal(ctx(), 'movie', { id: '693134' });
   assert.equal(r.length, 3);
@@ -177,13 +193,16 @@ await t('chain TV: season folder walk, episode match, SxxEyy title, fem /tv path
     if (u.pathname === '/console/video_quality_list') return { text: JSON.stringify({ code: 1, html: ROWS_HTML([{ q: '1080p', url: 'https://hls.shegu.net/ep1.m3u8?sign=x', size: '1.3 GB' }]) }) };
     return { status: 404, text: '{}' };
   };
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 21264 } } } : { json: { sources: [], subtitles: [] } };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 21264, title: 'Solo Leveling' } } } : { json: { sources: [], subtitles: [] } };
   const r = await mk().handleInternal(ctx(), 'series', { id: '127532', season: 1, episode: 1 });
   assert.equal(r.length, 1, 'one episode card');
   assert.ok(r[0].meta.title.includes('S01E01'), 'SxxEyy in title');
   assert.ok(chainCalls.some((c) => c.fid === '901'), 'E01 file picked');
   const femTv = calls.find((c) => c.path.startsWith('/tv/'));
-  assert.ok(femTv && femTv.path === '/tv/127532-1-1', 'fem tv path shape');
+  // Task 319: the gateway's LIVE TV route is the SLASH shape (/tv/:id/:s/:e,
+  // measured 200 contract); the docs' dash shape 404s — slash first, dash
+  // kept as the fallback rung.
+  assert.ok(femTv && femTv.path === '/tv/127532/1/1', 'fem tv path shape (live slash contract)');
   assert.ok(r[0].meta.countryCodes.includes('ja'), 'japanese file token → ja');
   clearEnv();
 });
@@ -205,7 +224,7 @@ await t('bare episode names (E01.mkv) matched inside season folder', async () =>
     if (u.pathname === '/console/video_quality_list') return { text: JSON.stringify({ code: 1, html: ROWS_HTML([{ q: '720p', url: 'https://hls.shegu.net/e1.m3u8?sign=y', size: '700 MB' }]) }) };
     return { status: 404, text: '{}' };
   };
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 300 } } } : { json: {} };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 300, title: 'Stub Show' } } } : { json: {} };
   const r = await mk().handleInternal(ctx(), 'series', { id: 999, season: 2, episode: 1 });
   assert.equal(r.length, 1);
   assert.ok(chainCalls.some((c) => c.fid === '701'), 'E01 matched bare');
@@ -215,7 +234,7 @@ await t('bare episode names (E01.mkv) matched inside season folder', async () =>
 // ---------- 8: chain fails → honest zero with logs ----------
 await t('share chain fails → honest zero with leg logs', async () => {
   process.env.FEBBOX_COOKIE = 'ui=t';
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059 } } } : { json: { sources: [], subtitles: [] } };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059, title: 'Inception' } } } : { json: { sources: [], subtitles: [] } };
   chainPlan = () => ({ status: 404, text: '{}' });
   const r = await mk().handleInternal(ctx(), 'movie', { id: '27205' });
   assert.equal(r.length, 0);
@@ -239,7 +258,7 @@ await t('.mom ENOTFOUND → health-marked, .cx keeps serving subs', async () => 
   process.env.FEBBOX_COOKIE = 'ui=t';
   fetchPlan = (u) => {
     if (u.host === 'fembox.aether.mom') return { throw: 'ENOTFOUND' };
-    if (u.pathname.startsWith('/info/')) return { json: { tmdb: {}, superstream: { id: 4059 } } };
+    if (u.pathname.startsWith('/info/')) return { json: { tmdb: {}, superstream: { id: 4059, title: 'Inception' } } };
     if (u.pathname.startsWith('/movie/')) return { status: 500, json: {} };
     return { json: { sources: [], subtitles: FEM_SUBS } };
   };
@@ -260,7 +279,7 @@ await t('card cap at 12', async () => {
     if (u.pathname === '/console/video_quality_list') return { text: JSON.stringify({ code: 1, html: ROWS_HTML(many) }) };
     return { status: 404, text: '{}' };
   };
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 1 } } } : { json: {} };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 1, title: 'Inception' } } } : { json: {} };
   const r = await mk().handleInternal(ctx(), 'movie', { id: '27205' });
   assert.equal(r.length, 12);
   clearEnv();
@@ -275,7 +294,7 @@ await t('non-http quality row refused honestly', async () => {
     if (u.pathname === '/console/video_quality_list') return { text: JSON.stringify({ code: 1, html: ROWS_HTML([{ q: '4K', url: 'ftp://bad/x.mkv' }, { q: '4K', url: 'not a url' }]) }) };
     return { status: 404, text: '{}' };
   };
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 1 } } } : { json: {} };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 1, title: 'Inception' } } } : { json: {} };
   const r = await mk().handleInternal(ctx(), 'movie', { id: '27205' });
   assert.equal(r.length, 0);
   clearEnv();
@@ -294,7 +313,7 @@ await t('fem subs: truncated langs resolve, /subfix wrap, priority, dedup, cap 1
     if (u.pathname === '/console/video_quality_list') return { text: JSON.stringify({ code: 1, html: ROWS_HTML([{ q: '4K', url: 'https://hls.shegu.net/a.m3u8?sign=a' }]) }) };
     return { status: 404, text: '{}' };
   };
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 1 } } } : { json: { sources: [], subtitles: subs } };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 1, title: 'Inception' } } } : { json: { sources: [], subtitles: subs } };
   const r = await mk().handleInternal(ctx({}, 'https://ignatiusphoenix-r82q.onrender.com'), 'movie', { id: '27205' });
   assert.equal(r.length, 1);
   const tracks = r[0].meta.subtitles;
@@ -311,7 +330,7 @@ await t('fem subs: truncated langs resolve, /subfix wrap, priority, dedup, cap 1
 // ---------- 14: junk fem token → subs empty, chain still delivers ----------
 await t('junk fem token (empty subs) does not kill chain cards', async () => {
   process.env.FEBBOX_COOKIE = 'ui=t';
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 1 } } } : { json: { sources: [], subtitles: [] } };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 1, title: 'Inception' } } } : { json: { sources: [], subtitles: [] } };
   planMovieChain();
   const r = await mk().handleInternal(ctx(), 'movie', { id: '27205' });
   assert.equal(r.length, 3, 'chain cards intact');
@@ -360,7 +379,7 @@ await t('internals: parseHeight/parseSize/matchEpisode/resolveFemLang pins', asy
 // ---------- 17: module API leg — app-class qualities → validated cards ----------
 await t('module API leg: qualities → cards; cookie rides EVERY card (proxyHeaders transport)', async () => {
   process.env.FEBBOX_COOKIE = 'ui=t';
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 49959 } } } : { json: { sources: [], subtitles: FEM_SUBS } };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 49959, title: 'Dune: Part Two' } } } : { json: { sources: [], subtitles: FEM_SUBS } };
   modulePlan = () => ({ code: 1, data: { list: [
     { real_quality: '4K', path: 'https://hls.shegu.net/99.m3u8?sign=mod4k&t=1', size_str: '9.6 GB', file_name: 'Dune.2160p.WEB-DL.HEVC.mkv' },
     { real_quality: 'ORG', path: 'https://usa7-as11.shegu.net/vip/p1/org_movie/x/movie.original.mkv?KEY1=A&KEY2=1', size_str: '18.2 GB', file_name: 'movie.original.mkv' },
@@ -379,7 +398,7 @@ await t('module API leg: qualities → cards; cookie rides EVERY card (proxyHead
 // ---------- 18: validation drops 403s ----------
 await t('validation drops 403 cards honestly', async () => {
   process.env.FEBBOX_COOKIE = 'ui=t';
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 49959 } } } : { json: {} };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 49959, title: 'Dune: Part Two' } } } : { json: {} };
   modulePlan = () => ({ code: 1, data: { list: [
     { real_quality: '4K', path: 'https://hls.shegu.net/dead.m3u8?sign=x', size_str: '9 GB' },
     { real_quality: '1080p', path: 'https://hls.shegu.net/alive.m3u8?sign=y', size_str: '3 GB' },
@@ -394,7 +413,7 @@ await t('validation drops 403 cards honestly', async () => {
 // ---------- 19: module API failure → falls to share chain ----------
 await t('module API gate message → falls to the share chain', async () => {
   process.env.FEBBOX_COOKIE = 'ui=t';
-  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059 } } } : { json: {} };
+  fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 4059, title: 'Inception' } } } : { json: {} };
   modulePlan = () => ({ code: 0, msg: 'Please upgrade the app to the latest version.' });
   planMovieChain();
   const r = await mk().handleInternal(ctx(), 'movie', { id: '27205' });

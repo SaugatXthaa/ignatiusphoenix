@@ -143,6 +143,27 @@ function resolveToken(ctx) {
   return null;
 }
 
+// Task 319: title verification for the fem mapping (word-exact ≥2 chars, or
+// ≥3-char containment — same spirit as cinecat's mintTitleMatches, but it must
+// not honest-skip short-word titles like "It"/"Up"). Guards the real measured
+// class: the same numeric TMDB id can be BOTH a TV show and a movie (1396 =
+// Breaking Bad on /info/tv, Mirror 1975 on /info/movie — measured), so a
+// series request parsed without its season resolves the MOVIE mapping and the
+// upstream mapping itself can drift. An unverified title ships nothing
+// (honest zero) instead of another title's streams/subs under this card.
+function femTitleMatches(upstreamTitle, requested) {
+  const tok = (s) => String(s || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const up = tok(upstreamTitle);
+  const req = tok(requested);
+  if (!up.length || !req.length) return false;
+  const reqSet = new Set(req);
+  for (const w of up) {
+    if (w.length >= 2 && reqSet.has(w)) return true;
+    if (w.length >= 3 && req.some((r) => r.length >= 3 && (r.includes(w) || w.includes(r)))) return true;
+  }
+  return false;
+}
+
 // Language tokens found in file names / quality labels → country codes.
 const LANG_TOKENS = [
   [/\bhindi\b|\bhin\b/i, 'hi'], [/\benglish\b|\beng\b|\bdub(?!s)\b/i, 'en'],
@@ -501,8 +522,13 @@ export class Aether extends Source {
     const safeYear = metaYear ? String(metaYear) : '';
 
     // 1) Anonymous mapping leg — the fem /info route (token-free) gives the
-    //    SuperStream id that anchors the playable share chain.
+    //    SuperStream id that anchors the playable share chain. The mapping
+    //    title is ALSO the trust oracle for every fem-sourced card/sub below
+    //    (femTitleMatches guard — Task 319: same numeric id can be a TV show
+    //    AND a movie across /info/tv vs /info/movie — tmdb 1396 measured —
+    //    so a type-confused or drifted mapping must not ship its content).
     let ssid = null;
+    let femTitleOk = false;
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 8000);
@@ -511,8 +537,14 @@ export class Aether extends Source {
         signal: ctrl.signal,
       }).finally(() => clearTimeout(timer)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
       if (info?.superstream?.id) {
-        ssid = info.superstream.id;
-        log(`mapping tmdb:${tmdbId.id} → superstream ${ssid} "${info.superstream.title ?? ''}"`);
+        const upTitle = String(info.superstream.title ?? '');
+        if (femTitleMatches(upTitle, safeName)) {
+          ssid = info.superstream.id;
+          femTitleOk = true;
+          log(`mapping tmdb:${tmdbId.id} → superstream ${ssid} "${upTitle}"`);
+        } else {
+          log(`mapping tmdb:${tmdbId.id} → "${upTitle}" is NOT "${safeName}" — corrupt mapping window, fem legs skipped`);
+        }
       }
     } catch { /* mapping is best-effort enrichment */ }
 
@@ -608,6 +640,32 @@ export class Aether extends Source {
       log('no superstream mapping — share chain skipped');
     }
 
+    // 5) Leg 4 — the fem gateway's OWN stream list (Task 319: measured live —
+    //    the gateway now mints uid-signed v4 HLS tiers + ORG mp4 whose URLs
+    //    answer 200/206 cookie-less (KEY8 embeds the token's uid, so the sign
+    //    is token-bound, not IP-bound). Runs LAST and only when Leg 0/3 came
+    //    up empty: same-content tiers, so shipping both would duplicate cards;
+    //    this covers the windows where the console/share chain HTML-challenges
+    //    but the gateway serves. The gateway flaps between live and
+    //    {sources:[],subtitles:[]} windows (measured) — an empty window is a
+    //    no-op, never a fake card.
+    if (results.length === 0 && femTitleOk) {
+      const femSrcPath = isTv ? `/tv/${tmdbId.id}/${tmdbId.season}/${tmdbId.episode || 1}` : `/movie/${tmdbId.id}`;
+      const femSrc = await femJson(femSrcPath, tok.token, log);
+      const srcList = femSrc?.data?.sources;
+      if (Array.isArray(srcList) && srcList.length) {
+        for (const s of srcList) {
+          if (!s?.url) continue;
+          const card = buildCard(s.url, /\.m3u8(\?|$)/i.test(String(s.url)) ? Format.hls : Format.mp4,
+            s.quality, s.size, '', '');
+          if (card) results.push(card);
+        }
+        log(`fem sources: ${srcList.length} tiers → ${results.length} cards`);
+      } else if (femSrc) {
+        log(`fem sources: gateway window closed (${Array.isArray(srcList) ? '0 tiers' : 'shape ' + JSON.stringify(femSrc.data ?? {}).slice(0, 80)})`);
+      }
+    }
+
     // 6) Ship-time validation + ALWAYS-ON cookie transport (see validateShegu):
     //    gate 1 kills dead URLs (cookie probe); EVERY survivor ships
     //    requestHeaders (Cookie) → behaviorHints.proxyHeaders → the player
@@ -623,13 +681,24 @@ export class Aether extends Source {
       log(`validation: ${results.length} → ${finalCards.length} playable cards (cookie rides every card via proxyHeaders)`);
     }
 
-    // 7) SUBTITLE leg — fem /movie|/tv JSON (token; the fem stream URLs are
-    //    player-internal, but its subtitle tracks are the real deal —
-    //    truncated lang names → ISO codes, per-lang dedup, /subfix-wrapped,
-    //    cap 16).
+    // 7) SUBTITLE leg — fem /movie|/tv JSON (token; subtitle tracks are the
+    //    real deal — truncated lang names → ISO codes, per-lang dedup,
+    //    /subfix-wrapped, cap 16; the stream half of this response is Leg 4's
+    //    input when the console legs are closed).
     let subs = [];
-    const femPath = isTv ? `/tv/${tmdbId.id}-${tmdbId.season}-${tmdbId.episode || 1}` : `/movie/${tmdbId.id}`;
-    const fem = await femJson(femPath, tok.token, log);
+    // Task 319: subs ride the same fem paths as Leg 4 — they carry the same
+    // wrong-show exposure on a corrupt mapping window, so the same title
+    // oracle gates them (unverified mapping = no subs, honest zero).
+    const femPaths = isTv
+      ? [`/tv/${tmdbId.id}/${tmdbId.season}/${tmdbId.episode || 1}`, `/tv/${tmdbId.id}-${tmdbId.season}-${tmdbId.episode || 1}`]
+      : [`/movie/${tmdbId.id}`];
+    let fem = null;
+    if (femTitleOk) {
+      for (const fp of femPaths) {
+        fem = await femJson(fp, tok.token, log);
+        if (fem) break;
+      }
+    }
     const subList = fem?.data?.subtitles;
     if (Array.isArray(subList) && subList.length) {
       try {

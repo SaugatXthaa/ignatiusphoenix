@@ -27,13 +27,9 @@ const BASE = 'http://127.0.0.1:4675';
   const pf = await jget(`${BASE}/debug/source/pantyflix?type=movie&id=tmdb:27205`);
   console.log(`[3] pantyflix Inception: count=${pf.count} (expect >=2)`);
 
-  // 4. kmmovies (got-scraping fallback — sandbox has curl so unchanged, but sanity)
-  const km = await jget(`${BASE}/debug/source/kmmovies?type=movie&id=tmdb:27205`);
-  console.log(`[4] kmmovies Inception: count=${km.count} (expect >=3)`);
-
-  // 5. raflix (GOAWAY retry)
-  const rf = await jget(`${BASE}/debug/source/raflix?type=movie&id=tmdb:27205`);
-  console.log(`[5] raflix Inception: count=${rf.count} (expect >=3)`);
+  // 4/5. kmmovies + raflix REMOVED (Task 148 dead-source sweep / Task 96
+  //      nowhdtime-era removals; rows retired 2026-10-23 — registry-checked:
+  //      neither id is registered anymore, so their probes answer undefined).
 
   // 6. bollyflix (resolveFastdl GOAWAY retry)
   const bf = await jget(`${BASE}/debug/source/bollyflix?type=movie&id=tmdb:27205`);
