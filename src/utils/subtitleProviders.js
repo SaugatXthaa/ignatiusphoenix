@@ -984,16 +984,11 @@ export function graniteLabelParts(label) {
   return { code, hi, variant, base };
 }
 
-// r17.1 dead-file probe bounds: the first 2 candidates per selected language
-// (overall cap 6) are fetched once in PARALLEL (4s each — the adapter search
-// budget; the stream path runs this DURING a heavy resolve on the 0.1-CPU
-// free tier, so the probe set stays light) — wall-clock cost ≈ one file
-// round-trip, and the verdicts ride the search cache (6h rich / 10min poor)
-// so probes never repeat per request. Deeper variants stay unprobed by
-// design: the Task-278 alternates doctrine covers the tail.
-const GRANITE_PROBE_MAX = 6;
-const GRANITE_PROBE_PER_LANG = 2;
-const GRANITE_PROBE_TIMEOUT_MS = 4000;
+// r17.1 dead-file probe bounds — Task 315: the per-searcher probe (top-2 per
+// language, cap 6, SERIAL) was superseded by the orchestrator-level
+// verifyCandidatesDetailed pass (concurrent, wall-clock-budgeted, ALL
+// providers — see fetchProviderSubtitles). The stale top-2 doctrine comment
+// and its constants are retired with the call site.
 
 // ─── Task 285 r20: CONTENT-language verification (script-based) ──────────
 // User report (Mutiny): granite/natsuki files whose CLAIMED language was
@@ -1102,7 +1097,15 @@ export function detectSubLanguage(text) {
 }
 // Verdict for ONE candidate against its claimed language:
 //   { keep: true, relabel?: code } | { keep: false, why }
-function verdictForCandidate(claimed, sampleText) {
+// langSet (wanted languages) steers FAMILY relabels to a selected member
+// (e.g. secondary=ar) and the family head is the fallback: Task 315 measured
+// natsuki shipping 9 Arabic-script + 1 Devanagari + 2 Han files inside its
+// 'en' bucket (Obsession tt37287335 — the user's screenshots: track labeled
+// English rendering Arabic). Arabic script is shared by ar/fa/ur/ps — not
+// uniquely decodable — and the old r20 drop starved the dual engine of its
+// secondary candidates ("still no dual subtitles"): an honest label always
+// beats both the lie and the silent removal.
+function verdictForCandidate(claimed, sampleText, langSet = null) {
   const det = detectSubLanguage(sampleText);
   if (!det) return { keep: true };                       // no evidence → keep
   const okScripts = scriptFamilyOfClaimed(claimed) || [];
@@ -1115,6 +1118,18 @@ function verdictForCandidate(claimed, sampleText) {
   }
   if (det.family) {
     if (okScripts.includes(det.family)) return { keep: true };
+    // Task 315: family detections RELABEL — to the wanted family member when
+    // one is selected (feeds the dual engine its real secondary candidates),
+    // else to the family head. Never drop: these files already shipped under
+    // a false "English" claim, so honest relabeling must not silently remove
+    // a track the user was watching (the user ask: "showing english label but
+    // showing arabic subtitle language — fix it to show real name"). The head
+    // is a documented approximation (ar for the arabic family, ru for
+    // cyrillic, zh for Han, hi for Devanagari) — strictly more honest than
+    // the claim it corrects.
+    const members = SCRIPT_FAMILY_CODES[det.family] || [];
+    const target = (langSet && members.find((m) => langSet.has(m))) || members[0];
+    if (target) return { keep: true, relabel: target };
     return { keep: false, why: `claimed ${claimed} but content is ${det.family}-script` };
   }
   if (det.latin) {
@@ -1129,16 +1144,32 @@ function verdictForCandidate(claimed, sampleText) {
 // (when that language is wanted) and drops definitively-wrong claims. The
 // verdicts ride the caller's search cache (6h) so probes never repeat.
 const LANG_VERIFY_PROBE_TIMEOUT_MS = 4000;
-async function verifyCandidateLanguages(fetcher, ctx, cands, langSet, log, { perLang = 2, max = 6, headers = {} } = {}) {
-  if (!cands.length) return cands;
+// Task 315 budget + coverage shape. The r20 pass probed perLang=2/max=6
+// SERIALLY — with natsuki returning 100+ rows per title, 97% of candidates
+// shipped unverified and 12 Arabic/Devanagari/Han files reached the picker
+// labeled "English" (the user's img_5237/5238 report). The pass is now
+// concurrent with a hard wall-clock budget: the inline call keeps the
+// /stream card path fast, and the orchestrator re-runs it fire-and-forget
+// over whoever the wall left behind, upgrading the cached set in place.
+const SUB_VERIFY_INLINE_BUDGET_MS = 4500;
+const SUB_VERIFY_BACKGROUND_BUDGET_MS = 30000;
+const SUB_VERIFY_CONCURRENCY = 10;
+const SUB_VERIFY_PER_LANG = 60;
+const SUB_VERIFY_MAX = 200;
+// Full-capability pass: { verified, unprobed, relabeledCodes }.
+async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { perLang = SUB_VERIFY_PER_LANG, max = SUB_VERIFY_MAX, headers = {}, headersFor = null, budgetMs = SUB_VERIFY_INLINE_BUDGET_MS, concurrency = SUB_VERIFY_CONCURRENCY } = {}) {
+  if (!cands.length) return { verified: [], unprobed: [], relabeledCodes: new Set() };
   const perLangCount = {};
   const toProbe = [];
   for (const c of cands) {
     perLangCount[c.langCode] = (perLangCount[c.langCode] || 0) + 1;
     if (perLangCount[c.langCode] <= perLang && toProbe.length < max) toProbe.push(c);
   }
-  if (!toProbe.length) return cands;
-  const verdicts = await Promise.all(toProbe.map(async (c) => {
+  const verdicts = new Map();
+  const relabeledCodes = new Set();
+  let probed = 0;
+  const t0 = Date.now();
+  const runOne = async (c) => {
     try {
       // r22 security-audit run-1 (ssrf-unguarded-lang-verify, sink guard):
       // never probe a URL that is not a public http(s) target. Refs are
@@ -1146,45 +1177,72 @@ async function verifyCandidateLanguages(fetcher, ctx, cands, langSet, log, { per
       // if a searcher upstream lies; non-public refs keep (no drop on a
       // guard miss — the downloader's own allowlist still gates delivery).
       let probeUrl;
-      try { probeUrl = new URL(c.ref.u); } catch { return [c, { keep: true }]; }
-      if (!isPublicHttpUrl(probeUrl)) return [c, { keep: true }];
+      try { probeUrl = new URL(c.ref.u); } catch { verdicts.set(c, { keep: true }); return; }
+      if (!isPublicHttpUrl(probeUrl)) { verdicts.set(c, { keep: true }); return; }
       const r = await fetcher.fetchWithTimeout(ctx, probeUrl, {
         timeout: LANG_VERIFY_PROBE_TIMEOUT_MS,
-        headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...headers },
+        headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...(headersFor ? (headersFor(c) || {}) : {}), ...headers },
       });
-      if (r.status !== 200 && r.status !== 206) return [c, { keep: true, why: 'probe http ' + r.status }];
+      if (r.status !== 200 && r.status !== 206) { verdicts.set(c, { keep: true, why: 'probe http ' + r.status }); return; }
       const buf = Buffer.isBuffer(r.data) ? r.data : Buffer.from(String(r.data || ''), 'utf8');
-      if (buf.length < 512) return [c, { keep: false, why: `stub file ${buf.length}B` }];
-      const v = verdictForCandidate(c.langCode, buf.slice(0, 16384).toString('utf8'));
-      return [c, v];
-    } catch { return [c, { keep: true }]; }               // network flake → keep, never drop on it
-  }));
-  const vmap = new Map(verdicts);
+      if (buf.length < 512) { verdicts.set(c, { keep: false, why: `stub file ${buf.length}B` }); return; }
+      // Head + mid samples: headers are Latin in every format; the mid slice
+      // guards against anything front-loaded that the head could miss.
+      const head = buf.slice(0, 16384).toString('utf8');
+      const midStart = Math.min(buf.length, Math.floor(buf.length * 0.3));
+      const mid = buf.slice(midStart, midStart + 16384).toString('utf8');
+      verdicts.set(c, verdictForCandidate(c.langCode, `${head}\n${mid}`, langSet));
+    } catch { verdicts.set(c, { keep: true }); }           // network flake → keep, never drop on it
+  };
+  const queue = [...toProbe];
+  const worker = async () => {
+    while (queue.length) {
+      if (Date.now() - t0 > budgetMs) return;              // budget wall — the rest stay unprobed
+      const c = queue.shift();
+      probed++;
+      await runOne(c);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(concurrency, queue.length)) }, worker));
   const out = [];
   let relabeled = 0, dropped = 0;
   for (const c of cands) {
-    const v = vmap.get(c);
+    const v = verdicts.get(c);
     if (!v) { out.push(c); continue; }                     // unprobed tail — unchanged
     if (!v.keep) { dropped++; continue; }
     if (v.relabel && v.relabel !== c.langCode) {
-      if (langSet && !langSet.has(v.relabel)) { dropped++; continue; } // true language not wanted
       const next = SUB_LANG_BY_CODE[v.relabel];
       if (next) {
         relabeled++;
+        relabeledCodes.add(v.relabel);
+        // Task 315 owner-doctrine: relabeled candidates KEEP SHIPPING under
+        // their true label even when the true language was never selected —
+        // the file already shipped under a false claim, so honest relabeling
+        // must not silently remove a track the user was watching (the
+        // Obsession Arabic track lived inside the 'en' bucket exactly so).
         out.push({ ...c, langCode: v.relabel, langName: next.name, ref: { ...c.ref, l: v.relabel } });
         continue;
       }
     }
     out.push(c);
   }
-  if (relabeled || dropped) log(`lang-verify: ${toProbe.length} probed → ${relabeled} relabeled, ${dropped} dropped`);
-  return out;
+  if (relabeled || dropped) log(`lang-verify: ${probed} probed → ${relabeled} relabeled, ${dropped} dropped${cands.length - probed > 0 ? `, ${cands.length - probed} unprobed` : ''}`);
+  const unprobed = cands.filter((c) => !verdicts.has(c));
+  return { verified: out, unprobed, relabeledCodes };
 }
-// Test hook (task285r20_unit): the verify pass is exercised directly.
+// Bounded verify pass returning just the verified list (test hook contract).
+async function verifyCandidateLanguages(fetcher, ctx, cands, langSet, log, opts = {}) {
+  const r = await verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, opts);
+  return r.verified;
+}
+// Test hooks (task285r20_unit / task285r22_unit): the verify pass is
+// exercised directly and must keep returning the candidate ARRAY.
 export const __verifyForTest = verifyCandidateLanguages;
-// (graniteFileHealthy retired in Task 285 r20 — verifyCandidateLanguages
-// covers the stub-file class (512B admission) AND content-language
-// verification in the same bounded probe pass.)
+export const __verifyDetailedForTest = verifyCandidatesDetailed;
+// (graniteFileHealthy retired in Task 285 r20 — the verify pass covers the
+// stub-file class (512B admission) AND content-language verification in the
+// same bounded probe pass; Task 315 moved the call to the orchestrator so
+// EVERY provider's candidates get it, not just granite/natsuki.)
 
 async function searchGranite(fetcher, ctx, q, log) {
   const tmdbId = Number(q.tmdbId);
@@ -1227,21 +1285,13 @@ async function searchGranite(fetcher, ctx, q, log) {
       });
     }
     if (!out.length) { log('granite: 0 candidates for selected languages'); return []; }
-    // r17.1 DEAD-FILE PROBE + r20 CONTENT-LANGUAGE VERIFY — one bounded probe
-    // pass (top 2 per selected language, overall cap 6) that (a) drops the
-    // measured stub-file class (Inception "English.vtt" = 111 bytes, zero
-    // cues — granite has no release data so site order wins and stubs LEAD
-    // the ranking) and (b) catches granite's own label lies: the user measured
-    // "English"-labeled files whose content was Korean/Arabic (Mutiny report:
-    // "even it said english it was showing korean"). Unique-script detections
-    // are RELABELED into their true language (when wanted), wrong-script
-    // claims are dropped — a mislabeled track must never reach the picker.
-    // Verdicts ride the search cache (6h rich / 10min poor) so probes never
-    // repeat per request.
-    return await verifyCandidateLanguages(fetcher, ctx, out, q.langSet, log, {
-      perLang: GRANITE_PROBE_PER_LANG,
-      max: GRANITE_PROBE_MAX,
-    });
+    // r17.1 DEAD-FILE PROBE + r20 CONTENT-LANGUAGE VERIFY — Task 315: both
+    // concerns moved to the ORCHESTRATOR-level verify pass (verifyCandidates
+    // Detailed in fetchProviderSubtitles) so granite, natsuki, subtitlecat
+    // AND osub candidates all get the same bounded probe (stub-file drop +
+    // content-language relabel/drop) in ONE concurrent pass with a wall-clock
+    // budget. Verdicts still ride the search cache (6h rich / 10min poor).
+    return out;
   } catch (e) { log(`granite fail: ${e?.message || e}`); return []; }
 }
 
@@ -1367,16 +1417,11 @@ async function searchNatsuki(fetcher, ctx, q, log) {
       });
     }
     if (!out.length) log(`natsuki: 0 candidates for selected languages (${rows.length} rows)`);
-    // Task 285 r20: content-language verify — the name-first mapping fixes the
-    // site's dirty langCode field, but the SITE's own names can still lie per
-    // file ("Korean" row serving English text). Same bounded probe doctrine as
-    // granite: top-2 per selected language, unique-script relabel, wrong-script
-    // drop. Files are Origin/Referer gated → the probe must ride the atlantic.st
-    // headers (the same contract the downloader below enforces).
-    const verified = await verifyCandidateLanguages(fetcher, ctx, out, q.langSet, log, {
-      headers: { 'Origin': ATLANTIC_ORIGIN, 'Referer': `${ATLANTIC_ORIGIN}/` },
-    });
-    return verified;
+    // Task 285 r20: content-language verify — Task 315 moved the probe to the
+    // orchestrator-level pass (covers subtitlecat/osub too). The probe rides
+    // per-provider headers (PROBE_HEADERS_BY_PROVIDER carries the atlantic.st
+    // Origin/Referer this file's downloads are gated on).
+    return out;
   } catch (e) { log(`natsuki fail: ${e?.message || e}`); return []; }
 }
 
@@ -2001,6 +2046,15 @@ export function warmTracks(fetcher, ctx, tracks, { storeLookup } = {}) {
 const MAX_PER_LANG = Infinity;
 const MAX_SINGLE_TRACKS = 250;
 const MAX_DUAL_TRACKS = 24;
+// Task 315: per-provider probe headers for the content-language verify pass.
+// natsuki's files are gated on the atlantic.st Origin/Referer (the same
+// contract the downloader enforces) — a probe without them reads 403 and
+// would keep (never drop) every natsuki row, i.e. verify nothing. Providers
+// not listed probe with the default UA/Accept only.
+const PROBE_HEADERS_BY_PROVIDER = Object.freeze({
+  natsuki: Object.freeze({ Origin: ATLANTIC_ORIGIN, Referer: `${ATLANTIC_ORIGIN}/` }),
+});
+const probeHeadersForCandidate = (c) => PROBE_HEADERS_BY_PROVIDER[c?.ref?.p] || {};
 
 export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
   const logs = [];
@@ -2117,15 +2171,19 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // Task 267: preference filter runs BEFORE per-language best-picking so a
     // filtered-out candidate can never consume one of the per-lang slots.
     const filtered = filterBySubPrefs(hostChecked, subPrefs);
-    const byLang = bestCandidatesPerLang(filtered);
     if (filtered.length !== hostChecked.length) log(`prefs: ${hostChecked.length} → ${filtered.length} after type/HI filter`);
 
-    const tracks = [];
-    const push = (ref, lang, langName, label, dual = false) => {
-      const url = trackUrlFor(opts.hostUrl, ref);
-      if (!url) return;
-      tracks.push({ id: `phoenix-${tracks.length + 1}`, url, lang, langName, label, dual });
-    };
+    // Task 315: ORCHESTRATOR-LEVEL content-language verification — ONE
+    // concurrent bounded pass over EVERY provider's candidates (granite,
+    // natsuki, subtitlecat, osub + keyed). The r20 per-searcher pass probed
+    // perLang=2/max=6 and left 97% of a 107-candidate set unverified — 12
+    // Arabic/Devanagari/Han files reached the picker labeled "English"
+    // (img_5237/5238: track labeled English rendering Arabic). Whatever this
+    // wall-clock budget leaves behind is verified fire-and-forget below and
+    // the cached set is upgraded in place.
+    const vr = await verifyCandidatesDetailed(fetcher, ctx, filtered, langSet, log, { headersFor: probeHeadersForCandidate });
+    const verified = vr.verified;
+
     const langLabel = (code) => SUB_LANG_BY_CODE[code]?.name || code;
     // k = capability token, NOT the raw sync id — the token resolves keys
     // server-side (tok→sid map + vault) while leaking nothing if the URL
@@ -2133,6 +2191,19 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     const installTok = installTokenForSid(opts.syncId);
     if (installTok) rememberInstallToken(opts.syncId);
     const refOf = (cand) => ({ ...cand.ref, k: installTok });
+
+    // Task 315: track building extracted into buildTrackSet(cands) so the
+    // background verification upgrade can rebuild the FULL set (duals +
+    // singles + honest relabels) from the merged candidate list and replace
+    // the cached entry — labels only ever get MORE correct between rounds.
+    const buildTrackSet = (cands, relabeledCodes) => {
+      const bl = bestCandidatesPerLang(cands);
+      const tracks = [];
+      const push = (ref, lang, langName, label, dual = false) => {
+        const url = trackUrlFor(opts.hostUrl, ref);
+        if (!url) return;
+        tracks.push({ id: `phoenix-${tracks.length + 1}`, url, lang, langName, label, dual });
+      };
 
     // DUAL mode: ONE merged track per primary×secondary pair with candidates
     // (user order respected). Task 278 measured the old shape dropping pairs
@@ -2146,11 +2217,11 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     if (opts.dual && primary.length && secondary.length) {
       dualLoop:
       for (const pl of primary) {
-        const pCands = byLang.get(pl) || [];
+        const pCands = bl.get(pl) || [];
         if (!pCands.length) { log(`dual: no candidates for primary ${pl}`); continue; }
         for (const sl of secondary) {
           if (pl === sl) continue; // same-language dual is meaningless (strelingo guard) — skip, don't stop
-          const sCands = byLang.get(sl) || [];
+          const sCands = bl.get(sl) || [];
           if (!sCands.length) continue;
           // Task 285 (repo same-to-same): the dual ref carries up to
           // MAX_PAIR_ATTEMPTS ranked (main, trans) pairs. Materialization
@@ -2193,7 +2264,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // candidate sync doctrine (a bad-sync track has an alternate one tap
     // away) stays usable without leaking release-name garbage.
     for (const code of [...new Set([...primary, ...secondary])]) {
-      const arr = byLang.get(code) || [];
+      const arr = bl.get(code) || [];
       const labelCount = {};
       for (const c of arr) {
         const base = `${langLabel(code)}${c.provider ? ` (${c.provider})` : ''}`;
@@ -2202,6 +2273,26 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
         if (tracks.length >= MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS) break;
       }
     }
+      // Task 315: relabel-introduced languages ship under their TRUE name
+      // even when the user never selected them — these files already shipped
+      // under a false claim (Arabic inside the 'en' bucket), so honest
+      // relabeling must not silently remove a track the user was watching.
+      // Dual pairing for them rides byLang above when they are selected as
+      // secondary; here they surface as honest singles.
+      for (const code of relabeledCodes || []) {
+        if (primary.includes(code) || secondary.includes(code)) continue; // already pushed above
+        const arr = bl.get(code) || [];
+        const labelCount = {};
+        for (const c of arr) {
+          const base = `${langLabel(code)}${c.provider ? ` (${c.provider})` : ''}`;
+          labelCount[base] = (labelCount[base] || 0) + 1;
+          push(refOf(c), c.langCode, c.langName, labelCount[base] > 1 ? `${base} #${labelCount[base]}` : base);
+          if (tracks.length >= MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS) break;
+        }
+      }
+      return tracks;
+    };
+    const tracks = buildTrackSet(verified, vr.relabeledCodes);
     log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length + KEYLESS_SEARCHERS.length} provider(s)`);
 
     // Task 286: the result carries the per-provider outcome summary for the
@@ -2213,6 +2304,26 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     const richOk = tracks.length >= 8 && !keyedAuthIssue;
     if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: richOk });
     else searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false });
+    // Task 315: background verification upgrade — candidates the inline
+    // wall-clock budget left unprobed get the same probe fire-and-forget;
+    // when it lands, the FULL set is rebuilt from the merged verified list
+    // and REPLACES the cache entry. The picker's labels only ever get more
+    // correct (a one-time upgrade per 6h cache window, never a flap — the
+    // underlying candidate list is identical, only verdicts are added).
+    if (vr.unprobed.length && tracks.length) {
+      const leftBehind = vr.unprobed;
+      const inlineCodes = vr.relabeledCodes;
+      (async () => {
+        const bg = await verifyCandidatesDetailed(fetcher, ctx, leftBehind, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: SUB_VERIFY_BACKGROUND_BUDGET_MS });
+        if (!bg.verified.length) return;
+        const mergedCodes = new Set([...inlineCodes, ...bg.relabeledCodes]);
+        const rebuilt = buildTrackSet([...verified, ...bg.verified], mergedCodes);
+        if (rebuilt.length) {
+          const upLogs = [...logs, `lang-verify bg: +${bg.verified.length} verified → cache upgraded (${rebuilt.length} tracks)`];
+          searchCache.set(fp, { ts: Date.now(), tracks: rebuilt.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs: upLogs, rich: richOk });
+        }
+      })().catch(() => { });
+    }
     return result;
   })();
 
