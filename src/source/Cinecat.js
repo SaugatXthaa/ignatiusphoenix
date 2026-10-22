@@ -48,10 +48,14 @@ function getScraperModule() {
 
 // febbox ui token ladder — SAME config key as Aether (fem gateway): one token
 // serves both the fem SuperStream engine and cinecat's public febbox proxy.
+// Task 318: full four-name env ladder mirrored (2Peckle/Aether parity — the
+// fix1 lesson; the partial two-name ladder silently starved this source when
+// the operator armed FEBBOX_API_KEY/FEBBOX_JWT).
 function resolveFebboxToken(ctx) {
   const cfgTok = typeof ctx?.addonConfig?.febboxUiToken === 'string' ? ctx.addonConfig.febboxUiToken.trim() : '';
   if (cfgTok) return cfgTok.replace(/^ui=/, '');
-  const raw = process.env.FEBBOX_COOKIES || process.env.FEBBOX_COOKIE || '';
+  const raw = process.env.FEBBOX_COOKIES || process.env.FEBBOX_COOKIE ||
+              process.env.FEBBOX_API_KEY || process.env.FEBBOX_JWT || '';
   const envTok = raw.split(',').map((c) => c.trim()).filter(Boolean)[0];
   return envTok ? envTok.replace(/^ui=/, '') : '';
 }

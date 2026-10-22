@@ -448,32 +448,46 @@ const ssMd5 = (s) => CryptoJS.MD5(s).toString();
 const ssRandomId = () => [...Array(32)].map(() => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
 
 async function ssSend(data, uid, apiIdx = 0) {
-  const payload = {
-    childmode: '0', app_version: '11.5', appid: SS_APP_ID, lang: 'en',
-    expired_date: `${Math.floor(Date.now() / 1e3 + 3600 * 12)}`,
-    platform: 'android', channel: 'Website', uid: uid || '',
-    ...data,
-  };
-  const encryptedData = ssEncrypt(JSON.stringify(payload));
-  const verify = ssMd5(ssMd5(SS_APP_KEY) + SS_KEY + encryptedData);
-  const body = JSON.stringify({ app_key: ssMd5(SS_APP_KEY), verify, encrypt_data: encryptedData });
-  const form = new URLSearchParams();
-  form.append('data', Buffer.from(body).toString('base64'));
-  form.append('appid', '27');
-  form.append('platform', 'android');
-  form.append('version', '129');
-  form.append('medium', 'Website');
-  form.append('token', ssRandomId());
-  const res = await fetch(SS_MODULE_URLS[apiIdx], {
-    method: 'POST',
-    headers: { Platform: 'android', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'okhttp/3.2.0' },
-    body: form.toString(),
-    signal: AbortSignal.timeout(9000),
-  });
-  const text = await res.text();
-  try { return { status: res.status, ...JSON.parse(text) }; } catch {
-    return { status: res.status, parseError: String(text || '').slice(0, 100) };
+  // Task 318: HOST FALLBACK — the old single-host call pinned showbox.shegu.net
+  // (apiIdx 0), which CF-challenges from DC egresses (Render + sandbox measured
+  // 403 HTML), so the whole module leg answered "non-JSON" forever while
+  // mbpapi.shegu.net (apiIdx 1) answered JSON on the same egresses. Walk the
+  // list: a non-JSON (CF-challenge/HTML/DNS) response moves to the next host;
+  // the first JSON answer WINS (its code is the leg's honest verdict).
+  let last = null;
+  for (let i = apiIdx; i < SS_MODULE_URLS.length; i++) {
+    const payload = {
+      childmode: '0', app_version: '11.5', appid: SS_APP_ID, lang: 'en',
+      expired_date: `${Math.floor(Date.now() / 1e3 + 3600 * 12)}`,
+      platform: 'android', channel: 'Website', uid: uid || '',
+      ...data,
+    };
+    const encryptedData = ssEncrypt(JSON.stringify(payload));
+    const verify = ssMd5(ssMd5(SS_APP_KEY) + SS_KEY + encryptedData);
+    const body = JSON.stringify({ app_key: ssMd5(SS_APP_KEY), verify, encrypt_data: encryptedData });
+    const form = new URLSearchParams();
+    form.append('data', Buffer.from(body).toString('base64'));
+    form.append('appid', '27');
+    form.append('platform', 'android');
+    form.append('version', '129');
+    form.append('medium', 'Website');
+    form.append('token', ssRandomId());
+    let res;
+    try {
+      res = await fetch(SS_MODULE_URLS[i], {
+        method: 'POST',
+        headers: { Platform: 'android', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'okhttp/3.2.0' },
+        body: form.toString(),
+        signal: AbortSignal.timeout(9000),
+      });
+      const text = await res.text();
+      try { const j = JSON.parse(text); return { status: res.status, ...j }; } catch { last = { status: res.status, parseError: String(text || '').slice(0, 100) }; }
+    } catch (e) {
+      last = { status: 0, error: e?.message || String(e) };
+    }
+    // non-JSON / transport error → next host
   }
+  return last;
 }
 
 async function legFem(tmdbId, mediaType, season, episode, uiToken, log) {

@@ -199,7 +199,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.115';
+const VERSION = '1.9.116';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -547,6 +547,11 @@ function manifestConfigArray() {
   cfg.push({ key: 'sub_langs_primary', type: 'text', title: 'Subtitle languages (comma ISO codes, e.g. en,ja,es)' });
   cfg.push({ key: 'sub_langs_secondary', type: 'text', title: 'Secondary subtitle languages (comma ISO codes)' });
   cfg.push({ key: 'sub_dual', type: 'checkbox', title: 'Dual subtitles (merge primary + secondary)', default: 'unchecked' });
+  // Task 318: the febbox ui cookie powers the Aether / 2Peckle / cinecat-FEB
+  // source class (the febbox share chain + module API). Deployment-level
+  // credential — the dashboard Subtitles-tab/sources credential box and this
+  // native-screen key feed the same febbox_ui_token config admission.
+  cfg.push({ key: 'febbox_ui_token', type: 'text', title: 'FebBox ui cookie (Aether / 2Peckle / Cinecat FEB)' });
   // Task 267: subsource-reference preference trio — manifest parity with the
   // configure UI (native-config installs can set them too).
   cfg.push({ key: 'sub_types', type: 'text', title: 'Subtitle types (translated,retail,machine,forced)' });
@@ -1483,6 +1488,12 @@ function configIdentityFor(req, normalizedConfig) {
 const SUB_CFG_KEYS = ['sub_langs_primary', 'sub_langs_secondary', 'sub_dual', 'sub_types',
   'sub_hi', 'sub_platform', 'sub_era', 'subtitles_disabled',
   'subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key'];
+// Task 318: deployment-level CREDENTIALS ride the same owner sync — the febbox
+// ui token powers Aether/2Peckle/cinecat-FEB for the WHOLE deployment (the
+// operator pastes it once in the dashboard; every install form inherits it).
+// Kept separate from SUB_CFG_KEYS so hasSubtitleConfig() (the "does this
+// request carry its own subtitle identity" gate) stays subtitle-scoped.
+const DEPLOY_CRED_KEYS = ['febbox_ui_token'];
 function hasSubtitleConfig(obj) {
   return !!obj && Object.keys(obj).some((k) => SUB_CFG_KEYS.includes(k));
 }
@@ -1502,9 +1513,13 @@ function ownerSubtitleConfig() {
 function resolveSubtitleConfigFallback(req, rawAddonConfig) {
   let cfg = rawAddonConfig || {};
   let src = req.configSyncHit ? 'store' : (Object.keys(cfg).length ? 'query' : 'none');
-  // ① query-borne sync_id → store lookup (the path-segment forms are
-  //    already resolved by segmentConfigMiddleware before this point).
-  if (!req.configSyncHit && !Object.keys(cfg).length
+  // ① query-borne sync_id → store lookup. Task 318: this no longer requires
+  //    an otherwise-empty config — an install whose echo carries BOTH its own
+  //    sid AND stale settings is STILL store-anchored (the sid is the install's
+  //    identity; the store snapshot is its home; Task 133 semantics). This is
+  //    the first half of "settings sync": a dashboard save to that sid reaches
+  //    the install on its very next request instead of never.
+  if (!req.configSyncHit && !req.configSyncId
     && typeof req.query.sync_id === 'string' && req.query.sync_id.trim()) {
     try {
       const sid = configSync.normaliseSid(req.query.sync_id.trim());
@@ -1517,20 +1532,33 @@ function resolveSubtitleConfigFallback(req, rawAddonConfig) {
       }
     } catch { /* store-less → keep the query config */ }
   }
-  // ② no subtitle fields anywhere → the operator's account defaults. The
-  //    sid rides along too (only when the request carries NO identity of its
-  //    own): ref.k → tok→sid vault resolution then finds the owner's subtitle
-  //    keys at materialization exactly like a real account install does.
-  if (!hasSubtitleConfig(cfg)) {
+  // ② Task 318 (user: "make sure these settings and options also do sync"):
+  //    every NON-store-scoped request form (query echo, config-less) syncs to
+  //    the operator's CURRENT dashboard values — the dashboard is the live
+  //    source of truth for subtitle prefs and deployment credentials. The old
+  //    owner-DEFAULT fill (additive, absent-only) let a stale install-time
+  //    query echo pin old subtitle languages forever: changing the dashboard
+  //    never reached that install (the exact "no matter what i choose" class).
+  //    Store-scoped requests keep Task 133/243 semantics untouched — a store
+  //    snapshot IS a config's own home and is never overridden here.
+  if (!req.configSyncHit) {
     const owner = ownerSubtitleConfig();
     if (owner) {
-      for (const k of SUB_CFG_KEYS) {
-        if (owner[k] !== undefined && owner[k] !== '') cfg[k] = owner[k];
+      let touched = 0;
+      for (const k of [...SUB_CFG_KEYS, ...DEPLOY_CRED_KEYS]) {
+        const ov = owner[k];
+        if (ov === undefined || ov === '') continue;
+        if (cfg[k] !== ov) { cfg[k] = ov; touched++; }
       }
+      // The sid rides along too (only when the request carries NO identity of
+      // its own): ref.k → tok→sid vault resolution then finds the owner's
+      // keys at materialization exactly like a real account install does.
       if (!req.configSyncId && cfg.sync_id === undefined && typeof owner.sync_id === 'string' && owner.sync_id.trim()) {
         cfg.sync_id = owner.sync_id.trim();
       }
-      src = src === 'none' ? 'owner-default' : `${src}+owner-default`;
+      if (touched) {
+        src = src === 'none' ? 'owner-default' : `${src}+owner-sync`;
+      }
     }
   }
   return { cfg, src };
@@ -4165,6 +4193,18 @@ app.get('/debug/source/:sourceId', async (req, res) => {
     ip: req.ip,
     config: { multi: 'on', en: 'on' },
   };
+  // Task 318: resolve the addon config EXACTLY like /stream + /debug/stream
+  // (rule 114d: a diagnostic probe must not lie about what the app path
+  // serves) — without this a /debug/source probe never saw the install's
+  // febbox_ui_token / source credentials and diagnosed a different source
+  // behavior than the player experiences (token-armed locally, starved here).
+  ctx.addonConfig = normalizeConfig(
+    resolveSubtitleConfigFallback(
+      req,
+      req.configSyncHit ? { ...(req.rawConfig || {}) } : { ...configFromQuery(req.query), ...(req.rawConfig || {}) },
+    ).cfg,
+    { allSourceIds: new Set(sources.map(s => s.id)) },
+  );
 
   // Task 38: capture the scraper's console output so zero-stream sources can
   // be diagnosed from production telemetry without Render log access.

@@ -27,6 +27,9 @@ const SUBTITLE_SYNC_FIELDS = [
   'subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key',
   'sub_langs_primary', 'sub_langs_secondary', 'sub_dual',
   'sub_types', 'sub_hi', 'sub_platform', 'subtitles_disabled',
+  // Task 318: the febbox ui token is deployment-level (same class as the
+  // subtitle API keys — the account row owns it, version snapshots inherit).
+  'febbox_ui_token',
 ];
 
 function subtitleFieldsPresent(cfg) {

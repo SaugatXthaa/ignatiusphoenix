@@ -53,6 +53,8 @@ const WandIcon = (p) => _ic(["m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 
 const FilterIcon = (p) => _ic(["M22 3H2l8 9.46V19l4 2v-8.54L22 3z"], p);
 const Settings2 = (p) => _ic(["M20 7H4", "M20 12H4", "M20 17H4"], p);
 const CaptionsIcon = (p) => _ic(["M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z", "M7 15h4m4 0h2M7 11h2m4 0h4"], p);
+// Task 318: Source credentials section icon (lucide "key-round").
+const KeyRound = (p) => _ic(["M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z", "M16.5 7.5a.5.5 0 0 1 0 1"], p);
 // Task 267: subsource-reference control icons (Hearing Impairment / Platform).
 const EarOff = (p) => _ic(["M6 18.5a6 6 0 0 1-1.553-3.965", "M8.514 12.5a3.5 3.5 0 0 0-1.006 2.476", "M10.5 8.5a3.5 3.5 0 1 1 4.99 3.146", "M13 12.5a3.5 3.5 0 0 0-1 2.5v2.5a3.5 3.5 0 0 1-7 0V17", "M17.5 17.5a3.5 3.5 0 0 0 3-3.5", "m2 2 20 20"], p);
 const Monitor = (p) => _ic(["M2 3h20a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M8 21h8", "M12 17v4"], p);
@@ -900,6 +902,13 @@ function canonicalSettingsForCompare(cfg) {
     // "only emit non-empty"); language lists keep the USER'S ORDER (it decides
     // dual pairing), deduped, validated against the known table.
     if (SUB_CONFIG_KEYS.includes(k)) {
+      const s = String(v || "").trim();
+      if (s) out[k] = s;
+      continue;
+    }
+    // Task 318: the febbox credential participates in dirty-compare exactly
+    // like the subtitle keys (trimmed; empty = dropped on both sides).
+    if (k === "febbox_ui_token") {
       const s = String(v || "").trim();
       if (s) out[k] = s;
       continue;
@@ -2409,6 +2418,10 @@ function App() {
   // Subtitles tab ONLY (Task 268 removed the Sources-tab copy);
   // every setting below is only configurable while it is ON.
   const [subKeys, setSubKeys] = useState({ subsource: "", subdl: "", wyzie: "", jimaku: "" });
+  // Task 318: the febbox ui cookie — the deployment-level credential that
+  // powers the Aether / 2Peckle / cinecat-FEB source class. Rides the saved
+  // config as febbox_ui_token exactly like the subtitle provider keys.
+  const [febboxToken, setFebboxToken] = useState("");
   const [subTest, setSubTest] = useState(null); // { <providerId>: {valid, message, latencyMs} }
   const [subTesting, setSubTesting] = useState(false);
   // Task 268: per-provider key auto-test — the Valid/Invalid chip beside
@@ -2444,6 +2457,8 @@ function App() {
     if (Array.isArray(subPrimaryLangs) && subPrimaryLangs.length) live.sub_langs_primary = subPrimaryLangs.join(",");
     if (Array.isArray(subSecondaryLangs) && subSecondaryLangs.length) live.sub_langs_secondary = subSecondaryLangs.join(",");
     if (subDual) live.sub_dual = "on";
+    // Task 318: the febbox credential joins the account-global inherit set.
+    if (String(febboxToken || "").trim()) live.febbox_ui_token = String(febboxToken).trim();
     if (subtitlesDisabled) live.subtitles_disabled = "on";
     if (!Object.keys(live).length) return cfg;
     return { ...cfg, ...live };
@@ -4180,6 +4195,9 @@ function App() {
     if (Array.isArray(subPrimaryLangs) && subPrimaryLangs.length) config.sub_langs_primary = subPrimaryLangs.join(",");
     if (Array.isArray(subSecondaryLangs) && subSecondaryLangs.length) config.sub_langs_secondary = subSecondaryLangs.join(",");
     if (subDual) config.sub_dual = "on";
+    // Task 318: the febbox ui cookie rides the saved config (deployment-level
+    // credential — emitted only when non-empty, mirroring the key emit rule).
+    if (String(febboxToken || "").trim()) config.febbox_ui_token = String(febboxToken).trim();
     // Task 285 r5: era marker — from this save onward, ABSENT subtitle fields
     // mean a deliberate cleared state; the server never inherits account
     // subtitle settings into a snapshot carrying this marker.
@@ -6543,6 +6561,8 @@ function App() {
       wyzie: typeof config.wyzie_api_key === "string" ? config.wyzie_api_key : "",
       jimaku: typeof config.jimaku_api_key === "string" ? config.jimaku_api_key : "",
     });
+    // Task 318: restore the febbox credential with the same flat-map shape.
+    setFebboxToken(typeof config.febbox_ui_token === "string" ? config.febbox_ui_token : "");
     setSubPrimaryLangs(
       (Array.isArray(config.sub_langs_primary) ? config.sub_langs_primary : String(config.sub_langs_primary || "").split(","))
         .map((c) => String(c || "").trim().toLowerCase())
@@ -6992,6 +7012,28 @@ function App() {
               ),
               h(QualityDrawer, { open: qualityDrawerOpen, providers: selectedProvidersList, qualityLimits, onChange: handleQualityLimitChange }),
             ) : h("p", { style: { marginTop: "12px", color: "var(--subtle)", fontSize: "0.84rem" } }, "Select at least one source to set per-source caps."),
+          ),
+          // Task 318: deployment-level source credentials — the febbox ui
+          // cookie powers the Aether / 2Peckle / cinecat-FEB class. Same
+          // febbox_ui_token config key the native Stremio screen and the
+          // owner-sync fallback feed; saved/RESTORED with the config so it
+          // syncs across devices and versions.
+          h("section", { className: "section", style: { marginTop: "16px" } },
+            h("div", { className: "section-header" },
+              h("h3", { className: "section-title" }, h(KeyRound, { size: 14 }), "Source credentials"),
+              h("span", { className: "section-meta" }, String(febboxToken || "").trim() ? "FebBox cookie set" : "optional"),
+            ),
+            h("div", { style: { display: "grid", gap: "6px", padding: "10px 12px", border: "1px solid var(--line)", borderRadius: "10px", background: "var(--surface)" } },
+              h("span", { style: { fontSize: "0.9rem", color: "var(--text)", fontWeight: 600 } }, "FebBox ui cookie"),
+              h("input", {
+                type: "text",
+                value: febboxToken || "",
+                placeholder: "Paste your FebBox ui cookie (the eyJ… JWT)",
+                "aria-label": "FebBox ui cookie",
+                onChange: (e) => setFebboxToken(e.target.value),
+              }),
+              h("span", { style: { color: "var(--subtle)", fontSize: "0.74rem" } }, "Powers Aether, 2Peckle and Cinecat's febbox leg (the febbox/MovieBox app class, 4K incl.). Log in at febbox.com, copy the ui cookie value from your browser, paste it here, Save. Saved once, synced to every install and version."),
+            ),
           ),
         ) : null,
 

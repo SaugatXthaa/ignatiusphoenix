@@ -387,35 +387,54 @@ const ssRandomId = () => [...Array(32)].map(() => '0123456789abcdef'[Math.floor(
 export const __aetherTestHooks2 = { moduleTransport: null }; // unit override
 
 async function ssSend(data, uid, apiIdx = 0) {
-  const payload = {
-    childmode: '0', app_version: '11.5', appid: SS_APP_ID, lang: 'en',
-    expired_date: `${Math.floor(Date.now() / 1e3 + 3600 * 12)}`,
-    platform: 'android', channel: 'Website', uid: uid || '',
-    ...data,
-  };
-  const encryptedData = ssEncrypt(JSON.stringify(payload));
-  const verify = ssMd5(ssMd5(SS_APP_KEY) + SS_KEY + encryptedData);
-  const body = JSON.stringify({ app_key: ssMd5(SS_APP_KEY), verify, encrypt_data: encryptedData });
-  const form = new URLSearchParams();
-  form.append('data', Buffer.from(body).toString('base64'));
-  form.append('appid', '27');
-  form.append('platform', 'android');
-  form.append('version', '129');
-  form.append('medium', 'Website');
-  form.append('token', ssRandomId());
-  const doFetch = __aetherTestHooks2.moduleTransport
-    ?? (async (url, init) => {
-      const res = await fetch(url, init);
-      return { status: res.status, text: await res.text() };
-    });
-  const res = await doFetch(MODULE_API_URLS[apiIdx], {
-    method: 'POST',
-    headers: { Platform: 'android', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'okhttp/3.2.0' },
-    body: form.toString(),
-  });
-  try { return { status: res.status, ...JSON.parse(res.text) }; } catch {
-    return { status: res.status, parseError: String(res.text || '').slice(0, 100) };
+  // Task 318: HOST FALLBACK — the old single-host call pinned
+  // MODULE_API_URLS[0] (showbox.shegu.net), which CF-challenges from DC
+  // egresses (403 HTML measured on Render + sandbox) while
+  // mbpapi.shegu.net answered JSON on the same egresses — the whole Leg 0
+  // answered "non-JSON" forever without the fallback. Walk the list: a
+  // non-JSON (CF-challenge/HTML/transport) response moves to the next host;
+  // the first JSON answer WINS (its code is the leg's honest verdict).
+  const doFetch = __aetherTestHooks2.moduleTransport;
+  let last = null;
+  for (let i = apiIdx; i < MODULE_API_URLS.length; i++) {
+    const payload = {
+      childmode: '0', app_version: '11.5', appid: SS_APP_ID, lang: 'en',
+      expired_date: `${Math.floor(Date.now() / 1e3 + 3600 * 12)}`,
+      platform: 'android', channel: 'Website', uid: uid || '',
+      ...data,
+    };
+    const encryptedData = ssEncrypt(JSON.stringify(payload));
+    const verify = ssMd5(ssMd5(SS_APP_KEY) + SS_KEY + encryptedData);
+    const body = JSON.stringify({ app_key: ssMd5(SS_APP_KEY), verify, encrypt_data: encryptedData });
+    const form = new URLSearchParams();
+    form.append('data', Buffer.from(body).toString('base64'));
+    form.append('appid', '27');
+    form.append('platform', 'android');
+    form.append('version', '129');
+    form.append('medium', 'Website');
+    form.append('token', ssRandomId());
+    try {
+      const res = doFetch
+        ? await doFetch(MODULE_API_URLS[i], {
+            method: 'POST',
+            headers: { Platform: 'android', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'okhttp/3.2.0' },
+            body: form.toString(),
+          })
+        : await (async () => {
+            const r = await fetch(MODULE_API_URLS[i], {
+              method: 'POST',
+              headers: { Platform: 'android', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'okhttp/3.2.0' },
+              body: form.toString(),
+            });
+            return { status: r.status, text: await r.text() };
+          })();
+      try { return { status: res.status, ...JSON.parse(res.text) }; } catch { last = { status: res.status, parseError: String(res.text || '').slice(0, 100) }; }
+    } catch (e) {
+      last = { status: 0, error: e?.message || String(e) };
+    }
+    // non-JSON / transport error → next host
   }
+  return last;
 }
 
 // Ship-time validation (gate 1, liveness) + ALWAYS-ON cookie transport:
