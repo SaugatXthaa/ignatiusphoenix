@@ -116,8 +116,13 @@ function bootEngine() {
 // (budgets are caps, not floors).
 const SOURCE_ORDER = ['zcdn', 'nesterov', 'velora', 'stellar', 'tokyo', 'apollo', 'chase', 'vienna', 'shibuya'];
 const BUDGETS = {
-  zcdn: 15000,     // Task 314: prod solo wall 7.3s AT the old 7s cap — contention clipped the ONLY DC-deliverer
-  nesterov: 19000, // PoW + payload mint; occasional empty windows → re-roll below (window widens under the 32s deadline)
+  zcdn: 20000,     // Task 314 fix4: the queued-poll loop (3 fetches + 2×5s waits ≈
+                   // 11-19s HEALTHY, worse under boot contention) was clipping at
+                   // 15s on fresh-boot prod rounds — the only DC-egress deliverer
+                   // returned 0 while its upstream prepped the title on demand;
+                   // the 15s empty-ladder then absorbed the battery's immediate
+                   // re-roll. 20s covers the full 3-iteration poll contended.
+  nesterov: 19000, // PoW + payload mint; occasional empty windows → re-roll below (window widens under the 30s deadline)
   velora: 14000,   // verified playable master; upstream 502 windows exist
   stellar: 11000,  // vixsrc-backed; CF challenge windows
   tokyo: 8000,     // discovery 403s DC egress (decoy class) — fast-fail

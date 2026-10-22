@@ -365,3 +365,16 @@ Work Log:
 
 Stage Summary:
 - Three-layer fix for the flappy class complete: budgets (1.9.109), wave-0 + early-ship hold (1.9.110), and wave-0 POSITION (1.9.111). VERSION → 1.9.111.
+
+---
+Task ID: 314-fix4
+Agent: Super Z (main)
+Task: Fresh-boot prod rounds still missed cinecat (Inception round A + re-roll at 1.9.111) — zcdn queued-poll budget.
+
+Work Log:
+- Two sequential batteries on the just-deployed 1.9.111 instance: Frieren/AOT/Dune2 cinecat PASS, Inception missed round A AND the immediate re-roll — fresh-boot class. Ground truth: zcdn's upstream preps titles ON DEMAND (202 queued → poll); the healthy 3-iteration poll (3 fetches + 2×5s waits) is 11-19s, worse under boot contention — clipping at the 15s engine budget returns 0 for the only DC-egress deliverer, and the Task 69/70 15s empty-ladder then serves the immediate battery re-roll from cache.
+- FIX (runner.mjs): zcdn budget 15000 → 20000 — covers the full 3-iteration poll contended; still inside the 30s engine deadline (parallel wave).
+- Regression at 1.9.112: local boots clean, runner imports OK; full battery + wide hunt on prod post-deploy.
+
+Stage Summary:
+- Fourth and final budget layer: the on-demand prep poll. VERSION → 1.9.112.
