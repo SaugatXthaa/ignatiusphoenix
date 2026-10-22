@@ -71,10 +71,6 @@ const SOURCE_TAGS = {
   // Task 288 — mapple.fun (4 servers, PoW-gated, in-source subs + multi-audio)
   'mapple':         ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'],
   'stellar':        ['HLS', '4K', '1440p', '1080p', 'Mainstream', 'Anime'],
-  // Task 309 — beta.cinecat.eu (vendored @p-stream/providers bundle): 9
-  // sources / 38 servers, ZCDN direct 4K HLS cors-allowed, Tokyo anime
-  // SUB/DUB/HSUB servers, source-provided caption tracks
-  'cinecat':        ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime', 'Fast'],
   'anikoto':        ['Anime', 'HLS', 'Subtitles', 'Dub'],
   'anikototv':      ['Anime', 'HLS', 'Series'],
   'anikage':        ['Anime', 'HLS', 'Dub', 'Series', 'Subtitles'],

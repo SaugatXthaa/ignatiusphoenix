@@ -185,9 +185,6 @@ const SOURCE_ADDED_AT = {
   // Task 275 (2026-10-14): toonworld4all.me integration — toon/anime
   // multi-audio dubs via archive redirect decrypt + hubcloud/gdflix pages.
   toonworld4all: '2026-10-14T00:00:00Z',
-  // Task 309 (2026-10-22): beta.cinecat.eu — vendored @p-stream/providers
-  // bundle source (ZCDN direct 4K + 8 sibling sources, anime SUB/DUB/HSUB).
-  cinecat: '2026-10-22T00:00:00Z',
 };
 
 function newSourcesForSnapshot(storedConfig, savedAtMs) {

@@ -28,6 +28,12 @@ import { Atlantic } from './Atlantic.js';
 //   Poseidon), direct HLS up to 4K, in-source webvtt subtitles + demuxed
 //   audio groups (Task 288, user-uploaded site-bundle port)
 import { Mapple } from './Mapple.js';
+// beta.cinecat.eu — P-Stream-family aggregator onboarded server-side (Task
+//   310): cinecat's own ZCDN resolver + febbox.andresdev.org public
+//   SuperStream proxy (4k_hdr HLS + ORG mp4) + 13-server xprime fan-out +
+//   Lumen (lul.aether.cx) + keyless vdrk multi-language subs. Provider trail
+//   in src/nuvio/cinecat.cjs (string tables decoded 2026-10-22)
+import { Cinecat } from './Cinecat.js';
 // stellar.gdn — movies/TV/anime via PoW + AES-GCM API (direct HLS, up to 4K)
 import { Stellar } from './Stellar.js';
 // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
@@ -104,12 +110,6 @@ import { Peckle } from './Peckle.js';
 // to 4K, source-provided srt/vtt subtitle tracks, dub-language tokens
 // (token: per-user febbox_ui_token config > FEBBOX_COOKIES env, 2Peckle parity)
 import { Aether } from './Aether.js';
-// cinecat — beta.cinecat.eu via the site's OWN @p-stream/providers bundle,
-// vendored verbatim (src/vendor/cinecat/, task 309): 9 stream sources /
-// 38 named servers (Apollo 4K, ZCDN, Nesterov, Velora, Vienna, Chase,
-// Stellar, Tokyo anime SUB/DUB/HSUB, Shibuya), direct HLS up to 4K,
-// per-request signed APIs handled inside the bundle
-import { CineCat } from './CineCat.js';
 import { HiAnime } from './HiAnime.js';
 import { AnimeKai } from './AnimeKai.js';
 import { AniChan } from './AniChan.js';
@@ -307,11 +307,6 @@ export const createSources = (fetcher) => {
     // aether — Aether/Cinecat family via the Fem API gateway (fembox.aether.cx):
     // SuperStream direct files up to 4K + srt/vtt subs + dub tokens (Task 303)
     new Aether(fetcher),
-    // cinecat — beta.cinecat.eu P-Stream family (task 309): vendored
-    // providers bundle sweeps 9 sources + named servers (ZCDN direct 4K
-    // HLS cors-allowed; anime SUB/DUB/HSUB via Tokyo servers); each source
-    // fails closed independently so upstream outages never zero the class
-    new CineCat(fetcher),
     // hianime.at — anime sub+dub HLS (pure JS, no Playwright)
     new HiAnime(fetcher),
     // animekai.at — anime sub+dub HLS via zokoanime.video (pure JS, uses curl)
@@ -449,6 +444,9 @@ export const createSources = (fetcher) => {
     // mapple.fun — movies/TV/anime, 4 servers, PoW-gated encrypted endpoints,
     // direct HLS up to 4K, in-source subs + multi-audio masters (Task 288)
     new Mapple(fetcher),
+    // beta.cinecat.eu — ZCDN + febbox (public SuperStream proxy) + 13 xprime
+    // servers + Lumen + vdrk multi-language subs, up to 4K HDR (Task 310)
+    new Cinecat(fetcher),
     // (MovieLinkBD REMOVED Task 264 — CF managed-auto on every egress; the
     // Task 260 solver watch retired with the source. Task 58 chain is history.)
     // ─── Task 110: Nuvio-repo providers (user-requested sources) ───
