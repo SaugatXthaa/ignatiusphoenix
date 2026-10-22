@@ -1,0 +1,65 @@
+{
+ "base": "https://ignatiusphoenix-r82q.onrender.com",
+ "version": "1.9.110 check",
+ "startedAt": "2026-10-22T11:35:47.176Z",
+ "titles": {
+  "onepiece-s1e1": {
+   "ms": 69593,
+   "total": 85,
+   "srcs": 20,
+   "cinecatCards": 1,
+   "cinecat4K": 1,
+   "withSubs": 85,
+   "subTracks": 487,
+   "decoys": 0,
+   "probes": [
+    {
+     "server": "🐦‍🔥 PhoeniX · 4K · Cinecat · Nuvio",
+     "url": "https://zcdn.bluevelvet.space/play/faQeaZvx8ccHuSCY.mqzvm4fy",
+     "ok": true,
+     "kind": "hls"
+    }
+   ]
+  },
+  "aot-s1e1": {
+   "ms": 41021,
+   "total": 44,
+   "srcs": 19,
+   "cinecatCards": 1,
+   "cinecat4K": 1,
+   "withSubs": 44,
+   "subTracks": 526,
+   "decoys": 0,
+   "probes": [
+    {
+     "server": "🐦‍🔥 PhoeniX · 4K · Cinecat · Nuvio",
+     "url": "https://zcdn.bluevelvet.space/play/xmhzqhrTt6DZfdng.lYEuA7EH",
+     "ok": true,
+     "kind": "hls"
+    }
+   ]
+  },
+  "inception": {
+   "ms": 45513,
+   "total": 62,
+   "srcs": 18,
+   "cinecatCards": 0,
+   "cinecat4K": 0,
+   "withSubs": 62,
+   "subTracks": 2976,
+   "decoys": 0,
+   "probes": []
+  },
+  "dune2": {
+   "ms": 38345,
+   "total": 92,
+   "srcs": 22,
+   "cinecatCards": 0,
+   "cinecat4K": 0,
+   "withSubs": 92,
+   "subTracks": 4416,
+   "decoys": 0,
+   "probes": []
+  }
+ }
+}

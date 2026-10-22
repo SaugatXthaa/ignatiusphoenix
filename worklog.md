@@ -378,3 +378,17 @@ Work Log:
 
 Stage Summary:
 - Fourth and final budget layer: the on-demand prep poll. VERSION → 1.9.112.
+
+---
+Task ID: 314-verify-final
+Agent: Super Z (main)
+Task: Final reverify of the full budget-raise + wave-0 stack at 1.9.112.
+
+Work Log:
+- PROD BATTERY (task313_full_reverify) on the just-deployed 1.9.112 instance: 28 PASS / 0 FAIL on a FRESH BOOT (the harshest condition — deployed minutes before), and 28 PASS / 0 FAIL again warm. The Task 313 lone red (Frieren cinecat absent) is gone: cinecat present in round A on both runs, Frieren's _src set leading or second position (wave-0 start), real 4K probed (2160) on both movies, subs attached everywhere (up to 4416 tracks on Dune2), zero decoy URLs.
+- Wide hunt (task314c_wide_hunt_results.json): settled-instance rounds — OnePiece cinecat 4K playable, AOT cinecat 4K playable (the two titles that missed at 1.9.110/111 both fixed); movies hit in battery rounds, and single-shot movie rounds after idle still expose zcdn's UPSTREAM per-title on-demand prep windows (their prep service re-queues titles when its cache rotates — the addon honestly re-rolls and converges within a round or two via the Task 69/70 ladder + background tail; upstream-side availability, not addressable by any server-side budget).
+- Steady-state tally across 1.9.112 runs: batteries 2×28/28; Frieren cinecat present in every post-fix round (13+/13+ since 1.9.109); AOT + OnePiece playable-4K in all settled rounds; solo /debug/source rounds 1 card (ZCDN) @7.1-7.4s for all three anime with the decoy doctrine dropping DC-class payloads per design.
+- All suites green: task313 battery 28/0 (local+prod), task124_unit 52/0, task143_unit 26/0, task141_unit 22/0, task110_config_sync 43/0, task124_e2e_sync 21/0, task300_shipgate_unit 12/0, task225_unit 8/0, gate paths unit-proven (promise-true/false/legacy-sync).
+
+Stage Summary:
+- The flappy anime cinecat round class was a FOUR-layer stack, all fixed and deployed: (1) budget clips below the source's own prod wall time (1.9.109: zcdn 15s, engine 30s env-tunable, tokyo leg 24s, anime-detect parallelized); (2) wave-1 scheduling + the 20s early-ship cutting without it (1.9.110: wave-0 promotion + gate hold); (3) wave-0 position behind slot-holding heavy chains (1.9.111: post-light-batch slot); (4) zcdn's on-demand prep poll (1.9.112: 20s). VERSION 1.9.108 → 1.9.112 across the task. Prod = commit 84c98fe.
