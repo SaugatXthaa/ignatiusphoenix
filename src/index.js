@@ -199,7 +199,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.116';
+const VERSION = '1.9.117';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -6768,6 +6768,23 @@ app.listen(PORT, HOST, () => {
   // keepalive, not a prewarm of upstream sources (the Task 54 no-prewarm
   // user contract stands — no origin TLS warmup happens here).
   streamCacheStore.warm();
+  // Task 318: sync-store boot warmup — the configSync store persists to /tmp
+  // (ephemeral on Render), so EVERY deploy started with an empty store and
+  // the owner-default subtitle/credential sync stayed dead until the
+  // operator's first dashboard login re-seeded it. Rehydrate the durable
+  // account configs into the store at boot (same verified Task-242
+  // rehydrateIntoSyncStore path, durable configVersion timestamps,
+  // REHYDRATE budget). Fire-and-forget + bounded: a DB outage changes
+  // nothing (the pre-318 behavior is the honest fallback).
+  (async () => {
+    try {
+      const uuids = await userStore.listAccountUuids(200);
+      if (!uuids.length) return;
+      const results = await Promise.allSettled(uuids.map((u) => userStore.rehydrateIntoSyncStore(u)));
+      const healed = results.filter((r) => r.status === 'fulfilled' && r.value).length;
+      if (healed) logger.log(`[${ADDON_NAME}] sync-store boot warmup: ${healed}/${uuids.length} account configs rehydrated (owner-default sync live without a dashboard login)`);
+    } catch { /* fail-open — never blocks boot */ }
+  })();
   // Task 54: boot-time warmup REMOVED (user request, standing): the original
   // PhoeniX repo has no pre-warm. On the 0.1-CPU free tier the 50+ origin TLS
   // handshakes raced exactly the requests that follow a scale-from-zero boot

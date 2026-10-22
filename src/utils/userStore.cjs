@@ -312,6 +312,10 @@ async function getQuery(query, params = []) {
   const result = await state.pool.query(query, params);
   return result.rows[0] ?? null;
 }
+async function getQueryAll(query, params = []) {
+  const result = await state.pool.query(query, params);
+  return result.rows ?? [];
+}
 
 // ── password primitives (Task 202) ──────────────────────────────────────────
 // Format: BYTEA(49) = [version u8 = 1][salt 16B random][sha256(salt||password)
@@ -525,6 +529,31 @@ async function getUserConfig(userUUID) {
   mirrorCompactIntoV2(userUUID, null, compactConfig).catch(() => {});
   cacheSet(userUUID, compactConfig);
   return compactConfig;
+}
+
+// Task 318: boot-warmup enumeration — the sync store is /tmp-persisted
+// (ephemeral on Render), so EVERY deploy started with an empty store and the
+// owner-default subtitle sync was dead until the operator's first dashboard
+// login re-seeded it. This lists the durable account uuids (newest first,
+// bounded) so the boot warmup can rehydrate them into the sync store via the
+// existing rehydrateIntoSyncStore path (same verified semantics as Task 242).
+async function listAccountUuids(limit = 200) {
+  if (!enabled()) return [];
+  if (!(await initialize())) return [];
+  try {
+    const cap = Math.max(1, Math.min(500, Number(limit) || 200));
+    const rows = await getQueryAll(
+      'SELECT user_uuid FROM user_configs ORDER BY updated_at DESC LIMIT $1',
+      [cap],
+    );
+    return (rows || []).map((r) => r.user_uuid).filter((u) => isUuid(u));
+  } catch {
+    // v2 mirror empty (compact-era accounts only) — try the compact table.
+    try {
+      const rows = await getQueryAll('SELECT uuid FROM users LIMIT 200', []);
+      return (rows || []).map((r) => r.uuid).filter((u) => isUuid(u));
+    } catch { return []; }
+  }
 }
 
 async function getUser(userUUID) {
@@ -1736,7 +1765,7 @@ module.exports = {
   verifyUserGetConfigAndHash, verifyUserAndGetConfig, rehashDowngradeAsync,
   saveUserConfig, getUserConfig, getUser, verifyPassword,
   trustUUID, isUUIDTrusted, untrustUUID, deleteUserByUuid,
-  sidForUuid, isUuid, rehydrateIntoSyncStore,
+  sidForUuid, isUuid, rehydrateIntoSyncStore, listAccountUuids,
   saveUpload, getUpload, cleanupOldUploads, uploadsDayBytes,
   // Task 232: install hints
   noteInstallHit, getInstallHints, HINT_MAIN,
