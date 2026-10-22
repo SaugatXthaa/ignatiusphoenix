@@ -316,3 +316,21 @@ Work Log:
 
 Stage Summary:
 - New deployment fully verified: all 6 repaired sources re-confirmed + Aether playable end-to-end with the player-path measured (cookie-carried cards, subs, sizes, audio). Two production bugs found and fixed en route (issuing-egress transport misclassification; version-blind durable-row hydration) — both recorded as doctrines. Prod = commit cddf5e0, v1.9.101. Artifacts: src/source/Aether.js, src/utils/streamCacheStore.cjs, src/index.js, scripts/task303_aether_unit.mjs.
+
+---
+Task ID: 314
+Agent: Super Z (main)
+Task: User: "Also raise the anime cinecat budget on prod to eliminate that flappy round class. Reverify again and do proper bug hunting end to end."
+
+Work Log:
+- MEASURED THE FLAP on the live prod instance (ignatiusphoenix-r82q): solo /debug/source/cinecat Frieren rounds deliver 4/4 in 7.3-8.3s (zcdn card, decoy doctrine dropping the DC-class payloads exactly as designed), while MERGED rounds cut at 36-40s with cinecat absent 2/3 (scripts/task314_merged_probe_results.json) — the Task 313 battery's lone red reproduced live.
+- ROOT CAUSE (all measured): zcdn's engine budget (7000ms) sat BELOW the source's own prod solo wall time (7.25s) — the binding clip; ANY 0.1-CPU contention clipped the only DC-deliverer to 0, the 60s negative cache then blanked the next round = the flap. Two aggravators: the TMDB anime-detection prelude burned up to 8s of the per-source race SEQUENTIALLY before any leg started, and the engine's 24s deadline starved embed fan-out + the nesterov re-roll window under CPU stretch (the old 24s sat inside a 25s callNuvioProvider race that Cinecat.js never rides — it calls the provider directly under the resolver's 35s floor / configured ceiling).
+- BUDGET RAISE (src/nuvio/cinecat-engine/runner.mjs): zcdn 7000→15000 (prod solo wall touched the old cap; queued-poll class), OVERALL_DEADLINE_MS 24000→32000 env-tunable CINECAT_ENGINE_DEADLINE_MS (≥3s probe headroom inside the 35s floor, fits 45s configured installs). Dead upstreams KEEP fast-fail budgets (apollo 522 / chase+vienna+shibuya DNS-dead / tokyo DC-decoy) — raising those would only burn contended CPU.
+- TOKYO LEG + DEAD CONSTANT (src/nuvio/cinecat.cjs): tokyo-kyoto leg deadline 18000→24000 (env CINECAT_TOKYO_LEG_MS), clipped against a now-real OVERALL_BUDGET_MS (env CINECAT_BUDGET_MS, default 33000) — the constant was previously defined-but-never-read with a stale callNuvioProvider comment.
+- ANIME GATE PARALLELIZED (src/source/Cinecat.js): TMDB anime detection kicked IMMEDIATELY as a promise and awaited only where consumed (tokyo gate via extra.isAnimePromise inside the provider; markers/country after the wave) — removes the ≤8s sequential prelude from every title's race. Fast-empty re-roll gate deliberately kept at 8s (a contended slow-empty re-roll would steal scheduler slots from the other 35 sources; the flap is fixed at the budget layer).
+- UNIT-PROVEN gate paths (scripts/task314_gate_unit.mjs): promise-true → 6 cards with tokyo=2 (Kyoto SUB+DUB minted), promise-false → honest skip (tokyo=0), legacy sync isAnime:true → back-compat tokyo=2.
+- REGRESSION: task124_unit 52/0, task143_unit 26/0, task141_unit 22/0, task110_config_sync 43/0, task124_e2e_sync 21/0, node --check clean; local boot 1.9.109 (67 sources), Frieren solo 4 cards / AOT 7 cards / Inception 5 cards, tokyo gate honest on non-anime.
+- BATTERY: task313_full_reverify 28/28 local (version pin updated 1.9.108→1.9.109 — the battery's own marker); prod re-verify + merged-round flap-absence check run post-deploy.
+
+Stage Summary:
+- The flappy anime cinecat round class is attacked at its measured root: budgets no longer clip below the source's own prod wall time, the anime-detect prelude no longer burns the race sequentially, and every knob is env-tunable without code edits. VERSION 1.9.108 → 1.9.109.

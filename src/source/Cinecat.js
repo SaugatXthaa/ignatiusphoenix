@@ -82,20 +82,31 @@ export class Cinecat extends Source {
       imdbId = (await getImdbId(this.fetcher, ctx, tmdbId)).id || '';
     } catch { /* best effort */ }
 
-    // anime detection (TMDB) — honest language labeling + ja country code
-    let isAnime = false;
-    try {
-      const type = tmdbId.season ? 'tv' : 'movie';
-      const { gotScraping } = await import('got-scraping');
-      const r = await gotScraping.get(
-        `https://api.themoviedb.org/3/${type}/${tmdbId.id}?api_key=${process.env.TMDB_API_KEY || TMDB_PRIMARY}`,
-        { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' }, timeout: { request: 8000 }, throwHttpErrors: false, http2: false },
-      );
-      if (r.statusCode === 200) {
-        const data = JSON.parse(r.body);
-        isAnime = data.original_language === 'ja' && (data.genres || []).some((g) => g.id === 16);
-      }
-    } catch { /* best effort */ }
+    // anime detection (TMDB) — honest language labeling + ja country code.
+    // Task 314 (flappy-round class): this used to be a SEQUENTIAL prelude
+    // (up to 8s of got-scraping before any leg started) — on the 0.1-CPU prod
+    // instance it burned 8 of the 35-45s per-source race and pushed the whole
+    // cinecat chain past the round cut (prod-measured: merged Frieren rounds
+    // 36-40s, cinecat absent 2/3). The detection now starts IMMEDIATELY and
+    // runs in parallel with the entire stream wave; it is awaited only where
+    // consumed (the tokyo-kyoto gate inside the provider via isAnimePromise,
+    // and the markers/country composition below).
+    const detectAnime = (async () => {
+      try {
+        const type = tmdbId.season ? 'tv' : 'movie';
+        const { gotScraping } = await import('got-scraping');
+        const r = await gotScraping.get(
+          `https://api.themoviedb.org/3/${type}/${tmdbId.id}?api_key=${process.env.TMDB_API_KEY || TMDB_PRIMARY}`,
+          { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' }, timeout: { request: 8000 }, throwHttpErrors: false, http2: false },
+        );
+        if (r.statusCode === 200) {
+          const data = JSON.parse(r.body);
+          return data.original_language === 'ja' && (data.genres || []).some((g) => g.id === 16);
+        }
+      } catch { /* best effort */ }
+      return false;
+    })();
+    const isAnimePromise = detectAnime;
 
     const mod = getScraperModule();
     if (!mod || typeof mod.getStreams !== 'function') return [];
@@ -112,7 +123,8 @@ export class Cinecat extends Source {
         imdbId,
         title,
         name, // clean TMDB name — Task 312 tokyo-kyoto leg maps AniList from it
-        isAnime, // Task 312: anime gate — the AniList-keyed relay is anime-only
+        isAnime: false, // sync fallback — the real gate rides isAnimePromise (Task 314)
+        isAnimePromise, // Task 314: detection races the wave, awaited inside the tokyo gate
         year,
         uiToken,
         log,
@@ -120,10 +132,15 @@ export class Cinecat extends Source {
       const dt = Date.now() - t0;
       // Task 60 empty-retry pattern (CineJoy): a fast empty (<8s) gets ONE
       // re-roll — cold DNS/TLS on any of the 4 legs can blank a first wave.
+      // Task 314: the re-roll gate stays at 8s DELIBERATELY — a contended
+      // slow-empty re-roll would double the CPU burn against the rest of the
+      // round (stealing scheduler slots from the other 35 sources); the flap
+      // is fixed at the budget layer (runner zcdn 15s / engine 32s / tokyo leg
+      // 24s) instead.
       if (Array.isArray(cards) && cards.length === 0 && dt < 8000) {
         await new Promise((r) => setTimeout(r, 1200));
         cards = await mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null, {
-          imdbId, title, name, isAnime, year, uiToken, log,
+          imdbId, title, name, isAnime: false, isAnimePromise, year, uiToken, log,
         });
       }
     } catch (e) {
@@ -133,6 +150,8 @@ export class Cinecat extends Source {
     if (logs.length) console.log(`[cinecat] ${logs.join(' | ')}`);
 
     if (!Array.isArray(cards) || cards.length === 0) return [];
+
+    const isAnime = await isAnimePromise; // markers/country — resolution races the wave above
 
     // Compose enriched titles — streamTitle carries ONLY markers (the base
     // title is prepended by buildStreamResults; including it here duplicates).

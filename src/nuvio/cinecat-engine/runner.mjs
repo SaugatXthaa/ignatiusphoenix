@@ -100,10 +100,24 @@ function bootEngine() {
 }
 
 // ─── budgets (Task 311 tuning: per-source, ms; dead/noisy classes fast-fail) ──
+// Task 314 (user: "raise the anime cinecat budget on prod to eliminate that
+// flappy round class"): the Task 313 prod battery's lone red (Frieren merged
+// round, cinecat absent in round A AND the re-roll) is the 0.1-CPU contention
+// class — live-measured on the 2026-10-22 prod instance: SOLO cinecat rounds
+// deliver in 7.3s (zcdn card arriving AT its 7s cap — the binding clip; any
+// contention clips it to 0, the 60s negative cache then blanks the next
+// round = the flap), while merged rounds cut at 36-40s without cinecat 2/3.
+// Fixes, all measured: zcdn 7s→15s (its own wall time on prod already touched
+// the old cap; queued-poll class), engine deadline 24s→32s (room for embed
+// fan-out + the nesterov re-roll window under CPU stretch), both env-tunable.
+// Dead upstreams (apollo 522 / chase+vienna+shibuya DNS-dead / tokyo DC-decoy)
+// KEEP their fast-fail budgets — raising those would only burn contended CPU
+// against hosts that cannot answer. Local fast-CPU egresses are unaffected
+// (budgets are caps, not floors).
 const SOURCE_ORDER = ['zcdn', 'nesterov', 'velora', 'stellar', 'tokyo', 'apollo', 'chase', 'vienna', 'shibuya'];
 const BUDGETS = {
-  zcdn: 7000,      // queued titles poll server-side; healthy edge
-  nesterov: 19000, // PoW + payload mint; occasional empty windows → re-roll below
+  zcdn: 15000,     // Task 314: prod solo wall 7.3s AT the old 7s cap — contention clipped the ONLY DC-deliverer
+  nesterov: 19000, // PoW + payload mint; occasional empty windows → re-roll below (window widens under the 32s deadline)
   velora: 14000,   // verified playable master; upstream 502 windows exist
   stellar: 11000,  // vixsrc-backed; CF challenge windows
   tokyo: 8000,     // discovery 403s DC egress (decoy class) — fast-fail
@@ -113,7 +127,13 @@ const BUDGETS = {
   shibuya: 6500,   // same host family — fast-fail
 };
 const PROBE_TIMEOUT_MS = 4500;
-const OVERALL_DEADLINE_MS = 24000; // inside the repo's 25s provider race
+// Task 314: 24000 → 32000 (env CINECAT_ENGINE_DEADLINE_MS). The old 24s sat
+// inside the legacy 25s callNuvioProvider race — a race Cinecat.js never rides
+// (it calls the provider directly under the resolver's 35s floor / configured
+// per-source ceiling). 32s still leaves ≥3s for the probe+assemble phase
+// inside the 35s floor and fits the 45s configured installs outright.
+const OVERALL_DEADLINE_MS = Math.max(24000,
+  parseInt(process.env.CINECAT_ENGINE_DEADLINE_MS, 10) || 32000);
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -204,7 +224,7 @@ export async function getStreams({ tmdbId, mediaType, season, episode, imdbId, l
       }
     : { type: 'movie', title: 'a', releaseYear: 2000, tmdbId: String(tmdbId), imdbId: imdbId || undefined };
 
-  const deadline = Date.now() + OVERALL_DEADLINE_MS;
+  const deadline = Date.now() + OVERALL_DEADLINE_MS; // env-tunable since Task 314
 
   async function runSource(id) {
     const b0 = Date.now();
