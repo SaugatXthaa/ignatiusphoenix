@@ -131,5 +131,22 @@ await t('T11 background-upgrade merge: unprobed tail is REPLACED, never double-c
   assert.ok(!upgraded.tracks.some((t) => t.lang === 'en' && /Arabic77/.test(t.url)), 'no unverified en copy of the arabic file survives the upgrade');
 });
 
+await t('T12 throttle: 403-once-then-200 probes verify on the retry (prod throttle-burst class)', async () => {
+  let calls = 0;
+  const stub = { fetchWithTimeout: async () => { calls++; return calls === 1 ? { status: 403, data: Buffer.from('') } : body(AR_CUES); } };
+  const cands = [mkCand(0, 'en')];
+  const r = await sp.__verifyDetailedForTest(stub, {}, cands, new Set(['en', 'ar']), () => {}, { budgetMs: 30000 });
+  assert.equal(r.verified.filter((c) => c.langCode === 'ar').length, 1, 'retried probe relabeled to ar');
+  assert.equal(r.unprobed.length, 0, 'throttle healed by retry — nothing deferred');
+});
+
+await t('T13 throttle: persistent 403 → verdict throttled → candidate ships claimed AND rides the bg re-probe (no false pin, no silent loss)', async () => {
+  const stub = { fetchWithTimeout: async () => ({ status: 403, data: Buffer.from('') }) };
+  const cands = [mkCand(0, 'en'), mkCand(1, 'en')];
+  const r = await sp.__verifyDetailedForTest(stub, {}, cands, new Set(['en']), () => {}, { budgetMs: 30000 });
+  assert.equal(r.verified.length, 2, 'throttled candidates still ship (claimed label, status quo)');
+  assert.equal(r.unprobed.length, 2, 'throttled candidates deferred to the bg re-probe');
+});
+
 console.log(`\ntask315_sublabel_unit: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

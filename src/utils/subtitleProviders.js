@@ -1179,11 +1179,25 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
       let probeUrl;
       try { probeUrl = new URL(c.ref.u); } catch { verdicts.set(c, { keep: true }); return; }
       if (!isPublicHttpUrl(probeUrl)) { verdicts.set(c, { keep: true }); return; }
-      const r = await fetcher.fetchWithTimeout(ctx, probeUrl, {
+      let r = await fetcher.fetchWithTimeout(ctx, probeUrl, {
         timeout: LANG_VERIFY_PROBE_TIMEOUT_MS,
         headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...(headersFor ? (headersFor(c) || {}) : {}), ...headers },
       });
-      if (r.status !== 200 && r.status !== 206) { verdicts.set(c, { keep: true, why: 'probe http ' + r.status }); return; }
+      // Task 315 prod finding: probing a 100+-row bucket at concurrency 10
+      // trips the provider's own throttle on SOME files (natsuki 403s a few
+      // mid-burst) — a throttle is NOT content evidence, but the old
+      // keep-on-error verdict pinned the false claim in the 6h cache. Retry
+      // once past the throttle window; if it still refuses, mark the verdict
+      // `throttled` so the candidate rides the background re-probe instead
+      // of being treated as verified-keep.
+      if ([403, 429, 500, 502, 503, 504].includes(r.status)) {
+        await new Promise((res) => setTimeout(res, 700));
+        try { r = await fetcher.fetchWithTimeout(ctx, probeUrl, { timeout: LANG_VERIFY_PROBE_TIMEOUT_MS, headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...(headersFor ? (headersFor(c) || {}) : {}), ...headers } }); } catch { /* retry flake → fall through with the first status */ }
+      }
+      if (r.status !== 200 && r.status !== 206) {
+        verdicts.set(c, [403, 429, 500, 502, 503, 504].includes(r.status) ? { keep: true, throttled: true, why: 'probe http ' + r.status } : { keep: true, why: 'probe http ' + r.status });
+        return;
+      }
       const buf = Buffer.isBuffer(r.data) ? r.data : Buffer.from(String(r.data || ''), 'utf8');
       if (buf.length < 512) { verdicts.set(c, { keep: false, why: `stub file ${buf.length}B` }); return; }
       // Head + mid samples: headers are Latin in every format; the mid slice
@@ -1227,7 +1241,11 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
     out.push(c);
   }
   if (relabeled || dropped) log(`lang-verify: ${probed} probed → ${relabeled} relabeled, ${dropped} dropped${cands.length - probed > 0 ? `, ${cands.length - probed} unprobed` : ''}`);
-  const unprobed = cands.filter((c) => !verdicts.has(c));
+  // Unprobed + THROTTLED candidates both ride the background re-probe: an
+  // inconclusive probe is not evidence, and the rebuild's leftSet semantics
+  // replace them with the bg verdicts (the inline response still ships them
+  // under their claimed label — never a silent loss, only a deferred truth).
+  const unprobed = cands.filter((c) => !verdicts.has(c) || verdicts.get(c)?.throttled);
   return { verified: out, unprobed, relabeledCodes };
 }
 // Bounded verify pass returning just the verified list (test hook contract).
