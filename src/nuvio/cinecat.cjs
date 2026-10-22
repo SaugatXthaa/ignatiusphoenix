@@ -282,6 +282,19 @@ async function legTokyoKyoto(name, mediaType, season, episode, log) {
       continue;
     }
     const { lang, json } = m.value;
+    // Decoy-mint early drop (Task 312 fix2, measured on Render egress): the
+    // relay answers flagged DC IPs with a 93-byte mint — no title/audioLang/
+    // expiresAt, url = atlantic.st/edge-<hex>/hm-decoy (title-agnostic fake).
+    // The wrong-show guard below already rejects these; this makes the verdict
+    // explicit and keeps decoy URLs from ever reaching a card.
+    if (/hm-decoy|atlantic\.st\/edge-[0-9a-f]{6,}/i.test(String(json.url || ''))) {
+      log(`tokyo-kyoto: decoy mint (${lang}) — dropped`);
+      continue;
+    }
+    if (!json.title) {
+      log(`tokyo-kyoto: titleless mint (${lang}, decoy class) — dropped`);
+      continue;
+    }
     if (!mintTitleMatches(json.title, name, media)) {
       log(`tokyo-kyoto: mint title mismatch ("${String(json.title).slice(0, 50)}") — dropped`);
       continue;
