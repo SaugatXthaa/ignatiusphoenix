@@ -4299,8 +4299,10 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         // nearly the whole set BEFORE the response ships (the /stream card
         // path keeps its tight budget + the background upgrade). Sized to
         // fit INSIDE the route's race window (see SUBS_RACE_MS below):
-        // searchers ≤4.5s + 12s verify ≈ 16.5s < 18s race.
-        verifyInlineBudgetMs: 12000,
+        // searchers ≤4.5s + 9s verify ≈ 14s < 18s race with headroom for
+        // slow-file rounds (fix7: a 12s wall + 5s searchers measured 18.5s —
+        // the race expired and the picker shipped EMPTY).
+        verifyInlineBudgetMs: 9000,
         // Task 315 picker doctrine: candidates whose probes stayed
         // inconclusive (throttled/timeout) do NOT ship in the picker —
         // a label nobody verified must not render (the user's screenshots
