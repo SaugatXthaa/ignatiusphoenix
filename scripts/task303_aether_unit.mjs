@@ -295,12 +295,12 @@ await t('fem subs: truncated langs resolve, /subfix wrap, priority, dedup, cap 1
     return { status: 404, text: '{}' };
   };
   fetchPlan = (u) => u.pathname.startsWith('/info/') ? { json: { tmdb: {}, superstream: { id: 1 } } } : { json: { sources: [], subtitles: subs } };
-  const r = await mk().handleInternal(ctx({}, 'https://ignatiusphoenix.onrender.com'), 'movie', { id: '27205' });
+  const r = await mk().handleInternal(ctx({}, 'https://ignatiusphoenix-r82q.onrender.com'), 'movie', { id: '27205' });
   assert.equal(r.length, 1);
   const tracks = r[0].meta.subtitles;
   assert.equal(tracks[0].lang, 'en', 'en first');
   assert.equal(tracks[0].label, 'English');
-  assert.ok(tracks[0].url.startsWith('https://ignatiusphoenix.onrender.com/subfix?url='), 'subfix-wrapped');
+  assert.ok(tracks[0].url.startsWith('https://ignatiusphoenix-r82q.onrender.com/subfix?url='), 'subfix-wrapped');
   const langs = tracks.map((s) => s.lang);
   assert.equal(new Set(langs).size, langs.length, 'dedup by lang');
   assert.ok(langs.includes('de') && langs.includes('ru') && langs.includes('fr') && langs.includes('kling'), 'truncated + unknown resolved');

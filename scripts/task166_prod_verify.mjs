@@ -6,7 +6,7 @@
 //      + /s<sid>/debug/stream clientBudgetMs honors the configured timeout
 //   5. spot health: framextv + desiflix (Task 165 fixes still live)
 // Generous spacing — Render free tier + dexter per-request challenges.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const results = [];
 const ok = (name, pass, detail) => { results.push(pass); console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}  ${detail || ''}`); };

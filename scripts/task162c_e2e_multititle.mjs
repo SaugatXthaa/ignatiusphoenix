@@ -1,7 +1,7 @@
 // Task 162c: strict E2E verification of framextv / verhdlink / movielinkbd
 // Methodology fix vs task161: real /stream/{type}/{id}.json (the exact path Stremio hits),
 // MULTIPLE titles per source, spaced sequentially, long timeout, full log capture.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 
 const MOVIES = [
   ['tt1375666', 'Inception'],

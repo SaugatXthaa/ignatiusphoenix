@@ -16,7 +16,7 @@
 //
 // Usage: node scripts/task281_rotation_prod_e2e.mjs   (no env needed)
 
-const BASE = process.env.T280_BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.T280_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const j = (r) => r.json();
 
 let pass = 0, fail = 0;

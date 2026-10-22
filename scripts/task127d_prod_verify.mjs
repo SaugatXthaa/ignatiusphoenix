@@ -1,5 +1,5 @@
 // Task 127d prod verify: Install = direct stremio:// deep link, NO URL modal.
-const BASE = "https://ignatiusphoenix-5zrn.onrender.com";
+const BASE = "https://ignatiusphoenix-r82q.onrender.com";
 const html = await (await fetch(`${BASE}/configure`)).text();
 const vMatch = html.match(/configure\.js\?v=(\d+)/);
 const v = vMatch ? vMatch[1] : "none";

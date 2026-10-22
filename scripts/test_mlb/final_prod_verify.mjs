@@ -1,5 +1,5 @@
 // FINAL production verification: real /stream path, full URLs, playability
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const SHORT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36';
 
 const cases = [

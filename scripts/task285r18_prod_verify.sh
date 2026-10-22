@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Task 285 r18 PROD verify — https://ignatiusphoenix.onrender.com @ 1.9.51
+# Task 285 r18 PROD verify — https://ignatiusphoenix-r82q.onrender.com @ 1.9.51
 # Verifies: deployment identity (busters + splash + login-gate markers in the
 # SERVED js/html), the optimized logo, zero-key /subtitles with a real Turso
 # config (tracks + Dual + materialization, repo format), /stream cards carry
 # the tracks, and the credential reset gate still armed.
 set -u
-BASE="https://ignatiusphoenix.onrender.com"
+BASE="https://ignatiusphoenix-r82q.onrender.com"
 pass=0; fail=0
 ck() { if [ "$2" = "1" ]; then pass=$((pass+1)); echo "  PASS: $1"; else fail=$((fail+1)); echo "  FAIL: $1"; fi }
 

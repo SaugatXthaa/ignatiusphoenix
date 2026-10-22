@@ -16,8 +16,8 @@
 #   3. the version addon then serves ONLY the healed whitelist — no
 #      cinewave anywhere, on BOTH /debug/stream and the real /stream route;
 #   4. identity/naming intact + auth contract (wrong password → 401).
-# Run: BASE=https://ignatiusphoenix.onrender.com bash scripts/task235_prod_verify.sh
-BASE="${BASE:-https://ignatiusphoenix.onrender.com}"
+# Run: BASE=https://ignatiusphoenix-r82q.onrender.com bash scripts/task235_prod_verify.sh
+BASE="${BASE:-https://ignatiusphoenix-r82q.onrender.com}"
 U="235e0f11-22a2-4b33-8c44-d555e66677aa"   # Task 235 synthetic probe account (public capability, NOT the user's)
 PW="Tt235x-probe-pw"
 SID="u${U//-/}"

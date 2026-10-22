@@ -11,7 +11,7 @@
 //       live tags (regression guard for the tag-driven contract)
 //   A. core endpoints healthy (health, manifest, configure, sources.json)
 // Run: node scripts/task136_prod_verify.mjs
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 let pass = 0, fail = 0;
 const failures = [];

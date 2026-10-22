@@ -1,6 +1,6 @@
 // Task 69: A/B our production vs the original repo deployment, r1 cold-ish,
 // same title, plus per-source timing dump via /debug/stream.
-const MINE = process.env.PROD_BASE || 'https://ignatiusphoenix.onrender.com';
+const MINE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const ORIG = 'https://phoenix-hgs3.onrender.com';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));

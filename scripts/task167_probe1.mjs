@@ -1,7 +1,7 @@
 // Task 167: user-reported regressions — Atlantic playback error (screenshot:
 // ffmpeg/demuxer hls first-segment failure on Obsession 4K) + dexter zero streams.
 // Probe 1: isolated prod probes + direct upstream health.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 

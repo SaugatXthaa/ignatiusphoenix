@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Task 285 r19 PROD VERIFY — https://ignatiusphoenix.onrender.com @ 1.9.51
+# Task 285 r19 PROD VERIFY — https://ignatiusphoenix-r82q.onrender.com @ 1.9.51
 # Proves: deployment identity (busters v=227, new toggle copy + P0 removal in
 # the SERVED bundle, watchdog empty-root, security headers, compression),
 # the NEW toggle semantics end-to-end on REAL upstreams (toggle OFF + zero
@@ -7,7 +7,7 @@
 # reset gate armed, /debug/userstore scrub, rate-limit headers, and a full
 # scratch-account security-email E2E on the real Turso store (self-cleaning).
 set -u
-BASE="https://ignatiusphoenix.onrender.com"
+BASE="https://ignatiusphoenix-r82q.onrender.com"
 P=0; F=0
 ck() { if [ "$2" = "1" ]; then P=$((P+1)); echo "PASS: $1"; else F=$((F+1)); echo "FAIL: $1"; fi; }
 has() { echo "$1" | grep -qF "$2"; }

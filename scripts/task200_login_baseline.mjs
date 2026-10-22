@@ -6,7 +6,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const PASSWORD = 'PhxT200#probe';
 const uuid = crypto.randomUUID();
 

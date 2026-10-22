@@ -3,7 +3,7 @@
 # - correct Barbie id (346698)
 # - playability probes ride PROD's egress via /debug/rawfetch?range= (the
 #   documented sandbox class: workers.dev direct fetches hang/serve HTML here)
-P=https://ignatiusphoenix.onrender.com
+P=https://ignatiusphoenix-r82q.onrender.com
 probe() {
   local src=$1 id=$2 label=$3
   local out=/tmp/t288w_${src}_${label}.json
@@ -26,7 +26,7 @@ echo "=== playability via PROD rawfetch (Range 0-255) ==="
 node -e "
 const { execFile } = require('child_process');
 (async () => {
-  const P = 'https://ignatiusphoenix.onrender.com';
+  const P = 'https://ignatiusphoenix-r82q.onrender.com';
   for (const [src, file, label] of [['cinewave','/tmp/t288w_cinewave_inception.json','CineWave'], ['fourkhdhubone','/tmp/t288w_fourkhdhubone_inception.json','4KHDHub']]) {
     try {
       const j = JSON.parse(require('fs').readFileSync(file,'utf8'));

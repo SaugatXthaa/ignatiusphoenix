@@ -1,7 +1,7 @@
-// Task 66: A/B test original phoenix-hgs3.onrender.com vs ignatiusphoenix.onrender.com
+// Task 66: A/B test original phoenix-hgs3.onrender.com vs ignatiusphoenix-r82q.onrender.com
 // User says original returns streams for cinewave, uhdmovies, desiflix, playimdb, videasy at ONE refresh.
 const ORIG = 'https://phoenix-hgs3.onrender.com';
-const MINE = 'https://ignatiusphoenix.onrender.com';
+const MINE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 const NAMED = ['cinewave','uhdmovies','desiflix','playimdb','videasy','videasyto','playimdb'];
 

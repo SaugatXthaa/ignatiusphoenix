@@ -1,5 +1,5 @@
 // Task 180 bug hunt: prod runtime sweep — subtitle counts, route health
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 // 1. Frieren S1E1 series round — count cards WITH subs vs without (original complaint: "only 2-3 subtitles")
 const r1 = await fetch(`${BASE}/stream/series/tt22248376:1:1.json`);

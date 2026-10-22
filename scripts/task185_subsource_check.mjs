@@ -33,7 +33,7 @@ const ok = (cond, label, extra = '') => {
 console.log('── A. enrichMeta subSource derivation ──');
 
 // The exact production shape that produced the user's screenshot label:
-const rangeProxyProd = 'https://ignatiusphoenix-5zrn.onrender.com/range-proxy?url=' +
+const rangeProxyProd = 'https://ignatiusphoenix-r82q.onrender.com/range-proxy?url=' +
   encodeURIComponent('https://video-downloads.googleusercontent.com/ADGPM2kjEezuBxpU7VmPNRHxR9SaknRvWp/x.mkv');
 {
   const r = { url: new URL(rangeProxyProd), meta: { sourceLabel: 'MoviesDrive', title: 'Spider-Man: Brand New Day 2160p' } };
@@ -48,7 +48,7 @@ const rangeProxyProd = 'https://ignatiusphoenix-5zrn.onrender.com/range-proxy?ur
 }
 {
   // Regression guard: plain /proxy skip still works (old behavior)
-  const r = { url: new URL('https://ignatiusphoenix-5zrn.onrender.com/proxy?url=' + encodeURIComponent('https://cdn.valentine.guru/f.mkv')), meta: { sourceLabel: '4KHDHub', title: 'x 1080p' } };
+  const r = { url: new URL('https://ignatiusphoenix-r82q.onrender.com/proxy?url=' + encodeURIComponent('https://cdn.valentine.guru/f.mkv')), meta: { sourceLabel: '4KHDHub', title: 'x 1080p' } };
   enrichMeta(r);
   ok(!r.meta.subSource, 'plain /proxy wrapper → no subSource (old behavior kept)', `got ${JSON.stringify(r.meta.subSource)}`);
 }

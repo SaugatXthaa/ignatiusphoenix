@@ -11,7 +11,7 @@
 #      enc-URL gate 200 → factor validation → owner key path intact → cleanup.
 # ck convention: second arg MUST be literally 1 (pass) or 0 (fail).
 set -u
-BASE=https://ignatiusphoenix.onrender.com
+BASE=https://ignatiusphoenix-r82q.onrender.com
 pass=0; fail=0
 ck() { if [ "$2" = "1" ]; then pass=$((pass+1)); echo "PASS: $1"; else fail=$((fail+1)); echo "FAIL: $1"; fi }
 has() { if printf '%s' "$1" | rg -q -- "$2"; then echo 1; else echo 0; fi; }

@@ -4,7 +4,7 @@
 // for Inception + Obsession (4KHDHub Task 199 fix intact: zero google-family
 // finals), pixeldrain bypass wrapper (Task 197 intact) with 206 + EBML magic
 // + deep seek, and the account sync chain sanity.
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com'; // (was the pre-Task-210 deploy hostname ignatiusphoenix-5zrn)
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com'; // (was the pre-Task-210 deploy hostname ignatiusphoenix-5zrn)
 import fs from 'node:fs';
 let pass = 0, fail = 0;
 const fails = [];
@@ -170,7 +170,7 @@ async function rangeProbe(label, url, offset) {
   // product contract is "direct cards are playable", so probe up to 4 and let
   // the first 206+EBML carry the assertion; per-card statuses stay visible.
   const directs = inc.cards.filter((c) => c.url && !c.url.includes('/range-proxy') && /^https?:\/\//.test(c.url)
-    && !c.url.includes('ignatiusphoenix-5zrn.onrender.com') // self /proxy cards — not "direct" finals
+    && !c.url.includes('ignatiusphoenix-r82q.onrender.com') // self /proxy cards — not "direct" finals
   ).slice(0, 4);
   let picked = null, attempts = [];
   for (const c of directs) {
@@ -195,7 +195,7 @@ async function rangeProbe(label, url, offset) {
 const obs = await streamChecks('Obsession', 'tt37287335');
 {
   const directs = obs.cards.filter((c) => c.url && !c.url.includes('/range-proxy') && /^https?:\/\//.test(c.url)
-    && !c.url.includes('ignatiusphoenix-5zrn.onrender.com')
+    && !c.url.includes('ignatiusphoenix-r82q.onrender.com')
   ).slice(0, 4);
   let picked = null;
   for (const c of directs) {

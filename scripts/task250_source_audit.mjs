@@ -11,7 +11,7 @@
 // Run: node scripts/task250_source_audit.mjs [BASE] [concurrency]
 import fs from 'node:fs';
 
-const BASE = (process.argv[2] || 'https://ignatiusphoenix.onrender.com').replace(/\/$/, '');
+const BASE = (process.argv[2] || 'https://ignatiusphoenix-r82q.onrender.com').replace(/\/$/, '');
 const CONC = Math.max(1, parseInt(process.argv[3], 10) || 4);
 const OUT = '/home/z/my-project/phoenix-analysis/scripts/task250_audit_results.json';
 

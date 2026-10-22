@@ -1,7 +1,7 @@
 // Task 110 prod verify — wait for Render auto-deploy (v=113 marker), then
 // assert the served bundle carries the Task 110 contracts and the LIVE API
 // serves the three new sources with synced tags/kinds.
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {

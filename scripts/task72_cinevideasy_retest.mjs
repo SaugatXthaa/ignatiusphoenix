@@ -4,7 +4,7 @@
 //   [B] local server UNDER THROTTLE (0.1 CPU / 448MB heap) — /debug/source cineby & videasy
 //   [C] production (real Render free tier) — same calls, same titles
 const BASE = process.env.BASE || 'http://127.0.0.1:7070';
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const jget = async (u, t = 90000) => {
   const t0 = Date.now();
   const r = await fetch(u, { signal: AbortSignal.timeout(t) });

@@ -10,7 +10,7 @@
 //   (b) serves all-on bytes while the dashboard shows 7.
 import { chromium } from 'playwright';
 
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const PW = 'task242-' + Math.random().toString(36).slice(2, 8);
 let pass = 0, fail = 0;
 const t = (ok, name, extra) => { if (ok) { pass++; console.log(`  ✓ ${name}`); } else { fail++; console.log(`  ✗ ${name}${extra ? ' — ' + extra : ''}`); } };

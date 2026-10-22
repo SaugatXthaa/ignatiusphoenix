@@ -1,6 +1,6 @@
 // Task 248 — user-path proof: poll merged /stream until vidy delivers
 // (no debug warm-up — exactly what a user's Stremio request does).
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const jget = async (u, t = 90000) => (await fetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(t) })).json();

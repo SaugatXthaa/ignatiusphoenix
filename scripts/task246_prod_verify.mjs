@@ -21,7 +21,7 @@
 //
 // Run: node scripts/task246_prod_verify.mjs
 
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const PW = 'task246-' + Math.random().toString(36).slice(2, 8);
 let pass = 0, fail = 0;
 const t = (name, ok, extra) => { if (ok) { pass++; console.log(`  ✓ ${name}`); } else { fail++; console.log(`  ✗ ${name}${extra ? ' — ' + extra : ''}`); } };

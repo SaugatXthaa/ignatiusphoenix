@@ -16,12 +16,12 @@ const KEYS = {
 const fetcher = new Fetcher();
 const out = await fetchProviderSubtitles(
   fetcher,
-  { hostUrl: 'https://ignatiusphoenix.onrender.com' },
+  { hostUrl: 'https://ignatiusphoenix-r82q.onrender.com' },
   {
     imdbId: 'tt1375666',           // Infinity Castle (anime feature)
     tmdbId: 1311031,
     type: 'movie',
-    hostUrl: 'https://ignatiusphoenix.onrender.com',
+    hostUrl: 'https://ignatiusphoenix-r82q.onrender.com',
     syncId: 'task286-local',
     primaryLangs: ['en'],
     secondaryLangs: ['ko', 'ar', 'ja'],

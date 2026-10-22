@@ -20,7 +20,7 @@
 //   default        — hermetic: mocked API routes, needs any booted server
 //                    (static assets only). Run: BASE=http://localhost:7161 node scripts/task271_main_gear_e2e.mjs
 //   LIVE=1         — real endpoints + real probe account (prod E2E):
-//                    LIVE=1 BASE=https://ignatiusphoenix.onrender.com node scripts/task271_main_gear_e2e.mjs
+//                    LIVE=1 BASE=https://ignatiusphoenix-r82q.onrender.com node scripts/task271_main_gear_e2e.mjs
 import { chromium } from 'playwright';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

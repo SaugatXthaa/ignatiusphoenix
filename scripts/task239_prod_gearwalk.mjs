@@ -19,7 +19,7 @@
 //
 // Run: node scripts/task239_prod_gearwalk.mjs
 
-const BASE = process.env.BASE || "https://ignatiusphoenix.onrender.com";
+const BASE = process.env.BASE || "https://ignatiusphoenix-r82q.onrender.com";
 const { chromium } = await import("playwright");
 const PW = "task239-probe-" + Math.random().toString(36).slice(2, 8);
 

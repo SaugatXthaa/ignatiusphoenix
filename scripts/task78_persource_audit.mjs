@@ -17,7 +17,7 @@
 //   --phase=confirm  pass 3 re-confirm of decisive zeros (updates the JSON)
 //   --phase=report   final classification table + non-working list
 
-const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const OUT = process.env.OUT_FILE
   ? new URL(`./${process.env.OUT_FILE}`, import.meta.url).pathname
   : new URL('./task78_results.json', import.meta.url).pathname;

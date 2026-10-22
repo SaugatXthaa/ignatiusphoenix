@@ -60,7 +60,7 @@ if [ "$UP" = "1" ]; then
 
   # 7. HEAD on a generic stall-prone target ends immediately (never pipes EOF)
   #    Use a known-small public file: the addon's own manifest via its public host
-  C=$(curl -s -o /dev/null -w "%{http_code}" -I "$BASE/range-proxy?url=https%3A%2F%2Fignatiusphoenix.onrender.com%2Fmanifest.json" --max-time 25)
+  C=$(curl -s -o /dev/null -w "%{http_code}" -I "$BASE/range-proxy?url=https%3A%2F%2Fignatiusphoenix-r82q.onrender.com%2Fmanifest.json" --max-time 25)
   check "HEAD generic host mirrors + ends (upstream status surfaced)" "$([ -n "$C" ] && [ "$C" != "000" ]; echo $?)" "got $C"
 
   # 8. bad params still 400

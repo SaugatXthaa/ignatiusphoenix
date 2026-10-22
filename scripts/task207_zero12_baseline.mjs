@@ -19,7 +19,7 @@ const ANIME_ID = 'tt22248376:1:1'; // Frieren S1E1
 const bases = [];
 const arg = process.argv[2] || 'both';
 if (arg === 'local' || arg === 'both') bases.push(['local', 'http://127.0.0.1:7161']);
-if (arg === 'prod' || arg === 'both') bases.push(['prod', 'https://ignatiusphoenix-5zrn.onrender.com']);
+if (arg === 'prod' || arg === 'both') bases.push(['prod', 'https://ignatiusphoenix-r82q.onrender.com']);
 
 const out = {};
 for (const [label, BASE] of bases) {

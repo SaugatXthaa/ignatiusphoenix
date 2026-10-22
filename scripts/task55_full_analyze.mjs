@@ -1,5 +1,5 @@
 // Task 55 — analyze a FULL production resolve: per-source card counts, heights, subs, playability classes
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 async function j(url, opts = {}, timeoutMs = 90000) {
   const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(timeoutMs) });

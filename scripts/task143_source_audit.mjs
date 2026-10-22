@@ -26,7 +26,7 @@
 const argvTarget = process.argv[2] || '';
 const BASE = /^https?:\/\//.test(argvTarget) ? argvTarget.replace(/\/$/, '')
   : process.env.PROD_BASE && argvTarget === 'prod' ? process.env.PROD_BASE.replace(/\/$/, '')
-  : argvTarget === 'prod' ? 'https://ignatiusphoenix.onrender.com'
+  : argvTarget === 'prod' ? 'https://ignatiusphoenix-r82q.onrender.com'
   : 'http://127.0.0.1:7161';
 const CONC = Math.max(1, parseInt(process.argv[3], 10) || (BASE.includes('onrender') ? 3 : 5));
 

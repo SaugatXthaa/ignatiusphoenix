@@ -2,7 +2,7 @@
 // produced it, does it carry the honest noSeek marker (Task 199 fail-open),
 // and is there a same-bytes seekable sibling (dedupe should have dropped it)?
 import zlib from 'node:zlib';
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const r = await fetch(BASE + '/stream/movie/tt1375666.json', { signal: AbortSignal.timeout(150000) });
 const j = await r.json();
 const cards = j.streams || [];

@@ -8,7 +8,7 @@
 
 - **Fork**: `SaugatXthaa/ignatiusphoenix` (ours) of `SaugatXthaa/PhoeniX` (orig).
 - **Product**: Stremio/Nuvio addon serving movies / series / kdrama / animes from ~72 scraper sources.
-- **Production**: https://ignatiusphoenix.onrender.com (Render free tier, 0.1 CPU, multi-instance possible).
+- **Production**: https://ignatiusphoenix-r82q.onrender.com (Render free tier, 0.1 CPU, multi-instance possible).
 - **Orig live deployment (A/B baseline)**: https://phoenix-hgs3.onrender.com — same egress as ours, valid comparison target.
 - **Local run**: `node src/index.js` (PORT env, default 7000). No Docker needed for tests.
 - **Deploy**: push to `main` → Render auto-deploys (~2–5 min). Verify via `/health` `uptime` reset + a code-behavior marker (e.g. new log line or new endpoint field).

@@ -1,7 +1,7 @@
 // Task 167 prod verify: (1) deploy live (version 1.4.1), (2) Atlantic play-chain
 // walk on Obsession — key must be 16 bytes, segments 0x47-magic (the user's
 // screenshot failure), (3) dexter merged-path + isolated, (4) aphrodite card walk.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const get = async (url, timeout = 115000) => {

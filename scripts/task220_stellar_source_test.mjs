@@ -8,7 +8,7 @@ import { TmdbId } from '../src/utils/id.js';
 const logger = { log: () => {}, info: () => {}, warn: () => {}, error: () => {} };
 const fetcher = new Fetcher(logger);
 
-const ctx = { hostUrl: new URL('https://ignatiusphoenix.onrender.com'), id: 't220', ip: '127.0.0.1', config: {} };
+const ctx = { hostUrl: new URL('https://ignatiusphoenix-r82q.onrender.com'), id: 't220', ip: '127.0.0.1', config: {} };
 
 async function run(label, type, rawId) {
   const src = new Stellar(fetcher);

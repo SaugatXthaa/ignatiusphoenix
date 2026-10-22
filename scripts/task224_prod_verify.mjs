@@ -1,5 +1,5 @@
 // Task 224 — prod verification of gogo mapping + secondaries.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const CASES = [
   ['One Piece S1E1', 'tmdb:37854:1:1'],
   ['One Piece S21E1095 (absolute)', 'tmdb:37854:21:1095'],

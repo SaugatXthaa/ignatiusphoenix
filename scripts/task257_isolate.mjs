@@ -8,7 +8,7 @@
 //
 // Usage: node scripts/task257_isolate.mjs [BASE]   (default = prod)
 
-const BASE = (process.argv[2] || 'https://ignatiusphoenix.onrender.com').replace(/\/$/, '');
+const BASE = (process.argv[2] || 'https://ignatiusphoenix-r82q.onrender.com').replace(/\/$/, '');
 
 const PROBES = [
   // [source, type, id, note]

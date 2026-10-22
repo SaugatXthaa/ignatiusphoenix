@@ -3,7 +3,7 @@
 # deployed instance. Uses a synthetic store-seeded account (POST
 # /api/config/u<uuid> — exactly what Save Configuration bridges), so no real
 # credentials are needed. Cleans up nothing (harmless 1-entry store seed).
-BASE="${BASE:-https://ignatiusphoenix.onrender.com}"
+BASE="${BASE:-https://ignatiusphoenix-r82q.onrender.com}"
 U="55057f5a-43f1-42e1-ae5e-165355f80621"
 SID="u55057f5a43f142e1ae5e165355f80621"
 VID="vmz3k2abx1"

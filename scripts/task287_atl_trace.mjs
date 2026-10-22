@@ -1,6 +1,6 @@
 // Task 287 — trace a FRESH Atlantic card end-to-end through prod /proxy:
 // master → child → first segment, capturing every URL + body fingerprint.
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const TITLE = process.argv[2] || '27205'; // tmdb id
 const TYPE = process.argv[3] || 'movie';
 

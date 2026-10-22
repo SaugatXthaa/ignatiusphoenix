@@ -6,7 +6,7 @@
 // ladder sweep (alt titles, movie+series shapes) before calling it weather.
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 
-const P = process.env.PROD || 'https://ignatiusphoenix.onrender.com';
+const P = process.env.PROD || 'https://ignatiusphoenix-r82q.onrender.com';
 const OUT = '/home/z/my-project/phoenix-analysis/scripts/task266_zero_watch.json';
 const log = (m) => console.log(`[${new Date().toISOString()}] ${m}`);
 

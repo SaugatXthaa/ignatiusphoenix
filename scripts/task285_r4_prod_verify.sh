@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Task 285 r4 PRODUCTION verify — everything measured live on Render.
 set -u
-BASE="https://ignatiusphoenix.onrender.com"
+BASE="https://ignatiusphoenix-r82q.onrender.com"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "PASS: $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }

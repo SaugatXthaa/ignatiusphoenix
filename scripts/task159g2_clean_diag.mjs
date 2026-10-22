@@ -5,7 +5,7 @@
 // lines are visible. Also 3x re-roll for anisnatch (flapped vs PLAY_OK today).
 // Usage: node scripts/task159g2_clean_diag.mjs
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 const CASES = [
   { sid: 'primeshows', t: 'movie', id: 'tt1375666', rolls: 1 },

@@ -1,7 +1,7 @@
 // Task 60 production verification: every fix, against the live addon.
 import https from 'https';
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const results = [];
 const check = (name, cond, extra = '') => { results.push([name, !!cond, String(extra)]); console.log(`${cond ? 'PASS' : 'FAIL'} ${name} ${extra || ''}`); };
 

@@ -1,5 +1,5 @@
 // Task 287 v2 — walk the tree from prod vantage using the `head` field.
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const TMDB = process.argv[2] || '693134';
 const TYPE = process.argv[3] || 'movie';
 

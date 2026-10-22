@@ -2,7 +2,7 @@
 // Task 99 prod verify — 1440p option + formatter on the deployed service.
 // Run: node scripts/task99_prod_verify.mjs
 // Task 289: the -5zrn service name went stale at the Render rename (Task 250 class)
-const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
   if (cond) { pass++; console.log(`  PASS ${name}${extra ? ' — ' + extra : ''}`); }

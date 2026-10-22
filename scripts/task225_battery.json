@@ -1,6 +1,6 @@
 {
   "id": "tmdb:37854:1:1",
-  "prod": "https://ignatiusphoenix.onrender.com",
+  "prod": "https://ignatiusphoenix-r82q.onrender.com",
   "at": "2026-10-09T06:54:05.755Z",
   "results": [
     {
@@ -611,7 +611,7 @@
             "subtitles": [
               {
                 "id": "eng",
-                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fog.bakayaro.live%2Fstream%2FDB5BNEcPGmNMDQo1fWQ6NxsgGBBSCA1BDjEjfTY-AislFRgxOg4rNUJQf1cLfHRbAAwAIQUFAHVJVQR4eHtsdEEjQFUFBE9WC2hwYjtoWXNzRlYyZlF2NF0Dd14BeXVVAVsDJ1dTAHpPWx0_PigsLAAqEhEaAhdVQnVoJS0kbio_BEcjbkhpPQhRJh5eLD5MBh9PPhs1XiMOAw&referer=https%3A%2F%2Fanikage.cc%2F",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fog.bakayaro.live%2Fstream%2FDB5BNEcPGmNMDQo1fWQ6NxsgGBBSCA1BDjEjfTY-AislFRgxOg4rNUJQf1cLfHRbAAwAIQUFAHVJVQR4eHtsdEEjQFUFBE9WC2hwYjtoWXNzRlYyZlF2NF0Dd14BeXVVAVsDJ1dTAHpPWx0_PigsLAAqEhEaAhdVQnVoJS0kbio_BEcjbkhpPQhRJh5eLD5MBh9PPhs1XiMOAw&referer=https%3A%2F%2Fanikage.cc%2F",
                 "lang": "eng",
                 "label": "English"
               }
@@ -878,32 +878,32 @@
             "subtitles": [
               {
                 "id": "ap-0-en",
-                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fap-0-en.vtt",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fap-0-en.vtt",
                 "lang": "en"
               },
               {
                 "id": "ap-1-es",
-                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fap-1-es.vtt",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fap-1-es.vtt",
                 "lang": "es"
               },
               {
                 "id": "os-1955291247",
-                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1955291247.vtt",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1955291247.vtt",
                 "lang": "pt-"
               },
               {
                 "id": "os-1956853982",
-                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1956853982.vtt",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1956853982.vtt",
                 "lang": "fr"
               },
               {
                 "id": "os-1955497868",
-                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1955497868.vtt",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1955497868.vtt",
                 "lang": "tr"
               },
               {
                 "id": "os-1959427934",
-                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1959427934.vtt",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fdexter.pw%2Fapi%2Fsubs%2Ffile%2Ftv%2F37854%2F1%2F1%2Fos-1959427934.vtt",
                 "lang": "id"
               }
             ],
@@ -969,7 +969,7 @@
       ],
       "sample": [
         {
-          "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Froute.transcode.cfd%2Fm3u8-proxy.m3u8%3Fdata%3DWR0z9dkmpgGad1PpBJgaH2ApB0VaTwWih2q5oFpbD0",
+          "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Froute.transcode.cfd%2Fm3u8-proxy.m3u8%3Fdata%3DWR0z9dkmpgGad1PpBJgaH2ApB0VaTwWih2q5oFpbD0",
           "format": "unknown",
           "meta": {
             "countryCodes": [
@@ -1018,7 +1018,7 @@
             "subtitles": [
               {
                 "id": "cl-sub-0",
-                "url": "https://ignatiusphoenix.onrender.com/subfix?url=https%3A%2F%2F6a8y6.broforgotsave.online%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fsubtitles%2Feng-2.vtt&referer=https%3A%2F%2Fmegaplay.buzz%2F",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/subfix?url=https%3A%2F%2F6a8y6.broforgotsave.online%2Fanime%2Ff899139df5e1059396431415e770c6dd%2F61b87186ab260d05003427e16ccf5657%2Fsubtitles%2Feng-2.vtt&referer=https%3A%2F%2Fmegaplay.buzz%2F",
                 "lang": "English"
               }
             ],
@@ -1403,13 +1403,13 @@
             "subtitles": [
               {
                 "id": "en",
-                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.wQpKNvF2jY7N0xYZ.eqcrbBoGILgzUiS3zymkTwjCiLz2QtrGUWMSce13lbjCXi-9hfeAEUIBoX685E6lJ_X5wKdTT--gy970TzG8aw1zM_csOhBh2LyuNPO0pRh7IqYQdqT3TFPgrzkXLuLAiIPBjCAd8jvw4eQNRKwvVYzlPQL4NskmbLrRsoYDZ1gppmDaajabDuGzTJCBxROTrvUw-U34-sRF9yfZ82-AJq27BY37vdR5TwhO95ILLJsPmybtoNg5_pMiDU3cKpmbmZJaGKTJXoD6RvblXzTO0NwOGnBn9asGaDCXRf5H0BR2zvVxqBXHRsqbz7C4YW-s8uU4mHEbTIqm20sikhihQZVUYfVQlt84.gpgo6D9vf2bCSd0h62K1yg",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.wQpKNvF2jY7N0xYZ.eqcrbBoGILgzUiS3zymkTwjCiLz2QtrGUWMSce13lbjCXi-9hfeAEUIBoX685E6lJ_X5wKdTT--gy970TzG8aw1zM_csOhBh2LyuNPO0pRh7IqYQdqT3TFPgrzkXLuLAiIPBjCAd8jvw4eQNRKwvVYzlPQL4NskmbLrRsoYDZ1gppmDaajabDuGzTJCBxROTrvUw-U34-sRF9yfZ82-AJq27BY37vdR5TwhO95ILLJsPmybtoNg5_pMiDU3cKpmbmZJaGKTJXoD6RvblXzTO0NwOGnBn9asGaDCXRf5H0BR2zvVxqBXHRsqbz7C4YW-s8uU4mHEbTIqm20sikhihQZVUYfVQlt84.gpgo6D9vf2bCSd0h62K1yg",
                 "lang": "en",
                 "label": "English"
               },
               {
                 "id": "es",
-                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.N63Mz5l9OTGnTKl-.T0KI_pFD-OFZYR-GlGovEQKxCywjbmpHEuw8XapcY3UmOm5yQjJtUcpux344Vv1T4O7JkkQqfSz9vq8LRIroqZZMmcdKUPYjROfBA4kvjgntfP_ZfyAYrwVRJRKVSHiRoZz3QR0Vj_1aO_nZVPw_fWKCnZBOwFiVqOnYRulfl1FnSwkJZylU54pLw5DMyi7MHwohM_irgno7t8pBwibju4HtyYpxXZKv9wDKeBb59Iz3bkFIyR8DppL8e7Tvd3jZAVYU9RO0Sc21v-6HK5CCi1tm2gBDHIdaB-gaiRZKQKAaDuTfP7QPglM.m0j8U4t-pJBFgEF8Zq-tXQ",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fmedia.settlar.io%2Fv1%2Fobject%2Fv2.N63Mz5l9OTGnTKl-.T0KI_pFD-OFZYR-GlGovEQKxCywjbmpHEuw8XapcY3UmOm5yQjJtUcpux344Vv1T4O7JkkQqfSz9vq8LRIroqZZMmcdKUPYjROfBA4kvjgntfP_ZfyAYrwVRJRKVSHiRoZz3QR0Vj_1aO_nZVPw_fWKCnZBOwFiVqOnYRulfl1FnSwkJZylU54pLw5DMyi7MHwohM_irgno7t8pBwibju4HtyYpxXZKv9wDKeBb59Iz3bkFIyR8DppL8e7Tvd3jZAVYU9RO0Sc21v-6HK5CCi1tm2gBDHIdaB-gaiRZKQKAaDuTfP7QPglM.m0j8U4t-pJBFgEF8Zq-tXQ",
                 "lang": "es",
                 "label": "Spanish"
               }
@@ -1513,7 +1513,7 @@
             "subtitles": [
               {
                 "id": "en",
-                "url": "https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fproxy.vidhawk.buzz%2Fcap.vtt%3Ft%3DZhpkxLkd_W0mTtRRCXLD3ivA4RKVeGYAjPxI1pUkr61W8CidcMQZtXAmLpiyeDSraduPiOLQYVbTiJQ-KFEFykPad-GMO7D---5LJpBnSy3uUO-2y0Q7blW-HfUwwy749B2UIjr8TjyIQCHcblCCGQ4NdP3AAXMGeiHHINVBWl8UulkKE2HBuOCmSAs5NVo_QeOh8qOTNnrQtFqEp6XGlBQKHzbfpPQ_XfGTdOtUQQ_ka1jppkg&referer=https%3A%2F%2Fvidhawk.buzz%2F",
+                "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fproxy.vidhawk.buzz%2Fcap.vtt%3Ft%3DZhpkxLkd_W0mTtRRCXLD3ivA4RKVeGYAjPxI1pUkr61W8CidcMQZtXAmLpiyeDSraduPiOLQYVbTiJQ-KFEFykPad-GMO7D---5LJpBnSy3uUO-2y0Q7blW-HfUwwy749B2UIjr8TjyIQCHcblCCGQ4NdP3AAXMGeiHHINVBWl8UulkKE2HBuOCmSAs5NVo_QeOh8qOTNnrQtFqEp6XGlBQKHzbfpPQ_XfGTdOtUQQ_ka1jppkg&referer=https%3A%2F%2Fvidhawk.buzz%2F",
                 "lang": "en",
                 "label": "English"
               }

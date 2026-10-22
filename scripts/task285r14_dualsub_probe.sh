@@ -8,7 +8,7 @@
 # dual counts resolved from EACH sid's config), not real provider results.
 # Self-cleaning: deletes the scratch account at the end.
 set -u
-B="https://ignatiusphoenix.onrender.com"
+B="https://ignatiusphoenix-r82q.onrender.com"
 PASS=0; FAIL=0
 ck() { if [ "$2" = "1" ]; then PASS=$((PASS+1)); echo "PASS: $1"; else FAIL=$((FAIL+1)); echo "FAIL: $1"; fi }
 has() { if printf '%s' "$1" | rg -q -- "$2"; then echo 1; else echo 0; fi; }

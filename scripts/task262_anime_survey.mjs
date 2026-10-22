@@ -2,7 +2,7 @@
 // Task 262 — anime-source re-survey on prod: One Piece S1E1 × every registry
 // anime source (apples-to-apples with the Task 261 survey), bounded
 // parallelism 3, 90s cap each. Flags sub/dub/hard per source.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const q = encodeURIComponent;
 const OP = 'tt0388629:1:1';
 

@@ -3,7 +3,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const ROUNDS = parseInt(process.env.ROUNDS || '3', 10);
 
 function playTest(label, url, seconds = 6) {

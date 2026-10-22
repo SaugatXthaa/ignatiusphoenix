@@ -1,6 +1,6 @@
 // Task 165: store-sync path E2E — POST config with max_timeout=15, then
 // stream via s<sid> store-only install; verify budget honored + config live.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const SID = 't165to' + Math.random().toString(16).slice(2, 8);
 
 const cfg = {

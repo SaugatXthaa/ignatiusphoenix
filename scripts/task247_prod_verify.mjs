@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Task 247 — PROD verify (https://ignatiusphoenix.onrender.com, DB-backed):
+// Task 247 — PROD verify (https://ignatiusphoenix-r82q.onrender.com, DB-backed):
 //   A. probe account: main(cinewave-only) + 2 versions with DISTINCT sets
 //   B. prod assets: manifest (repo VERSION), configure.html's CURRENT buster,
 import fs from 'node:fs';
@@ -21,7 +21,7 @@ const REPO_VERSION = (() => { try { const src = fs.readFileSync(new URL('../src/
 
 import { chromium } from 'playwright';
 
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const PW = 'task247-' + Math.random().toString(36).slice(2, 8);
 let pass = 0, fail = 0;
 const t = (name, ok, extra) => { if (ok) { pass++; console.log(`  ✓ ${name}`); } else { fail++; console.log(`  ✗ ${name}${extra ? ' — ' + extra : ''}`); } };

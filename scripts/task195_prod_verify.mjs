@@ -3,7 +3,7 @@
 // (create -> wrong password reject -> correct password load -> session UI).
 import { chromium } from 'playwright';
 
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const REF_IMGS = [
   ['7ae82afd-img_5032.jpg', '/home/z/my-project/phoenix-analysis/research/task195_imgs/7ae82afd-img_5032.jpg'],
   ['b3d7de84-img_5044.png', '/home/z/my-project/phoenix-analysis/research/task195_imgs/b3d7de84-img_5044.png'],

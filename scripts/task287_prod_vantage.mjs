@@ -2,7 +2,7 @@
 // A) fresh cards → /proxy fetch timing (stash hit vs miss) ×2
 // B) raw master URL from prod with atlantic.st vs movy.sx headers
 // C) prod-vantage helios mode check (direct vs q-mode)
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const TMDB = process.argv[2] || '27205';
 const TYPE = process.argv[3] || 'movie';
 

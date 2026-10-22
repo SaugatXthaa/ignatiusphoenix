@@ -13,7 +13,7 @@ const referer = wrapped.searchParams.get('referer') || '';
 console.log('inner veev url:', inner.slice(0, 90) + '…');
 console.log('referer param:', referer);
 
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const prodWrap = `${PROD}/proxy?url=${encodeURIComponent(inner)}&referer=${encodeURIComponent(referer)}`;
 
 async function gs(label, url, extraHeaders = {}) {

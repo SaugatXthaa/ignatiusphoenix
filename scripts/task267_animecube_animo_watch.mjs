@@ -16,7 +16,7 @@
 // State: scripts/task267_animecube_animo_watch.json (bounded history + firstRecoveryAt).
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
 
-const P = process.env.PROD || 'https://ignatiusphoenix.onrender.com';
+const P = process.env.PROD || 'https://ignatiusphoenix-r82q.onrender.com';
 const OUT = '/home/z/my-project/phoenix-analysis/scripts/task267_animecube_animo_watch.json';
 const log = (m) => console.log(`[${new Date().toISOString()}] ${m}`);
 

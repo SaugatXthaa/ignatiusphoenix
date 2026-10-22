@@ -9,7 +9,7 @@
 //   5. Castle Infinity Castle (tt32820897) matches the movie, honest zero
 //      behavior on garbage titles (tt1311031 'Discreet' has no upstream row)
 // Task 289: the -5zrn service name went stale at the Render rename (Task 250 class)
-const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const ok = (n, c, e = '') => { if (c) { pass++; console.log(`  PASS ${n}${e ? ' — ' + e : ''}`); } else { fail++; console.log(`  FAIL ${n}${e ? ' — ' + e : ''}`); } };
 const q = (s) => encodeURIComponent(s);

@@ -4,7 +4,7 @@
 // / HDR / source type / audio languages / subtitle tracks / special tags /
 // release group). This is the outcome the user sees in the picker.
 // Run: node scripts/task285_prod_census.mjs [BASE]
-const BASE = process.argv[2] || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.argv[2] || 'https://ignatiusphoenix-r82q.onrender.com';
 const CASES = [
   { name: 'Inception', type: 'movie', id: 'tt1375666' },
   { name: 'Mutiny', type: 'movie', id: 'tt32338669' },

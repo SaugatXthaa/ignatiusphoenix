@@ -1,9 +1,9 @@
-// Task 270 prod E2E against https://ignatiusphoenix.onrender.com.
+// Task 270 prod E2E against https://ignatiusphoenix-r82q.onrender.com.
 // Verifies: v1.9.17 manifest, no opensubtitles key anywhere, served JS
 // carries the new provider table/urls, test-keys live verdicts with the
 // user's four real keys, provider mix + Jimaku ladder on the live route,
 // sync-store persistence round-trip, s-form subtitles serve.
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const KEYS = {
   subsource: process.env.T275_SUBSOURCE_KEY || '',
   subdl: process.env.T275_SUBDL_KEY || '',

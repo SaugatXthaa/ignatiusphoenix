@@ -7,7 +7,7 @@
 // (WYSIWYG — what the addon serves), NOT the poisoned library's all-on draft,
 // and the version's streams must serve the whitelist only.
 // Self-cleaning.
-const BASE = process.env.BASE || "https://ignatiusphoenix.onrender.com";
+const BASE = process.env.BASE || "https://ignatiusphoenix-r82q.onrender.com";
 const PW = "task238-final-" + Math.random().toString(36).slice(2, 8);
 
 const ALL_ON = {};

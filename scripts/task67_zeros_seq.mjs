@@ -1,7 +1,7 @@
 // Task 67: sequential zero-chase for the 5 anime zeros — concurrency 1 and
 // unique x-request-id per probe so /debug/source's GLOBAL console capture
 // cannot cross-contaminate logs (found in task67_anime_ab round 1).
-const MINE = 'https://ignatiusphoenix.onrender.com';
+const MINE = 'https://ignatiusphoenix-r82q.onrender.com';
 const TITLE = 'type=series&id=tmdb:95479:1:1'; // JJK S1E1
 const ZERO = process.argv.slice(2).length ? process.argv.slice(2) : ['animegg', 'animeflix', 'animeworldindia', 'anineko', 'animotvslash'];
 

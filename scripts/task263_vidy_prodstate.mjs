@@ -1,6 +1,6 @@
 // Task 263 — prod-side vidy state: 3 rounds of /debug/source/vidy (movie)
 // + prod rawfetch to /seed (is the window open from Render's egress right now?)
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 async function j(url, opts = {}) {

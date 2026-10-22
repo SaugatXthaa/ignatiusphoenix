@@ -11,7 +11,7 @@
 //
 // Run: node scripts/task238_poison_loop.mjs
 
-const BASE = process.env.BASE || "https://ignatiusphoenix.onrender.com";
+const BASE = process.env.BASE || "https://ignatiusphoenix-r82q.onrender.com";
 const PW = "task238-poison-" + Math.random().toString(36).slice(2, 8);
 
 const ALL_ON = {};

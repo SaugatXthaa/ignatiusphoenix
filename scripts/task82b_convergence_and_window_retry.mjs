@@ -1,6 +1,6 @@
 // Task 82b part 3: build dating (acer cooldown marker), convergence chase (r4),
 // and StellarRip window-retry with immediate playprobe on delivered cards.
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 

@@ -1,5 +1,5 @@
 // Task 129 prod verify: Overview KPI #3 = Auto sync (✓/✗), Live sources gone.
-const BASE = "https://ignatiusphoenix-5zrn.onrender.com";
+const BASE = "https://ignatiusphoenix-r82q.onrender.com";
 const html = await (await fetch(`${BASE}/configure`)).text();
 const v = (html.match(/configure\.js\?v=(\d+)/) || [])[1] || "none";
 const js = await (await fetch(`${BASE}/public/configure.js?v=${v}`)).text();

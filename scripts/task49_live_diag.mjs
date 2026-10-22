@@ -7,7 +7,7 @@
 //   5. probe 4khdhub card URLs likewise
 import { execSync } from 'child_process';
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 // Breaking Bad S1E1 (series, multi-hop chain) + Inception (movie)
 const TITLE = process.argv[2] || 'tmdb:1396';
 const TYPE = process.argv[3] || 'series';

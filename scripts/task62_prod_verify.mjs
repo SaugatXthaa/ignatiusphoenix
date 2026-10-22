@@ -3,7 +3,7 @@
 import { spawn } from 'child_process';
 import fs from 'fs';
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const d = await (await fetch(`${BASE}/stream/movie/tt37287335.json`, { signal: AbortSignal.timeout(150000) })).json();
 const cards = d.streams || [];
 console.log(`Obsession: ${cards.length} cards`);

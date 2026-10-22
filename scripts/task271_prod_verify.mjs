@@ -12,8 +12,8 @@
 //   3. The two install URLs NEVER collide (different paths, different ids).
 //   4. The generic /manifest.json stays its own identity (id
 //      community.phoenix.addon, configURL /configure) — unchanged.
-// Self-cleaning probe account. Run: BASE=https://ignatiusphoenix.onrender.com node scripts/task271_prod_verify.mjs
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
+// Self-cleaning probe account. Run: BASE=https://ignatiusphoenix-r82q.onrender.com node scripts/task271_prod_verify.mjs
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const t = (ok, name, extra) => { if (ok) { pass++; console.log(`  ✓ ${name}`); } else { fail++; console.log(`  ✗ ${name}${extra ? ' — ' + extra : ''}`); } };
 const jget = async (u) => { const r = await fetch(u); return { code: r.status, j: await r.json().catch(() => null) }; };

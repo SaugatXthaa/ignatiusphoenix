@@ -2,7 +2,7 @@
 // the user's (long-lived) browser, load /configure, capture crash vs render.
 import { chromium } from 'playwright';
 
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 
 // A realistic old-shape config as v1.4.31 would have saved it (pre-account era)
 const oldConfig = {

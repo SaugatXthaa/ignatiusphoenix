@@ -2,7 +2,7 @@
 // prod round for the 6 unclassified zero sources (acermovies, pantyflix,
 // hindmovie, persianstremio, castle, nxsha). A root 200 = host alive; the
 // prod re-probe separates weather from death.
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const TARGETS = [
   ['acermovies', 'movie', 'tt1375666', ['https://api2.acermovies.fun']],
   ['pantyflix', 'movie', 'tt1375666', ['https://pantyflix.org']],

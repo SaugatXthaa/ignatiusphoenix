@@ -6,7 +6,7 @@
  * 3. playability probe of any StreamHG card found (its /proxy URL)
  * 4. if zero cards: upstream tarpit check — movix embed → wishonly /e/ page liveness
  */
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const manifest = await (await fetch(`${BASE}/manifest.json`)).json();

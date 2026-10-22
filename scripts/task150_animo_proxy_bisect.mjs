@@ -3,7 +3,7 @@
 // mint fresh via debug, then hit /proxy twice (no-hls streaming branch, and
 // hls=1 buffered branch) within the token's 30s window. Measures which
 // branch tarpits.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const dbg = await (await fetch(`${PROD}/debug/source/animo?type=series&id=${encodeURIComponent('tt22248376:1:1')}&full=1`, { signal: AbortSignal.timeout(120000) })).json();
 const raws = dbg.results || [];
 if (!raws.length) { console.log('no cards', JSON.stringify(dbg).slice(0, 200)); process.exit(1); }

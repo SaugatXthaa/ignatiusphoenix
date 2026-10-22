@@ -3,7 +3,7 @@
 import zlib from 'node:zlib';
 import { createHash } from 'node:crypto';
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 function buildConfig() {
   const config = {};

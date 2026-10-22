@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Task 143b — serial re-test of zero/error sources with log capture
-const BASE = process.argv[2] === 'prod' ? 'https://ignatiusphoenix-5zrn.onrender.com' : 'http://127.0.0.1:7161';
+const BASE = process.argv[2] === 'prod' ? 'https://ignatiusphoenix-r82q.onrender.com' : 'http://127.0.0.1:7161';
 const SUSPECTS = process.argv.slice(3).length ? process.argv.slice(3) : [
   'acermovies', 'verhdlink', 'peckle', 'cineby', 'animezey', 'zxcstream',
   'videasy', 'raflix', 'hdhub4uv2', 'cinebyrocks', 'framextv', 'movielinkbd',

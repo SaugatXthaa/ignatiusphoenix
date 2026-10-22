@@ -1,5 +1,5 @@
 // Task 66: production verification — fresh tt, FIRST refresh parity with orig repo
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const ORIG = 'https://phoenix-hgs3.onrender.com';
 
 function group(cards) {

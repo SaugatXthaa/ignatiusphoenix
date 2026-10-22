@@ -49,7 +49,7 @@ await pipeline(TOKEN, [`DELETE FROM task276_rotation_probe WHERE marker = '${mar
 
 // 3. prod health (the value Render actually uses)
 try {
-  const r = await fetch('https://ignatiusphoenix.onrender.com/debug/userstore', { signal: AbortSignal.timeout(30000) });
+  const r = await fetch('https://ignatiusphoenix-r82q.onrender.com/debug/userstore', { signal: AbortSignal.timeout(30000) });
   const j = await r.json();
   ok(j.connected === true, 'prod /debug/userstore connected', `users=${j.users} trusted=${j.trusted} schema=${j.schema}`);
 } catch (e) {

@@ -1,6 +1,6 @@
 // Task 88c: corrected verification — egress IP via rawfetch `head` field;
 // merged brand scan on stream .name (buildName carries "🐦‍🔥 PhoeniX · ...", .title carries release name).
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 
 // ---- 1. egress IP ----
 console.log('===== EGRESS IP =====');

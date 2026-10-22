@@ -1,6 +1,6 @@
 // Task 69: measure per-round card counts on production to quantify
 // "fewer streams than before" + "need 4-5 refreshes".
-const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const ID = process.env.PROBE_ID || 'tt1160419'; // Dune (2021)
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));

@@ -10,8 +10,8 @@
 #      DELETE → 401 (account survives) → correct-password DELETE → success
 #      → the account can NO LONGER load (row really gone) → the version sid
 #      and the account sid are purged from the sync store.
-# Run: BASE=https://ignatiusphoenix.onrender.com bash scripts/task237_prod_verify.sh
-BASE="${BASE:-https://ignatiusphoenix.onrender.com}"
+# Run: BASE=https://ignatiusphoenix-r82q.onrender.com bash scripts/task237_prod_verify.sh
+BASE="${BASE:-https://ignatiusphoenix-r82q.onrender.com}"
 U="2371e5a7-22a2-4b33-8c44-d555e66677aa"   # Task 237 synthetic probe account (self-deleted at the end)
 PW="Tt237x-probe-pw"
 SID="u${U//-/}"

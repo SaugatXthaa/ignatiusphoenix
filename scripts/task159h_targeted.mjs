@@ -5,7 +5,7 @@
 //  - primeshows series (expect same Quick-check zero as movie)
 // Usage: node scripts/task159h_targeted.mjs
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const CASES = [
   { sid: 'anichan', t: 'series', id: 'tt2560140:1:1' },
   { sid: 'anisnatch', t: 'movie', id: 'tt1375666' },

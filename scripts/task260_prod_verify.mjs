@@ -3,7 +3,7 @@
 // Sweep targets mirror the Task 259 prod baseline (commit 18fdf37 @1.9.6):
 //   cinewave 80 · movix 13 · anichan 11 · moviesmod 4 · hdhub4uv2 5 ·
 //   cineby 1 · videasy 3 · katdrama 1 · movielinkbd 0 (honest zero, watched)
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const q = encodeURIComponent;
 
 const CASES = [

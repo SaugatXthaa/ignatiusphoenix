@@ -1,7 +1,7 @@
 // Task 193: reproduce the prod /configure black screen — capture console/page errors + DOM state
 import { chromium } from 'playwright';
 
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const URL_ = BASE + '/configure';
 
 const browser = await chromium.launch({ args: ['--no-sandbox'] });

@@ -9,7 +9,7 @@
 // The probe account is re-seeded by scripts/task233_prod_verify.sh (run it first).
 import { chromium } from 'playwright';
 
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const UUID = '233e0f11-22a2-4b33-8c44-d555e66677aa';
 const V = { aio: 'vaio233p1', ms: 'vms233p22' };
 const PW = 'Tt233x-probe-pw';

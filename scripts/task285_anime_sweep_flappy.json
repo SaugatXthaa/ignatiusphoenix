@@ -1,6 +1,6 @@
 {
   "when": "2026-10-15T06:14:44.608Z",
-  "base": "https://ignatiusphoenix.onrender.com",
+  "base": "https://ignatiusphoenix-r82q.onrender.com",
   "mode": "flappy-tolerant: retry-on-zero x3, 4s gaps, title-B fallback, 429 no-hammer, pool 6",
   "probes": {
     "A": {

@@ -1,6 +1,6 @@
 // Task 263 — prod probes with each source's OWN strong titles (the audit
 // doctrine): rogmovies=Dhamaal 4, anisnatch=Frieren, vegamovies2=Inception.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 const PROBES = [

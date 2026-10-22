@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Task 285-backlog: 502/login-latency recheck + NEEDS-VALIDATION owner items recheck
-# on the DEPLOYED instance (https://ignatiusphoenix.onrender.com).
+# on the DEPLOYED instance (https://ignatiusphoenix-r82q.onrender.com).
 # Probes are budgeted: credential-reset endpoints share a 5-attempts/10-min bucket
 # — this battery uses at most 4 (2 verify + 2 reset), leaving 1 spare.
 
-BASE="https://ignatiusphoenix.onrender.com"
+BASE="https://ignatiusphoenix-r82q.onrender.com"
 PASS=0; FAIL=0
 ok()   { PASS=$((PASS+1)); echo "PASS: $1"; }
 bad()  { FAIL=$((FAIL+1)); echo "FAIL: $1"; }

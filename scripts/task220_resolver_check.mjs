@@ -19,7 +19,7 @@ const CARDS = [
   { label: 'anikototv', url: 'https://anikoto.tv/', meta: {} },
 ];
 
-const ctx = { hostUrl: new URL('https://ignatiusphoenix.onrender.com'), id: 't220', ip: '127.0.0.1', config: {} };
+const ctx = { hostUrl: new URL('https://ignatiusphoenix-r82q.onrender.com'), id: 't220', ip: '127.0.0.1', config: {} };
 
 async function probeDirect(url, headers) {
   try {

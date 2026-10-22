@@ -1,7 +1,7 @@
 // Task 69: detect multi-instance load balancing: a title just resolved on
 // one instance (cached). If requests alternate fast(cached)/slow(cold),
 // we're hitting multiple instances.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const path = '/debug/stream?type=movie&id=tt6718170';
 
 for (let i = 1; i <= 6; i++) {

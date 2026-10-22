@@ -25,7 +25,7 @@ for (const relay of relays) {
 }
 
 // Render rawfetch with the exact headers the API needs (status-level check of the challenge type)
-const r2 = await fetch('https://ignatiusphoenix.onrender.com/debug/rawfetch?url=' + encodeURIComponent(`${BASE}/api/request-token`) + '&maxbytes=512', { signal: AbortSignal.timeout(60000) }).catch(e => null);
+const r2 = await fetch('https://ignatiusphoenix-r82q.onrender.com/debug/rawfetch?url=' + encodeURIComponent(`${BASE}/api/request-token`) + '&maxbytes=512', { signal: AbortSignal.timeout(60000) }).catch(e => null);
 if (r2) {
   const j = await r2.json().catch(() => null);
   console.log(`\nrender rawfetch request-token: ${j ? j.status : '?'}`);

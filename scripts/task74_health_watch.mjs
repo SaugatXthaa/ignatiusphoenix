@@ -13,10 +13,10 @@
 //   - cache keeper activity: passes / warmed / results / yields
 //
 // Usage: node scripts/task74_health_watch.mjs [BASE] [SAMPLES] [INTERVAL_S]
-//   BASE default https://ignatiusphoenix.onrender.com
+//   BASE default https://ignatiusphoenix-r82q.onrender.com
 //   SAMPLES default 12, INTERVAL_S default 150  (~30 min window)
 
-const BASE = process.argv[2] || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.argv[2] || 'https://ignatiusphoenix-r82q.onrender.com';
 const SAMPLES = parseInt(process.argv[3], 10) || 12;
 const INTERVAL_S = parseInt(process.argv[4], 10) || 150;
 

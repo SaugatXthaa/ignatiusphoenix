@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Task 230 zero-hunt ROUND 3 — correct type param for the 13 still-zero.
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 import { writeFileSync } from 'fs';
 
 // [source, type, id] — the title matched to each source's catalog.

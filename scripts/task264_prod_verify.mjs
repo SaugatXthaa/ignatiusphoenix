@@ -1,7 +1,7 @@
 // Task 264 — prod E2E verification of the 4-source removal @1.9.11.
 import { writeFileSync } from 'fs';
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
   if (cond) { pass++; console.log(`  PASS ${name}${extra ? ' — ' + extra : ''}`); }

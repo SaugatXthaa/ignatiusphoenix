@@ -5,7 +5,7 @@
 //
 // Usage: node scripts/task80_prod_verify.mjs [baseUrl]
 
-const BASE = process.argv[2] || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.argv[2] || 'https://ignatiusphoenix-r82q.onrender.com';
 const TMO = 120000;
 let failures = 0;
 const check = (name, ok, detail = '') => {

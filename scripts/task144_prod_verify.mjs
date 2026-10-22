@@ -6,7 +6,7 @@
 // 3. MOVIE Your Name — the verdict gate schedules anime-only sources; animo
 //    cards in the response (was structurally 0 pre-Task 144)
 // 4. MOVIE Inception — Task 69 fast path preserved: zero animo cards
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 
 let pass = 0, fail = 0;
 function check(label, ok, detail = '') {

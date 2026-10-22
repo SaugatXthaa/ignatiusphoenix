@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Task 285 r17 PROD verify — https://ignatiusphoenix.onrender.com
+# Task 285 r17 PROD verify — https://ignatiusphoenix-r82q.onrender.com
 # The user's img_5173 report: "Only English as i selected on primary and i
 # have selected korean as secondary but secondary subtitles are not showing
 # no matter what, and dual subtitles are also not showing."
@@ -14,7 +14,7 @@
 #   C. /stream cards carry the same tracks through the install URL
 #   Self-cleaning: the scratch account is deleted at the end.
 set -u
-B="https://ignatiusphoenix.onrender.com"
+B="https://ignatiusphoenix-r82q.onrender.com"
 PASS=0; FAIL=0
 ck() { if [ "$2" = "1" ]; then PASS=$((PASS+1)); echo "PASS: $1"; else FAIL=$((FAIL+1)); echo "FAIL: $1"; fi }
 has() { if printf '%s' "$1" | rg -q -- "$2"; then echo 1; else echo 0; fi; }

@@ -1,11 +1,11 @@
 // Task 82 — production-egress probes for StellarRip recheck + videasy/vidking status.
 // Runs FROM the local machine but every data point comes from PRODUCTION
-// (ignatiusphoenix.onrender.com /debug/rawfetch + /debug/source), so it measures
+// (ignatiusphoenix-r82q.onrender.com /debug/rawfetch + /debug/source), so it measures
 // the same egress IP the addon serves from.
 //
 // Usage: node scripts/task82_prod_probes.mjs
 
-const BASE = process.argv[2] || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.argv[2] || 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 async function rawfetch(label, url, extra = '') {

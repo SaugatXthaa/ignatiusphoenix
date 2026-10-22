@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Task 242 — focused diagnostic: where do the version embeds' source keys die?
 // Path: save (Neon) → sync-store account entry → resolveAccountVersion → seed.
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const PW = 'task242d-' + Math.random().toString(36).slice(2, 8);
 const j = async (r) => { try { return await r.json(); } catch { return null; } };
 

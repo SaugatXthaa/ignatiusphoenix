@@ -17,7 +17,7 @@ for (const [expect, url, label] of CASES) {
 }
 
 // gateHostOf unwrapping
-const gh1 = gate.gateHostOf('https://ignatiusphoenix.onrender.com/proxy?url=https%3A%2F%2Fmoon.peakstorm.top%2Fr2%2Fcdn1%2FXYZ&referer=https%3A%2F%2Fvidking.net%2F');
+const gh1 = gate.gateHostOf('https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Fmoon.peakstorm.top%2Fr2%2Fcdn1%2FXYZ&referer=https%3A%2F%2Fvidking.net%2F');
 const gh2 = gate.gateHostOf('https://pixeldrain.dev/api/file/H2jbwrgu?download');
 console.log('gateHostOf proxied:', gh1, '| gated:', gate.isGatedHost(gh1));
 console.log('gateHostOf direct :', gh2, '| gated:', gate.isGatedHost(gh2));

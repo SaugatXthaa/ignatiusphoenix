@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const j = await fetch(`${BASE}/stream/series/tmdb:94973:1:1.json`, { signal: AbortSignal.timeout(45000) }).then(r => r.json());
 console.log('HotD /stream:', (j.streams || []).length, 'streams');
 for (const s of (j.streams || []).slice(0, 8)) {

@@ -4,7 +4,7 @@
 // 3. /debug/stream per-source telemetry for an anime MOVIE (Your Name,
 //    tt5311514) and an anime SERIES (Frieren S1E1, tt22248376:1:1)
 // 4. plain /stream rounds (no config → all sources) — count Animo cards
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 
 async function jget(url, ms = 150000) {
   const r = await fetch(url, { signal: AbortSignal.timeout(ms) });

@@ -7,7 +7,7 @@
 // Records URL shape per candidate: proxied-through-prod vs direct (host).
 // Usage: node scripts/task159d_flag_reprobe.mjs
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
 const ROUNDS = [

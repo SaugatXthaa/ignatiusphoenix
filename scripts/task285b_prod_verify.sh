@@ -2,7 +2,7 @@
 # Task 285b prod verify — the backlog-closeout release (v1.9.65) on the
 # DEPLOYED instance: the two NEW surfaces (/debug/subs honest byProvider,
 # /api/status subtitleEnvKeys) + the carried subtitle contract end-to-end.
-BASE="https://ignatiusphoenix.onrender.com"
+BASE="https://ignatiusphoenix-r82q.onrender.com"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "PASS: $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }
@@ -35,7 +35,7 @@ import json, urllib.request, base64
 # mislabel evidence title via /subtitles on the DEFAULT config (no install)
 # — expect 200 + subtitles array (possibly empty without an install); the
 # materialization proof itself ran in-session (task285b_remote_materialize).
-req = urllib.request.Request("https://ignatiusphoenix.onrender.com/subtitles/movie/tt1375666.json", headers={"Accept":"application/json"})
+req = urllib.request.Request("https://ignatiusphoenix-r82q.onrender.com/subtitles/movie/tt1375666.json", headers={"Accept":"application/json"})
 try:
     with urllib.request.urlopen(req, timeout=40) as r:
         d = json.loads(r.read().decode())

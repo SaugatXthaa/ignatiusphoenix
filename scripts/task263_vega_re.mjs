@@ -3,7 +3,7 @@
 //   1. search endpoint → check finalUrl (did the domain rotate?)
 //   2. Inception post page (first 64KB) → link-domain census + nexdrive census
 //   3. if truncated → retry through r.jina.ai for a text extraction
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const log = (...a) => console.log(...a);
 
 async function rawfetch(url, params = '') {

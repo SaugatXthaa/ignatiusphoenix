@@ -1,6 +1,6 @@
 // Task 116 — probe candidate mirror rungs for nxsha from PROD egress.
 // What matters per candidate: (hop1) prod → relay reachable, (hop2) relay egress → nxsha.space NOT CF-blocked.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com/debug/rawfetch?url=';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com/debug/rawfetch?url=';
 const TARGET = 'https://nxsha.space/';
 
 const CANDIDATES = [

@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 const require_ = createRequire(import.meta.url);
 // Pull the decoder straight out of the deployed module graph via the repo's
 // own build (server source of truth).
-const BASE = process.argv[2] || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.argv[2] || 'https://ignatiusphoenix-r82q.onrender.com';
 const UUID = process.argv[3];
 if (!UUID) { console.error('usage: node task286_key_flow_probe2.mjs [base] <uuid>'); process.exit(1); }
 

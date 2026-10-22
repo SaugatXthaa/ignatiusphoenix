@@ -10,7 +10,7 @@
 //   [8] season honesty: JJK S2E1 cards (its own catalog row)
 //   [9] non-anime: BB S1E1 honest zero
 // Run: node scripts/task250_prod_verify.mjs
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 
 let pass = 0, fail = 0;
 const t = (name, ok, extra) => { if (ok) { pass++; console.log(`  ✓ ${name}`); } else { fail++; console.log(`  ✗ ${name}${extra ? ' — ' + extra : ''}`); } };

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Task 285 r29 prod verify — deployed-instance checks for the r29 release.
 set -u
-B="https://ignatiusphoenix.onrender.com"
+B="https://ignatiusphoenix-r82q.onrender.com"
 pass=0; fail=0
 ck() { if [ "$2" = "1" ]; then pass=$((pass+1)); echo "PASS: $1"; else fail=$((fail+1)); echo "FAIL: $1"; fi }
 has() { if echo "$1" | rg -q -- "$2"; then echo 1; else echo 0; fi; }

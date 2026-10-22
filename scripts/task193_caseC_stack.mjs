@@ -1,7 +1,7 @@
 // Task 193: CASE C deep capture — hook every error channel
 import { chromium } from 'playwright';
 
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 
 const oldConfig = {
   selectedSources: { solo: true, castle: true },

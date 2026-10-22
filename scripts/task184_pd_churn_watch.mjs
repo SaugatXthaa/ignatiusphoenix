@@ -9,7 +9,7 @@
 //   node task184_pd_churn_watch.mjs --watch N       → N cycles, 3min gaps
 import fs from 'fs';
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const OUT = '/home/z/my-project/phoenix-analysis/scripts/task184_pd_churn.json';
 // Live ids harvested from prod cards 2026-10-05 (movieshuntv2 Frieren-era files)
 // + one known DMCA decoy (negn6f) as a negative control.

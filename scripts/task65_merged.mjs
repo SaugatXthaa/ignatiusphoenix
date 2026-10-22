@@ -1,5 +1,5 @@
 // Task 65: merged /stream health + cache-buster single-source recheck
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const RID = 't65-' + Math.random().toString(36).slice(2, 8);
 
 async function merged(type, id) {

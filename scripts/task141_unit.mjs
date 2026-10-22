@@ -19,7 +19,7 @@ const ok = (name, cond, extra = '') => {
 };
 const silent = { info() {}, warn() {}, error() {}, log() {} };
 
-const HOST = 'https://ignatiusphoenix-5zrn.onrender.com';
+const HOST = 'https://ignatiusphoenix-r82q.onrender.com';
 const buildRegistry = () => new ExtractorRegistry(silent, createExtractors(fetch, silent));
 const ctx = (config = {}) => ({ hostUrl: new URL(HOST), config, id: 't141' });
 const DEFAULT = {};                                   // no includeExternalUrls key

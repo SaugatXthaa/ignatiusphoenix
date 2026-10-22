@@ -4,7 +4,7 @@
 // 3. wrapped pixeldrain cards present across titles; ZERO bare pixeldrain
 // 4. live ranged fetch through a PROD wrapper → 206 + video/* + EBML magic
 // 5. deep seek (100MB) through the prod wrapper → 206 (re-roll/origin fallback)
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const t = (name, ok, extra = '') => { if (ok) { pass++; console.log(`PASS ${name}`); } else { fail++; console.log(`FAIL ${name} ${extra}`); } };
 const wait = (ms) => new Promise(r => setTimeout(r, ms));

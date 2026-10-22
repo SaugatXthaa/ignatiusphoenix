@@ -3,7 +3,7 @@
 // page upgrade end-to-end on the live service.
 import zlib from 'node:zlib';
 
-const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const ok = (cond, label, extra = '') => {
   if (cond) { pass++; console.log(`  PASS ${label}`); }

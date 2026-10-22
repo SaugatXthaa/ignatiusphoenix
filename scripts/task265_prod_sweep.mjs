@@ -7,7 +7,7 @@
 // Zeros get ONE rescue round (transient-weather class: hindmoviez/playimdb/vidy).
 // Output: scripts/task265_sweep_results.json + stdout matrix.
 
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const MOVIE = 'tt1375666';
 const FRIEREN = 'tmdb:209867:1:1';
 const ONEPIECE = 'tmdb:37854:1:1';

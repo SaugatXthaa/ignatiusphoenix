@@ -6,7 +6,7 @@
 #   FIX F's honest empties for unresolvable version links.
 # Self-cleaning: the probe account deletes itself via the Task 237 route.
 set -u
-BASE="${BASE:-https://ignatiusphoenix.onrender.com}"
+BASE="${BASE:-https://ignatiusphoenix-r82q.onrender.com}"
 PW="task240-verify-$(date +%s)-$RANDOM"
 pass=0; fail=0
 t() { if [ "$1" = "0" ]; then pass=$((pass+1)); echo "  ✓ $2"; else fail=$((fail+1)); echo "  ✗ $2${3:+ — $3}"; fi; }

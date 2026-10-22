@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Task 262 — triage of unclear audit zeros on prod (full log capture).
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const q = encodeURIComponent;
 
 const PROBES = [

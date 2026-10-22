@@ -1,6 +1,6 @@
 // Task 287 — walk the Atlantic tree from PROD's vantage via /debug/rawfetch:
 // fresh card (full=1) → master → child → segment bytes, compared to the sandbox.
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const TMDB = process.argv[2] || '693134'; // Dune 2
 const TYPE = process.argv[3] || 'movie';
 

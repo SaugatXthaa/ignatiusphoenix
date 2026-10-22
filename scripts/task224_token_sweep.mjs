@@ -1,7 +1,7 @@
 // Task 224 — in-app formatter token sweep: render a template using every
 // identity/quality token against live /stream on prod and verify ZERO
 // unrendered tokens and no random strings in the output.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const T = {
   name: '[{stream.server}] {stream.quality} · {stream.codecs} · {stream.size}',
   description: 'src={stream.source} sub={stream.subsource} srv={meta.serverName} idx={stream.indexer} prov={meta.provider} hdr={stream.hdr} audio={stream.audioCodecs} type={stream.sourceType} res={stream.resolution}',

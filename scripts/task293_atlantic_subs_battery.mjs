@@ -6,7 +6,7 @@
 // ⑤ embedded tracks sanitize via subsan=1 ⑥ env underlay booleans in /api/status.
 // Run: node scripts/task293_atlantic_subs_battery.mjs [localBase] [prodBase]
 const LOCAL = process.argv[2] || 'http://127.0.0.1:7000';
-const PROD = process.argv[3] || 'https://ignatiusphoenix.onrender.com';
+const PROD = process.argv[3] || 'https://ignatiusphoenix-r82q.onrender.com';
 const UUID = 'a75ec923-302e-4c7e-9343-c6db5c18cd1c'; // the user's real install (keyless probes only)
 
 let PASS = 0, FAIL = 0;

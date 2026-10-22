@@ -1,5 +1,5 @@
 // Task 181: prod verification — wave-3 extractors + gate upgrade live on Render
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const t = (name, ok, extra = '') => { if (ok) { pass++; console.log(`PASS ${name}`); } else { fail++; console.log(`FAIL ${name} ${extra}`); } };
 

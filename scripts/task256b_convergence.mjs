@@ -3,7 +3,7 @@
 import { gotScraping } from 'got-scraping';
 import fs from 'node:fs';
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const saved = JSON.parse(fs.readFileSync(new URL('../research/task256/prod_stream_obs.json', import.meta.url), 'utf8'));
 const streams = saved.streams || [];
 const r2 = streams.filter(s => /r2\.cloudflarestorage|r2\.dev/.test(s.url || ''));

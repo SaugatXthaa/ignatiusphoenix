@@ -8,7 +8,7 @@
 //   and confirm prod reports a clean empty store afterwards.
 import { createClient } from '@libsql/client';
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const TURSO_TOKEN = process.env.TURSO_AUTH_TOKEN || '';
 const PASSWORD = 'phoenix-verify-274';
 const DRY_RUN = process.env.T274_SKIP_RESET === '1';

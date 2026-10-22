@@ -12,7 +12,7 @@ import path from 'path';
 import url from 'url';
 
 const __dirname = path.dirname(url.fileURLToPath(import.meta.url));
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const STATE = path.join(__dirname, 'task177_sweep_state.json');
 const MAX_MS = (parseInt(process.argv[2], 10) || 540) * 1000;
 const RESUME = process.argv.includes('--resume');

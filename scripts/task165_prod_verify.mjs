@@ -1,5 +1,5 @@
 // Task 165/142: prod E2E verification of shipped fixes
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const get = async (url, timeout = 115000) => {
   const r = await fetch(url, { signal: AbortSignal.timeout(timeout) });
   return { status: r.status, j: await r.json().catch(() => null) };

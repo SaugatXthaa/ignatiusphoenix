@@ -1,7 +1,7 @@
 // Task 201 prod — UI dirty contract with a REAL account on PROD
 import { chromium } from 'playwright';
 import fs from 'node:fs';
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const cred = JSON.parse(fs.readFileSync('/tmp/task202_cred.json', 'utf8'));
 let pass = 0, fail = 0; const errs = [];
 const ok = (n, c, g = '') => { if (c) { pass++; console.log(`  PASS ${n}${g ? ' — ' + g : ''}`); } else { fail++; console.log(`  FAIL ${n}${g ? ' — ' + g : ''}`); } };

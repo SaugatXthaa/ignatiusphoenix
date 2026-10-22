@@ -9,9 +9,9 @@
 #      the whitelist bytes and the debug route reports the filtered count.
 # Self-cleaning: deletes its own probe account (Task 237 delete-user route).
 #
-# Run: BASE=https://ignatiusphoenix.onrender.com bash scripts/task238_prod_verify.sh
+# Run: BASE=https://ignatiusphoenix-r82q.onrender.com bash scripts/task238_prod_verify.sh
 set -u
-BASE="${BASE:-https://ignatiusphoenix.onrender.com}"
+BASE="${BASE:-https://ignatiusphoenix-r82q.onrender.com}"
 pass=0; fail=0
 t() { if [ "$1" = "0" ]; then pass=$((pass+1)); echo "  ✓ $2"; else fail=$((fail+1)); echo "  ✗ $2${3:+ — $3}"; fi; }
 jqf() { node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const o=JSON.parse(d);const v=eval('o'+process.argv[1]);console.log(v===undefined?'undefined':(typeof v==='object'?JSON.stringify(v):String(v)))}catch(e){console.log('undefined')}})" "$1"; }

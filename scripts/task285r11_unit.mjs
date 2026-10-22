@@ -90,7 +90,7 @@ function runCopyPlain({ execOk, clipMode }) {
 // must turn the dead button into feedback within its window.
 {
   const s = runCopyPlain({ execOk: false, clipMode: 'hang' });
-  s.run('https://ignatiusphoenix.onrender.com/a75ec923-302e-4c7e-9342-c6db5c18cd1c/manifest.json', 'url');
+  s.run('https://ignatiusphoenix-r82q.onrender.com/a75ec923-302e-4c7e-9342-c6db5c18cd1c/manifest.json', 'url');
   check(s.calls.copied.length === 0, 'copyPlain watchdog: no feedback while the backup is still pending');
   await new Promise((r) => setTimeout(r, 60));
   check(s.calls.copied.includes('url'), 'copyPlain watchdog: hung backup → watchdog fired feedback');

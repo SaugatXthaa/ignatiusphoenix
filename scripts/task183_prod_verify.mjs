@@ -5,7 +5,7 @@
 //     GDrive range-proxy cards carry the '⚠️ no seek' tag, pixeldrain cards
 //     (seekable) carry none.
 //  3. Healthy pixeldrain class intact (no over-dropping) across rounds.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const check = (name, ok, detail = '') => {
   if (ok) { pass++; console.log(`PASS ${name}${detail ? ' — ' + detail : ''}`); }

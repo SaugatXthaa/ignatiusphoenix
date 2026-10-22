@@ -1,6 +1,6 @@
 // Task 223 A2b — prod egress A/B matrix for the vidnest surface.
 // Each probe individually fenced so one tarpit can't kill the run.
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const enc = encodeURIComponent;
 
 async function probe(label, url, timeoutMs = 30000) {

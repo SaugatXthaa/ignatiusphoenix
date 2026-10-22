@@ -4,7 +4,7 @@
 //   node scripts/task102_prod_verify.mjs [baseUrl]
 import zlib from 'node:zlib';
 
-const BASE = (process.argv[2] || 'https://ignatiusphoenix-5zrn.onrender.com').replace(/\/$/, '');
+const BASE = (process.argv[2] || 'https://ignatiusphoenix-r82q.onrender.com').replace(/\/$/, '');
 let pass = 0, fail = 0;
 const ok = (c, l, d = '') => { if (c) { pass++; console.log(`  PASS  ${l}`); } else { fail++; console.log(`  FAIL  ${l}${d ? ` — ${d}` : ''}`); } };
 const seg = (o) => 'z' + zlib.deflateRawSync(Buffer.from(JSON.stringify(o))).toString('base64url');

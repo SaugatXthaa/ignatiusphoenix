@@ -3,7 +3,7 @@
 // 2. Label verification: sourceLabel vs registered label; quality-label vs height
 // 3. Merged /stream E2E: counts, 4K, html URLs, subtitles, badge correctness
 // 4. Manifest/env sanity
-const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 
 // id → expected label (extracted from src/source/*.js this.label assignments)
 const LABELS = {

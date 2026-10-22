@@ -1,7 +1,7 @@
 // Task 224 — enriched-metadata audit: which sources ship which formatter-token
 // metadata, measured on the real /debug/stream pipeline (enrichMeta +
 // metaProbe + resolver stamps) on prod.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const CASES = [
   { name: 'movie:Inception', type: 'movie', id: 'tmdb:27205' },
   { name: 'series:BreakingBad', type: 'series', id: 'tt0903747:1:1' },

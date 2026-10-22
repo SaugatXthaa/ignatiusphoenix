@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Task 232 prod verify — version gear auto-activation + install hints + per-version naming.
-# Run: BASE=https://ignatiusphoenix.onrender.com bash scripts/task232_prod_verify.sh
-BASE="${BASE:-https://ignatiusphoenix.onrender.com}"
+# Run: BASE=https://ignatiusphoenix-r82q.onrender.com bash scripts/task232_prod_verify.sh
+BASE="${BASE:-https://ignatiusphoenix-r82q.onrender.com}"
 U="55057f5a-43f1-42e1-ae5e-165355f80621"   # Task 231/230 probe account (public install capability)
 V_AIO="vmz3k2abx1"                          # the account's known AIO version id (Task 231 e2e seed)
 pass=0; fail=0

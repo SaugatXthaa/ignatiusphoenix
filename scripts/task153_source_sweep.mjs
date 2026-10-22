@@ -12,9 +12,9 @@
 //
 // Output: scripts/task153_sweep_results.json + console verdict lines.
 // Usage: node scripts/task153_source_sweep.mjs [baseUrl]
-//   baseUrl default: https://ignatiusphoenix-5zrn.onrender.com (prod vantage)
+//   baseUrl default: https://ignatiusphoenix-r82q.onrender.com (prod vantage)
 
-const BASE = (process.argv[2] || process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com').replace(/\/+$/, '');
+const BASE = (process.argv[2] || process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com').replace(/\/+$/, '');
 
 const PROBES = [
   { label: 'movie', qs: 'type=movie&id=tt1375666' },      // Inception

@@ -5,7 +5,7 @@
 // Resumable: skips combos already present in the results file.
 'use strict';
 const fs = require('fs');
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const OUT = '/home/z/my-project/phoenix-analysis/scripts/task217_source_audit.json';
 const CONCURRENCY = 4;
 const TIMEOUT_MS = 75_000;

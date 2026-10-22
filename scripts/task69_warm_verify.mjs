@@ -1,5 +1,5 @@
 // Task 69: warm-path verification — subs coverage + convergence tail.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 async function hit(path) {
   const t0 = Date.now();

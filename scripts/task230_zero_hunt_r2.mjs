@@ -2,7 +2,7 @@
 // Task 230 zero-hunt ROUND 2 — per-category titles for the ZERO list.
 // Anime-only sources → Frieren S1E1; kdrama → Queen of Tears S1E1;
 // the rest → Dune Part Two (movie + series probe where sensible).
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 import { readFileSync, writeFileSync } from 'fs';
 
 const hunt = JSON.parse(readFileSync(new URL('./task230_zero_hunt.json', import.meta.url), 'utf8'));

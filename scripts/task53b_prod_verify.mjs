@@ -1,9 +1,9 @@
 // task53b_prod_verify.mjs — production multi-refresh verification of the
-// user-named sources against https://ignatiusphoenix.onrender.com
+// user-named sources against https://ignatiusphoenix-r82q.onrender.com
 //
 // Usage: node scripts/task53b_prod_verify.mjs
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const ROUNDS = parseInt(process.argv[2] || '4', 10);
 
 const PROBES = [

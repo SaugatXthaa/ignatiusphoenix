@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Task 233 prod verify — clean naming + durable library mutations on the LIVE instance.
-# Run: BASE=https://ignatiusphoenix.onrender.com bash scripts/task233_prod_verify.sh
-BASE="${BASE:-https://ignatiusphoenix.onrender.com}"
+# Run: BASE=https://ignatiusphoenix-r82q.onrender.com bash scripts/task233_prod_verify.sh
+BASE="${BASE:-https://ignatiusphoenix-r82q.onrender.com}"
 U="233e0f11-22a2-4b33-8c44-d555e66677aa"   # Task 233 synthetic probe account (public capability, NOT the user's)
 PW="Tt233x-probe-pw"
 V_AIO="vaio233p1"

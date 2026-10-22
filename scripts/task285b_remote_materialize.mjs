@@ -4,7 +4,7 @@
 import { fetchProviderSubtitles } from '../src/utils/subtitleProviders.js';
 import { Fetcher } from '../src/utils/Fetcher.js';
 
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const fetcher = new Fetcher(console);
 const out = await fetchProviderSubtitles(fetcher, { hostUrl: PROD }, {
   imdbId: 'tt32338669', type: 'movie', hostUrl: PROD, syncId: 'task285b-remote-probe',

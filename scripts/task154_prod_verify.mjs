@@ -1,7 +1,7 @@
 // Task 154 final prod verify — deployed 1.3.5 (commit 2ac9010):
 // (a) moviesdrivev2 Toy Story 5: 2160p-first resolution logs + card heights
 // (b) Atlantic: merged-pool card present + sniff the exact player path
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const jget = async (p, t = 60000) => (await fetch(BASE + p, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(t) })).json();
 

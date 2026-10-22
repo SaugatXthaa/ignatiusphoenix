@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Task 285 r14 PROD verify — https://ignatiusphoenix.onrender.com
+# Task 285 r14 PROD verify — https://ignatiusphoenix-r82q.onrender.com
 # Sections:
 #   A. deployment identity (1.9.46, busters v=227/179, r14 markers in SERVED js)
 #   B. status.html embed markers served
@@ -9,7 +9,7 @@
 #      email EXACT text → verify ok)
 # Self-cleaning: both scratch accounts deleted at the end.
 set -u
-B="https://ignatiusphoenix.onrender.com"
+B="https://ignatiusphoenix-r82q.onrender.com"
 PASS=0; FAIL=0
 ck() { if [ "$2" = "1" ]; then PASS=$((PASS+1)); echo "PASS: $1"; else FAIL=$((FAIL+1)); echo "FAIL: $1"; fi }
 has() { if printf '%s' "$1" | rg -q -- "$2"; then echo 1; else echo 0; fi; }

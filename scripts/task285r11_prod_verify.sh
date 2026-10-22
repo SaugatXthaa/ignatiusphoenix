@@ -9,7 +9,7 @@
 #      (POST /api/config/load/:uuid with the password) → the PHX1 adopt path
 #      (unchanged) → save via the adopted password → cleanup.
 set -u
-BASE=https://ignatiusphoenix.onrender.com
+BASE=https://ignatiusphoenix-r82q.onrender.com
 pass=0; fail=0
 ck() { if [ "$2" = "1" ]; then pass=$((pass+1)); echo "PASS: $1"; else fail=$((fail+1)); echo "FAIL: $1"; fi }
 has() { if printf '%s' "$1" | rg -q -- "$2"; then echo 1; else echo 0; fi; }

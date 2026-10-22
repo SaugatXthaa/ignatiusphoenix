@@ -4,7 +4,7 @@
 import { chromium } from 'playwright';
 import fs from 'node:fs';
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const cred = JSON.parse(fs.readFileSync('/home/z/my-project/phoenix-analysis/scripts/task200_test_account.json.fresh', 'utf8'));
 const errs = [];
 let pass = 0, fail = 0;

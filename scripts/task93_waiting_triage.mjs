@@ -1,7 +1,7 @@
 // Task 93: triage the /status non-delivering sources (13 waiting + 1 issue).
 // Probes each via prod /debug/source (live, bypasses source cache) and prints
 // count + tail log line so fixable vs honest-class zeros can be separated.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const ID = process.argv[2] || 'tmdb:27205'; // Inception
 const TYPE = process.argv[3] || 'movie';
 

@@ -5,7 +5,7 @@
 // classes used by task159_source_sweep.mjs so results are comparable.
 // Usage: node scripts/task159f_down_recheck.mjs
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 const CASES = [
   { sid: 'primeshows', t: 'movie', id: 'tt1375666' },

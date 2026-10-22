@@ -1,8 +1,8 @@
-// Task 124 — PROD VERIFY against https://ignatiusphoenix-5zrn.onrender.com
+// Task 124 — PROD VERIFY against https://ignatiusphoenix-r82q.onrender.com
 import { createHash } from 'crypto';
 import zlib from 'zlib';
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const SID = 'pv' + Date.now().toString(36) + 'zz';
 let pass = 0, fail = 0;
 const failures = [];

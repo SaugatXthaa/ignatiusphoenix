@@ -3,7 +3,7 @@
 // CATALOG-COVERAGE. Movies-only-tagged suspects probe Your Name (tt3313772,
 // the Task 150 movie-path control); series sources probe AoT S1E1
 // (tt2560140:1:1). Captured scraper logs printed for fast-bail zeros.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const PLAN = [
   { id: 'acermovies',   type: 'movie',  idv: 'tt3313772', why: 'Movies-Only tags' },
   { id: 'hindmovie',    type: 'movie',  idv: 'tt3313772', why: 'no Series tag' },

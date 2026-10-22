@@ -1,6 +1,6 @@
 // Task 165: does the configured max_timeout actually land on /stream?
 // Compares default (no config) vs max_timeout=15 install-style segment URLs.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const enc = o => encodeURIComponent(JSON.stringify(o));
 const CASES = [
   ['default (no config)', `${PROD}/stream/movie/tt1375666.json`],

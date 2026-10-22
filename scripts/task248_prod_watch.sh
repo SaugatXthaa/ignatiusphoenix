@@ -1,7 +1,7 @@
 #!/bin/bash
 # Task 248 — prod observation: probe vidy every ~2min, log count + failures.
 for i in 1 2 3 4 5 6; do
-  R=$(curl -s --max-time 70 "https://ignatiusphoenix.onrender.com/debug/source/vidy?type=movie&id=tmdb:27205")
+  R=$(curl -s --max-time 70 "https://ignatiusphoenix-r82q.onrender.com/debug/source/vidy?type=movie&id=tmdb:27205")
   echo "$R" | python3 -c "
 import json,sys
 try:

@@ -9,7 +9,7 @@
 //   6. merged stream: vidy cards /proxy-wrapped, anime audio labels visible
 //   7. prod playprobe through /proxy (#EXTM3U + rewritten segments)
 //   8. bug hunt: junk id / ghost episode / wrong-type probes fail honest
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 let pass = 0, fail = 0;
 const ok = (c, label, extra = '') => { if (c) { pass++; console.log(`PASS ${label}${extra ? ' — ' + extra : ''}`); } else { fail++; console.log(`FAIL ${label}${extra ? ' — ' + extra : ''}`); } };

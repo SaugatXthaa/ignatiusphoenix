@@ -1,6 +1,6 @@
 // Task 77 — production verification (rules.md #22): merged /stream on ≥2
 // titles + playprobe one real antarctica card. Read-only probes.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let failures = 0;
 const check = (name, ok, detail = '') => {

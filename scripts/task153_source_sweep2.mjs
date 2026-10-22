@@ -11,7 +11,7 @@
 
 import fs from 'fs';
 
-const BASE = (process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com').replace(/\/+$/, '');
+const BASE = (process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com').replace(/\/+$/, '');
 const ROUNDS = parseInt(process.argv[2], 10) || 2;
 const PROBES = [
   { label: 'movie', path: '/stream/movie/tt1375666.json' },

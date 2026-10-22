@@ -5,7 +5,7 @@
 // parallel-sweep fake-zero class needs conc-1 isolated rounds.
 // Usage: node scripts/task159b_straggler_recheck.mjs
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 // id classes per source type (anime-only set from the Task 143 harness)
 const ANIME_ONLY = new Set(['animeflix','anikoto','anikage','anibd','2dhive','anidoor','animegg','hianime','animekai','animesdigital','itachi','anikototv','animezey','animotvslash','allwish','animesuge','reanime','nikastream','anichan','animo']);
 const CASES = [

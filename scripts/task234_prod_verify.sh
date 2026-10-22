@@ -12,8 +12,8 @@
 #   5. /api/config/load re-warms (login parity);
 #   6. stored settings preserved through library patches (Task 233 contract);
 #   7. manifest identity/naming/gear link + never-404 alias + auth contract.
-# Run: BASE=https://ignatiusphoenix.onrender.com bash scripts/task234_prod_verify.sh
-BASE="${BASE:-https://ignatiusphoenix.onrender.com}"
+# Run: BASE=https://ignatiusphoenix-r82q.onrender.com bash scripts/task234_prod_verify.sh
+BASE="${BASE:-https://ignatiusphoenix-r82q.onrender.com}"
 U="234e0f11-22a2-4b33-8c44-d555e66677aa"   # Task 234 synthetic probe account (public capability, NOT the user's)
 PW="Tt234x-probe-pw"
 SID="u${U//-/}"

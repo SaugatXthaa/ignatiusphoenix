@@ -9,7 +9,7 @@
 //   4. first stream     GET  /<segment>/stream/movie/tt0111161.json
 // Segment uses the PLAIN encodeURIComponent form — the exact fallback branch
 // of the UI's manifestPath() (server-supported legacy encoding).
-const BASE = "https://ignatiusphoenix-5zrn.onrender.com";
+const BASE = "https://ignatiusphoenix-r82q.onrender.com";
 const SID = "task128-install-check";
 
 const config = {

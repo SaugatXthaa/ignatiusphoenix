@@ -1,6 +1,6 @@
 {
   "at": "2026-10-02T03:59:21.626Z",
-  "base": "https://ignatiusphoenix-5zrn.onrender.com",
+  "base": "https://ignatiusphoenix-r82q.onrender.com",
   "steps": {
     "manifest": {
       "status": 200,
@@ -107,7 +107,7 @@
     "atlanticShippedSniff": [
       {
         "card": "🐦‍🔥 PhoeniX · 4K · Atlantic · Nuvio",
-        "url": "https://ignatiusphoenix-5zrn.onrender.com/proxy?url=https%3A%2F%2Ftotallyacdn.org%2Fcdn-m3u8%3Fpayload%3DJarjEUmwmBEnMCkg.5jrL1Eqvi2x21y4nn6",
+        "url": "https://ignatiusphoenix-r82q.onrender.com/proxy?url=https%3A%2F%2Ftotallyacdn.org%2Fcdn-m3u8%3Fpayload%3DJarjEUmwmBEnMCkg.5jrL1Eqvi2x21y4nn6",
         "status": 200,
         "ct": "application/vnd.apple.mpegurl; charset=utf-8",
         "cl": "",

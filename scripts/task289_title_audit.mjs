@@ -13,7 +13,7 @@
 
 const argvTarget = process.argv[2] || 'prod';
 const BASE = /^https?:\/\//.test(argvTarget) ? argvTarget.replace(/\/$/, '')
-  : argvTarget === 'prod' ? 'https://ignatiusphoenix.onrender.com'
+  : argvTarget === 'prod' ? 'https://ignatiusphoenix-r82q.onrender.com'
   : 'http://127.0.0.1:7161';
 const CONC = Math.max(1, parseInt(process.argv[3], 10) || 3);
 const TITLE_ID = process.env.TITLE_ID || 'tt37287335';

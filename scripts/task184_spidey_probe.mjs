@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Task 184: Spider-Man Brand New Day (tt22084616) — per-source isolated probe
 // + merged round grouped by _src. Diagnostic for "most sources return nothing".
-const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.PROD_BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const ID = 'tt22084616';
 
 const SOURCES = [

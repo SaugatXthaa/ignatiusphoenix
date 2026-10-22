@@ -30,7 +30,7 @@ async function hlsDuration(url, headers = {}) {
 
 // ── 2) Atlantic via prod proxy
 async function atlanticProbe() {
-  const proxyUrl = 'https://ignatiusphoenix-5zrn.onrender.com/proxy?url=' + encodeURIComponent('https://totallyacdn.org/cdn-m3u8?payload=YXf4HPrM3385mNaM.ATJxD69sdqlHlZXIzcrErURsJfZq');
+  const proxyUrl = 'https://ignatiusphoenix-r82q.onrender.com/proxy?url=' + encodeURIComponent('https://totallyacdn.org/cdn-m3u8?payload=YXf4HPrM3385mNaM.ATJxD69sdqlHlZXIzcrErURsJfZq');
   try {
     const r = await fetch(proxyUrl, { headers: { 'user-agent': UA }, signal: AbortSignal.timeout(25000) });
     const body = await r.text();

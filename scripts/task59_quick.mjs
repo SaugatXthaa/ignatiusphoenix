@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Task 59 quick probe: bollyflix + desiflix (user-named) against production.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const TITLES = [
   { key: 'movie',  type: 'movie',  id: 'tmdb:27205' },          // Inception
   { key: 'series', type: 'series', id: 'tmdb:1399:1:1' },       // GoT S1E1

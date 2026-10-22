@@ -13,7 +13,7 @@
 // parallel load (documented in Task 143 audit), so no aggressive fan-out.
 // Usage: node scripts/task151_anime_sweep.mjs [srcId ...]   (default: all 42)
 
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const SLOW_MS = 25_000; // overrun-risk line (resolver cap 35s, mint 20s)
 const FRIEREN = 'tt22248376:1:1';
 

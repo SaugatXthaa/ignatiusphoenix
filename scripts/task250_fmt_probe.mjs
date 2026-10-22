@@ -1,5 +1,5 @@
 // Task 250 — prod formatter preview probe (dense-token template).
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const name = '{quality} · {source} · {lang}';
 const description = '{title} ({year}) S{season}E{episode} — {codec} · {audio} · {size} · {provider} | {fullTitle} | {addonName}';
 const r = await fetch(`${BASE}/api/formatter-preview`, {

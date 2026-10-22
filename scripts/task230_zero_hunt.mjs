@@ -4,7 +4,7 @@
 // series), records count/latency/error, and classifies:
 //   OK / ZERO / FETCHERR / SLOW — zero on BOTH titles = chronic-zero candidate.
 // Run: node scripts/task230_zero_hunt.mjs [--prod]
-const BASE = process.env.BASE || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 import { writeFileSync } from 'fs';
 
 const MOVIE = 'tt1375666';            // Inception

@@ -16,7 +16,7 @@
 //   4. GET /debug/subs?... check byProvider counts if available.
 //
 // Usage: node scripts/task286_key_flow_probe.mjs [base_url]
-const BASE = process.argv[2] || 'https://ignatiusphoenix.onrender.com';
+const BASE = process.argv[2] || 'https://ignatiusphoenix-r82q.onrender.com';
 const UUID = 'task286probe' + Date.now().toString(36).padStart(12, '0').slice(-24);
 const PW = 'Task286Probe!x';
 const DUMMY_KEYS = {

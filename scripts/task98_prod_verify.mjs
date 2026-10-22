@@ -5,7 +5,7 @@
 // config-filtered /stream, subtitles route, guard contract.
 import zlib from 'zlib';
 
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const ok = (name, cond, extra = '') => {
   if (cond) { pass++; console.log(`  PASS ${name}${extra ? ' — ' + extra : ''}`); }

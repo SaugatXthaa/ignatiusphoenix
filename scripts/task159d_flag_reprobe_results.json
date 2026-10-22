@@ -16,7 +16,7 @@
  "bollyflix": {
   "cardTitle": "Inception",
   "cardName": "🐦‍🔥 PhoeniX · 1080p · BollyFlix · Pantyflix",
-  "shape": "proxied(ignatiusphoenix-5zrn.onrender.com)",
+  "shape": "proxied(ignatiusphoenix-r82q.onrender.com)",
   "rangeProbe": "TIMEOUT after 30.0s",
   "noRangeProbe": "TIMEOUT after 60.0s",
   "extraCards": 4
@@ -32,7 +32,7 @@
  "moviebox": {
   "cardTitle": "Inception",
   "cardName": "🐦‍🔥 PhoeniX · 1080p · MovieBox · Direct",
-  "shape": "proxied(ignatiusphoenix-5zrn.onrender.com)",
+  "shape": "proxied(ignatiusphoenix-r82q.onrender.com)",
   "rangeProbe": "HTTP_426 (426, text/html; charset=utf-8, 19b, 0.8s)",
   "noRangeProbe": "HTTP_426 (426, text/html; charset=utf-8, 19b, 0.4s)",
   "extraCards": 4
@@ -43,7 +43,7 @@
  "pantyflix": {
   "cardTitle": "Dune 2",
   "cardName": "🐦‍🔥 PhoeniX · 4K · Pantyflix",
-  "shape": "proxied(ignatiusphoenix-5zrn.onrender.com)",
+  "shape": "proxied(ignatiusphoenix-r82q.onrender.com)",
   "rangeProbe": "TIMEOUT after 30.0s",
   "noRangeProbe": "TIMEOUT after 60.0s",
   "extraCards": 4
@@ -54,7 +54,7 @@
  "vidlink2": {
   "cardTitle": "Inception",
   "cardName": "🐦‍🔥 PhoeniX · 1080p · VidLink · Direct",
-  "shape": "proxied(ignatiusphoenix-5zrn.onrender.com)",
+  "shape": "proxied(ignatiusphoenix-r82q.onrender.com)",
   "rangeProbe": "HTTP_429 (429, text/html; charset=utf-8, 19b, 1.1s)",
   "noRangeProbe": "HTTP_429 (429, text/html; charset=utf-8, 19b, 0.4s)",
   "extraCards": 4

@@ -1,6 +1,6 @@
 // Task 86b: SEQUENTIAL reprobe (no concurrency → no console-capture bleed)
 // for the sources whose diagnosis is still uncertain.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const PROBES = [
   ['hindmoviez',  'movie',  'tmdb:693134', 'Dune2'],
   ['hindmoviez',  'series', 'tmdb:1396:1:1', 'BB'],

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Task 146 evidence: prod stream round for Infinity Castle (tt32820897, movie)
 // Dumps per-source card counts + flags suspicious cards (pixeldrain, hubcloud, etc.)
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const id = process.argv[2] || 'tt32820897';
 const type = process.argv[3] || 'movie';
 

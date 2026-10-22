@@ -1,6 +1,6 @@
 #!/bin/bash
 # Task 285 r7 PROD verify: the split-brain cure, end to end on the live server
-BASE="https://ignatiusphoenix.onrender.com"
+BASE="https://ignatiusphoenix-r82q.onrender.com"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "PASS: $1"; }
 bad() { FAIL=$((FAIL+1)); echo "FAIL: $1"; }

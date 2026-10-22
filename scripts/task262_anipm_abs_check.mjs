@@ -5,7 +5,7 @@
 //   Naruto           tmdb:46260  — TMDB 5 seasons (52+52+54+62=220) vs ani.pm flat 220 (sub/dub 220)
 //   Naruto Shippuden tmdb:31910  — TMDB 20 seasons (Σ=500) vs ani.pm flat 500 (sub/dub 500)
 // Expected absolute mapping: S{s}E{e} → Σ(episode_count S1..s-1) + e
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const q = encodeURIComponent;
 
 async function probe(src, type, id, timeoutMs = 120000) {

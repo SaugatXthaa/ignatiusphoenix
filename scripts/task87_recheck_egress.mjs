@@ -1,7 +1,7 @@
 // Task 87: re-check the 4 egress-class sources (hindmoviez, kmmovies, animezey, acermovies)
 // to catch a Render IP rotation. Step 1: current prod egress IP (vs 74.220.48.71 from Task 83).
 // Step 2: /debug/source probes mirroring the Task 86 protocol.
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 
 const MOVIE1 = 'tmdb:693134';   // Dune: Part Two
 const MOVIE2 = 'tmdb:27205';    // Inception

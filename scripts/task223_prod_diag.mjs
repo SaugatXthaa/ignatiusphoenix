@@ -1,6 +1,6 @@
 // Task 223 A2 — prod-side diagnosis: which vidnest stage fails on Render's IP?
 // Uses prod /debug/source/cinelite (console capture) + prod /proxy (prod egress probes).
-const PROD = 'https://ignatiusphoenix.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const AL = 21, EP = 1;
 
 async function jget(url, timeoutMs = 90000) {

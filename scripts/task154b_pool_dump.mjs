@@ -2,7 +2,7 @@
 // Inception r2 (converged) + Toy Story 5 r2. Prints every card's rank sequence so
 // any per-source "best-first" violation is visible by eye. Also computes, per
 // source, whether its own cards are quality-descending in the shipped order.
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 const QUAL_TOKENS = [['4K', 2160], ['1440p', 1440], ['1080p', 1080], ['720p', 720], ['480p', 480]];

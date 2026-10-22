@@ -4,7 +4,7 @@
 //  2. POST /api/status/refresh starts a real forced sweep; /api/status exposes `sweeping`
 //  3. configure.js: version naming dialog, rename, Activated ✓ feedback, delete confirm
 //  4. upload.html: hardened copy chain (copyTextSync port)
-const BASE = "https://ignatiusphoenix-5zrn.onrender.com";
+const BASE = "https://ignatiusphoenix-r82q.onrender.com";
 import { createHash } from "crypto";
 
 let fail = 0;

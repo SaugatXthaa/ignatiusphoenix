@@ -1,7 +1,7 @@
 // Task 281 — isolated repro: does PUT /api/config/update 502 deterministically?
 // create → wait → update → read-back → delete, with per-step timing.
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const PASSWORD = 'T281r!' + Math.random().toString(36).slice(2, 12) + 'Aa1';
 const MARKER = `task281r_${Date.now().toString(36)}`;
 

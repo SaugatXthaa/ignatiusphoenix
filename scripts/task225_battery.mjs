@@ -2,7 +2,7 @@
 // Probes /debug/source/<id>?type=series&id=tmdb:37854:1:1 with bounded
 // concurrency, classifies each source: OK (>0), ZERO (fast honest 0),
 // TIMEOUT, ERROR. Output: scripts/task225_battery.json + console table.
-const PROD = process.env.PROD || 'https://ignatiusphoenix.onrender.com';
+const PROD = process.env.PROD || 'https://ignatiusphoenix-r82q.onrender.com';
 const ID = process.env.PROBE_ID || 'tmdb:37854:1:1';
 const CONC = parseInt(process.env.CONC || '4', 10);
 

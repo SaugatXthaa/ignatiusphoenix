@@ -9,8 +9,8 @@
 #      "PhoeniX Test" addon in the app calls) and count off-whitelist cards;
 #   3. heal the library exactly the way the fixed client will (library PUT +
 #      version-sid store POST), and show the same route going clean.
-# Run: BASE=https://ignatiusphoenix.onrender.com bash scripts/task235_repro_poison.sh
-BASE="${BASE:-https://ignatiusphoenix.onrender.com}"
+# Run: BASE=https://ignatiusphoenix-r82q.onrender.com bash scripts/task235_repro_poison.sh
+BASE="${BASE:-https://ignatiusphoenix-r82q.onrender.com}"
 U="235e0f11-22a2-4b33-8c44-d555e66677aa"   # Task 235 synthetic probe account (NOT the user's)
 PW="Tt235x-probe-pw"
 SID="u${U//-/}"

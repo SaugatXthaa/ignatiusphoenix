@@ -2,7 +2,7 @@
 // Usage: node scripts/task164_anichan_stability.mjs [round]
 // Measures anichan card counts across 3 anime titles on the REAL prod
 // stream route, spaced 4s (Render free-tier fake-zero protocol: staggered).
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 const ROUND = process.argv[2] || '1';
 const ANIME = [
   ['tt22248376:1:1', 'Frieren S1E1'],

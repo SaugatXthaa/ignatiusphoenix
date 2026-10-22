@@ -4,7 +4,7 @@
 // 1-stream class gets a re-verify on 2 titles + the single stream's quality.
 'use strict';
 const fs = require('fs');
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const OUT = '/home/z/my-project/phoenix-analysis/scripts/task217_round2.json';
 const prev = fs.existsSync(OUT) ? JSON.parse(fs.readFileSync(OUT, 'utf8')) : {};
 

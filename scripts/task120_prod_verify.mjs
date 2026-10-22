@@ -1,5 +1,5 @@
 // Prod behavioral verify: anisnatch cards + stellar 4K on the live deployment
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 
 async function round(path) {
   const t0 = Date.now();

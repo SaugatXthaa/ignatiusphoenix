@@ -84,7 +84,7 @@ for (const f of seenFinals) {
 try {
   const dbgV = JSON.parse(readFileSync('/tmp/dbg_videasy.json', 'utf8'));
   const vUrls = (dbgV.results || []).map(r => r.url).filter(u => u.includes('paleoak'));
-  const proxyCard = 'https://ignatiusphoenix.onrender.com/proxy?url=' + encodeURIComponent(vUrls[0]);
+  const proxyCard = 'https://ignatiusphoenix-r82q.onrender.com/proxy?url=' + encodeURIComponent(vUrls[0]);
   if (vUrls[0]) {
     await matrix('VIDEASY direct (sun.paleoak.top)', vUrls[0], ['https://www.vidking.net/', 'https://player.videasy.net/']);
     console.log('\n=== VIDEASY via our /proxy (the card shape users play) ===');

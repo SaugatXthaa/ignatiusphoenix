@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Task 262 follow-ups: raw card dump for Conan anomalies + TMDB find for tt0242376.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const K = '439c478a771f35c05022f9feabcca01c';
 const q = encodeURIComponent;
 

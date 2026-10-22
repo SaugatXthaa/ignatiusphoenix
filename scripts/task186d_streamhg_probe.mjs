@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** Task 186d: poll-probe the StreamHG card (movix server rotation makes it intermittent). */
-const BASE = 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 let card = null;
 for (let i = 0; i < 4 && !card; i++) {
   const dk = await (await fetch(`${BASE}/stream/movie/tt0468569.json`)).json();

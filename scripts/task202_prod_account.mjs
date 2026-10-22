@@ -3,7 +3,7 @@
 // save → load → update → stale-409 → login timing. Proves the real pg
 // uuid/bytea binding (the fake pool cannot), the API contract, and the v2
 // login latency on the Render free tier.
-const BASE = process.env.BASE || 'https://ignatiusphoenix-5zrn.onrender.com';
+const BASE = process.env.BASE || 'https://ignatiusphoenix-r82q.onrender.com';
 const PW = 'Task202Verify!x';
 let pass = 0, fail = 0;
 const ok = (n, c, g = '') => { if (c) { pass++; console.log(`  PASS ${n}${g ? ' — ' + g : ''}`); } else { fail++; console.log(`  FAIL ${n}${g ? ' — ' + g : ''}`); } };

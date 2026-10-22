@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Task 285 r23 PROD VERIFY — the three owner-decision items from run-1
-# NEEDS-VALIDATION.md, verified on https://ignatiusphoenix.onrender.com:
+# NEEDS-VALIDATION.md, verified on https://ignatiusphoenix-r82q.onrender.com:
 #   A. identity: VERSION 1.9.55; busters v=231 (+ vendor coupling v=231)
 #   B. email-sole-reset-factor: ONE unified 403 shape for unknown uuid /
 #      no-email / mismatch (byte-identical bodies), 200 on correct email,
@@ -13,7 +13,7 @@
 #      carry r23-quota-probe for identification).
 # ck convention: second arg MUST be literally 1 (pass) or 0 (fail).
 set -u
-BASE="${BASE:-https://ignatiusphoenix.onrender.com}"
+BASE="${BASE:-https://ignatiusphoenix-r82q.onrender.com}"
 pass=0; fail=0
 ck() { if [ "$2" = "1" ]; then pass=$((pass+1)); echo "PASS: $1"; else fail=$((fail+1)); echo "FAIL: $1"; fi; }
 has() { printf '%s' "$1" | grep -qE "$2" && echo 1 || echo 0; }

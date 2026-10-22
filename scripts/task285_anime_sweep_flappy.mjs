@@ -12,7 +12,7 @@
 //
 // Output: scripts/task285_anime_sweep_flappy.json + console matrix.
 
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const OUT = new URL('./task285_anime_sweep_flappy.json', import.meta.url).pathname;
 
 const PROBE_A = { type: 'series', id: 'tmdb:209867:1:1', label: 'Frieren S2E1' };

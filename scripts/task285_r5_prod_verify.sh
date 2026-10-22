@@ -12,7 +12,7 @@
 #   E. version install identity resolves on prod (manifest 200)
 #   F. cleanup — the scratch account (and its version sids) is deleted
 set -u
-BASE="https://ignatiusphoenix.onrender.com"
+BASE="https://ignatiusphoenix-r82q.onrender.com"
 PW="scratch-r5-pw-$(date +%s)"
 PASS=0; FAIL=0
 ok()  { PASS=$((PASS+1)); echo "  ok  $1"; }

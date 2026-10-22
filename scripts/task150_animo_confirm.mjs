@@ -6,7 +6,7 @@
 //   animo cards with formatted names, behaviorHints.proxyHeaders, subtitles[].
 // Layer C: anime-movie path (Your Name) via debug probe.
 // Layer D: curl a shipped master URL with the card's Referer (this egress).
-const PROD = 'https://ignatiusphoenix-5zrn.onrender.com';
+const PROD = 'https://ignatiusphoenix-r82q.onrender.com';
 let pass = 0, fail = 0;
 const check = (label, ok, detail = '') => {
   if (ok) { pass++; console.log(`  ✓ ${label}${detail ? ` — ${detail}` : ''}`); }

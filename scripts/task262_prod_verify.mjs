@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Task 262 — prod verify @1.9.9: anipm fix deployed (movie honest-zero),
 // absolute-path regression shapes, anime survey spot.
-const BASE = 'https://ignatiusphoenix.onrender.com';
+const BASE = 'https://ignatiusphoenix-r82q.onrender.com';
 const q = encodeURIComponent;
 
 async function probe(src, type, id, timeoutMs = 90000) {
