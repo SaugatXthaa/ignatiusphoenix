@@ -1154,7 +1154,7 @@ const LANG_VERIFY_PROBE_TIMEOUT_MS = 6000;
 const SUB_VERIFY_INLINE_BUDGET_MS = 4500;
 const SUB_VERIFY_BACKGROUND_BUDGET_MS = 30000;
 const SUB_VERIFY_CONCURRENCY = 10;
-const SUB_VERIFY_PER_LANG = 60;
+const SUB_VERIFY_PER_LANG = 200;  // Task 315 fix6: the 60 cap amputated the inline pass at 60/lang — the mislabels lived at positions 61-107 and shipped claimed in the first response; the wall-clock budget is the real bound
 const SUB_VERIFY_MAX = 200;
 // Full-capability pass: { verified, unprobed, relabeledCodes }.
 async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { perLang = SUB_VERIFY_PER_LANG, max = SUB_VERIFY_MAX, headers = {}, headersFor = null, budgetMs = SUB_VERIFY_INLINE_BUDGET_MS, concurrency = SUB_VERIFY_CONCURRENCY } = {}) {
