@@ -4301,6 +4301,12 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         // fit INSIDE the route's race window (see SUBS_RACE_MS below):
         // searchers ≤4.5s + 12s verify ≈ 16.5s < 18s race.
         verifyInlineBudgetMs: 12000,
+        // Task 315 picker doctrine: candidates whose probes stayed
+        // inconclusive (throttled/timeout) do NOT ship in the picker —
+        // a label nobody verified must not render (the user's screenshots
+        // were exactly that window). They reappear bg-verified within the
+        // minute. Cards keep them (content chips, shared-cache heal).
+        excludeThrottled: true,
         // Task 267: subsource-reference preferences ride the same config.
         subTypes: ac.subTypes,
         subHi: ac.subHi,

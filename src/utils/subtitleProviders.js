@@ -1167,6 +1167,7 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
   }
   const verdicts = new Map();
   const relabeledCodes = new Set();
+  const throttledSet = new Set();
   let probed = 0;
   const t0 = Date.now();
   const runOne = async (c) => {
@@ -1246,7 +1247,8 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
   // replace them with the bg verdicts (the inline response still ships them
   // under their claimed label — never a silent loss, only a deferred truth).
   const unprobed = cands.filter((c) => !verdicts.has(c) || verdicts.get(c)?.throttled);
-  return { verified: out, unprobed, relabeledCodes };
+  for (const c of unprobed) if (verdicts.get(c)?.throttled) throttledSet.add(c);
+  return { verified: out, unprobed, relabeledCodes, throttledSet };
 }
 // Bounded verify pass returning just the verified list (test hook contract).
 async function verifyCandidateLanguages(fetcher, ctx, cands, langSet, log, opts = {}) {
@@ -2217,7 +2219,12 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // background verification upgrade can rebuild the FULL set (duals +
     // singles + honest relabels) from the merged candidate list and replace
     // the cached entry — labels only ever get MORE correct between rounds.
-    const buildTrackSet = (cands, relabeledCodes) => {
+    // Task 315: the 3rd arg excludes candidates whose probes stayed
+    // INCONCLUSIVE (throttled/timeout even after the bg pass): a picker must
+    // never show a label nobody has verified — those tracks reappear the
+    // moment a probe reads them (deferred truth, never a permanent loss).
+    const buildTrackSet = (cands, relabeledCodes, throttledSet) => {
+      const skipSet = throttledSet || null;
       const bl = bestCandidatesPerLang(cands);
       const tracks = [];
       const push = (ref, lang, langName, label, dual = false) => {
@@ -2225,6 +2232,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
         if (!url) return;
         tracks.push({ id: `phoenix-${tracks.length + 1}`, url, lang, langName, label, dual });
       };
+      const ship = (cand) => !(skipSet && skipSet.has(cand));
 
     // DUAL mode: ONE merged track per primary×secondary pair with candidates
     // (user order respected). Task 278 measured the old shape dropping pairs
@@ -2238,11 +2246,11 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     if (opts.dual && primary.length && secondary.length) {
       dualLoop:
       for (const pl of primary) {
-        const pCands = bl.get(pl) || [];
+        const pCands = (bl.get(pl) || []).filter(ship);
         if (!pCands.length) { log(`dual: no candidates for primary ${pl}`); continue; }
         for (const sl of secondary) {
           if (pl === sl) continue; // same-language dual is meaningless (strelingo guard) — skip, don't stop
-          const sCands = bl.get(sl) || [];
+          const sCands = (bl.get(sl) || []).filter(ship);
           if (!sCands.length) continue;
           // Task 285 (repo same-to-same): the dual ref carries up to
           // MAX_PAIR_ATTEMPTS ranked (main, trans) pairs. Materialization
@@ -2285,7 +2293,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // candidate sync doctrine (a bad-sync track has an alternate one tap
     // away) stays usable without leaking release-name garbage.
     for (const code of [...new Set([...primary, ...secondary])]) {
-      const arr = bl.get(code) || [];
+      const arr = (bl.get(code) || []).filter(ship);
       const labelCount = {};
       for (const c of arr) {
         const base = `${langLabel(code)}${c.provider ? ` (${c.provider})` : ''}`;
@@ -2302,7 +2310,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       // secondary; here they surface as honest singles.
       for (const code of relabeledCodes || []) {
         if (primary.includes(code) || secondary.includes(code)) continue; // already pushed above
-        const arr = bl.get(code) || [];
+        const arr = (bl.get(code) || []).filter(ship);
         const labelCount = {};
         for (const c of arr) {
           const base = `${langLabel(code)}${c.provider ? ` (${c.provider})` : ''}`;
@@ -2313,7 +2321,15 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       }
       return tracks;
     };
-    const tracks = buildTrackSet(verified, vr.relabeledCodes);
+    // Task 315 (user doctrine): the /subtitles route runs with
+    // excludeThrottled — a picker never shows a label nobody verified. The
+    // /stream card path keeps them (subs chips ride content, and the bg
+    // upgrade heals the shared cache within the minute either way).
+    const tracks = buildTrackSet(
+      opts.excludeThrottled ? verified.filter((c) => !(vr.throttledSet && vr.throttledSet.has(c))) : verified,
+      vr.relabeledCodes,
+      opts.excludeThrottled ? vr.throttledSet : null,
+    );
     log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length + KEYLESS_SEARCHERS.length} provider(s)`);
 
     // Task 286: the result carries the per-provider outcome summary for the
@@ -2334,12 +2350,20 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     if (vr.unprobed.length && tracks.length) {
       const leftBehind = vr.unprobed;
       const inlineCodes = vr.relabeledCodes;
+      const excludeThrottled = Boolean(opts.excludeThrottled);
       (async () => {
         const bg = await verifyCandidatesDetailed(fetcher, ctx, leftBehind, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: SUB_VERIFY_BACKGROUND_BUDGET_MS });
         if (!bg.verified.length) return;
-        const mergedCodes = new Set([...inlineCodes, ...bg.relabeledCodes]);      const leftSet = new Set(leftBehind);
-      const kept = verified.filter((c) => !leftSet.has(c));   // vr.verified already carries the unprobed tail pushed-through — the bg copies REPLACE them, never stack (Task 315 double-count fix)
-      const rebuilt = buildTrackSet([...kept, ...bg.verified], mergedCodes);
+        const mergedCodes = new Set([...inlineCodes, ...bg.relabeledCodes]);
+        const leftSet = new Set(leftBehind);
+        // vr.verified already carries the unprobed tail pushed-through — the
+        // bg copies REPLACE them, never stack (Task 315 double-count fix).
+        const kept = verified.filter((c) => !leftSet.has(c));
+        // Picker doctrine: candidates the BG pass ALSO could not read stay
+        // out of the cached set (deferred truth — they return once a probe
+        // can read them instead of shipping an unverified label for 6h).
+        const stillUnread = excludeThrottled ? bg.throttledSet : null;
+        const rebuilt = buildTrackSet([...kept, ...bg.verified].filter((c) => !(stillUnread && stillUnread.has(c))), mergedCodes, stillUnread);
         if (rebuilt.length) {
           const upLogs = [...logs, `lang-verify bg: +${bg.verified.length} verified → cache upgraded (${rebuilt.length} tracks)`];
           searchCache.set(fp, { ts: Date.now(), tracks: rebuilt.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs: upLogs, rich: richOk });

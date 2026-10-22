@@ -148,5 +148,34 @@ await t('T13 throttle: persistent 403 → verdict throttled → candidate ships 
   assert.equal(r.unprobed.length, 2, 'throttled candidates deferred to the bg re-probe');
 });
 
+await t('T14 picker doctrine: excludeThrottled hides unreadable claims from the route response, bg upgrade restores them honestly', async () => {
+  const GRANITE_JSON = JSON.stringify([
+    { label: 'English', file: 'https://cache.vdrk.site/v1/vtt/movie/27205/English.vtt' },
+    { label: 'English2', file: 'https://cache.vdrk.site/v1/vtt/movie/27205/ArabicX.vtt' },
+  ]);
+  let arabicCalls = 0;
+  const routes = [
+    [/^https:\/\/sub\.vdrk\.site\/v1\/movie\//, () => ({ status: 200, headers: {}, data: GRANITE_JSON })],
+    // the mislabeled file throttles BOTH inline attempts (probe + retry) and
+    // reads fine only for the background pass
+    [/ArabicX\.vtt/, () => { arabicCalls++; return arabicCalls <= 2 ? { status: 403, headers: {}, data: Buffer.from('') } : body(AR_CUES); }],
+    [/cache\.vdrk\.site/, body(EN_CUES)],
+  ];
+  const f = fakeFetcher(routes);
+  const opts = { tmdbId: 27205, type: 'movie', hostUrl: 'https://addon.test', syncId: 't14', primaryLangs: ['en'], secondaryLangs: [], dual: false, keysDisabled: false, verifyInlineBudgetMs: 30000, excludeThrottled: true };
+  const first = await sp.fetchProviderSubtitles(f, {}, { ...opts });
+  assert.ok(!first.tracks.some((t) => t.lang === 'ar'), 'throttled-arabic track NOT in the picker response (label nobody verified)');
+  assert.ok(first.tracks.some((t) => t.lang === 'en'), 'verified latin track ships');
+  let upgraded = null;
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    const second = await sp.fetchProviderSubtitles(f, {}, { ...opts });
+    const ar = second.tracks.filter((t) => t.lang === 'ar');
+    if (ar.length === 1) { upgraded = second; break; }
+  }
+  assert.ok(upgraded, 'bg upgrade relabeled the throttled file once readable');
+  assert.equal(upgraded.tracks.filter((t) => t.lang === 'ar')[0]?.langName, 'Arabic');
+});
+
 console.log(`\ntask315_sublabel_unit: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);
