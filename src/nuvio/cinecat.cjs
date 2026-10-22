@@ -61,6 +61,31 @@
 //           rejected — measured). DC-egress-gated classes (zstream payloads,
 //           tokyo decoys) are demoted/probed per the README evidence table.
 //
+//   TOKYO   (Task 312 — the direct-protocol angle) — the engine's tokyo source
+//           fast-fails on DC egress (discovery `stream.hls.lol/tokyo` answers
+//           403 {"error":"forbidden"} to datacenter IPs, key or no key —
+//           measured IP-class gate, not CF WAF). But the relay it feeds —
+//           `stream.hls.lol/kyoto?anilistId=<n>&episode=<n>[&lang=sub|dub]` —
+//           ANSWERS DC egress 200 with a title-correct mint (kind:hls,
+//           audioLang ja/en, ~8h expiresAt, 8-10 labeled subtitle payload
+//           relays; lang=hsub rejected "lang must be sub or dub"; unknown id
+//           404; movies work with episode=1). The mint's totallyacdn.org
+//           payload URL is payload-existence class (nesterov doctrine): the
+//           mint is server-verified, but the payload TREE resolves only on
+//           device-class IPs — DC egress gets the hm-decoy splash at every
+//           measured shape (bare /?payload= 302s to a youtube decoy; the
+//           /cdn-m3u8 variant + atlantic.st Referer answers 200 #EXTM3U but
+//           the tree references atlantic.st/edge-<hex>/ = the decoy splash,
+//           which the /proxy placeholder guard correctly 502s). So cards ship
+//           the RAW mint URL direct (no /proxy) and the PLAYER's own IP
+//           resolves it — the same URL shape cinecat's own site serves its
+//           browser users. AniList ids are never guessed: graphql.anilist.co
+//           title search (season-aware for S≥2, format-filtered, ≥75 score)
+//           and a wrong-show guard compares the mint title against the mapped
+//           entry's own titles. Frieren S1E1 (sub+dub, 8 subs), Oshi no Ko
+//           S2E1 (season-aware sequel mapping), Your Name (movie) all minted
+//           correct (measured 2026-10-22).
+//
 // Output contract (consumed by src/source/Cinecat.js → buildStreamResults):
 //   { url, quality, server, headers, subtitles:[{id,url,lang}],
 //     audioTracks, hasMultipleAudio, releaseName }
@@ -99,6 +124,8 @@ const XPRIME_SERVERS = [
 ];
 const LUMEN_BASE = 'https://lul.aether.cx';
 const VDRK_BASE = 'https://sub.vdrk.site';
+const KYOTO_BASE = 'https://stream.hls.lol/kyoto'; // Task 312: DC-open relay (tokyo discovery is the IP-gated hop)
+const ANILIST_GQL = 'https://graphql.anilist.co';
 
 // ─── tiny fetch helpers ──────────────────────────────────────────────────────
 async function jfetch(url, { headers = {}, timeoutMs = QUERY_TIMEOUT_MS } = {}) {
@@ -122,6 +149,161 @@ async function jfetch(url, { headers = {}, timeoutMs = QUERY_TIMEOUT_MS } = {}) 
 
 function slugTitle(s) {
   return String(s || '').trim();
+}
+
+// ─── Task 312: AniList mapping (never guessed — graphql.anilist.co search) ──
+function normTok(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+const ANILIST_FORMATS_SERIES = new Set(['TV', 'TV_SHORT', 'ONA', 'OVA']);
+const ANILIST_FORMATS_MOVIE = new Set(['MOVIE']);
+
+const anilistCache = new Map(); // key → { media, ts } (30min, bounded)
+
+async function anilistSearch(query, timeoutMs) {
+  const gql = 'query($search: String){ Page(page:1, perPage:10){ media(type: ANIME, search:$search, '
+    + 'sort:[SEARCH_MATCH, POPULARITY_DESC]){ id title{english romaji userPreferred} format episodes startDate{year} } } }';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetch(ANILIST_GQL, {
+      method: 'POST',
+      headers: { 'User-Agent': UA, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ query: gql, variables: { search: query } }),
+      signal: ctrl.signal,
+    });
+    const text = await res.text();
+    if (res.status !== 200) return [];
+    const json = JSON.parse(text);
+    return json?.data?.Page?.media || [];
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function scoreAniList(nameNorm, m) {
+  let best = 0;
+  for (const t of [m.title?.english, m.title?.romaji, m.title?.userPreferred]) {
+    const tn = normTok(t);
+    if (!tn) continue;
+    if (tn === nameNorm) best = Math.max(best, 100);
+    else if (tn.includes(nameNorm) || nameNorm.includes(tn)) {
+      best = Math.max(best, (Math.min(tn.length, nameNorm.length) / Math.max(tn.length, nameNorm.length)) * 90);
+    }
+  }
+  return best;
+}
+
+// Season-aware resolve (vidy.cjs's measured pattern): TMDB S≥2 maps to the
+// AniList SEQUEL entry, never S1 of the base show.
+async function resolveAniList(name, wantMovie, season) {
+  const nameNorm = normTok(name);
+  if (!nameNorm) return null;
+  const sn = Number(season) || 1;
+  const key = `${nameNorm}|${wantMovie ? 'm' : 's'}|${sn}`;
+  const hit = anilistCache.get(key);
+  if (hit && Date.now() - hit.ts < 30 * 60 * 1000) return hit.media;
+  const allowed = wantMovie ? ANILIST_FORMATS_MOVIE : ANILIST_FORMATS_SERIES;
+  const mark = sn > 1 ? new RegExp(`(?:season|s|part|cour)\\s*${sn}\\b`, 'i') : null;
+  let media = null;
+  try {
+    const attempts = sn > 1 ? [`${name} season ${sn}`, name] : [name];
+    for (const q of attempts) {
+      const rows = await anilistSearch(q, 8000);
+      let bestScore = 0;
+      for (const m of rows) {
+        if (!allowed.has(String(m.format || ''))) continue;
+        let s = scoreAniList(nameNorm, m);
+        if (mark) {
+          const tn = normTok([m.title?.english, m.title?.romaji, m.title?.userPreferred].filter(Boolean).join(' '));
+          if (mark.test(tn)) s = Math.max(s, 96);
+        }
+        if (s > bestScore) { bestScore = s; media = m; }
+      }
+      if (media && bestScore >= 75) break;
+      media = null;
+    }
+  } catch { /* honest skip */ }
+  anilistCache.set(key, { media, ts: Date.now() });
+  if (anilistCache.size > 300) anilistCache.clear();
+  return media;
+}
+
+// Wrong-show guard: the relay derives its mint title from the AniList entry
+// itself — accept only if it shares a real token with the requested name or
+// the mapped entry's own titles (a relay-side remap must never reach a card).
+function mintTitleMatches(mintTitle, name, media) {
+  const mint = normTok(mintTitle).split(' ').filter((w) => w.length >= 3);
+  if (!mint.length) return false;
+  const ref = new Set();
+  for (const t of [name, media?.title?.english, media?.title?.romaji, media?.title?.userPreferred]) {
+    for (const w of normTok(t).split(' ')) if (w.length >= 3) ref.add(w);
+  }
+  const mintJoined = mint.join(' ');
+  for (const w of mint) if (ref.has(w)) return true;
+  for (const r of ref) if (mintJoined.includes(r) || r.includes(mintJoined)) return true;
+  return false;
+}
+
+// ─── leg 6: TOKYO KYOTO — AniList-keyed relay minted directly (Task 312) ────
+// Minting is DC-verified (title-correct, kind:hls). The payload URL is
+// payload-existence class (nesterov doctrine): DC egress gets the hm-decoy
+// splash at every measured shape (bare /?payload= → 302 youtube decoy;
+// /cdn-m3u8 + atlantic.st Referer → 200 m3u8 but the tree is the decoy
+// splash — the /proxy placeholder guard 502s it). Cards ship the RAW mint
+// URL direct (the shape cinecat's own site serves browsers) and the
+// player's device-class IP resolves the real tree. Never /proxy-wrap these
+// from server egress and never probe them server-side.
+const KYOTO_PLAY_HEADERS = {};
+function kyotoPlayUrl(mintUrl) {
+  return String(mintUrl || '');
+}
+async function legTokyoKyoto(name, mediaType, season, episode, log) {
+  if (!name) return [];
+  const wantMovie = mediaType === 'movie';
+  const media = await resolveAniList(name, wantMovie, season);
+  if (!media || !media.id) {
+    log('tokyo-kyoto: no anilist match — honest skip');
+    return [];
+  }
+  const mints = await Promise.allSettled(['sub', 'dub'].map(async (lang) => {
+    const qs = new URLSearchParams({ anilistId: String(media.id), episode: String(episode || 1), lang });
+    const r = await jfetch(`${KYOTO_BASE}?${qs.toString()}`);
+    if (!r.ok || !r.json || !r.json.url) throw new Error(`HTTP ${r.status}${r.json?.error ? ' ' + r.json.error : ''}`);
+    return { lang, json: r.json };
+  }));
+  const cards = [];
+  for (const m of mints) {
+    if (m.status !== 'fulfilled') {
+      log(`tokyo-kyoto mint failed: ${String(m.reason?.message || m.reason).slice(0, 60)}`);
+      continue;
+    }
+    const { lang, json } = m.value;
+    if (!mintTitleMatches(json.title, name, media)) {
+      log(`tokyo-kyoto: mint title mismatch ("${String(json.title).slice(0, 50)}") — dropped`);
+      continue;
+    }
+    const subs = (json.subtitles || [])
+      .filter((s) => s && s.url && String(s.url).startsWith('http'))
+      .map((s) => ({ lang: vdrkLang(s.label || s.lang), url: String(s.url) }))
+      .filter((s) => s.lang);
+    cards.push({
+      url: kyotoPlayUrl(json.url),
+      quality: 'Auto (HLS)',
+      server: lang === 'dub' ? 'Tokyo Kyoto DUB' : 'Tokyo Kyoto SUB',
+      headers: { ...KYOTO_PLAY_HEADERS },
+      subtitles: subs,
+    });
+  }
+  return cards;
+}
+
+// whole-leg deadline — never extends the wave past the overall budget
+function withLegTimeout(p, ms) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('tokyo-kyoto budget')), ms))]);
 }
 
 // ─── leg 1: ZCDN (cinecat's own CDN resolver) ───────────────────────────────
@@ -372,12 +554,23 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
   jobs.push(legLumen(tmdbId, type, season, episode, log).catch((e) => { log(`lumen threw: ${e?.message || e}`); return []; }));
   jobs.push(legFebbox(imdbId, type, season, episode, uiToken, log).catch((e) => { log(`febbox threw: ${e?.message || e}`); return []; }));
   jobs.push(legEngine({ tmdbId, mediaType: type, season, episode, imdbId, log }));
+  // Task 312: Tokyo kyoto relay — anime only (AniList-keyed); mint works from
+  // every egress measured, payload fetch is device-IP-class (payload-existence
+  // cards, probe-exempt like nesterov's). 18s hard leg deadline.
+  if (extra.isAnime) {
+    jobs.push(withLegTimeout(
+      legTokyoKyoto(extra.name || extra.title || '', type, season, episode, log).catch((e) => { log(`tokyo-kyoto threw: ${e?.message || e}`); return []; }),
+      18000,
+    ));
+  } else {
+    jobs.push(Promise.resolve([]));
+  }
   const subsJob = legVdrkSubs(imdbId, type, season, episode, log).catch(() => []);
   // xprime fan-out — one wave, allSettled
   const xprimeJobs = XPRIME_SERVERS.map((srv) =>
     legXprimeServer(srv, tmdbId, imdbId, type, season, episode, log).catch(() => []));
 
-  const [[zcdn, lumen, febbox, engineCards], vdrkSubs, xprimeSettled] = await Promise.all([
+  const [[zcdn, lumen, febbox, engineCards, tokyoCards], vdrkSubs, xprimeSettled] = await Promise.all([
     Promise.all(jobs),
     subsJob,
     Promise.allSettled(xprimeJobs),
@@ -385,7 +578,7 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
 
   const vdrk = vdrkSubs || [];
   const cards = [];
-  for (const group of [...zcdn, ...lumen, ...febbox, ...(engineCards || [])]) cards.push(group);
+  for (const group of [...zcdn, ...lumen, ...febbox, ...(engineCards || []), ...(tokyoCards || [])]) cards.push(group);
   let xprimeHits = 0;
   for (const res of xprimeSettled) {
     if (res.status === 'fulfilled' && Array.isArray(res.value) && res.value.length) {
@@ -416,8 +609,8 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
   });
 
   log(`cinecat legs done in ${Date.now() - t0}ms: ${deduped.length} cards ` +
-      `(zcdn=${zcdn.length} lumen=${lumen.length} febbox=${febbox.length} engine=${(engineCards || []).length} xprimeServers=${xprimeHits} subs=${vdrk.length})`);
+      `(zcdn=${zcdn.length} lumen=${lumen.length} febbox=${febbox.length} engine=${(engineCards || []).length} tokyo=${(tokyoCards || []).length} xprimeServers=${xprimeHits} subs=${vdrk.length})`);
   return deduped;
 }
 
-module.exports = { getStreams, _internals: { febboxQualityCards, vdrkLang, mergeSubs, legZcdn, legFebbox, legXprimeServer, legLumen, legVdrkSubs } };
+module.exports = { getStreams, _internals: { febboxQualityCards, vdrkLang, mergeSubs, legZcdn, legFebbox, legXprimeServer, legLumen, legVdrkSubs, legTokyoKyoto, resolveAniList, mintTitleMatches, kyotoPlayUrl } };

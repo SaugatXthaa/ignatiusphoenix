@@ -15,7 +15,7 @@ const ok = (name, cond, extra = '') => {
 };
 
 console.log('── 1. sourceRegistry seed integrity (legacy sets byte-equivalent) ──');
-const registry = require_('/home/z/my-project/phoenix-tokyo/src/utils/sourceRegistry.cjs');
+const registry = require_('/home/z/my-project/port-wt/src/utils/sourceRegistry.cjs');
 // Task 285 r20: drift-proofed — the legacy list contains sources REMOVED in
 // later sweeps (movies4u, animesalt, zinkmovies, oneembed, moviesdrive), so
 // the assert is "every listed id that is still in the set is routed" (a
@@ -26,7 +26,7 @@ const legacyAnime = ['animeflix','anikoto','anikage','anibd','2dhive','anidoor',
 ok('anime-only seed complete (18 legacy ids)', legacyAnime.every(id => registry.isAnimeOnly(id)), `${registry.ANIME_ONLY_SOURCE_IDS.size} ids in set`);
 
 console.log('── 2. Task 111 removals + Task 112 nxsha re-add: registry truth ──');
-const { createSources } = await import('/home/z/my-project/phoenix-tokyo/src/source/index.js');
+const { createSources } = await import('/home/z/my-project/port-wt/src/source/index.js');
 const sources = createSources({});
 ok('sources boot = registry length (auto-sync contract)', sources.length >= 60, `got ${sources.length}`);
 ok('purstream absent from registry', !registry.isNuvioRouted('purstream'));
@@ -47,18 +47,18 @@ ok('registry never gates unrelated hosts', !registry.isGatedSourceHost('example.
 
 console.log('── 4. source-gated IP-class carve-out (synthetic declaration) ──');
 registry.registerSourceCapabilities({ id: 'zz_test_gated', gatedHosts: ['Example-Gated.Host'] });
-const gate = require_('/home/z/my-project/phoenix-tokyo/src/utils/streamGate.cjs');
+const gate = require_('/home/z/my-project/port-wt/src/utils/streamGate.cjs');
 ok('declared host + subdomains gated (suffix semantics)', registry.isGatedSourceHost('a.example-gated.host') && registry.isGatedSourceHost('example-gated.host'));
 ok('isSourceGatedHost matches declared only', gate.isSourceGatedHost('a.example-gated.host') && !gate.isSourceGatedHost('pixeldrain.com'));
 ok('legacy GATED_HOST_RE still enforced (pixeldrain)', gate.isGatedHost('pixeldrain.com') && !gate.isSourceGatedHost('pixeldrain.com'));
 
 console.log('── 5. Castle crypto known-answer (probe-verified vectors) ──');
-const castle = require_('/home/z/my-project/phoenix-tokyo/src/nuvio/castle.cjs');
+const castle = require_('/home/z/my-project/port-wt/src/nuvio/castle.cjs');
 const keyIv = castle.deriveKeyIv('ZkpBVG0qa2dmSg==');
 ok('keyIv derivation (base64 key + salt, 16B)', keyIv.length === 16 && keyIv.toString('utf8') === 'fJATm*kgfJT!BgJB', keyIv.toString('utf8'));
 
 console.log('── 6. Official subtitle provider engine (Task 266, supersedes the retired siteSubtitles/subtitlecat stack) ──');
-const SP = await import('/home/z/my-project/phoenix-tokyo/src/utils/subtitleProviders.js');
+const SP = await import('/home/z/my-project/port-wt/src/utils/subtitleProviders.js');
 ok('four official providers registered (key-gated; Task 270 removed OpenSubtitles)', JSON.stringify(SP.SUB_PROVIDERS.map(p => p.id)) === JSON.stringify(['subsource', 'subdl', 'wyzie', 'jimaku']));
 ok('every provider carries its config key + official site URL', SP.SUB_PROVIDERS.every(p => /_api_key$/.test(p.configKey) && /^https:\/\//.test(p.site)));
 ok('language table is rich (>=60) and dedup-safe', SP.SUB_LANGUAGES.length >= 60 && new Set(SP.SUB_LANGUAGES.map(l => l.code)).size === SP.SUB_LANGUAGES.length);
@@ -68,23 +68,23 @@ ok('track refs round-trip and carry NO keys', (() => {
   return SP.decodeTrackRef(enc).p === 'wyzie' && !json.includes('api_key');
 })());
 ok('no keys → honest empty without upstream calls', (await SP.fetchProviderSubtitles({}, {}, { imdbId: 'tt1375666', type: 'movie', keys: {} })).tracks.length === 0);
-const { normalizeConfig } = require_('/home/z/my-project/phoenix-tokyo/src/utils/addonConfig.cjs');
+const { normalizeConfig } = require_('/home/z/my-project/port-wt/src/utils/addonConfig.cjs');
 const nc = normalizeConfig({ wyzie_api_key: 'k', sub_langs_primary: 'en,ja', sub_dual: 'on' }, {});
 ok('config layer parses sub keys + langs + dual', nc.subKeys?.wyzie_api_key === 'k' && JSON.stringify(nc.subPrimaryLangs) === '["en","ja"]' && nc.subDual === true);
 ok('retired scraper modules are gone from src', (() => {
   const { existsSync } = require_('fs');
-  return !existsSync('/home/z/my-project/phoenix-tokyo/src/utils/siteSubtitles.cjs')
-    && !existsSync('/home/z/my-project/phoenix-tokyo/src/utils/SubtitleFetcher.js');
+  return !existsSync('/home/z/my-project/port-wt/src/utils/siteSubtitles.cjs')
+    && !existsSync('/home/z/my-project/port-wt/src/utils/SubtitleFetcher.js');
 })());
 ok('configure UI carries the Subtitles tab + test-keys + dual markers', (() => {
-  const cj = require_('fs').readFileSync('/home/z/my-project/phoenix-tokyo/public/configure.js', 'utf8');
+  const cj = require_('fs').readFileSync('/home/z/my-project/port-wt/public/configure.js', 'utf8');
   // Task 268: labels renamed — "Primary language" / "Secondary language" replaced
   // "Select language" / "Secondary preferred language" (user's exact names).
   return cj.includes('"subtitles"') && cj.includes('Test API key') && cj.includes('Primary language') && cj.includes('Secondary language')
     && cj.includes('sub_langs_primary') && cj.includes('sub_dual') && cj.includes('subtitles-disabled');
 })());
 ok('Task 267: subsource control block wired (types/HI/platform + gate + dropdowns)', (() => {
-  const cj = require_('fs').readFileSync('/home/z/my-project/phoenix-tokyo/public/configure.js', 'utf8');
+  const cj = require_('fs').readFileSync('/home/z/my-project/port-wt/public/configure.js', 'utf8');
   return cj.includes('"Subtitle Type"') && cj.includes('"Hearing Impairment"') && cj.includes('"Platform"')
     && cj.includes('sub_types') && cj.includes('sub_hi') && cj.includes('sub_platform')
     && cj.includes('ensureSubtitleSaveReady') && cj.includes('subLangDropdown')
@@ -96,7 +96,7 @@ ok('Task 267: sanitize helpers ship the subsource semantics', (() => {
     && SP.sanitizeSubHi('only') === 'only' && SP.sanitizeSubHi('x') === 'include'
     && SP.sanitizeSubPlatform('webapp') === 'webapp' && SP.sanitizeSubPlatform('x') === 'app';
 })());
-const { orderSourcesForRequest } = await import('/home/z/my-project/phoenix-tokyo/src/utils/StreamResolver.js');
+const { orderSourcesForRequest } = await import('/home/z/my-project/port-wt/src/utils/StreamResolver.js');
 const ordered = orderSourcesForRequest(sources, 'movie');
 const firstWaveIndex = (id) => ordered.findIndex(s => s.id === id);
 const wave2Probe = firstWaveIndex('vidzee');
@@ -105,7 +105,7 @@ ok('nxsha scheduled in wave-0 block (with castle)', firstWaveIndex('nxsha') !== 
 
 console.log('── 7. Saved label: count suffix removed (Task 109 contract) ──');
 import { readFileSync } from 'fs';
-const cfgJs = readFileSync('/home/z/my-project/phoenix-tokyo/public/configure.js', 'utf8');
+const cfgJs = readFileSync('/home/z/my-project/port-wt/public/configure.js', 'utf8');
 ok('sub-tab renders plain "Saved" always', cfgJs.includes('["saved", "Saved"]'));
 ok('old count template gone', !cfgJs.includes('`Saved (${savedTemplates.length})`'));
 

@@ -47,6 +47,25 @@ kyoto}-{sub,dub} + tokyo-kyoto-hsub, amethyst-file.
 - `stream.hls.lol/tokyo` (discovery) — 403 `forbidden` from DC egress; the
   `/kyoto` relay answers DC IPs with the `atlantic.st/…/hm-decoy` fake-4K
   playlist (decoy class; device IPs get real payload URLs). Dropped at probe.
+  **Task 312 update — the kyoto relay is directly DC-open**: hand-driven
+  `GET stream.hls.lol/kyoto?anilistId=<n>&episode=<n>[&lang=sub|dub]` (no sig,
+  no PoW) answers 200 with a title-correct mint (kind:hls, audioLang ja/en,
+  ~8h expiresAt, 8-10 labeled subtitle payload relays; `lang=hsub` rejected
+  "lang must be sub or dub"; unknown id 404; movies work with episode=1).
+  The 1.9.106 decoy observation was the ENGINE's flow: its discovery gate
+  403s first, and whatever mint it fell back to was the decoy class. The
+  mint's `totallyacdn.org` payload URL is payload-existence class (nesterov
+  doctrine): DC egress gets the hm-decoy splash at every measured shape —
+  bare `/?payload=` 302s to a youtube decoy; the `/cdn-m3u8` variant +
+  atlantic.st Referer answers 200 `#EXTM3U` but the tree references
+  `atlantic.st/edge-<hex>/` = the decoy splash, which the /proxy placeholder
+  guard correctly 502s (measured; the "real MPEG-TS" the splash serves is the
+  decoy video). Shipped via cinecat.cjs `legTokyoKyoto` as RAW direct cards
+  (the shape cinecat's own site serves browsers) — the player's device-class
+  IP resolves the real tree. AniList GraphQL mapping, never guessed ids;
+  wrong-show guard on the mint title vs the mapped entry's own titles.
+  Frieren S1E1 (sub+dub, 8 subs), Oshi no Ko S2E1 (season-aware sequel
+  mapping), Your Name (movie) all minted correct 2026-10-22.
 - `apollo.hls.lol/joy/*` — Cloudflare 522 (origin down) — demoted fast-fail.
 - `stream.maybeoneday.ch` (vienna/shibuya/chase) — DNS SERVFAIL / private-range
   resolution across egresses — demoted fast-fail; auto-recovers if DNS heals.

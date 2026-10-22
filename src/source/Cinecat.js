@@ -111,6 +111,8 @@ export class Cinecat extends Source {
       cards = await mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null, {
         imdbId,
         title,
+        name, // clean TMDB name — Task 312 tokyo-kyoto leg maps AniList from it
+        isAnime, // Task 312: anime gate — the AniList-keyed relay is anime-only
         year,
         uiToken,
         log,
@@ -121,7 +123,7 @@ export class Cinecat extends Source {
       if (Array.isArray(cards) && cards.length === 0 && dt < 8000) {
         await new Promise((r) => setTimeout(r, 1200));
         cards = await mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null, {
-          imdbId, title, year, uiToken, log,
+          imdbId, title, name, isAnime, year, uiToken, log,
         });
       }
     } catch (e) {
