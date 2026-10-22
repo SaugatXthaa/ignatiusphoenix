@@ -38,11 +38,43 @@ export function decodeSubtitleText(buf) {
     swapped.swap16();
     return swapped.toString('utf16le');
   }
-  // Heuristic: valid UTF-8 decodes cleanly; invalid sequences signal legacy
-  // single-byte encoding. Buffer.toString('utf8') never throws — it emits U+FFFD.
+  // Task 317: STRUCTURAL UTF-8 arbitration. The old rule (ANY U+FFFD →
+  // latin1) flipped WHOLE FILES into mojibake over upstream damage: granite's
+  // Shawshank English file carries 575 upstream-corrupted bytes (measured
+  // byte-level on cache.vdrk.site) and served "theyï¿½d" for "they'd" plus
+  // Ã©-class garbage for every accented char. The comment above it claimed a
+  // "rare" threshold that was never implemented. Classify the byte stream
+  // instead: well-formed multi-byte UTF-8 sequences vs stray high bytes. A
+  // file with real UTF-8 runs IS UTF-8 (with damage) — keep utf8 and repair
+  // the damage; a file whose high bytes are all stray leaders is genuinely
+  // legacy single-byte — latin1 stays.
   const asUtf8 = buf.toString('utf8');
   if (!asUtf8.includes('\uFFFD')) return asUtf8;
-  // If replacement chars are rare, prefer latin1 (Windows-1252 superset).
+  let validSeq = 0, strayHigh = 0;
+  const scanLen = Math.min(buf.length, 65536);
+  for (let i = 0; i < scanLen; i++) {
+    const b = buf[i];
+    if (b < 0x80) continue;
+    let len = 0;
+    if (b >= 0xc2 && b <= 0xdf) len = 1;
+    else if (b >= 0xe0 && b <= 0xef) len = 2;
+    else if (b >= 0xf0 && b <= 0xf4) len = 3;
+    if (len && i + len < buf.length) {
+      let ok = true;
+      for (let k = 1; k <= len; k++) if ((buf[i + k] & 0xc0) !== 0x80) { ok = false; break; }
+      if (ok) { validSeq++; i += len; continue; }
+    }
+    strayHigh++;
+  }
+  if (validSeq > 0 && validSeq >= strayHigh) {
+    // UTF-8 with isolated damage — repair: the lost apostrophe between word
+    // chars is by far the most common single-char corruption in dialogue
+    // subs ("they\uFFFDd"); every other unidentifiable loss is dropped so
+    // the mojibake can never render. (Rule: valid multi-byte runs outnumber
+    // stray high bytes → the file IS UTF-8. A genuine CP1252/latin1 file
+    // scores the inverse — every accented byte is an invalid utf8 leader.)
+    return asUtf8.replace(/([A-Za-z])\uFFFD([A-Za-z])/g, "$1'$2").replace(/\uFFFD/g, '');
+  }
   return buf.toString('latin1');
 }
 

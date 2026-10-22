@@ -199,7 +199,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.114';
+const VERSION = '1.9.115';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -1460,6 +1460,82 @@ function configIdentityFor(req, normalizedConfig) {
   } catch { return 'cfg:unknown'; }
 }
 
+// ── Task 317: subtitle-config resilience for request forms that carry no
+// usable identity ──
+// Probe t317_form_probe (prod, 1.9.114) measured the failure class behind
+// the user's img_5241/5242 report ("configured secondary language is not
+// working no matter what i choose"): a /subtitles request that arrives
+// without a segment, without a store hit and without subtitle query keys
+// resolves primary=0/secondary=0/dual=0 — the engine then defaults to
+// en-only and EVERY dashboard change stays invisible to that install, no
+// matter how correct the engine is (the en+ko dual materialized fine when
+// the same probe sent explicit params). Two gaps, two cures:
+//   ① a request whose ONLY identity is ?sync_id=... never resolved the
+//     store (segmentConfigMiddleware reads the PATH segment only) — look it
+//     up now.
+//   ② a request with NO subtitle configuration anywhere inherits the
+//     SUBTITLE fields from the deployment's own most-recent account config
+//     (the operator's dashboard state). Scoped strictly to sub_* keys —
+//     source selection, qualities and formatters keep their own semantics
+//     (the Task 168 fail-open handles those). On this personal deployment a
+//     config-less request is the operator's own app speaking; "I configured
+//     Korean in my dashboard" must mean the generic install serves Korean.
+const SUB_CFG_KEYS = ['sub_langs_primary', 'sub_langs_secondary', 'sub_dual', 'sub_types',
+  'sub_hi', 'sub_platform', 'sub_era', 'subtitles_disabled',
+  'subsource_api_key', 'subdl_api_key', 'wyzie_api_key', 'jimaku_api_key'];
+function hasSubtitleConfig(obj) {
+  return !!obj && Object.keys(obj).some((k) => SUB_CFG_KEYS.includes(k));
+}
+function ownerSubtitleConfig() {
+  try {
+    const entries = configSync.listEntries() || [];
+    let best = null;
+    for (const entry of entries) {
+      if (!entry || !isAccountSegmentSid(entry.sid)) continue;
+      const cfg = entry.config;
+      if (!cfg || typeof cfg !== 'object') continue;
+      if (!best || (Number(entry.updatedAt) || 0) > (Number(best.updatedAt) || 0)) best = entry;
+    }
+    return best ? best.config : null;
+  } catch { return null; }
+}
+function resolveSubtitleConfigFallback(req, rawAddonConfig) {
+  let cfg = rawAddonConfig || {};
+  let src = req.configSyncHit ? 'store' : (Object.keys(cfg).length ? 'query' : 'none');
+  // ① query-borne sync_id → store lookup (the path-segment forms are
+  //    already resolved by segmentConfigMiddleware before this point).
+  if (!req.configSyncHit && !Object.keys(cfg).length
+    && typeof req.query.sync_id === 'string' && req.query.sync_id.trim()) {
+    try {
+      const sid = configSync.normaliseSid(req.query.sync_id.trim());
+      const stored = sid ? configSync.getConfig(sid) : null;
+      if (stored && typeof stored === 'object') {
+        cfg = { ...stored };
+        req.configSyncId = sid;
+        req.configSyncHit = true;
+        src = 'query-sync-store';
+      }
+    } catch { /* store-less → keep the query config */ }
+  }
+  // ② no subtitle fields anywhere → the operator's account defaults. The
+  //    sid rides along too (only when the request carries NO identity of its
+  //    own): ref.k → tok→sid vault resolution then finds the owner's subtitle
+  //    keys at materialization exactly like a real account install does.
+  if (!hasSubtitleConfig(cfg)) {
+    const owner = ownerSubtitleConfig();
+    if (owner) {
+      for (const k of SUB_CFG_KEYS) {
+        if (owner[k] !== undefined && owner[k] !== '') cfg[k] = owner[k];
+      }
+      if (!req.configSyncId && cfg.sync_id === undefined && typeof owner.sync_id === 'string' && owner.sync_id.trim()) {
+        cfg.sync_id = owner.sync_id.trim();
+      }
+      src = src === 'none' ? 'owner-default' : `${src}+owner-default`;
+    }
+  }
+  return { cfg, src };
+}
+
 // ============== STREAM ==============
 app.get('/stream/:type/:id.json', async (req, res) => {
   const { type, id } = req.params;
@@ -1519,9 +1595,13 @@ app.get('/stream/:type/:id.json', async (req, res) => {
   // schema snapshot (source_<every>=on for all 69 checkboxes) on every
   // request; letting any of that through would resurrect exactly the keys
   // a version switch dropped (the "sources don't turn off" bug).
-  const rawAddonConfig = req.configSyncHit
+  const rawAddonConfigBase = req.configSyncHit
     ? { ...(req.rawConfig || {}) }
     : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
+  // Task 317: subtitle-config resilience (see resolveSubtitleConfigFallback).
+  // Injects ONLY sub_* keys for request forms that carry no subtitle config
+  // — source selection and every other setting keep their own semantics.
+  const { cfg: rawAddonConfig, src: subCfgSrc } = resolveSubtitleConfigFallback(req, rawAddonConfigBase);
   const normalizedAddonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
   ctx.addonConfig = normalizedAddonConfig;
   // Task 299: report this install's configured Load timeout to the source
@@ -3921,9 +4001,13 @@ app.get('/debug/stream', async (req, res) => {
   // with the env default budget and lied about what a configured install
   // actually experiences (its clientBudgetMs never matched the user's
   // Load timeout setting).
-  const rawAddonConfig = req.configSyncHit
-    ? { ...(req.rawConfig || {}) }
-    : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
+  // Task 317: the same subtitle-config resilience as /stream — a Diagnose
+  // press on a config-less install must see the SAME subtitle languages the
+  // app path resolves (owner-default), or debug telemetry lies about duals.
+  const rawAddonConfig = resolveSubtitleConfigFallback(
+    req,
+    req.configSyncHit ? { ...(req.rawConfig || {}) } : { ...configFromQuery(req.query), ...(req.rawConfig || {}) },
+  ).cfg;
   ctx.addonConfig = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
   // Task 285 r17.2 (RESTORED — self-caught during Task 299): the subtitle
   // engine's search fingerprint namespaces by syncId; dropping this line in
@@ -4276,9 +4360,14 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
     // contract as /stream). Absent keys → honest empty (external subtitle
     // providers are key-gated by design; source-embedded tracks still ship
     // on the stream cards themselves).
-    const rawAddonConfig = req.configSyncHit
+    const rawAddonConfigBase = req.configSyncHit
       ? { ...(req.rawConfig || {}) }
       : { ...configFromQuery(req.query), ...(req.rawConfig || {}) };
+    // Task 317: subtitle-config resilience — a request with no identity at
+    // all (plain /subtitles/... from a generic install, or ?sync_id= echo)
+    // now resolves the store / the operator's subtitle defaults instead of
+    // silently searching en-only. See resolveSubtitleConfigFallback above.
+    const { cfg: rawAddonConfig, src: subCfgSrc } = resolveSubtitleConfigFallback(req, rawAddonConfigBase);
     rememberSubKeys(req.configSyncId || rawAddonConfig.sync_id, rawAddonConfig);
     const ac = normalizeConfig(rawAddonConfig, { allSourceIds: new Set(sources.map(s => s.id)) });
     const syncId = String(req.configSyncId || rawAddonConfig.sync_id || '');
@@ -4434,6 +4523,11 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         `keys=${keyCount}`, `primary=${langsP}`, `secondary=${langsS}`, `dual=${dualOn ? 1 : 0}`,
         `tracks=${out.length}`, `dualTracks=${out.filter((t) => String(t.lang || '').includes('+') || /dual/i.test(t.label || '')).length}`,
         `raceTimeout=${raceTimedOut}`,
+        // Task 317: where the subtitle config came from — store / query /
+        // owner-default / query-sync-store / none. The "secondary never
+        // shows" class is a CONFIG-DELIVERY failure; this makes the delivery
+        // state readable from any probe.
+        subCfgSrc ? `cfgSrc=${subCfgSrc}` : null,
         kp ? `kp=${kp}` : null,
         lastLog ? `last=${String(lastLog).replace(/[^\x20-\x7E]/g, ' ').slice(0, 100)}` : null,
       ].filter(Boolean).join('; '));
