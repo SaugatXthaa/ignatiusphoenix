@@ -529,10 +529,11 @@ async function legFem(tmdbId, mediaType, season, episode, uiToken, log, reqTitle
   }
   // Task 319: the fem gateway mints sources DIRECTLY from the TMDB id —
   // measured live: {sources:[{url,quality,size}],subtitles:[{url,lang}]} with
-  // uid-signed v4 HLS tiers + ORG mp4 answering 200/206 cookie-less (KEY8
-  // embeds the token's uid). TV route = SLASH shape (/tv/:id/:s/:e, measured
-  // 200 contract; the docs' dash shape 404s). Tried FIRST since the module
-  // API below has answered the upstream "upgrade the app" wall since
+  // uid-signed v4 HLS tiers + ORG mp4 (KEY8 embeds the token's uid; the shegu
+  // gate flaps between 206 and 403 for the same sign class — fix2 attaches the
+  // session cookie to every card). TV route = SLASH shape (/tv/:id/:s/:e,
+  // measured 200 contract; the docs' dash shape 404s). Tried FIRST since the
+  // module API below has answered the upstream "upgrade the app" wall since
   // 2026-10-21; that wall's rung stays as the fallback (rule 21). The gateway
   // flaps between live and {sources:[],subtitles:[]} windows (measured) — an
   // empty window falls through to the module rung, never fakes a card.
@@ -543,7 +544,18 @@ async function legFem(tmdbId, mediaType, season, episode, uiToken, log, reqTitle
     else if (/^\d{3,4}$/.test(label)) quality = `${label}p`;
     else if (/^org/i.test(label)) quality = 'Original';
     else quality = isHls ? 'Auto (HLS)' : (label || 'Auto');
-    return { url: String(url), quality, server: 'FEB', headers: { 'User-Agent': UA }, subtitles: [] };
+    // Task 319 fix2: the shegu gate FLAPS (same signs answered 206 cookie-less
+    // at 23:0xZ and 403 across every transport at 00:0xZ from the same egress)
+    // — Aether's transport contract applies: the session cookie rides EVERY
+    // shegu card (requestHeaders → behaviorHints.proxyHeaders) so the player's
+    // request always carries the session; harmless when the gate is open.
+    return {
+      url: String(url),
+      quality,
+      server: 'FEB',
+      headers: { 'User-Agent': UA, ...(uiToken ? { Cookie: `ui=${uiToken}` } : {}) },
+      subtitles: [],
+    };
   };
   const gwPath = mediaType === 'tv' ? `/tv/${tmdbId}/${season || 1}/${episode || 1}` : `/movie/${tmdbId}`;
   try {

@@ -312,6 +312,10 @@ export class Peckle extends Source {
         results.push({
           url: parsed,
           format,
+          // Task 319 fix2: the session cookie rides EVERY shegu card (the
+          // shegu gate flaps between 206 and 403 for the same sign class —
+          // Aether's transport contract; harmless when the gate is open).
+          requestHeaders: { 'User-Agent': UA, Cookie: cookieHeader },
           meta: {
             countryCodes: [...countryCodes],
             title: `${titleBase} (2Peckle ${qualityLabel})`,

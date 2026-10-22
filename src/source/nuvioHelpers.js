@@ -287,6 +287,10 @@ export function buildStreamResults({ streams, title, sourceId, sourceLabel, coun
     // origin= param on /proxy URLs; src/index.js /proxy sends it upstream
     // and propagates it onto every rewritten m3u8 URL.
     const origin = s.headers?.Origin || s.headers?.origin || '';
+    // Task 319 fix2: febbox/ShowBox-class sources ship a session cookie (the
+    // shegu gate flaps between 206 and 403 for the same sign — the player's
+    // request must always carry the session; Aether's transport contract).
+    const cookie = s.headers?.Cookie || s.headers?.cookie || '';
     const hls = isHlsUrl(url);
     const videoFile = isVideoFileUrl(url);
     const filename = extractFilename(url);
@@ -364,6 +368,7 @@ export function buildStreamResults({ streams, title, sourceId, sourceLabel, coun
       ...(referer && !skipReferer && { nuvioReferer: referer }),
       ...(userAgent && { nuvioUserAgent: userAgent }),
       ...(origin && { nuvioOrigin: origin }),
+      ...(cookie && { nuvioCookie: cookie }),
       // forceHls=true when URL is ambiguous (not clearly HLS, not clearly MP4)
       // and requires a Referer — the proxy will do a HEAD check to determine
       // if the response is HLS or a video file
