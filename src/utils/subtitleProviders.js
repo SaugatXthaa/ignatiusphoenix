@@ -1196,6 +1196,11 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
         try { r = await fetcher.fetchWithTimeout(ctx, probeUrl, { timeout: LANG_VERIFY_PROBE_TIMEOUT_MS, headers: { 'User-Agent': UA_PHOENIX, Accept: 'text/vtt,text/plain,*/*', ...(headersFor ? (headersFor(c) || {}) : {}), ...headers } }); } catch { /* retry flake → fall through with the first status */ }
       }
       if (r.status !== 200 && r.status !== 206) {
+        // 404/410 = definitive file-gone evidence (unlike throttles) — the
+        // track can never materialize, so shipping it only renders a dead
+        // picker row (Task 315 fix7: prod measured a 404 file shipping as a
+        // claimed track and dying at every materialization).
+        if (r.status === 404 || r.status === 410) { verdicts.set(c, { keep: false, why: 'file gone ' + r.status }); return; }
         verdicts.set(c, [403, 429, 500, 502, 503, 504].includes(r.status) ? { keep: true, throttled: true, why: 'probe http ' + r.status } : { keep: true, why: 'probe http ' + r.status });
         return;
       }
