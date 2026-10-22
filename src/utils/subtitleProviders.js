@@ -1143,7 +1143,7 @@ function verdictForCandidate(claimed, sampleText, langSet = null) {
 // a text sample, relabels unique-script detections into their true language
 // (when that language is wanted) and drops definitively-wrong claims. The
 // verdicts ride the caller's search cache (6h) so probes never repeat.
-const LANG_VERIFY_PROBE_TIMEOUT_MS = 4000;
+const LANG_VERIFY_PROBE_TIMEOUT_MS = 6000;
 // Task 315 budget + coverage shape. The r20 pass probed perLang=2/max=6
 // SERIALLY — with natsuki returning 100+ rows per title, 97% of candidates
 // shipped unverified and 12 Arabic/Devanagari/Han files reached the picker
@@ -1206,7 +1206,7 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
       const midStart = Math.min(buf.length, Math.floor(buf.length * 0.3));
       const mid = buf.slice(midStart, midStart + 16384).toString('utf8');
       verdicts.set(c, verdictForCandidate(c.langCode, `${head}\n${mid}`, langSet));
-    } catch { verdicts.set(c, { keep: true }); }           // network flake → keep, never drop on it
+    } catch { verdicts.set(c, { keep: true, throttled: true, why: 'probe error' }); }  // timeout/abort/flake = inconclusive, not content evidence → ship claimed + ride the bg re-probe (Task 315 fix4: the old keep pinned 4s-timeout files' false claims in the 6h cache — measured 6-7 mislabeled survivors on prod)
   };
   const queue = [...toProbe];
   const worker = async () => {
