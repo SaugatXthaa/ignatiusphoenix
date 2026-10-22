@@ -908,6 +908,22 @@ const WAVE1_SOURCE_ORDER = [
   // Unclassified sources start wave-1 and structurally miss the budget on
   // Render's 0.1 CPU (the anisnatch Task-120 starvation signature).
   'animecube',
+  // Task 314 fix3: cinecat positioned HERE — immediately after the light batch
+  // (2-4s starters that churn the 15 slots fast) and BEFORE the heavy medium
+  // group. fix2 initially placed it after hindmoviez (position 30/33): the
+  // heavy chains ahead of it (bollyflix 26-32s, uhdmovies 36s, desiflix 23-32s,
+  // hindmoviez 15s+) hold their slots, so under merged contention cinecat
+  // started at t≈15-20s and its budget-raised chain (engine 30s — slow legs
+  // now RETRY instead of fast-failing) settled past the 30s late-gate —
+  // /debug/stream echo: earlyShip {fired:false, late:true}, cinecat absent
+  // from the echo rows on AOT rounds while SOLO rounds delivered 1 card @7.2s.
+  // The Task 66 doctrine verbatim: "ORDER WITHIN WAVE 0 MATTERS — light
+  // sources (1-3s) must start first so slots churn and the next sources start
+  // early"; same lesson as anisnatch's Task 120 promotion (position ~35 →
+  // start t≈15-25s → missed every merged round). From this slot cinecat
+  // starts at t≈2-6s and settles 10-20s — inside the early-ship AND the
+  // late-gate windows on every round class measured.
+  'cinecat',       // 1-6 @7.3-8.3s solo prod (ZCDN 4K + Kyoto SUB/DUB payload-class)
   // Task 66: cinewave/watchseries/necro moved UP from the wave-0 tail.
   // The "heavy aggregator" label was wrong for cinewave — measured cold
   // 46 cards @1.5s isolated (its pixeldrain finals are instant HEADs; the
@@ -1015,7 +1031,16 @@ const WAVE1_SOURCE_ORDER = [
   // class as hindmoviez above ("chain too long for a late start") and the
   // anisnatch Task 120 starvation signature; user-named source (Task 310-313,
   // 9 engines + 38 named embeds verified) and the addon's ZCDN 4K anime lane.
-  'cinecat',       // 1-6 @7.3-8.3s solo prod (ZCDN 4K + Kyoto SUB/DUB payload-class)
+  // Task 314 fix2: cinecat was promoted to wave-0 here (after hindmoviez) —
+  // MOVED UP to the post-light-batch slot (see fix3 comment at 'animecube'):
+  // the heavy medium group ahead of that slot starts cinecat too late under
+  // contention. The wave-0 promotion rationale stands unchanged: as an
+  // UNCLASSIFIED source it started wave-1 behind ~25 scheduled sources
+  // (queueMs) and was regularly among the ≤10 stragglers when the Task 69
+  // early-ship cut at 20s (/debug/stream echo: earlyShip.fired=true, 73/77
+  // settled, no cinecat row). Wave-0 = no queue time + the Task 70 gate holds
+  // the response until it settles; budget raise (runner zcdn 15s / engine 30s
+  // / tokyo leg 24s) keeps the chain inside the 35s per-source floor.
   'primeshows',    // 6 @4.0s
   // meinecloud REMOVED Task 126 (domain pivoted to "DeVideoSRC" — old flow dead)
   // raflix REMOVED Task 148 (Vercel 402 DEPLOYMENT_DISABLED)

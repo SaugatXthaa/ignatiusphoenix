@@ -350,3 +350,18 @@ Work Log:
 
 Stage Summary:
 - The flappy class had TWO layers: budget clips (fixed in 1.9.109: zcdn 15s, engine 30s env-tunable, tokyo leg 24s, anime-detect parallelized) and the scheduling/early-ship layer (fixed here: wave-0 promotion + gate hold). VERSION 1.9.109 → 1.9.110.
+
+---
+Task ID: 314-fix3
+Agent: Super Z (main)
+Task: AOT-class merged rounds still missed cinecat at 1.9.110 despite wave-0 — /debug/stream echo analysis → position fix.
+
+Work Log:
+- Wide-title hunt at 1.9.110 (scripts/task314c_wide_hunt.mjs, 3 rounds): movies steady (Inception/Dune2 cinecat 4K playable every warm round), OnePiece recovered round 3, but AOT kept missing merged rounds while SOLO /debug/source/cinecat delivered 1 card (ZCDN) @7.2s for ALL three anime titles with the decoy doctrine dropping DC-class payloads correctly.
+- /debug/stream echo on an AOT round caught it: earlyShip {fired:false, late:true} — the 30s late-gate fired with cinecat still outstanding. Root cause: fix2 placed cinecat at wave-0 position 30/33 (after hindmoviez); the heavy chains ahead (bollyflix 26-32s, uhdmovies 36s, desiflix 23-32s) HOLD their slots, so under merged contention cinecat started at t≈15-20s and its budget-raised chain (engine 30s — slow legs now retry instead of fast-failing) settled past the late-gate. Task 66 doctrine verbatim: "ORDER WITHIN WAVE 0 MATTERS — light sources must start first so slots churn".
+- FIX (src/utils/StreamResolver.js): cinecat MOVED to the post-light-batch slot (position 10, right after animecube, before cinewave) — starts t≈2-6s, settles 10-20s, inside every ship gate on every round class.
+- AOT's round-3 miss also showed the Task 69/70 empty-ladder compounding (15s → 60s on consecutive empties) — bounded self-heal by design, left untouched.
+- Regression at 1.9.111: task124_unit 52/0, task143_unit 26/0, task110_config_sync 43/0; local battery cinecat present on all expected titles with Frieren's _src set LEADING (wave-0 start ordering confirmed); identity pin updated to 1.9.111.
+
+Stage Summary:
+- Three-layer fix for the flappy class complete: budgets (1.9.109), wave-0 + early-ship hold (1.9.110), and wave-0 POSITION (1.9.111). VERSION → 1.9.111.
