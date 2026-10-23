@@ -460,3 +460,17 @@ Work Log:
 
 Stage Summary:
 - The any-language class is fixed at the root (both imdb-keyed keyless layers reachable for every tmdb request), labels are real per-provider language names, dual/secondary verified on TV+movie; febbox family e2e-green on prod with the renewed cookie; v1.9.125's dashboard VACUUM + storage readout live; the 119.8MB→~1MB one-time Turso shrink awaits the owner's console action.
+---
+Task ID: 328
+Agent: Super Z (main)
+Task: Anime TV windows hunt (user: "hunt anime TV windows, TV flaps more than movies").
+
+Work Log:
+- PROD MEASURED (v1.9.126): AoT S1E1 cinecat 2 cards (ZCDN 4K + FEM) — consistent across rounds; Frieren S1E1 0 cards with the log "engine boot failed: require is not defined" followed by the non-engine legs (fem mapping unavailable / lumen 404 / zcdn queued) — the ENGINE WAVE crashed at boot.
+- ROOT CAUSE (the biggest anime finding of the task): Task 321's integrity gate verifyPinnedChunks() calls BARE require('crypto')/require('fs') inside ESM runner.mjs. On the deployed Node 20 instance (Render, .node-version=20) require is undefined in ESM → bootEngine() rejects EVERY time → the entire 9-server engine wave (nesterov/velora/stellar/tokyo/apollo/chase/vienna/shibuya + zcdn rewrite) has been DEAD on prod since the 321 commit, silently masked because the ZCDN+FEM legs still deliver for many titles — and starved hardest on anime TV where the engine wave carried the flappy window class. Local Node 24 masked it completely: dynamically-imported-from-CJS ESM modules get require in scope on Node 24 (typeof require === 'function' probed INSIDE runner.mjs), so sandbox runs booted fine while prod crashed every round.
+- FIX (runner.mjs): verifyPinnedChunks uses the file's own createRequire shim (require_, line 33) — version-proof on Node 18/20/22/24 and both load chains. Post-fix local boot: engine wave delivers 4 cards (zcdn=1 nesterov=3) as designed.
+- Non-issues triaged: tmdb:21 404s on TMDB itself (invalid test id, honest fast error); AoT windows delivering.
+- VERSION → 1.9.127.
+
+Stage Summary:
+- The cinecat engine wave is un-dead on prod from the next deploy; anime TV windows regain their widest delivery layer. Deploy-verify next: AoT/Frieren/OnePiece rounds should now carry nesterov-class engine cards alongside ZCDN/FEM.

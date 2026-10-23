@@ -98,8 +98,14 @@ const CINECAT_PINNED_ASSETS = {
   'uBIymjUX.js': 'e3de378bd95411baa601d4ba899ecfa1d029482d53db1ac939d50b437de80c63b12b554a0d34621e31a3699661fe414c',
 };
 function verifyPinnedChunks() {
-  const crypto = require('crypto');
-  const fs = require('fs');
+  // Task 328 (prod-measured): bare `require` here killed the ENTIRE engine
+  // wave on the deployed Node 20 instance — "engine boot failed: require is
+  // not defined" on every cinecat round (masked for titles whose ZCDN/FEM
+  // legs still delivered; anime TV windows starved the hardest). Node 24's
+  // CJS-dynamic-import scope defines require, so the sandbox never saw it —
+  // the file's own createRequire shim (line 33) is the version-proof form.
+  const crypto = require_('crypto');
+  const fs = require_('fs');
   for (const [name, expected] of Object.entries(CINECAT_PINNED_ASSETS)) {
     const file = path.join(__dirname, name);
     if (!fs.existsSync(file)) throw new Error(`cinecat pinned chunk missing: ${name}`);
