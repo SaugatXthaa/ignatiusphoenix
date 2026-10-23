@@ -20,7 +20,7 @@ import { fileURLToPath } from 'url';
 import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
-import { buildStreamResults, parseHeight, callNuvioProvider, normalizeAudioTracks, buildAudioLabel } from './nuvioHelpers.js';
+import { buildStreamResults, parseHeight, callNuvioProvider, normalizeAudioTracks, buildAudioLabel, filterDeadHlsStreams } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -56,6 +56,7 @@ export class FrameX extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
+    const _t0 = Date.now(); // Task 322: gate budget anchor (35s resolver cap)
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
@@ -103,10 +104,34 @@ export class FrameX extends Source {
       timeoutMs: 33000,
     });
 
+    // Task 322 SEGMENT-LEVEL LIVENESS GATE (user-reported: "framex is taking
+    // too much time for reloading and doesn't play anything — just reloading
+    // for too long"). Root cause verified live 2026-10-24 on Obsession 2026:
+    // the 4K CDN (lit.cheaptruckrepairs.cc, barbarian provider) PARTIALLY
+    // DECAYS — master + variant + init + AUDIO segments all answer 200 while
+    // VIDEO segments return 502 "origin unavailable" (video[0]/[100]/[300]/
+    // [628] all probed). The player loads the manifest + duration (1:49:03),
+    // then hangs forever on the first dead segment = the endless-reload
+    // spinner. A master-only probe cannot see this; the gate byte-fetches the
+    // first video segment of each unique playlist (3s caps, concurrent, one
+    // 5xx retry) and drops streams whose segments are definitively dead.
+    // Network errors / IP-class gates (401/403/429) KEEP — unproven ≠ dead.
+    // Runs OUTSIDE the provider race (inside the resolver's 35s window).
+    // ADAPTIVE: budgetMs = what's left of the 35s cap — the gate shrinks its
+    // timeouts to fit and SKIPS itself when a slow sweep ate the window
+    // (live-measured 31.9s sweep class — the gate must never cost the source).
+    const liveStreams = await filterDeadHlsStreams(streams, {
+      timeoutMs: 3000,
+      budgetMs: 34500 - (Date.now() - _t0),
+    });
+    if (liveStreams.length === 0 && Array.isArray(streams) && streams.length > 0) {
+      console.log('[FrameX] all stream(s) failed the segment liveness gate — honest zero');
+    }
+
     // Enrich streams with metadata markers for StreamResolver.enrichMeta
     // Same format as 4KHDHub/Cinejoy
-    if (Array.isArray(streams)) {
-      for (const s of streams) {
+    if (Array.isArray(liveStreams)) {
+      for (const s of liveStreams) {
         // Parse quality markers from the stream name/title
         const height = parseHeight(s.quality);
 
@@ -147,7 +172,7 @@ export class FrameX extends Source {
     }
 
     return buildStreamResults({
-      streams,
+      streams: liveStreams,
       title,
       sourceId: this.id,
       sourceLabel: this.label,

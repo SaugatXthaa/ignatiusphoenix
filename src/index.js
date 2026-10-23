@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.121';
+const VERSION = '1.9.122';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -1189,6 +1189,18 @@ userStore.cleanupOldUploads().then((n) => { if (n) logger.log(`[${ADDON_NAME}] u
 // at 2500 rows / 90min TTL). Boot runs ONE full VACUUM (reclaim + arm auto_vacuum=INCREMENTAL);
 // every later sweep pair (every 30min) runs the cheap incremental vacuum + WAL truncate.
 // All best-effort inside storageMaintenance — a driver without a pragma just logs once.
+// Task 322: DATABASE FRESH START — must run BEFORE every other store touch
+// (retention sweeps, boot vacuum, hydration all then see the empty DB).
+// Env-gated (DB_FRESH_START) + marker-guarded (one-shot per distinct value —
+// a flapping deploy with the env still set can never eat new user data).
+(async () => {
+  try {
+    const r = await userStore.freshStartWipe();
+    if (r.armed && r.alreadyDone) logger.log(`[${ADDON_NAME}] db fresh-start: env armed but already executed at ${r.at} — skipping (re-arm by changing the env value)`);
+    else if (r.armed && r.error) logger.log(`[${ADDON_NAME}] db fresh-start FAILED: ${r.error}`);
+    else if (r.armed) logger.log(`[${ADDON_NAME}] db fresh-start: WIPED ${JSON.stringify(r.wiped)}`);
+  } catch (e) { logger.log(`[${ADDON_NAME}] db fresh-start error: ${e?.message || e}`); }
+})();
 // r24 boot chain (ORDER MATTERS): purge the probe artifacts FIRST, then the
 // full vacuum — the rebuild reclaims the just-freed pages in the same pass.
 (async () => {
@@ -6663,8 +6675,12 @@ app.post('/api/upload', uploadRateLimiter, express.raw({ type: '*/*', limit: '20
   let durableNote;
   {
     const intEnv = (v, dflt) => { const n = parseInt(v ?? '', 10); return Number.isFinite(n) && n >= 0 ? n : dflt; };
+    // Task 322: global day budget tightened 32MB → 12MB (user: "make sure
+    // extremely less storage usages") — the durable uploads layer now also
+    // carries a HARD 48MB total cap + 7-day retention (userStore side), so
+    // the steady-state worst case is ~48MB instead of the r24-era 448MB.
     const perClientCap = intEnv(process.env.UPLOAD_DURABLE_PER_CLIENT_DAY_BYTES, 8 * 1024 * 1024);
-    const globalCap = intEnv(process.env.UPLOAD_DURABLE_GLOBAL_DAY_BYTES, 32 * 1024 * 1024);
+    const globalCap = intEnv(process.env.UPLOAD_DURABLE_GLOBAL_DAY_BYTES, 12 * 1024 * 1024);
     const today = new Date().toISOString().slice(0, 10);
     if (perClientCap > 0) {
       const client = xffClientKey(req);

@@ -227,7 +227,21 @@ const PERSIST_TTL_CAP_MS = Math.max(5 * 60_000, Number(process.env.STREAM_CACHE_
 // r24: the durable table's row ceiling. Oldest-beyond-cap rows are deleted by
 // cleanupExpired, so worst-case durable bytes stay bounded regardless of
 // traffic volume.
-const MAX_ROWS = Math.max(200, Number(process.env.STREAM_CACHE_MAX_ROWS) || 2500);
+// Task 322 (user: "reset database to fresh start. Make sure extremely less
+// storage usages"): default tightened 2500 → 1200 rows. A full round of
+// gzipped cards is ~2-200KB; 2500 rows could hold tens of MB — a material
+// share of the measured 119.7MB DB. 1200 rows still spans hours of cached
+// rounds (the TTL stays the real expiry) with half the worst-case bytes.
+const MAX_ROWS = Math.max(200, Number(process.env.STREAM_CACHE_MAX_ROWS) || 1200);
+// Task 322: the row ceiling alone cannot bound BYTES (one row can hold a
+// 100-card round). STREAM_CACHE_MAX_BYTES (default 24MB) caps the table's
+// total gzipped payload: cleanupExpired evicts oldest-ts rows in bounded
+// passes until SUM(length(data)) fits. Sweeps-only — zero request-path cost.
+// An EXPLICIT env value wins outright (repo env-overridable convention, same
+// as the Task 322 upload caps) with a 4KB sanity floor against garbage;
+// the floor does NOT silently override the owner's explicit choice.
+const MAX_BYTES = Math.max(4 * 1024,
+  Number(process.env.STREAM_CACHE_MAX_BYTES) || 24 * 1024 * 1024);
 
 // Fire-and-forget batched write. entries: Array<{sourceId, cards, ts, ttl}>.
 // Never throws; never awaited by the resolver.
@@ -333,6 +347,35 @@ async function cleanupExpired() {
     );
     purged += r2.rowCount || 0;
   } catch { /* ceiling enforcement is best-effort */ }
+  // Task 322: enforce the BYTES ceiling — keep the NEWEST rows whose
+  // cumulative gzipped size fits MAX_BYTES, delete exactly the old tail.
+  // One window-function statement (precise — no over-eviction, no loop):
+  // running SUM ordered newest-first; every row whose running total already
+  // exceeds the cap is part of the old tail. Falls back to bounded oldest-
+  // first passes if the platform lacks window functions (best-effort either
+  // way — this runs inside the 30-min sweep, never the request path).
+  try {
+    await state.pool.query(
+      `DELETE FROM stream_cache WHERE rowid IN (
+         SELECT rowid FROM (
+           SELECT rowid, SUM(LENGTH(data)) OVER (ORDER BY ts DESC) AS running
+           FROM stream_cache
+         ) WHERE running > ${MAX_BYTES} )`);
+  } catch (e) {
+    // Fallback: bounded oldest-first passes (25 rows × 40) — converges under
+    // the cap with at most one small step of overshoot.
+    try {
+      for (let pass = 0; pass < 40; pass++) {
+        const s = await state.pool.query('SELECT COALESCE(SUM(LENGTH(data)),0) AS total FROM stream_cache');
+        const total = Number(s?.rows?.[0]?.total) || 0;
+        if (total <= MAX_BYTES) break;
+        const r3 = await state.pool.query(
+          `DELETE FROM stream_cache WHERE rowid IN (
+             SELECT rowid FROM stream_cache ORDER BY ts ASC LIMIT 25 )`);
+        if (!r3.rowCount) break;
+      }
+    } catch { /* bytes ceiling is best-effort */ }
+  }
   return purged;
 }
 

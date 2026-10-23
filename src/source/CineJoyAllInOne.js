@@ -25,7 +25,7 @@ import { createRequire } from 'module';
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
-import { buildStreamResults } from './nuvioHelpers.js';
+import { buildStreamResults, filterDeadHlsStreams } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -92,6 +92,7 @@ export class CineJoyAllInOne extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
+    const _t0 = Date.now(); // Task 324: gate budget anchor (35s resolver cap)
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
     const title = name + (tmdbId.season ? ` ${TmdbId.formatSeasonAndEpisode(tmdbId)}` : ` (${year})`);
@@ -214,9 +215,36 @@ export class CineJoyAllInOne extends Source {
       return true;
     });
 
+    // Task 324 SEGMENT-LEVEL LIVENESS GATE (parity with FrameX/StreamXTV —
+    // user screenshot img_5248: the CineJoy 4K card hung the player forever).
+    // CineJoy serves the SAME videasy/vidcore CDN family (lit.cheaptruckrepairs
+    // measured live 2026-10-24: Obsession 2026 4K master 200 + variant 200 +
+    // video segments 502 — playlist-only probes cannot see it). The gate
+    // byte-fetches the first video segment (descend master → variant →
+    // segment) and drops definitively dead streams; network errors / ip-class
+    // gates (401/403/429) KEEP (unproven ≠ dead — the player's IP may pass).
+    // ADAPTIVE: budgetMs = this wrapper's remaining 35s-resolver-cap window;
+    // the gate shrinks/skips itself (fail-open) — it must never cost the
+    // source its round (rules.md 119).
+    const gateInput = deduped.map(r => ({
+      url: r.url.href,
+      quality: r.meta.height ? r.meta.height + 'p' : '1080p',
+      title: r.meta.title,
+      name: this.label + ' - ' + (r.meta.title.match(/\[(\w+)\]/)?.[1] || 'Stream'),
+      headers: { Referer: r.meta.nuvioReferer },
+    }));
+    const liveGateInput = await filterDeadHlsStreams(gateInput, {
+      timeoutMs: 3000,
+      budgetMs: 34500 - (Date.now() - _t0),
+    });
+    if (liveGateInput.length === 0 && gateInput.length > 0) {
+      console.log('[cinejoy-aio] all stream(s) failed the segment liveness gate — honest zero');
+    }
+    const liveDeduped = deduped.filter((r) => liveGateInput.some(g => g.url === r.url.href));
+
     // Use buildStreamResults to convert to Source result format
     return buildStreamResults({
-      streams: deduped.map(r => ({
+      streams: liveDeduped.map(r => ({
         url: r.url.href,
         quality: r.meta.height ? r.meta.height + 'p' : '1080p',
         title: r.meta.title,

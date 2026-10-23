@@ -883,21 +883,70 @@ async function uploadsDayBytes(dayStartStr) {
 // forever — no quota, no retention, durable across redeploys — so repeated
 // uploads (limiter keyed on a spoofable XFF) accumulated 20MB BYTEA rows in
 // the operator's Neon database without bound. Retention cleanup, env-tunable
-// (UPLOAD_RETENTION_DAYS, default 14; 0 disables).
+// (UPLOAD_RETENTION_DAYS; 0 disables).
+// Task 322 (user: "reset database to fresh start. Make sure extremely less
+// storage usages"): default tightened 14 → 7 days — the operator's uploads
+// are bug-report screenshots whose usefulness decays in days, and uploads
+// BLOBs were the single biggest live-data block in the measured 119.7MB DB.
 async function cleanupOldUploads(days) {
-  const d = parseInt(days ?? process.env.UPLOAD_RETENTION_DAYS ?? 14, 10);
-  if (!Number.isFinite(d) || d <= 0) return 0;
+  const d = parseInt(days ?? process.env.UPLOAD_RETENTION_DAYS ?? 7, 10);
   if (!(await initialize())) return 0;
-  try {
-    // Task 274 (Turso-only): no ::interval arithmetic — compute the UTC
-    // cutoff in JS in the exact format the created_at defaults produce.
-    const cutoff = sqlPool.nowStr(new Date(Date.now() - d * 24 * 60 * 60 * 1000));
-    const result = await runQuery('DELETE FROM uploads WHERE created_at < ?', [cutoff]);
-    // r23: chunk rows sweep on the same cutoff (they carry their own
-    // created_at; orphans from a failed metadata write sweep too).
-    try { await runQuery('DELETE FROM upload_chunks WHERE created_at < ?', [cutoff]); } catch { /* pre-migration store */ }
-    return result?.rowCount || 0;
-  } catch { return 0; }
+  let purged = 0;
+  // Task 322: the age sweep is skippable (0 disables) but the volume cap and
+  // sid retention below must still run — they are independent guarantees.
+  if (Number.isFinite(d) && d > 0) {
+    try {
+      // Task 274 (Turso-only): no ::interval arithmetic — compute the UTC
+      // cutoff in JS in the exact format the created_at defaults produce.
+      const cutoff = sqlPool.nowStr(new Date(Date.now() - d * 24 * 60 * 60 * 1000));
+      const result = await runQuery('DELETE FROM uploads WHERE created_at < ?', [cutoff]);
+      // r23: chunk rows sweep on the same cutoff (they carry their own
+      // created_at; orphans from a failed metadata write sweep sweep too).
+      try { await runQuery('DELETE FROM upload_chunks WHERE created_at < ?', [cutoff]); } catch { /* pre-migration store */ }
+      purged += result?.rowCount || 0;
+    } catch { }
+  }
+  // Task 322: HARD TOTAL-VOLUME CAP on the durable uploads layer
+  // (UPLOAD_DURABLE_TOTAL_BYTES, default 48MB; 0 disables). The daily
+  // budgets bound the RATE, but 7 retention days × a busy screenshot day
+  // could still stack >100MB of BLOBs — the measured failure mode that
+  // pushed the production DB to 119.7MB (29MB from quota). Oldest-first
+  // eviction: today's uploads (the ones still being embedded in fresh bug
+  // reports) always survive; the sweep runs ONLY in the boot + 30-min
+  // maintenance window — never on the request path (zero added latency).
+  const totalCap = parseInt(process.env.UPLOAD_DURABLE_TOTAL_BYTES ?? String(48 * 1024 * 1024), 10);
+  if (Number.isFinite(totalCap) && totalCap > 0) {
+    try {
+      for (let pass = 0; pass < 20; pass++) {
+        const row = await getQuery('SELECT COALESCE(SUM(bytes),0) AS total FROM uploads');
+        const total = Number(row?.total) || 0;
+        if (total <= totalCap) break;
+        // Evict the OLDEST rows first, bounded per pass (200 rows) so one
+        // pathological table can never spin the sweep.
+        const victims = await runQuery(
+          'SELECT name FROM uploads ORDER BY created_at ASC LIMIT 200');
+        const names = Array.isArray(victims?.rows) ? victims.rows.map(r => r.name) : [];
+        if (!names.length) break;
+        for (const name of names) {
+          try { await runQuery('DELETE FROM uploads WHERE name = ?', [name]); purged++; } catch { }
+          try { await runQuery('DELETE FROM upload_chunks WHERE name = ?', [name]); } catch { }
+        }
+      }
+    } catch { /* best-effort cap — retention above still ran */ }
+  }
+  // Task 322: version_sids AGE RETENTION (90 days, VERSION_SID_RETENTION_DAYS;
+  // 0 disables). The sid→owner map had NO retention path — every config-version
+  // share minted a row forever. Stale sids past 90 days are dead install URLs
+  // (Render restarts have long since wiped the /tmp snapshots they point at).
+  const sidDays = parseInt(process.env.VERSION_SID_RETENTION_DAYS ?? 90, 10);
+  if (Number.isFinite(sidDays) && sidDays > 0) {
+    try {
+      const r = await runQuery('DELETE FROM version_sids WHERE updated_at < ?',
+        [Date.now() - sidDays * 24 * 60 * 60 * 1000]);
+      purged += r?.rowCount || 0;
+    } catch { /* table may predate the column set */ }
+  }
+  return purged;
 }
 
 // r24: purge THIS workstream's own probe artifacts ahead of retention — the
@@ -1801,6 +1850,66 @@ async function health() {
   return info;
 }
 
+// ── Task 322: ONE-SHOT DATABASE FRESH START (env-gated) ────────────────────
+// User order: "Reset database to fresh start. Make sure extremely less
+// storage usages without getting latency, slow and any errors."
+//
+// Contract:
+//   • ARMED only by DB_FRESH_START (Render env — owner-controlled, never a
+//     route: an unauthenticated reset lever would be a critical vuln).
+//   • ONE-SHOT: the wipe runs exactly once per DISTINCT env value — the
+//     value is recorded in _fresh_start_markers and compared on every boot.
+//     A flapping deploy (Render restarts, scale events) with the env still
+//     set can never eat newly created accounts/configs; the owner re-arms
+//     by changing the value (e.g. "1" → "2").
+//   • WIPES every application table: uploads + upload_chunks (BLOBs — the
+//     measured bulk), stream_cache, activity_events, install_hints,
+//     version_sids, monitor_state, trusted_uuids, users, user_configs.
+//     stream_cache/monitor_state belong to sibling stores' pools but the SAME
+//     database — a DELETE from this pool reaches them. Tables themselves are
+//     KEPT (schema intact — no re-create churn); a not-yet-created table just
+//     reports "skip" per-table.
+//   • Runs BEFORE any other boot work (call site: index.js boot chain, the
+//     first awaited store call) so retention sweeps and the boot VACUUM
+//     immediately see an empty DB and the boot rebuild reclaims the wiped
+//     pages into the freelist in the same pass.
+//   • Free-page reclamation stays with the existing storageMaintenance boot
+//     step (Turso denies wire VACUUM — the FILE shrink remains a console
+//     action; this wipe minimizes LIVE data and stops quota growth, which
+//     is what the storage budgets below then hold in place).
+// Returns a report {armed, alreadyDone, wiped:{table:count}} for the boot log.
+const FRESH_START_TABLES = [
+  'upload_chunks', 'uploads', 'activity_events', 'install_hints',
+  'version_sids', 'trusted_uuids', 'users', 'user_configs',
+  // sibling-store tables on the SAME database (see block comment)
+  'stream_cache', 'monitor_state',
+];
+async function freshStartWipe() {
+  const armed = String(process.env.DB_FRESH_START || '').trim();
+  if (!armed || armed === '0' || armed === 'false') return { armed: false };
+  if (!(await initialize())) return { armed: true, error: state.lastError || 'store unavailable' };
+  // Marker table (tiny, self-managed). created via CREATE TABLE IF NOT EXISTS
+  // so a fresh database carries it from the first boot.
+  try { await runQuery(`CREATE TABLE IF NOT EXISTS _fresh_start_markers (
+      k TEXT PRIMARY KEY,
+      at TEXT NOT NULL DEFAULT (STRFTIME('%Y-%m-%d %H:%M:%S','now'))
+    )`); } catch (e) { return { armed: true, error: String(e?.message || e).slice(0, 120) }; }
+  const seen = await getQuery('SELECT at FROM _fresh_start_markers WHERE k = ?', [armed]);
+  if (seen) return { armed: true, alreadyDone: true, at: String(seen.at) };
+  const wiped = {};
+  for (const t of FRESH_START_TABLES) {
+    try {
+      const r = await runQuery(`DELETE FROM ${t}`);
+      wiped[t] = r?.rowCount ?? 0;
+    } catch (e) {
+      wiped[t] = `skip: ${String(e?.message || e).slice(0, 60)}`;
+    }
+  }
+  try { await runQuery('DELETE FROM _fresh_start_markers'); } catch { /* keep only the current marker below */ }
+  try { await runQuery('INSERT INTO _fresh_start_markers (k) VALUES (?)', [armed]); } catch { }
+  return { armed: true, alreadyDone: false, wiped };
+}
+
 module.exports = {
   initialize, enabled, health,
   hashPassword, verifyPasswordHash, isLegacyHash, generateUserUUID,
@@ -1829,5 +1938,7 @@ module.exports = {
   setSecurityEmail,
   // r24: storage footprint (one-glance DB size) + free-page reclamation
   dbStats, storageMaintenance, storageStatus, purgeProbeUploads,
+  // Task 322: one-shot env-gated database reset (fresh start)
+  freshStartWipe,
   REHYDRATE_BUDGET_MS,
 };

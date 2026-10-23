@@ -502,7 +502,16 @@ export async function callNuvioProvider(providerPath, { tmdbId, mediaType, seaso
  * @param {Object} opts    — { timeoutMs = 8000 }
  * @returns {Promise<Array>} — the subset of streams that answered with real content
  */
-export async function filterDeadStreams(streams, { timeoutMs = 8000, dropOnNetworkError = true, ipClassStatuses = [] } = {}) {
+export async function filterDeadStreams(streams, { timeoutMs = 8000, dropOnNetworkError = true, ipClassStatuses = [], budgetMs = Infinity } = {}) {
+  // Task 322 ADAPTIVE BUDGET (same contract as filterDeadHlsStreams): when
+  // the caller's remaining window inside the resolver cap cannot afford a
+  // meaningful probe, SKIP the gate — fail-open (unprobed cards ship) so the
+  // gate never costs a source its whole round.
+  const afford = Number.isFinite(budgetMs) ? budgetMs - 500 : Infinity;
+  if (afford < 1500) {
+    console.log(`[liveness] skip (budget ${Math.round(afford)}ms < 1.5s floor — fail-open)`);
+    return streams || [];
+  }
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   const checked = await Promise.all((streams || []).map(async (s) => {
     if (!s?.url || typeof s.url !== 'string' || !s.url.startsWith('http')) return null;
@@ -552,5 +561,254 @@ export async function filterDeadStreams(streams, { timeoutMs = 8000, dropOnNetwo
   const kept = checked.filter(Boolean);
   const dropped = (streams || []).length - kept.length;
   if (dropped > 0) console.log(`[liveness] ${dropped} dead stream(s) dropped, ${kept.length} kept`);
+  return kept;
+}
+
+// ─── Task 322: SEGMENT-LEVEL HLS playability gate ───────────────────────────
+// The cheaptruckrepairs-class CDNs (FrameX/StreamXTV videasy/vidcore family)
+// decay PARTIALLY: master playlist, variant playlists, init segment and AUDIO
+// segments keep answering 200 while the VIDEO segment origin dies
+// ("502 origin unavailable", measured 2026-10-24 on Obsession 2026 4K:
+// video[0]/[100]/[300]/[628] = 502 while init/audio 200 — the player loads
+// the manifest + duration, then hangs FOREVER on the first missing segment:
+// the user-visible "FrameX reloads forever" failure). A master-only probe
+// passes such streams; only a segment byte-fetch reveals the decay.
+//
+// Gate (per unique playlist URL, all streams concurrent):
+//   1. GET the playlist (master or direct media playlist).
+//      Status ≥400 → definitive death → drop. 200 + non-m3u8 body → drop.
+//   2. If a master: resolve the FIRST variant URI (what players auto-select).
+//   3. Resolve the first real segment URI (skip #-lines; #EXT-X-MAP is an
+//      attribute line so it is skipped naturally — and the MAP/init is
+//      exactly the part that STAYS alive while segments die).
+//   4. Range-GET 2KB of the segment. Status ≥400 → drop. 200/206 → keep.
+//      Network error / timeout → KEEP (dropOnNetworkError=false: a datacenter
+//      probe timeout is not proof the player's residential IP fails — the
+//      Task 38/65/71 doctrine). Segment bodies are NEVER content-type-judged:
+//      this family serves real fMP4 under text/html (measured) — status only.
+//
+// Budget: master ≤3s + segment ≤3s per probe, streams probed concurrently,
+// duplicate URLs probed once. Typical added latency ≈1-2s on a warm CDN
+// (playlist answers in 50-1500ms, segment in 50-200ms); worst ≈6s. Callers
+// run this OUTSIDE their provider race, inside the resolver's 35s window.
+const HLS_LIVENESS_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+
+function hlsFirstSegmentUrl(playlistText, baseUrl) {
+  if (typeof playlistText !== 'string' || !playlistText.includes('#EXTM3U')) return null;
+  // Master → the first variant URI under #EXT-X-STREAM-INF (players default
+  // to the top rendition; that is also what the user actually plays).
+  const lines = playlistText.split(/\r?\n/).map(l => l.trim());
+  let pool = lines;
+  if (lines.some(l => l.startsWith('#EXT-X-STREAM-INF'))) {
+    const variants = [];
+    for (let i = 0; i < lines.length; i++) {
+      if (!lines[i].startsWith('#EXT-X-STREAM-INF')) continue;
+      for (let j = i + 1; j < lines.length; j++) {
+        const t = lines[j];
+        if (!t || t.startsWith('#')) continue;
+        variants.push(t);
+        break;
+      }
+    }
+    if (variants.length) pool = variants;
+  }
+  // Media playlist → first non-comment URI that is not an #EXT-X-MAP ref.
+  // (#EXT-X-MAP lines start with '#' so the filter below already skips them;
+  // the explicit guard keeps it true even for map-as-separate-line styles.)
+  for (const line of pool) {
+    if (!line || line.startsWith('#')) continue;
+    if (/^#EXT-X-MAP/i.test(line)) continue;
+    try {
+      return line.startsWith('http') ? line : new URL(line, baseUrl).href;
+    } catch { return null; }
+  }
+  return null;
+}
+
+async function hlsProbePlaylist(url, headers, timeoutMs) {
+  let res;
+  try {
+    res = await fetch(url, {
+      headers: { 'User-Agent': HLS_LIVENESS_UA, Accept: '*/*', ...(headers || {}) },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (e) {
+    return { unproven: true, why: String(e?.message || e).slice(0, 40) };
+  }
+  try {
+    if (!res.ok) {
+      // 403/401/429 = the IP-class gate family (Task 71): datacenter probes
+      // are gated while player IPs pass — NOT proof of death. 404/410/5xx
+      // on a playlist = the Heroku-"No such-app"/dead-token class — dead.
+      if ([401, 403, 429].includes(res.status)) return { unproven: true, why: `ip-class ${res.status}` };
+      try { res.body?.cancel().catch(() => {}); } catch {}
+      return { dead: true, why: `HTTP ${res.status}` };
+    }
+    const body = await readCappedProbeText(res, 256 * 1024);
+    if (body === null) return { unproven: true, why: 'unreadable body' };
+    if (!body.includes('#EXTM3U')) {
+      // Full read + no playlist magic = the HTML gate / soft-decoy class.
+      return { dead: true, why: 'not m3u8' };
+    }
+    return { dead: false, body };
+  } catch (e) {
+    return { unproven: true, why: String(e?.message || e).slice(0, 40) };
+  }
+}
+
+// Bounded body read for probes (manifests can reach hundreds of KB on long
+// VOD titles — Dune 2's 4K variant measured 138KB, Obsession's 90KB). We only
+// need the HEAD of the document (first variant URI + first segment URI live
+// in the first few KB), so we read up to capBytes and parse what we got —
+// Task 324: the old version returned null when content-length exceeded the
+// cap, which marked big-VOD playlists "unreadable" → unproven → kept → the
+// segment decay passed unseen on exactly the long movies users play.
+// Cancels the reader so the undici socket returns to the pool (Task 189).
+async function readCappedProbeText(res, capBytes) {
+  const reader = res.body?.getReader?.();
+  if (!reader) return null;
+  const chunks = [];
+  let total = 0;
+  try {
+    while (total < capBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.length;
+      if (total > capBytes) break;
+    }
+  } catch { /* partial body still parseable */ }
+  try { await reader.cancel().catch(() => {}); } catch {}
+  return Buffer.concat(chunks).subarray(0, capBytes).toString('utf8');
+}
+
+/**
+ * Segment-level liveness gate for DIRECT-shipped HLS streams (FrameX,
+ * StreamXTV). See the block comment above for the failure class and contract.
+ *
+ * ADAPTIVE BUDGET (Task 322, live-measured): when the upstream sweep is slow
+ * the wrapper's remaining window inside the resolver's 35s source cap can be
+ * tiny — a fixed-timeout gate would push the source past the cap and cost it
+ * EVERYTHING (worse than shipping an unprobed card). opts.budgetMs (the
+ * wrapper's remaining window) shrinks per-fetch timeouts to fit and SKIPS the
+ * gate entirely below a 2.5s floor — fail-open, never make things worse.
+ *
+ * @param {Array}  streams — raw provider stream objects ({url, headers, ...})
+ * @param {Object} opts    — { timeoutMs = 3000 (max per fetch),
+ *                           budgetMs = remaining wrapper window, maxProbes = 24 }
+ * @returns {Promise<Array>} — the subset whose playlist AND first video
+ *   segment answer with real bytes (or whose death could not be proven
+ *   server-side — network errors keep the stream, Task 38 doctrine).
+ */
+export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs = Infinity, maxProbes = 24 } = {}) {
+  const list = (streams || []).filter(s => s?.url && typeof s.url === 'string' && s.url.startsWith('http'));
+  if (list.length === 0) return streams || [];
+  // The gate's worst wall ≈ 4 sequential fetches (master → variant → segment
+  // + one 5xx retry) + 0.7s retry backoff. Shrink T to fit the budget; skip
+  // the gate when the window cannot afford a RELIABLE probe. Floor 7s: below
+  // it T would shrink under ~1.5s and the measured decay family (502 answers
+  // in ~900ms, healthy segments ~100-500ms, slower under resolver load) can
+  // no longer be separated from probe timeouts — half-probing produced
+  // keep-on-timeout verdicts that shipped the exact dead card the gate
+  // exists to drop (live-measured /stream round). Skipping = fail-open with
+  // the pre-gate behavior; the next round (10min source ttl) re-probes.
+  const afford = Number.isFinite(budgetMs) ? budgetMs - 500 : Infinity; // leave the caller its ship margin
+  if (afford < 7000) {
+    console.log(`[hls-liveness] skip (budget ${Math.round(afford)}ms < 7s floor — fail-open)`);
+    return list;
+  }
+  timeoutMs = Math.max(1200, Math.min(timeoutMs, Math.floor(afford / 4.5)));
+
+  // Probe each UNIQUE playlist URL once (providers dedupe poorly).
+  // Task 324: cap raised 12 → 24 — measured on a live Dune-2 round: a single
+  // sweep returned 20 unique URLs; the old 12-cap left 8+ URLs UNPROBED and
+  // unprobed = kept (fail-open), which shipped the exact dead 4K card the
+  // gate exists to drop (the user's img_5248 hang class). Probes are fully
+  // concurrent (Promise.all, 2KB Range segments) — 24 probes cost the same
+  // wall-clock as 12; only bandwidth grows, by a few KB.
+  const uniqueUrls = [...new Set(list.map(s => s.url))].slice(0, maxProbes);
+  const verdicts = await Promise.all(uniqueUrls.map(async (url) => {
+    const headers = (list.find(s => s.url === url)?.headers) || {};
+    let host = '(bad-url)', path = '';
+    try { const u = new URL(url); host = u.hostname; path = u.pathname.slice(0, 40); } catch { return [url, { dead: true, why: 'bad url' }]; }
+    // 1) playlist fetch — network errors / IP-class gates KEEP (unproven ≠ dead)
+    const pl = await hlsProbePlaylist(url, headers, timeoutMs);
+    if (pl.unproven) {
+      console.log(`[hls-liveness] keep (${pl.why}) ${host}${path}`);
+      return [url, { dead: false }];
+    }
+    if (pl.dead) {
+      console.log(`[hls-liveness] drop (playlist ${pl.why}) ${host}${path}`);
+      return [url, { dead: true }];
+    }
+    // 2) descend to a MEDIA playlist (master → first variant → segments) and
+    //    byte-fetch the FIRST real video segment. The decay class dies at
+    //    SEGMENT level while every playlist level stays 200 — the probe must
+    //    go all the way down (measured: master 200, variant 200, segment 502).
+    let plBody = pl.body;
+    let curUrl = url;
+    let segUrl = null;
+    for (let hop = 0; hop < 2 && !segUrl; hop++) {
+      const next = hlsFirstSegmentUrl(plBody, curUrl);
+      if (!next) break;
+      if (!plBody.includes('#EXT-X-STREAM-INF')) { segUrl = next; break; } // media playlist → next IS the segment
+      // master → next is a variant playlist; fetch it and descend
+      const v = await hlsProbePlaylist(next, headers, timeoutMs);
+      if (v.unproven) { console.log(`[hls-liveness] keep (${v.why}) ${host}${path}`); return [url, { dead: false }]; }
+      if (v.dead) { console.log(`[hls-liveness] drop (variant ${v.why}) ${host}${path}`); return [url, { dead: true }]; }
+      plBody = v.body; curUrl = next;
+    }
+    if (!segUrl) {
+      // Live-ish master with no resolvable variant/segment — keep (unproven).
+      console.log(`[hls-liveness] keep (no segment resolvable) ${host}${path}`);
+      return [url, { dead: false }];
+    }
+    // 3) byte-fetch the first video segment — one retry on 5xx (Task 93 flap
+    //    doctrine: a single transient 502 must not kill a card; the measured
+    //    decay class is PERSISTENT "origin unavailable" and fails both tries).
+    let segDead = false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let seg;
+      try {
+        seg = await fetch(segUrl, {
+          headers: { 'User-Agent': HLS_LIVENESS_UA, Range: 'bytes=0-2047', ...(headers || {}) },
+          redirect: 'follow',
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+      } catch (e) {
+        console.log(`[hls-liveness] keep (segment probe error: ${String(e?.message || e).slice(0, 40)}) ${host}${path}`);
+        return [url, { dead: false }];
+      }
+      try { await seg.body?.cancel().catch(() => {}); } catch {}
+      if (seg.ok) { segDead = false; break; }
+      if ([401, 403, 429].includes(seg.status)) {
+        console.log(`[hls-liveness] keep (segment ip-class ${seg.status}) ${host}${path}`);
+        return [url, { dead: false }];
+      }
+      console.log(`[hls-liveness] segment ${seg.status}${attempt ? ' (retry exhausted)' : ' — retrying'} ${host}${path}`);
+      segDead = true;
+      if (attempt === 0) await new Promise(r => setTimeout(r, 700));
+    }
+    if (segDead) {
+      console.log(`[hls-liveness] drop (segment dead) ${host}${path}`);
+      return [url, { dead: true }];
+    }
+    return [url, { dead: false }];
+  }));
+  const verdictByUrl = new Map(verdicts);
+  const probedOk = [...verdictByUrl.values()].filter(v => v && !v.dead).length;
+  const probedDead = [...verdictByUrl.values()].filter(v => v && v.dead).length;
+
+  const kept = list.filter((s) => {
+    // Non-m3u8 formats (mp4/mkv/dash) bypass the HLS gate — their death is
+    // the plain filterDeadStreams job, not this one.
+    try { const u = new URL(s.url); if (!u.pathname.toLowerCase().includes('.m3u8') && !u.pathname.toLowerCase().includes('/playlist') && !s.url.includes('.m3u8')) return true; } catch { return true; }
+    const v = verdictByUrl.get(s.url);
+    return !v?.dead;
+  });
+  const dropped = list.length - kept.length;
+  console.log(`[hls-liveness] gate summary: ${uniqueUrls.length} unique probed (${probedOk} passed, ${probedDead} dead), ${list.length} streams in, ${kept.length} kept`);
+  if (dropped > 0) console.log(`[hls-liveness] ${dropped} dead HLS stream(s) dropped, ${kept.length} kept`);
   return kept;
 }

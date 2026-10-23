@@ -53,7 +53,7 @@ import { fileURLToPath } from 'url';
 import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
-import { buildStreamResults, parseHeight, callNuvioProvider, normalizeAudioTracks, buildAudioLabel } from './nuvioHelpers.js';
+import { buildStreamResults, parseHeight, callNuvioProvider, normalizeAudioTracks, buildAudioLabel, filterDeadHlsStreams } from './nuvioHelpers.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'streamxtv.cjs');
@@ -108,6 +108,7 @@ export class StreamXTV extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
+    const _t0 = Date.now(); // Task 322: gate budget anchor (35s resolver cap)
     const tmdbId = await getTmdbId(this.fetcher, ctx, id);
     const [name, year] = await getTmdbNameAndYear(this.fetcher, ctx, tmdbId);
 
@@ -144,11 +145,26 @@ export class StreamXTV extends Source {
     // Await the sweep result (concurrently resolved with the anime lookup)
     const directStreams = await directPromise;
 
-    if (directStreams.length > 0) {
+    // Task 322 SEGMENT-LEVEL LIVENESS GATE (parity with FrameX — same
+    // api.framextv.tech provider family): the videasy/vidcore CDNs partially
+    // decay — master/variant/init/audio stay 200 while VIDEO segments 502
+    // "origin unavailable" (measured 2026-10-24 on the 4K barbarian class).
+    // Players load the manifest + duration, then hang forever on the first
+    // dead segment. The gate byte-fetches each unique playlist's first video
+    // segment (3s caps, concurrent, one 5xx retry) and drops definitively
+    // dead streams; network errors / IP-class gates keep (unproven ≠ dead).
+    // ADAPTIVE: budgetMs = remaining 35s-cap window; the gate shrinks/skips
+    // itself when a slow sweep ate the window (never cost the source).
+    const liveDirectStreams = await filterDeadHlsStreams(directStreams, {
+      timeoutMs: 3000,
+      budgetMs: 34500 - (Date.now() - _t0),
+    });
+
+    if (liveDirectStreams.length > 0) {
       // Enrich streams with metadata markers for StreamResolver.enrichMeta
       // (same format as FrameX / 4KHDHub: quality is already parsed from
       // s.quality; markers add codec / sourceType / HDR / audio language)
-      for (const s of directStreams) {
+      for (const s of liveDirectStreams) {
         const height = parseHeight(s.quality);
         const markers = ['WEB-DL'];
         if (height === 2160) { markers.push('HEVC'); markers.push('HDR'); }
@@ -163,7 +179,7 @@ export class StreamXTV extends Source {
       }
 
       results.push(...buildStreamResults({
-        streams: directStreams,
+        streams: liveDirectStreams,
         title,
         sourceId: this.id,
         sourceLabel: this.label,
@@ -205,7 +221,9 @@ export class StreamXTV extends Source {
     // nothing (preserves the source's pre-existing behavior as a net) ───
     // Pass meta.vidking for movies only — speedracelight returns wrong content
     // for series/anime (see VidSrc.js / Movie4kTo.js comments).
-    if (directStreams.length === 0) {
+    // Task 322: the fallback keys on the GATED count — when every direct
+    // stream failed the segment liveness gate, the embeds are the net.
+    if (liveDirectStreams.length === 0) {
       const vidkingMeta = tmdbId.season ? null : {
         name, year, tmdbId: tmdbId.id,
       };
