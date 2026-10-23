@@ -487,6 +487,30 @@ export async function callNuvioProvider(providerPath, { tmdbId, mediaType, seaso
   }
 }
 
+// ── Task 324: definitive-death URL memo (shared by both liveness gates) ─────
+// A URL that answered a DEFINITIVE 404/410/5xx to a probe is dead and its
+// verdict is remembered briefly so the fail-open paths (budget-starved SKIP,
+// contended-probe abort→keep) can never resurrect it on this title's next
+// round within the TTL (measured prod leak 2026-10-24: round-3 shipped 4
+// dead DesiFlix cards through both leaks while /debug honest-zeroed).
+// URL-KEYED BY DESIGN, not host-keyed: the decay family decays PER-PLAYLIST
+// while the same host serves healthy titles (measured: lit.cheaptruckrepairs
+// Obsession 4K segments 502 while its Dune 2 4K segments return real fMP4 —
+// a host memo would falsely drop the healthy title). 10min TTL self-heals.
+// Never fed by abort/ip-class/html-gate/'not-m3u8' verdicts — not proof of death.
+const deadUrlMemo = new Map(); // url → expiresAt (ms)
+const DEAD_URL_TTL_MS = 10 * 60_000;
+function markUrlDead(url) {
+  if (typeof url === 'string' && url.startsWith('http')) deadUrlMemo.set(url, Date.now() + DEAD_URL_TTL_MS);
+}
+function isUrlMemoDead(url) {
+  if (typeof url !== 'string') return false;
+  const until = deadUrlMemo.get(url);
+  if (!until) return false;
+  if (Date.now() > until) { deadUrlMemo.delete(url); return false; }
+  return true;
+}
+
 /**
  * Liveness gate for streams whose playback is server-proxied (/proxy).
  * Probes each raw upstream URL with the stream's own headers and drops
@@ -503,14 +527,25 @@ export async function callNuvioProvider(providerPath, { tmdbId, mediaType, seaso
  * @returns {Promise<Array>} — the subset of streams that answered with real content
  */
 export async function filterDeadStreams(streams, { timeoutMs = 8000, dropOnNetworkError = true, ipClassStatuses = [], budgetMs = Infinity } = {}) {
-  // Task 322 ADAPTIVE BUDGET (same contract as filterDeadHlsStreams): when
-  // the caller's remaining window inside the resolver cap cannot afford a
-  // meaningful probe, SKIP the gate — fail-open (unprobed cards ship) so the
-  // gate never costs a source its whole round.
+  // Task 324 DEFINITIVE-DEATH HOST MEMO: a host that answered a DEFINITIVE
+  // 404/410/5xx to a probe is dead for EVERY title it serves (the herokuapp
+  // "No such app" class — measured: 100% of DesiFlix inventory on one deleted
+  // Heroku app). Remember it briefly so the two fail-open paths — the
+  // budget-starved SKIP below and the abort→keep on a contended probe — can
+  // never ship its guaranteed-dead cards (measured prod leak 2026-10-24:
+  // round-3 shipped 4 dead DesiFlix cards through both leaks while /debug
+  // honest-zeroed). 10min TTL self-heals when the host revives. NEVER fed by
+  // abort/ip-class/html-gate verdicts — those are not proof of death.
   const afford = Number.isFinite(budgetMs) ? budgetMs - 500 : Infinity;
   if (afford < 1500) {
+    const survivors = (streams || []).filter((s) => {
+      if (!s?.url || typeof s.url !== 'string' || !s.url.startsWith('http')) return true;
+      if (isUrlMemoDead(s.url)) { console.log(`[liveness] memo-dead drop (skip window) ${new URL(s.url).hostname}`); return false; }
+      return true;
+    });
+    if (survivors.length < (streams || []).length) console.log(`[liveness] skip-window memo dropped ${(streams || []).length - survivors.length} memo-dead stream(s)`);
     console.log(`[liveness] skip (budget ${Math.round(afford)}ms < 1.5s floor — fail-open)`);
-    return streams || [];
+    return survivors;
   }
   const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
   const checked = await Promise.all((streams || []).map(async (s) => {
@@ -539,6 +574,9 @@ export async function filterDeadStreams(streams, { timeoutMs = 8000, dropOnNetwo
           console.log(`[liveness] keep ${res.status} (ip-class) ${host}${new URL(s.url).pathname.slice(0, 30)}`);
           return s;
         }
+        // Task 324: definitive 404/410/5xx → memoize THIS url (the herokuapp
+        // "No such app" class answers 404 for every re-roll within the TTL)
+        if (res.status === 404 || res.status === 410 || res.status >= 500) markUrlDead(s.url);
         console.log(`[liveness] drop ${res.status} ${host}${new URL(s.url).pathname.slice(0, 30)}`);
         return null;
       }
@@ -554,8 +592,19 @@ export async function filterDeadStreams(streams, { timeoutMs = 8000, dropOnNetwo
       // stream on network errors; only definitive 4xx/5xx/HTML responses drop.
       // Default unchanged (true) for existing consumers (dahmermovies×2,
       // hindmoviez — do-not-touch byte-parity).
-      console.log(`[liveness] drop (${(e?.message || e).slice?.(0, 40) || 'error'}) ${host}`);
-      return dropOnNetworkError ? null : s;
+      // Task 324: EXCEPT when the host carries a fresh DEFINITIVE-death memo —
+      // a prior probe already saw a real 404/410/5xx from it, so the abort
+      // must not resurrect its guaranteed-dead cards (measured prod leak).
+      if (dropOnNetworkError) {
+        console.log(`[liveness] drop (${(e?.message || e).slice?.(0, 40) || 'error'}) ${host}`);
+        return null;
+      }
+      if (isUrlMemoDead(s.url)) {
+        console.log(`[liveness] memo-dead drop (probe aborted) ${host}`);
+        return null;
+      }
+      console.log(`[liveness] keep (${(e?.message || e).slice?.(0, 40) || 'error'}) ${host}`);
+      return s;
     }
   }));
   const kept = checked.filter(Boolean);
@@ -704,6 +753,15 @@ async function readCappedProbeText(res, capBytes) {
 export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs = Infinity, maxProbes = 24 } = {}) {
   const list = (streams || []).filter(s => s?.url && typeof s.url === 'string' && s.url.startsWith('http'));
   if (list.length === 0) return streams || [];
+  // Task 324: consult the definitive-death memo BEFORE probing — a host with
+  // a fresh definitive 404/410/5xx verdict is dropped without spending the
+  // budget (and cannot leak through the skip/abort paths below).
+  const memoSurvivors = list.filter((s) => {
+    if (isUrlMemoDead(s.url)) { console.log(`[hls-liveness] memo-dead drop ${new URL(s.url).hostname}`); return false; }
+    return true;
+  });
+  if (memoSurvivors.length < list.length) console.log(`[hls-liveness] memo dropped ${list.length - memoSurvivors.length} memo-dead stream(s) pre-probe`);
+  if (memoSurvivors.length === 0) return [];
   // The gate's worst wall ≈ 4 sequential fetches (master → variant → segment
   // + one 5xx retry) + 0.7s retry backoff. Shrink T to fit the budget; skip
   // the gate when the window cannot afford a RELIABLE probe. Floor 7s: below
@@ -713,12 +771,12 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
   // keep-on-timeout verdicts that shipped the exact dead card the gate
   // exists to drop (live-measured /stream round). Skipping = fail-open with
   // the pre-gate behavior; the next round (10min source ttl) re-probes.
-  const afford = Number.isFinite(budgetMs) ? budgetMs - 500 : Infinity; // leave the caller its ship margin
-  if (afford < 7000) {
-    console.log(`[hls-liveness] skip (budget ${Math.round(afford)}ms < 7s floor — fail-open)`);
-    return list;
+  const afford2 = Number.isFinite(budgetMs) ? budgetMs - 500 : Infinity; // leave the caller its ship margin
+  if (afford2 < 7000) {
+    console.log(`[hls-liveness] skip (budget ${Math.round(afford2)}ms < 7s floor — fail-open)`);
+    return memoSurvivors;
   }
-  timeoutMs = Math.max(1200, Math.min(timeoutMs, Math.floor(afford / 4.5)));
+  timeoutMs = Math.max(1200, Math.min(timeoutMs, Math.floor(afford2 / 4.5)));
 
   // Probe each UNIQUE playlist URL once (providers dedupe poorly).
   // Task 324: cap raised 12 → 24 — measured on a live Dune-2 round: a single
@@ -727,7 +785,7 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
   // gate exists to drop (the user's img_5248 hang class). Probes are fully
   // concurrent (Promise.all, 2KB Range segments) — 24 probes cost the same
   // wall-clock as 12; only bandwidth grows, by a few KB.
-  const uniqueUrls = [...new Set(list.map(s => s.url))].slice(0, maxProbes);
+  const uniqueUrls = [...new Set(memoSurvivors.map(s => s.url))].slice(0, maxProbes);
   const verdicts = await Promise.all(uniqueUrls.map(async (url) => {
     const headers = (list.find(s => s.url === url)?.headers) || {};
     let host = '(bad-url)', path = '';
@@ -735,10 +793,14 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
     // 1) playlist fetch — network errors / IP-class gates KEEP (unproven ≠ dead)
     const pl = await hlsProbePlaylist(url, headers, timeoutMs);
     if (pl.unproven) {
+      if (isUrlMemoDead(url)) { console.log(`[hls-liveness] memo-dead drop (${pl.why}) ${host}${path}`); return [url, { dead: true }]; }
       console.log(`[hls-liveness] keep (${pl.why}) ${host}${path}`);
       return [url, { dead: false }];
     }
     if (pl.dead) {
+      // Task 324: definitive playlist death → memoize the host ('not m3u8'
+      // can be a legit DASH/MPD body — NOT proof of host death, never memoized)
+      if (pl.why !== 'not m3u8') markUrlDead(url);
       console.log(`[hls-liveness] drop (playlist ${pl.why}) ${host}${path}`);
       return [url, { dead: true }];
     }
@@ -755,8 +817,8 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
       if (!plBody.includes('#EXT-X-STREAM-INF')) { segUrl = next; break; } // media playlist → next IS the segment
       // master → next is a variant playlist; fetch it and descend
       const v = await hlsProbePlaylist(next, headers, timeoutMs);
-      if (v.unproven) { console.log(`[hls-liveness] keep (${v.why}) ${host}${path}`); return [url, { dead: false }]; }
-      if (v.dead) { console.log(`[hls-liveness] drop (variant ${v.why}) ${host}${path}`); return [url, { dead: true }]; }
+      if (v.unproven) { if (isUrlMemoDead(next)) { console.log(`[hls-liveness] memo-dead drop (${v.why}) ${host}${path}`); return [url, { dead: true }]; } console.log(`[hls-liveness] keep (${v.why}) ${host}${path}`); return [url, { dead: false }]; }
+      if (v.dead) { if (v.why !== 'not m3u8') markUrlDead(next); console.log(`[hls-liveness] drop (variant ${v.why}) ${host}${path}`); return [url, { dead: true }]; }
       plBody = v.body; curUrl = next;
     }
     if (!segUrl) {
@@ -777,6 +839,7 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
           signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (e) {
+        if (isUrlMemoDead(segUrl)) { console.log(`[hls-liveness] memo-dead drop (segment probe error) ${host}${path}`); return [url, { dead: true }]; }
         console.log(`[hls-liveness] keep (segment probe error: ${String(e?.message || e).slice(0, 40)}) ${host}${path}`);
         return [url, { dead: false }];
       }
@@ -791,6 +854,7 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
       if (attempt === 0) await new Promise(r => setTimeout(r, 700));
     }
     if (segDead) {
+      markUrlDead(url); // persistent segment death — memoize THIS playlist url
       console.log(`[hls-liveness] drop (segment dead) ${host}${path}`);
       return [url, { dead: true }];
     }
@@ -800,15 +864,15 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
   const probedOk = [...verdictByUrl.values()].filter(v => v && !v.dead).length;
   const probedDead = [...verdictByUrl.values()].filter(v => v && v.dead).length;
 
-  const kept = list.filter((s) => {
+  const kept = memoSurvivors.filter((s) => {
     // Non-m3u8 formats (mp4/mkv/dash) bypass the HLS gate — their death is
     // the plain filterDeadStreams job, not this one.
     try { const u = new URL(s.url); if (!u.pathname.toLowerCase().includes('.m3u8') && !u.pathname.toLowerCase().includes('/playlist') && !s.url.includes('.m3u8')) return true; } catch { return true; }
     const v = verdictByUrl.get(s.url);
     return !v?.dead;
   });
-  const dropped = list.length - kept.length;
-  console.log(`[hls-liveness] gate summary: ${uniqueUrls.length} unique probed (${probedOk} passed, ${probedDead} dead), ${list.length} streams in, ${kept.length} kept`);
+  const dropped = memoSurvivors.length - kept.length;
+  console.log(`[hls-liveness] gate summary: ${uniqueUrls.length} unique probed (${probedOk} passed, ${probedDead} dead), ${list.length} streams in (${list.length - memoSurvivors.length} memo-dropped), ${kept.length} kept`);
   if (dropped > 0) console.log(`[hls-liveness] ${dropped} dead HLS stream(s) dropped, ${kept.length} kept`);
   return kept;
 }
