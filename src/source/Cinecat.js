@@ -151,7 +151,15 @@ export class Cinecat extends Source {
       console.error(`[cinecat] getStreams error: ${e?.message || e}`);
       return [];
     }
-    if (logs.length) console.log(`[cinecat] ${logs.join(' | ')}`);
+    if (logs.length) {
+      // Task 330 (diagnosability): the /debug/source ALS capture truncates each
+      // console line at 220 chars — emitting all leg results as ONE joined line
+      // meant the `legs done` breakdown (zcdn=/lumen=/febbox=/engine=/tokyo=/
+      // xprimeServers= counts) never survived on prod, so zero/flap rounds were
+      // undiagnosable without Render logs. One line per entry keeps every count
+      // inside the capture budget.
+      for (const m of logs) console.log(`[cinecat] ${m}`);
+    }
 
     if (!Array.isArray(cards) || cards.length === 0) return [];
 
