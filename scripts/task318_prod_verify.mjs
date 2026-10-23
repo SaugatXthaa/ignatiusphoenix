@@ -36,7 +36,7 @@ const r2 = await fetch(`${BASE}/subtitles/movie/tt1375666.json?sub_langs_primary
 const cfg2 = r2.headers.get('x-phoenix-subs-debug') || '';
 const j2 = await r2.json().catch(() => null);
 ok('prod stale echo → owner-sync (settings sync live)', cfg2.includes('owner-sync'), cfg2);
-ok('prod synced langs = owner en+ko', (j2?.subtitles || []).some(s => s.lang === 'en+ko'), `langs=${[...new Set((j2?.subtitles || []).map(s => s.lang))].slice(0, 8)}`);
+ok('prod synced dual under owner primary lang', (j2?.subtitles || []).some(s => s.lang === 'en' && s.dual), `langs=${[...new Set((j2?.subtitles || []).map(s => s.lang))].slice(0, 8)}`);
 ok('prod dual (ENG+KOR) listed', (j2?.subtitles || []).some(s => /Dual \(ENG\+KOR\)/.test(s.label)));
 
 // 3) config-less still owner-default

@@ -55,7 +55,7 @@ try {
   const j1 = await r1.json().catch(() => null);
   const cfg1 = r1.headers.get('x-phoenix-subs-debug') || '';
   ok('t1 config-less resolves owner-default', cfg1.includes('cfgSrc=owner-default'), cfg1);
-  ok('t1 langs = en+ko', j1?.subtitles?.some(s => s.lang === 'en+ko') && j1.subtitles.some(s => s.lang === 'ko'), `langs=${[...new Set((j1?.subtitles || []).map(s => s.lang))].slice(0, 6)}`);
+  ok('t1 dual renders under primary lang + ko singles', j1?.subtitles?.some(s => s.lang === 'en' && s.dual) && j1.subtitles.some(s => s.lang === 'ko'), `langs=${[...new Set((j1?.subtitles || []).map(s => s.lang))].slice(0, 6)}`);
   ok('t1 dual labeled', (j1?.subtitles || []).some(s => /Dual \(ENG\+KOR\)/.test(s.label)));
 
   // ── t2: stale query echo (old install params) → owner WINS (sync) ──
@@ -63,7 +63,7 @@ try {
   const j2 = await r2.json().catch(() => null);
   const cfg2 = r2.headers.get('x-phoenix-subs-debug') || '';
   ok('t2 stale echo synced to owner', cfg2.includes('owner-sync'), cfg2);
-  ok('t2 langs = en+ko (not the stale ja/zh)', j2?.subtitles?.some(s => s.lang === 'en+ko') && !j2.subtitles.some(s => s.lang === 'ja+zh'), `langs=${[...new Set((j2?.subtitles || []).map(s => s.lang))].slice(0, 6)}`);
+  ok('t2 langs = en-primary dual (not the stale ja/zh)', j2?.subtitles?.some(s => s.lang === 'en' && s.dual) && !j2.subtitles.some(s => s.lang === 'ja+zh'), `langs=${[...new Set((j2?.subtitles || []).map(s => s.lang))].slice(0, 6)}`);
 
   // ── t3: query sync_id echo resolves the STORE (live snapshot) ──
   const sidRes = await fetch(`${BASE}/debug/configsync`, { signal: AbortSignal.timeout(15000) });
@@ -82,7 +82,7 @@ try {
       const cfg3 = r3.headers.get('x-phoenix-subs-debug') || '';
       ok('t3 sync_id echo → query-sync-store', cfg3.includes('cfgSrc=query-sync-store'), cfg3);
       const j3 = await r3.json().catch(() => null);
-      ok('t3 store snapshot langs en+ko', j3?.subtitles?.some(s => s.lang === 'en+ko'));
+      ok('t3 store snapshot dual under primary lang', j3?.subtitles?.some(s => s.lang === 'en' && s.dual));
     }
   }
 
@@ -116,7 +116,7 @@ try {
   const r6 = await fetch(`${BASE}/stream/movie/tt1375666.json`, { signal: AbortSignal.timeout(90000) });
   const j6 = await r6.json().catch(() => null);
   ok('t6 stream serves cards', (j6?.streams?.length || 0) > 0, `n=${j6?.streams?.length}`);
-  ok('t6 cards carry subs with en+ko primary set', (j6?.streams || []).some(s => (s.subtitles || []).some(x => x.lang === 'en' || x.lang === 'en+ko')));
+  ok('t6 cards carry subs with en-primary set', (j6?.streams || []).some(s => (s.subtitles || []).some(x => x.lang === 'en')));
 
   // ── t7: config-less /subtitles for a SERIES (sync chain type-agnostic) ──
   const r7 = await fetch(`${BASE}/subtitles/series/tt10919420:1:1.json`, { signal: AbortSignal.timeout(60000) });

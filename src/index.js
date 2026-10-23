@@ -199,7 +199,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.119';
+const VERSION = '1.9.120';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -4476,7 +4476,7 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
     // Obsession 0 in-picker then 176 in cache. 18s = 4.5s searchers + 12s
     // verify + contention headroom; cold-picker latency is one-time (6h
     // cache), and the bg upgrade still completes whoever remains.
-    const SUBS_RACE_MS = Math.max(4000, parseInt(process.env.SUBTITLES_RACE_MS, 10) || 18_000);
+    const SUBS_RACE_MS = Math.max(4000, parseInt(process.env.SUBTITLES_RACE_MS, 10) || 22_000);
     const engineResult = await Promise.race([
       enginePromise,
       new Promise(resolve => setTimeout(() => resolve(null), SUBS_RACE_MS)),
@@ -4524,6 +4524,10 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
           // img_5161 picker blob. langName is the human pair/name text.
           ...(label ? { label } : {}),
           ...(s?.url ? { url: s.url } : {}),
+          // Task 320: keep the engine's dual flag on the wire — Stremio and
+          // Nuvio ignore unknown fields, and e2e/probes read dual presence
+          // straight off the response instead of regex-matching labels.
+          ...(s?.dual ? { dual: true } : {}),
         };
       })
       .filter(s => s.url);
@@ -4569,12 +4573,23 @@ app.get('/subtitles/:type/:id.json', async (req, res) => {
         // state readable from any probe.
         subCfgSrc ? `cfgSrc=${subCfgSrc}` : null,
         kp ? `kp=${kp}` : null,
+        // Task 320: how many candidates the verify wall left unread — the
+        // drain keeps probing them (labels upgrade within ~2 min); a picker
+        // that reads this>0 knows the served labels are still provisional.
+        Number.isFinite(engineResult?.unverified) && engineResult.unverified > 0 ? `unverified=${engineResult.unverified}` : null,
         lastLog ? `last=${String(lastLog).replace(/[^\x20-\x7E]/g, ' ').slice(0, 100)}` : null,
       ].filter(Boolean).join('; '));
     } catch { /* diagnostics never break the response */ }
     // Never pin an empty/timeout answer — a short TTL lets the warmed cache
     // win the next request; rich sets stay cacheable 10min.
-    res.setHeader('Cache-Control', `public, max-age=${out.length > 0 ? 600 : 30}`);
+    // Task 320: while the background drain still has unread candidates,
+    // serve max-age=75 instead of 600 — the drain upgrades the cached set
+    // (relabels PT/KO/AR out of the en bucket, collapses clones) within
+    // ~2-3 min of the first request, and the player's next fetch must see
+    // the corrected labels instead of pinning the provisional set for the
+    // full 10 minutes. Fully-verified (unverified=0) sets keep 600.
+    const unverifiedLeft = Math.max(0, Number(engineResult?.unverified) || 0);
+    res.setHeader('Cache-Control', `public, max-age=${out.length > 0 ? (unverifiedLeft > 0 ? 75 : 600) : 30}`);
     res.json({ subtitles: out });
   } catch (e) {
     logger.error(`[${ADDON_NAME}] subtitles error: ${e?.message || e}`);

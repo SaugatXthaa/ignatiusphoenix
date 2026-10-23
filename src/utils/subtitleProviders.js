@@ -1417,6 +1417,35 @@ function verdictForCandidate(claimed, sampleText, langSet = null) {
   }
   return { keep: true };
 }
+// Task 320: content-clone fingerprint — normalize the cue text (strip SRT/VTT
+// timing lines, cue indices, markup, whitespace, punctuation) and hash what
+// remains together with the file size bucket. Two release copies of the SAME
+// subtitle hash identically even when their timestamps/cue-splitting differ;
+// genuinely different translations/syncs never collide (different words).
+function contentFingerprint(sampleText, byteLen) {
+  try {
+    const text = String(sampleText || '')
+      .replace(/^\uFEFF/, '')
+      .replace(/\r/g, '\n')
+      .split('\n')
+      .filter((line) => {
+        const t = line.trim();
+        if (!t) return false;
+        if (/^\d+$/.test(t)) return false;                       // SRT cue index
+        if (/^\d{1,2}:\d{2}(:\d{2})?[.,]\d{1,3}\s*-->\s*\d{1,2}:\d{2}(:\d{2})?[.,]\d{1,3}$/.test(t)) return false; // timing
+        if (/^(WEBVTT|NOTE|STYLE)\b/i.test(t)) return false;     // VTT headers
+        return true;
+      })
+      .join('\n')
+      .toLowerCase()
+      .replace(/<[^>]+>/g, '')                                   // markup
+      .replace(/\{[^}]*\}/g, '')                                 // ASS/SSA tags
+      .replace(/[\s\p{P}\p{S}]+/gu, ' ')                          // punct/space jitter
+      .trim();
+    return `f:${byteLen}:${crypto.createHash('sha1').update(text).digest('hex').slice(0, 20)}`;
+  } catch { return null; }
+}
+
 // Bounded probe-and-verify pass for a searcher's candidate list. Probes the
 // leading candidates per SELECTED language (top N each, overall cap), reads
 // a text sample, relabels unique-script detections into their true language
@@ -1432,6 +1461,15 @@ const LANG_VERIFY_PROBE_TIMEOUT_MS = 6000;
 // over whoever the wall left behind, upgrading the cached set in place.
 const SUB_VERIFY_INLINE_BUDGET_MS = 4500;
 const SUB_VERIFY_BACKGROUND_BUDGET_MS = 30000;
+// Task 320: the drain loop's pass cap — 3 × 30s ≈ 90s worst case (plus 4s
+// pauses when a whole pass reads nothing). Prod-measured bucket sizes:
+// Barbie 326 candidates / Inception 142 / Shawshank 142 — a single 30s pass
+// at concurrency 10 with 6s timeouts reads ~40-60, leaving a permanent
+// claimed-forever tail; three passes read ~120-180, which covers every
+// measured bucket. The route serves max-age=75 while unverified remain, so
+// the picker refetches INSIDE the drain window and picks up each pass's
+// upgraded set.
+const SUB_VERIFY_DRAIN_MAX_PASSES = 3;
 const SUB_VERIFY_CONCURRENCY = 10;
 const SUB_VERIFY_PER_LANG = 200;  // Task 315 fix6: the 60 cap amputated the inline pass at 60/lang — the mislabels lived at positions 61-107 and shipped claimed in the first response; the wall-clock budget is the real bound
 const SUB_VERIFY_MAX = 200;
@@ -1447,6 +1485,14 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
   const verdicts = new Map();
   const relabeledCodes = new Set();
   const throttledSet = new Set();
+  // Task 320: content fingerprints — hash of each probed file's decoded
+  // head+mid sample, keyed by candidate. Upstream en buckets carry the SAME
+  // file re-listed per release (prod-measured: Barbie 253 en-claimed tracks
+  // collapsing to a handful of distinct contents — the picker rendered a
+  // 150+-row wall of identical "English (PhoeniX)" entries that buried every
+  // other language, the user's img_5241/5242/5244/5245 report). The probe
+  // already downloads the sample, so the fingerprint is free here.
+  const fingerprints = new Map();
   let probed = 0;
   const t0 = Date.now();
   const runOne = async (c) => {
@@ -1503,6 +1549,10 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
       const midStart = Math.min(buf.length, Math.floor(buf.length * 0.3));
       const mid = decodeSubtitleText(buf.slice(midStart, midStart + 16384));
       verdicts.set(c, verdictForCandidate(c.langCode, `${head}\n${mid}`, langSet));
+      // Task 320: content fingerprint from the SAME samples the census read
+      // (cue-text normalized: timestamps/formatting jitter between release
+      // copies must not split clones into "distinct variants").
+      fingerprints.set(c, contentFingerprint(`${head}\n${mid}`, buf.length));
     } catch { verdicts.set(c, { keep: true, throttled: true, why: 'probe error' }); }  // timeout/abort/flake = inconclusive, not content evidence → ship claimed + ride the bg re-probe (Task 315 fix4: the old keep pinned 4s-timeout files' false claims in the 6h cache — measured 6-7 mislabeled survivors on prod)
   };
   const queue = [...toProbe];
@@ -1544,7 +1594,7 @@ async function verifyCandidatesDetailed(fetcher, ctx, cands, langSet, log, { per
   // under their claimed label — never a silent loss, only a deferred truth).
   const unprobed = cands.filter((c) => !verdicts.has(c) || verdicts.get(c)?.throttled);
   for (const c of unprobed) if (verdicts.get(c)?.throttled) throttledSet.add(c);
-  return { verified: out, unprobed, relabeledCodes, throttledSet };
+  return { verified: out, unprobed, relabeledCodes, throttledSet, fingerprints };
 }
 // Bounded verify pass returning just the verified list (test hook contract).
 async function verifyCandidateLanguages(fetcher, ctx, cands, langSet, log, opts = {}) {
@@ -2435,7 +2485,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
 
   cacheSweep();
   const cached = searchCache.get(fp);
-  if (cached) return { tracks: cached.tracks, logs: cached.logs };
+  if (cached) return { tracks: cached.tracks, logs: cached.logs, perProvider: cached.perProvider || {}, keyedAuthIssue: false, unverified: Number(cached.unverified) || 0 };
 
   if (searchInflight.has(fp)) {
     try { return await searchInflight.get(fp); } catch { return { tracks: [], logs }; }
@@ -2530,7 +2580,17 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // INCONCLUSIVE (throttled/timeout even after the bg pass): a picker must
     // never show a label nobody has verified — those tracks reappear the
     // moment a probe reads them (deferred truth, never a permanent loss).
-    const buildTrackSet = (cands, relabeledCodes, throttledSet) => {
+    // Task 320: per-language VARIANT ceiling (after clone dedup). Task 278's
+    // unlimited-per-language order was about never CUTTING a selected
+    // language's tracks — but the live result (Barbie: 253 en-claimed rows,
+    // most token-identical release copies) is itself the user's new report
+    // (img_5241/5242/5244/5245: a 150+-row wall of identical "English
+    // (PhoeniX)" entries burying every other language AND the dual tracks).
+    // Content-clone dedup collapses identical files first; the ceiling then
+    // bounds genuinely distinct sync variants per language at 16 — far above
+    // any useful sync-choice count, far below the wall.
+    const MAX_VARIANTS_PER_LANG = 16;
+    const buildTrackSet = (cands, relabeledCodes, throttledSet, fingerprints) => {
       const skipSet = throttledSet || null;
       const bl = bestCandidatesPerLang(cands);
       const tracks = [];
@@ -2540,6 +2600,26 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
         tracks.push({ id: `phoenix-${tracks.length + 1}`, url, lang, langName, label, dual });
       };
       const ship = (cand) => !(skipSet && skipSet.has(cand));
+      // Task 320: per-language clone dedup + variant ceiling iterator.
+      // fingerprints = Map candidate → contentFingerprint (probed files only;
+      // unprobed candidates keep shipping — no evidence, no dedup). Returns
+      // the deduped, capped candidate list for one language.
+      const dedupedPerLang = (arr, fps) => {
+        const seenFp = new Set();
+        const outArr = [];
+        let clones = 0;
+        for (const c of arr) {
+          const fp = fps ? fps.get(c) : null;
+          if (fp) {
+            if (seenFp.has(fp)) { clones++; continue; }
+            seenFp.add(fp);
+          }
+          outArr.push(c);
+          if (outArr.length >= MAX_VARIANTS_PER_LANG) break;
+        }
+        if (clones) log(`dedup: ${clones} content-clone(s) collapsed`);
+        return outArr;
+      };
 
     // DUAL mode: ONE merged track per primary×secondary pair with candidates
     // (user order respected). Task 278 measured the old shape dropping pairs
@@ -2590,8 +2670,21 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
           }
           push(
             { p: 'dual', a: refOf(pCands[0]), b: refOf(sCands[0]), k: installTok, m: osub3(pl), t: osub3(sl), alts },
-            `${pl}+${sl}`,
-            `${langLabel(pl)} + ${langLabel(sl)}`,
+            // Task 320 (user: "still no dual subtitles languages"): the lang
+            // code MUST stay a single primary-side ISO code ('en'), not the
+            // 'en+ko' pair — Nuvio's picker renders ONLY "lang (addonName)"
+            // through its own language table (memory §pickers: the label
+            // field never reaches it), and 'en+ko' has no table entry, so
+            // every dual track rendered unmappable/hidden and the user's
+            // picker showed zero duals even when the engine shipped them
+            // (prod-measured: 4 duals on every rich round). Under the
+            // primary code the dual renders inside the primary language's
+            // group — where the engine already ranks it FIRST (duals push
+            // before singles) — and Stremio additionally shows the
+            // "Dual (ENG+KOR) - …" label. The PAIR text stays in
+            // langName/label for every player that can show it.
+            pl,
+            `Dual: ${langLabel(pl)} + ${langLabel(sl)}`,
             // Repo's SubtitlesName format, verbatim: "Dual (ENG+TUR) - English + Turkish"
             `Dual (${osub3(pl).toUpperCase()}+${osub3(sl).toUpperCase()}) - ${langLabel(pl)} + ${langLabel(sl)}`,
             true,
@@ -2616,7 +2709,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // candidate sync doctrine (a bad-sync track has an alternate one tap
     // away) stays usable without leaking release-name garbage.
     for (const code of [...new Set([...primary, ...secondary])]) {
-      const arr = (bl.get(code) || []).filter(ship);
+      const arr = dedupedPerLang((bl.get(code) || []).filter(ship), fingerprints);
       const labelCount = {};
       for (const c of arr) {
         const base = `${langLabel(code)}${c.provider ? ` (${c.provider})` : ''}`;
@@ -2633,7 +2726,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       // secondary; here they surface as honest singles.
       for (const code of relabeledCodes || []) {
         if (primary.includes(code) || secondary.includes(code)) continue; // already pushed above
-        const arr = (bl.get(code) || []).filter(ship);
+        const arr = dedupedPerLang((bl.get(code) || []).filter(ship), fingerprints);
         const labelCount = {};
         for (const c of arr) {
           const base = `${langLabel(code)}${c.provider ? ` (${c.provider})` : ''}`;
@@ -2652,6 +2745,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       opts.excludeThrottled ? verified.filter((c) => !(vr.throttledSet && vr.throttledSet.has(c))) : verified,
       vr.relabeledCodes,
       opts.excludeThrottled ? vr.throttledSet : null,
+      vr.fingerprints,
     );
     log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length + KEYLESS_SEARCHERS.length} provider(s)`);
 
@@ -2660,36 +2754,71 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // cooled or rejected caps the cache at the POOR ttl (10min) — a 6h rich
     // pin would outlive both the cooldown AND a same-length key fix, serving
     // keyless-only sets long after the real cause healed.
-    const result = { tracks: tracks.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs, perProvider, keyedAuthIssue };
+    const result = { tracks: tracks.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs, perProvider, keyedAuthIssue, unverified: vr.unprobed.length };
     const richOk = tracks.length >= 8 && !keyedAuthIssue;
-    if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: richOk });
-    else searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false });
-    // Task 315: background verification upgrade — candidates the inline
-    // wall-clock budget left unprobed get the same probe fire-and-forget;
-    // when it lands, the FULL set is rebuilt from the merged verified list
-    // and REPLACES the cache entry. The picker's labels only ever get more
-    // correct (a one-time upgrade per 6h cache window, never a flap — the
-    // underlying candidate list is identical, only verdicts are added).
+    if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: richOk, unverified: vr.unprobed.length });
+    else searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false, unverified: 0 });
+    // Task 320: background verification DRAIN — the Task 315 one-shot pass
+    // (30s budget) left a permanent unprobed tail on big buckets: a
+    // 326-candidate round probes ~15-25 inline + ~40-60 in the one bg pass,
+    // and the remaining ~70-100 shipped their CLAIMED label for the full 6h
+    // cache window — the exact mechanism behind "English label, Portuguese
+    // content" and "no Korean" (the Korean/Portuguese files sat mislabeled
+    // inside the en bucket, never probed, never relabeled, never eligible
+    // for dual pairing). The drain now loops up to DRAIN_MAX_PASSES passes:
+    // each pass re-probes whoever is still unread (unprobed ∪ throttled),
+    // merges verdicts + fingerprints cumulatively, and rebuilds/re-caches
+    // the FULL set after every pass — labels only ever get more correct and
+    // the picker picks the upgraded set up on its next fetch (the route
+    // serves max-age=75 while unverified remain, so Nuvio refetches inside
+    // the drain window instead of pinning the pre-drain set for 10 min).
     if (vr.unprobed.length && tracks.length) {
-      const leftBehind = vr.unprobed;
-      const inlineCodes = vr.relabeledCodes;
       const excludeThrottled = Boolean(opts.excludeThrottled);
       (async () => {
-        const bg = await verifyCandidatesDetailed(fetcher, ctx, leftBehind, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: SUB_VERIFY_BACKGROUND_BUDGET_MS });
-        if (!bg.verified.length) return;
-        const mergedCodes = new Set([...inlineCodes, ...bg.relabeledCodes]);
-        const leftSet = new Set(leftBehind);
-        // vr.verified already carries the unprobed tail pushed-through — the
-        // bg copies REPLACE them, never stack (Task 315 double-count fix).
-        const kept = verified.filter((c) => !leftSet.has(c));
-        // Picker doctrine: candidates the BG pass ALSO could not read stay
-        // out of the cached set (deferred truth — they return once a probe
-        // can read them instead of shipping an unverified label for 6h).
-        const stillUnread = excludeThrottled ? bg.throttledSet : null;
-        const rebuilt = buildTrackSet([...kept, ...bg.verified].filter((c) => !(stillUnread && stillUnread.has(c))), mergedCodes, stillUnread);
-        if (rebuilt.length) {
-          const upLogs = [...logs, `lang-verify bg: +${bg.verified.length} verified → cache upgraded (${rebuilt.length} tracks)`];
-          searchCache.set(fp, { ts: Date.now(), tracks: rebuilt.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs: upLogs, rich: richOk });
+        let currentCands = verified;         // cumulative verified candidate list
+        let currentFps = vr.fingerprints;    // cumulative fingerprint map
+        let mergedCodes = new Set(vr.relabeledCodes);
+        let pending = [...vr.unprobed];      // still-unread candidates
+        for (let pass = 1; pass <= SUB_VERIFY_DRAIN_MAX_PASSES && pending.length; pass++) {
+          const bg = await verifyCandidatesDetailed(fetcher, ctx, pending, langSet, log, { headersFor: probeHeadersForCandidate, budgetMs: SUB_VERIFY_BACKGROUND_BUDGET_MS });
+          if (bg.fingerprints && bg.fingerprints.size) {
+            currentFps = new Map([...currentFps, ...bg.fingerprints]);
+          }
+          const leftSet = new Set(pending);
+          // Task 315 double-count doctrine per drain pass: the bg copies
+          // REPLACE the pending candidates they re-probed (bg.verified covers
+          // exactly the readable ones; bg.unprobed models the rest for the
+          // next pass). Still-unread candidates drop from the rebuilt set —
+          // the Task 315 rebuild already shipped that semantics (deferred
+          // truth, never a permanent loss: the drain keeps re-probing them).
+          currentCands = [
+            ...currentCands.filter((c) => !leftSet.has(c)),
+            ...bg.verified,
+          ];
+          // Deduplicate by candidate identity (belt-and-braces across passes).
+          const seen = new Set();
+          currentCands = currentCands.filter((c) => (seen.has(c) ? false : (seen.add(c), true)));
+          mergedCodes = new Set([...mergedCodes, ...bg.relabeledCodes]);
+          pending = bg.unprobed;
+          // Picker doctrine: candidates NO pass could read stay out of the
+          // cached set for route rounds (deferred truth — they return once
+          // a probe can read them).
+          const stillUnread = excludeThrottled ? new Set([...(bg.throttledSet || [])]) : null;
+          const rebuilt = buildTrackSet(
+            currentCands.filter((c) => !(stillUnread && stillUnread.has(c))),
+            mergedCodes,
+            stillUnread,
+            currentFps,
+          );
+          if (rebuilt.length) {
+            const upLogs = [...logs, `lang-verify bg drain p${pass}: +${bg.verified.length} verified, ${pending.length} still unread → cache upgraded (${rebuilt.length} tracks)`];
+            searchCache.set(fp, { ts: Date.now(), tracks: rebuilt.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs: upLogs, rich: richOk, unverified: pending.length });
+          }
+          if (!bg.verified.length && pending.length) {
+            // Nothing readable this pass (provider-side throttle window) —
+            // one short pause then keep draining, bounded by the pass cap.
+            await new Promise((r) => setTimeout(r, 4000));
+          }
         }
       })().catch(() => { });
     }

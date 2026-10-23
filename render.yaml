@@ -27,3 +27,19 @@ services:
         value: https://phoenix-flaresolverr.onrender.com
       - key: ALL_PROXY
         sync: false
+      # Task 320 (user: "raise the anime cinecat budget on prod" / "fem TV
+      # flaps more than movies"): cinecat's anime wave (fem gateway /info
+      # oracle + /tv window + module rung + 9-server engine wave + the
+      # anime-only tokyo-kyoto leg) measured 36-40s on the 0.1-CPU instance —
+      # the flat 35s per-source race clipped it, the anime-only tokyo leg
+      # hardest (flappy round class). The per-source env override is the
+      # Task 56 opt-in mechanism (no other source changes); CINECAT_BUDGET_MS
+      # + CINECAT_TOKYO_LEG_MS widen the wave's internal clips to match.
+      # Results landing past the 40s client hard-ship line still cache
+      # per-source and serve the next open (Task 299 doctrine).
+      - key: HTTP_STREAMING_TIMEOUT_MS_CINECAT
+        value: "45000"
+      - key: CINECAT_BUDGET_MS
+        value: "40000"
+      - key: CINECAT_TOKYO_LEG_MS
+        value: "30000"

@@ -171,12 +171,15 @@ await t('no keys + dual on: Dual (ENG+KOR) pair ships from granite-only candidat
     syncId: 'r17-unit-f',
     primaryLangs: ['en'], secondaryLangs: ['ko'], dual: true, keys: {},
   });
-  const duals = r.tracks.filter((t2) => t2.dual || String(t2.lang).includes('+'));
+  // Task 320: dual tracks carry the PRIMARY-side lang code ('en') so Nuvio's
+  // lang-only picker renders them; the pair text rides label/langName.
+  const duals = r.tracks.filter((t2) => t2.dual || /dual/i.test(String(t2.label)));
   assert.ok(duals.length >= 1, `expected ≥1 dual track, got langs: ${r.tracks.map((t2) => t2.lang).join(',')}`);
   // Repo-verbatim label format: "Dual (ENG+KOR) - English + Korean"
   const d = duals[0];
-  assert.equal(d.lang, 'en+ko');
+  assert.equal(d.lang, 'en');
   assert.equal(d.label, 'Dual (ENG+KOR) - English + Korean');
+  assert.ok(/Dual: English \+ Korean|English \+ Korean/.test(d.langName || ''), `langName carries the pair: ${d.langName}`);
   // The dual ref embeds BOTH sides as granite refs (materializable keyless)
   const tok = /\/subtitle-file\/([A-Za-z0-9_-]+?)\.vtt/.exec(d.url);
   assert.ok(tok, 'dual track url missing /subtitle-file token');
