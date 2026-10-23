@@ -107,6 +107,20 @@ async function downloadFreshWasm() {
   });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   const buf = Buffer.from(await res.arrayBuffer());
+  // Task 321 (security audit run-1, scraper-layer.remote-wasm-exec-unpinned):
+  // full sha384 vendoring is IMPOSSIBLE for this protocol — measured fact (in-
+  // file comment above + audit re-verification): the server ROTATES the wasm
+  // key material (byte-different, same 67,222-byte size); a static pin would
+  // 404 every sealed request and kill the source. Honest containment instead:
+  // the URL is a code CONSTANT (never request-derived), the byte length is
+  // pinned to the protocol's fixed module size (±0 tolerance measured across
+  // rotations), the wasm magic is enforced, and oversize is refused BEFORE
+  // compile — a hostile upstream cannot inflate memory or smuggle a non-wasm
+  // payload through this path. Residual: whoever controls api.wing.st (the
+  // same authority this source's API depends on entirely) can still serve
+  // rotating-but-valid wasm; documented accepted risk, owner-visible.
+  if (buf.length !== 67222) throw new Error('wasm size drifted from the measured protocol constant (' + buf.length + 'B ≠ 67222B) — refusing compile');
+  if (!(buf[0] === 0x00 && buf[1] === 0x61 && buf[2] === 0x73 && buf[3] === 0x6d)) throw new Error('wasm magic missing — refusing compile');
   const mod = await WebAssembly.compile(buf);
   _wasmInstance = await WebAssembly.instantiate(mod, {});
   _wasmIsEmbedded = false;

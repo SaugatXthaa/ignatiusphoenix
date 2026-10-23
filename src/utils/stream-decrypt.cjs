@@ -368,7 +368,18 @@ async function decryptProxyResponse(d) {
   }
 
   const result = detectAndDecrypt(upstream.body, { xorKey, stripHint, expectBase64 });
-  const contentType = ctOverride || result.contentType;
+  // Task 321 (security audit run-1, confirmed-medium proxy-xor-ct-override-html-relay):
+  // the caller-supplied ?ct= override used to be adopted VERBATIM — with
+  // ct=text/html the xor branch served attacker-decrypted HTML as renderable
+  // text/html from the addon origin (no CSP on /proxy, nosniff cannot block a
+  // declared type). Every sibling relay exit applies neutralizeHtmlRelay; this
+  // is the same control in content-type form: html/xhtml — declared or sniffed
+  // — is forced inert (octet-stream + attachment) on BOTH the HEAD and GET
+  // exits below. Media types (video/audio/mpegurl/octet-stream/apng) pass.
+  let contentType = ctOverride || result.contentType;
+  if (/text\/html|application\/xhtml/i.test(String(contentType))) {
+    contentType = 'application/octet-stream';
+  }
 
   // Verified-decryption log line (guide §9.4) — cheap, first packets only
   if (result.kind === 'segment') {

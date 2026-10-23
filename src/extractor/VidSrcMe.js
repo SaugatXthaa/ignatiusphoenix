@@ -40,8 +40,25 @@ async function fetchText(url, extraHeaders = {}, timeoutMs = 15000) {
 async function decryptStreamUrls(payload) {
   if (typeof payload.data.stream_urls !== 'string') return payload.data.stream_urls || [];
   const enc = Buffer.from(payload.data.stream_urls, 'base64');
+  // Task 321 (security audit run-1, confirmed-high scraper-layer.remote-wasm-
+  // exec-unpinned): wasm_url is an UPSTREAM-JSON field — an attacker-influenced
+  // value previously drove a raw unguarded fetch + in-process compile. The URL
+  // now passes the repo egress doctrine (https + public name + DNS) and the
+  // bytes are size-capped before compile; the decrypt contract (exports
+  // alloc/memory/decrypt) stays unchanged so honest upstreams are unaffected.
+  try {
+    const guard = await import('../utils/egress-guard.cjs');
+    const wu = new URL(String(payload.vs.wasm_url || ''));
+    if (wu.protocol !== 'https:' || !guard.isPublicHttpUrl(wu)) return [];
+    await guard.assertPublicDns(wu.hostname);
+  } catch { return []; }
   const wasmRes = await fetch(payload.vs.wasm_url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
   const wasmBytes = Buffer.from(await wasmRes.arrayBuffer());
+  // Task 321: hard ceiling on compiled bytes (a hostile upstream cannot turn
+  // the decryptor into a memory bomb); valid wasm modules for this protocol
+  // are ~10¹-10² KB.
+  if (!wasmBytes.length || wasmBytes.length > 5 * 1024 * 1024) return [];
+  if (!(wasmBytes[0] === 0x00 && wasmBytes[1] === 0x61 && wasmBytes[2] === 0x73 && wasmBytes[3] === 0x6d)) return [];
   const inst = await WebAssembly.instantiate(await WebAssembly.compile(wasmBytes), {});
   const ex = inst.exports;
   const ptr = ex.alloc(enc.length);

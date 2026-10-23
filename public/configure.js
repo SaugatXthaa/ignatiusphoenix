@@ -6413,6 +6413,16 @@ function App() {
             }));
             suppressChangeLog(); // r25: the rescue belongs to the activation entry
           }
+          // Task 321 (security audit run-1, config-sid-get-echo-misses-febbox-
+          // ui-token-redaction client half): the server-side sid-read redaction
+          // now covers febbox_ui_token too — without this rescue the activation
+          // flow would populate a BLANK token box and "Save this change" (which
+          // emits only non-empty values) would silently strip the credential
+          // from re-saved version snapshots. Same contract as the sub keys:
+          // restore from the password-verified account load when blank.
+          if (typeof kc.febbox_ui_token === "string" && kc.febbox_ui_token) {
+            setFebboxToken((prev) => prev || kc.febbox_ui_token);
+          }
         }
       } catch { /* keys stay blank — an explicit re-entry or account load covers it */ }
     }

@@ -126,6 +126,11 @@ async function fetchViaFetcher(url, headers, timeoutMs) {
     const t = await _fetcher.text(NEUTRAL_CTX, new URL(url), { timeout: timeoutMs || 15000, headers });
     return { kind: 'text', text: t };
   } catch (e) {
+    // Task 321 (security audit run-1, tracker-domains-json-unguarded-fetch-chain):
+    // EGRESS_PRIVATE is a POLICY refusal, not a network failure — returning
+    // null here sent the refused URL to the UNGUARDED fallback transports.
+    // The refusal is terminal: the caller throws instead of falling back.
+    if (e && e.code === 'EGRESS_PRIVATE') return { kind: 'error', status: 403, code: 'EGRESS_PRIVATE' };
     const status = e?.statusCode || e?.status || 0;
     if (status >= 400) return { kind: 'error', status };
     return null; // network-level → caller fallback path

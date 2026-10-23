@@ -426,7 +426,7 @@ function fetchViaCurl(url, headers) {
   // what -L actually fetched (cf-fetch/mapple discipline).
   return assertDnsPublic(url).then(function () {
     return new Promise(function (resolve, reject) {
-      var cookieFile = "/tmp/hubextractor_cookies.txt";
+      var cookieFile = require("os").tmpdir() + "/hubextractor_cookies_" + process.pid + "_" + Math.random().toString(36).slice(2, 8) + ".txt"; // Task 321: unpredictable per-process jar (shared /tmp path class)
       var base = [
         "-sS", "--max-time", "25", "-L", "--compressed",
         "-c", cookieFile, "-b", cookieFile,

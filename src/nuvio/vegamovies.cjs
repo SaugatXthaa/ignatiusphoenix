@@ -58,7 +58,15 @@ async function getMainUrl() {
     const r = await fetch(DOMAINS_URL, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(12000) });
     if (r.ok) {
       const j = await r.json();
-      if (j && j.vegamovies && /^https?:\/\//.test(j.vegamovies)) trackerHit = j.vegamovies.replace(/\/+$/, '');
+      // Task 321: tracker values are untrusted upstream data — https + public
+      // egress policy before the candidate enters the fetch chain.
+      if (j && j.vegamovies && /^https:\/\//.test(j.vegamovies)) {
+        const u = new URL(j.vegamovies);
+        const guard = require('../utils/egress-guard.cjs');
+        if (guard.isPublicHttpUrl(u)) {
+          try { await guard.assertPublicDns(u.hostname); trackerHit = j.vegamovies.replace(/\/+$/, ''); } catch { trackerHit = null; }
+        }
+      }
     }
   } catch (e) { /* tracker unreachable — candidates below still apply */ }
   const candidates = [...new Set([trackerHit, ...LEGACY_BASES].filter(Boolean))];

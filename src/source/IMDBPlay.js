@@ -17,6 +17,7 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
+import { createRequire } from 'module'; // Task 321: egress-guard access for the wasm fetch gate
 
 const BASE_URL = 'https://www.imdbplay.tech';
 const GARAGEBAND_API = 'https://proxy.garageband.rocks/vs_src.php';
@@ -120,12 +121,24 @@ function parseLanguage(text, isAnime) {
 // Decrypt stream_urls using the vidsrc.me WASM module
 async function decryptStreamUrls(encryptedB64, wasmUrl) {
   try {
+    // Task 321 (security audit run-1, scraper-layer.remote-wasm-exec-unpinned):
+    // wasm_url is upstream-JSON — egress doctrine (https + public + DNS) and a
+    // 5MB/magic-byte ceiling now gate it before the in-process compile.
+    try {
+      const guard = createRequire(import.meta.url)('../utils/egress-guard.cjs');
+      const wu = new URL(String(wasmUrl || ''));
+      if (wu.protocol !== 'https:' || !guard.isPublicHttpUrl(wu)) return [];
+      await guard.assertPublicDns(wu.hostname);
+    } catch { return []; }
     // Download WASM
     const wasmRes = await gotGet(wasmUrl, { Accept: '*/*' }, 10000, 'buffer');
     if (!wasmRes.body || wasmRes.statusCode !== 200) return [];
+    const wasmBytes = Buffer.from(wasmRes.body);
+    if (!wasmBytes.length || wasmBytes.length > 5 * 1024 * 1024) return [];
+    if (!(wasmBytes[0] === 0x00 && wasmBytes[1] === 0x61 && wasmBytes[2] === 0x73 && wasmBytes[3] === 0x6d)) return [];
 
     // Compile + instantiate
-    const wasmModule = await WebAssembly.compile(wasmRes.body);
+    const wasmModule = await WebAssembly.compile(wasmBytes);
     const wasmInstance = await WebAssembly.instantiate(wasmModule, {});
     const { memory, alloc, decrypt } = wasmInstance.exports;
 

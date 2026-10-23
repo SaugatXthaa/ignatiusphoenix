@@ -28,6 +28,21 @@
 'use strict';
 
 const { resolveGofile } = require('./katdrama.cjs');
+// Task 321 (security audit run-1, confirmed-medium scraper-layer.tracker-
+// domains-json-unguarded-fetch-chain): tracker values are UNTRUSTED upstream
+// data — a hostile phisher98/TVVVV edit used to drive the whole scrape chain
+// (loopback fixture demonstrated end-to-end). Tracker candidates now pass the
+// repo egress doctrine (https-only + isPublicHttpUrl + assertPublicDns) before
+// being cached; refusals fall through to the hardcoded fallback base.
+const { isPublicHttpUrl, assertPublicDns } = require('../utils/egress-guard.cjs');
+async function trackerBaseUrlOk(raw) {
+  try {
+    const u = new URL(String(raw || ''));
+    if (u.protocol !== 'https:' || !isPublicHttpUrl(u)) return false;
+    await assertPublicDns(u.hostname);
+    return true;
+  } catch { return false; }
+}
 
 const PROVIDER_NAME = 'MoviesMod';
 const FALLBACK_BASE_URL = 'https://moviesmod.ai.in';
@@ -86,7 +101,7 @@ async function getBaseUrl() {
   const now = Date.now();
   if (cachedDomain && (now - domainCacheTime) < 4 * 3600 * 1000) return cachedDomain;
   const data = await fetchJson(DOMAINS_URL, { timeoutMs: 12000 }).catch(() => null);
-  if (data && data.moviesmod && /^https?:\/\//.test(data.moviesmod)) {
+  if (data && data.moviesmod && /^https?:\/\//.test(data.moviesmod) && await trackerBaseUrlOk(data.moviesmod)) {
     cachedDomain = data.moviesmod.replace(/\/+$/, '');
   } else {
     cachedDomain = FALLBACK_BASE_URL;

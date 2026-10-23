@@ -135,7 +135,20 @@ async function domainCandidates() {
     const res = await fetch(DOMAIN_LIST_URL, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
     if (res.ok) {
       const j = await res.json();
-      if (j && j.UHDMovies) domains = [String(j.UHDMovies), ...domains];
+      // Task 321 (security audit run-1, tracker-domains-json-unguarded-fetch-chain):
+      // the tracker value used to be prepended with NO URL check at all — an
+      // untrusted upstream string became the base of the whole fetchDoc chain.
+      // https + public egress policy now gate the candidate.
+      if (j && j.UHDMovies) {
+        try {
+          const u = new URL(String(j.UHDMovies));
+          const guard = require('../utils/egress-guard.cjs');
+          if (u.protocol === 'https:' && guard.isPublicHttpUrl(u)) {
+            await guard.assertPublicDns(u.hostname);
+            domains = [String(j.UHDMovies), ...domains];
+          }
+        } catch (e2) { /* hostile/unroutable tracker value — keep fallbacks */ }
+      }
     }
   } catch (e) { /* keep fallbacks */ }
   _domainCache = [...new Set(domains.map(d => d.replace(/\/+$/, '')))];

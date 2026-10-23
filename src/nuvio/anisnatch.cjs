@@ -236,7 +236,7 @@ function mirrorCandidates(url) {
 // raw-buffer curl (binary-safe; string transports corrupt encrypted bytes)
 function curlRaw(url, args) {
   return new Promise((resolve, reject) => {
-    execFile('curl', ['-s', '-m', '25', '-A', UA, ...args, url], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
+    execFile('curl', ['-s', '-m', '25', '--proto', '=http,https', '-A', UA, ...args, '--', url], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
       if (err && !stdout.length) return reject(err);
       resolve(stdout);
     });

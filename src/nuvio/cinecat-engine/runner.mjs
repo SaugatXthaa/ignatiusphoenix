@@ -77,9 +77,42 @@ function installShims() {
 }
 
 let _bootPromise = null;
+// Task 321 (security audit run-1, NV cinecat-vendored-engine-bundle-no-integrity-pin):
+// the stellar precedent (stellar_engine.cjs PINNED_ASSETS + readPinned throws on
+// mismatch) applied to the vendored cinecat chunks — the 4.1MB obfuscated
+// third-party bundle executes in the HOST REALM with full Node authority, so a
+// tampered/rotated-refresh chunk must fail the boot LOUDLY instead of executing
+// silently. Digests cover every chunk on disk (the README's stale 8-file table
+// notwithstanding — 10 files ship). Refresh procedure: re-hash the new chunks
+// and update this map in the SAME commit (README updated accordingly).
+const CINECAT_PINNED_ASSETS = {
+  'BRKAsC25.js': 'a66058faf9dceac41203c5b8a2dc005733aec0016670527c65688fefcf7b40ee7b2792df3d275c681bd8ed9ab0a96d7e',
+  'BpaIgoJf.js': 'ca42634be7fab4a6943cc917b0f595671be684f5a4d8ce238a7eb576692459362bbf1363cbd28520fcc7a23e933e854f',
+  'D6zqakPp.js': 'f637a3ea803ca2676871911b498f05cc221d6bca6501d776b1398b520957c9e1240773612d50d90336c708b24089169d',
+  'DPaHDxZ3.js': 'aa7be78da23b388f26c3ead64be522e308bd47500054a19f301f47d06aae42467f32603c5f26fb52a336999a302b02a6',
+  'Dibo53rH.js': 'bdb76a2070a8a2f3bd338c8f40b223adb8761deca84fac86c761874c68d12fa96b60fc1d423461083ec80e29212be9f1',
+  'Qz09uYWU.js': '5c35cf0ff7f0870e0474534acc319591e48b16bf631393b5074aede5dedd985f6b8a9387b429d4f988c0916c9346ff50',
+  'Ra0EPdA8.js': '691d13c42279150fd98376e53daed737c6ddc5af8c79932f95d0782a5d499acc1c756803087aacb39efce87ecf99ea0d',
+  'SifIfHy5.js': 'b9731e92e493b2f2f7ec93cdf59dcd19280b04d830b0f543165446b49d745f9086ae5187157ba84fc11a996fdd322c9e',
+  'oqlwWhLB.js': '57caa093dab6d8f94e1e5ef7d91efda238c4d77b230d190220b4c92b9d61a96dbeec0cadadcac6395baaed61f4651a56',
+  'uBIymjUX.js': 'e3de378bd95411baa601d4ba899ecfa1d029482d53db1ac939d50b437de80c63b12b554a0d34621e31a3699661fe414c',
+};
+function verifyPinnedChunks() {
+  const crypto = require('crypto');
+  const fs = require('fs');
+  for (const [name, expected] of Object.entries(CINECAT_PINNED_ASSETS)) {
+    const file = path.join(__dirname, name);
+    if (!fs.existsSync(file)) throw new Error(`cinecat pinned chunk missing: ${name}`);
+    const actual = crypto.createHash('sha384').update(fs.readFileSync(file)).digest('hex');
+    if (actual !== expected) {
+      throw new Error(`cinecat pinned chunk TAMPERED or refreshed-without-repin: ${name} (sha384 ${actual.slice(0, 16)}… ≠ pinned ${expected.slice(0, 16)}…)`);
+    }
+  }
+}
 function bootEngine() {
   if (_bootPromise) return _bootPromise;
   _bootPromise = (async () => {
+    verifyPinnedChunks(); // Task 321: fail closed on any bundle byte drift
     installShims();
     const dibo = await import(path.join(__dirname, 'Dibo53rH.js')); // fetchers (sig + zcdn rewrite)
     const mod = await import(path.join(__dirname, 'Qz09uYWU.js')); // obfuscated provider engine
@@ -161,8 +194,33 @@ async function probePlayable(url) {
   try {
     const r = await fetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
     const ct = (r.headers.get('content-type') || '').toLowerCase();
-    // bounded read: playlist head only
-    const t = await r.text();
+    // Task 321 (security audit run-1, confirmed-low cinecat-probe-playable-
+    // unbounded-upstream-body-read): the old `await r.text()` retained the
+    // ENTIRE body until completion/abort (measured 2046MB / RSS +2.14GB within
+    // the 4.5s window on loopback) despite the "bounded read" comment. True
+    // bounded head now: at most PROBE_HEAD_CAP bytes are retained, the body is
+    // cancelled on over-cap, and classification is unchanged — content-type
+    // first (video/* needs no body), then the #EXTM3U / decoy checks on the
+    // retained head (both only ever need the first bytes).
+    const PROBE_HEAD_CAP = 256 * 1024;
+    let t = '';
+    try {
+      const reader = r.body && typeof r.body.getReader === 'function' ? r.body.getReader() : null;
+      if (reader) {
+        const chunks = [];
+        let total = 0;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          total += value.byteLength;
+          if (total >= PROBE_HEAD_CAP) { try { await reader.cancel(); } catch {} break; }
+        }
+        t = Buffer.concat(chunks.map(c => Buffer.from(c))).toString('utf8');
+      } else {
+        t = await r.text();
+      }
+    } catch { /* head read failed — content-type branch below still decides */ }
     if (t.includes('#EXTM3U')) return { ok: true, kind: 'hls' };
     if (ct.includes('video/') || ct.includes('mpegurl') || ct.includes('octet-stream')) return { ok: true, kind: 'file' };
     if (/youtube|google\.com\/sorry|<!DOCTYPE/i.test(t.slice(0, 400))) return { ok: false, why: 'decoy-html' };

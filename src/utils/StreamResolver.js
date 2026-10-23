@@ -27,6 +27,86 @@ import { recordSourceOutcome, productiveSourceIds } from './SourceStatus.js';
 const streamCacheStore = createRequire(import.meta.url)('./streamCacheStore.cjs');
 import { createRequire } from 'module';
 
+// ─── Task 321: PROCESS-WIDE FULL-SWEEP SEMAPHORE (security audit run-1) ────
+// Confirmed-high stream-sweeps-concurrent-resolves-unbounded: start-rate tiers
+// cannot bound in-flight sweeps (240/min × ~40s hold = ~160 stacked sweeps).
+// This module-level semaphore caps CONCURRENT full sweeps (sweeps = resolves
+// that actually scheduled uncached sources; hydrated re-opens never queue —
+// see the acquisition site inside _resolveInternal). Env hatches:
+//   STREAM_RESOLVE_MAX_CONCURRENT (default 2, 0 disables the cap),
+//   STREAM_RESOLVE_WAIT_MS (default 10000 bounded queue),
+//   STREAM_RESOLVE_SAFETY_RELEASE_MS (default 180000 wedged-slot escape).
+const SWEEP_MAX = Math.max(0, parseInt(process.env.STREAM_RESOLVE_MAX_CONCURRENT, 10) || 2);
+const SWEEP_WAIT_MS = Math.max(0, parseInt(process.env.STREAM_RESOLVE_WAIT_MS, 10) || 10000);
+const SWEEP_SAFETY_MS = Math.max(90_000, parseInt(process.env.STREAM_RESOLVE_SAFETY_RELEASE_MS, 10) || 180_000);
+let sweepActive = 0;
+const sweepWaiters = []; // { resolve, timer } — single-wake on release
+const sweepSettleCheckers = new Set(); // per-resolve "all chains settled" hooks
+
+async function acquireSweepSlot() {
+  if (SWEEP_MAX <= 0) return null; // env hatch: cap disabled
+  const deadline = Date.now() + SWEEP_WAIT_MS;
+  for (;;) {
+    if (sweepActive < SWEEP_MAX) { sweepActive++; return null; }
+    const left = deadline - Date.now();
+    if (left <= 0) {
+      const err = new Error('stream resolve concurrency limit reached — retry shortly');
+      err.statusCode = 429;
+      err.retryAfter = Math.max(1, Math.ceil(SWEEP_WAIT_MS / 1000));
+      return err;
+    }
+    // Single-wake bounded wait: the ONLY wake sources are a real release
+    // (sweepReleaseSlot pops one waiter) or this waiter's own deadline timer.
+    // No polling loop, no quiet() re-wait — the Task 177 spin class is
+    // structurally impossible here.
+    await new Promise((resolve) => {
+      const w = { resolve, timer: null };
+      w.timer = setTimeout(() => {
+        const i = sweepWaiters.indexOf(w);
+        if (i >= 0) sweepWaiters.splice(i, 1);
+        resolve();
+      }, left);
+      sweepWaiters.push(w);
+    });
+  }
+}
+
+function sweepReleaseSlot() {
+  if (sweepActive <= 0) return;
+  sweepActive--;
+  const w = sweepWaiters.shift();
+  if (w) { clearTimeout(w.timer); w.resolve(); }
+}
+
+// Belt-and-braces: a chain that never settles (wedged upstream socket outside
+// every timeout) must not leak the slot forever — force-release ALL held
+// slots and wake every waiter once, past the longest legitimate hold.
+let sweepSafetyTimer = null;
+function sweepArmSafetyRelease() {
+  if (sweepSafetyTimer) return;
+  sweepSafetyTimer = setTimeout(() => {
+    sweepSafetyTimer = null;
+    while (sweepActive > 0) sweepReleaseSlot();
+    sweepSettleCheckers.clear();
+  }, SWEEP_SAFETY_MS);
+  if (typeof sweepSafetyTimer.unref === 'function') sweepSafetyTimer.unref();
+}
+
+// Each resolve registers a checker; the per-chain settle hook below runs them.
+// The checker that observes its own resolve fully settled releases its slot
+// exactly once and removes itself.
+function sweepBindReleaseTo(checker) {
+  const wrapped = () => {
+    if (!checker()) return;
+    sweepSettleCheckers.delete(wrapped);
+    sweepReleaseSlot();
+  };
+  sweepSettleCheckers.add(wrapped);
+}
+function sweepOnChainSettled() {
+  for (const checker of [...sweepSettleCheckers]) checker();
+}
+
 // Task 266: official subtitle provider engine (subsource / SubDL / wyzie /
 // Jimaku / OpenSubtitles REST v1 — each gated by its user-pasted API key).
 // Replaces the retired scraper layers (siteSubtitles.cjs granite/natsuki/
@@ -1613,6 +1693,34 @@ export class StreamResolver {
       this.logger.info(`StreamResolver: pre-resolved ${preResolvedCount} source(s) / ${preResolvedCards} cards from the persistent cache for ${contentKey}`);
     }
     const scheduledSources = sortedSources.filter(s => !preResolved.has(s.id));
+    // Task 321 (security audit run-1, confirmed-high stream-sweeps-concurrent-
+    // resolves-unbounded): the start-rate tiers on /stream + /debug/stream bound
+    // request STARTS, never in-flight sweeps — a caller rotating distinct ids
+    // stacks N concurrent full sweeps (N×15 chains, ~40s each) and the repo's
+    // own Task 134/225 measurements prove event-loop starvation at 15-24
+    // concurrent chains on the 0.1-CPU host. Fix: a PROCESS-WIDE full-sweep
+    // semaphore. Placement is deliberate:
+    //   • AFTER the hydration block and only when scheduledSources.length > 0 —
+    //     warm/hydrated re-opens (every source served from the persistent card
+    //     cache) never queue, so legit playback is untouched (verifier contract).
+    //   • WAIT bounded (STREAM_RESOLVE_WAIT_MS, default 10s — a legit cold open
+    //     already takes 20-45s, so ≤10s queueing is invisible to players), then
+    //     a 429-shaped error the stream routes translate to Retry-After.
+    //   • RELEASED when every scheduled chain settles (the settledCount ==
+    //     scheduledSources.length check inside the per-chain finally below) and
+    //     by a hard safety timer so a wedged chain can never leak the slot.
+    //   • Single-wake queue shape copied from the proven handleSource semaphore
+    //     (Task 177 lesson: never re-wait in a loop alongside quiet() polling).
+    if (scheduledSources.length > 0) {
+      const sweepErr = await acquireSweepSlot();
+      if (sweepErr) throw sweepErr;
+      // Safety release: the longest legitimate hold is budget (40s) + per-source
+      // timeout tail (35s) + queue slack; 3× that can only mean a wedged chain.
+      sweepArmSafetyRelease();
+      sweepBindReleaseTo(() => {
+        if (settledCount >= scheduledSources.length) sweepReleaseSlot();
+      });
+    }
     const skippedCount = sources.length - sortedSources.length;
     if (skippedCount > 0) {
       let animeSkipped = 0;
@@ -1823,6 +1931,7 @@ export class StreamResolver {
       // rejection-independent (settledCount/wave0 bookkeeping must still run).
       handleSource(s).catch(() => {}).finally(() => {
         settledCount++;
+        sweepOnChainSettled(); // Task 321: settle hook releases the sweep slot when the LAST chain lands
         if (wave0Ids.has(s.id)) wave0Settled++; // Task 70: gate early ship on wave-0 completion
         evaluateShipGates(); // Task 300: EVERY gate is settle-driven now — hard-ship alone was (171b's original scope)
       })

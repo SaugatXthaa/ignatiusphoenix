@@ -9,5 +9,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf 
 COPY package*.json ./
 RUN npm ci --production
 COPY . .
+# Task 321 (run-1 hardening): the image ran as root — drop to the bundled
+# non-root `node` user (no reachable privilege boundary today, but the
+# scraper/curl lanes never need root and future code should not inherit it).
+USER node
 EXPOSE 7000
 CMD ["node", "src/index.js"]

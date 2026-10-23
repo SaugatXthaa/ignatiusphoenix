@@ -210,7 +210,7 @@ function deleteConfig(sid) {
 
 function stats() {
   loadFromDisk();
-  return { entries: entries.size, persistedTo: PERSIST_PATH };
+  return { entries: entries.size }; // Task 321: persistedTo (local tmp path) no longer ships to anonymous /debug callers
 }
 
 // Task 168: introspection for /debug/configsync — snapshots with their sids

@@ -2176,10 +2176,17 @@ async function bytesToVtt(provider, bytes) {
 }
 
 // Resolve the API keys for a ref's install token: vault first, store
-// fallback. ref.k is the HMAC capability token (new refs) or the raw sync
-// id (legacy refs already cached in players) — both resolve to the sid.
+// fallback. ref.k is the HMAC capability token — Task 321 (security audit
+// run-1, confirmed-low subtitle-legacy-raw-sid-ref-cross-install-key-use):
+// the legacy RAW-SID fallback was removed. A forged ref carrying another
+// install's raw sync id used to materialize with that install's stored
+// provider keys (quota theft). Backward-safe: the only mint site emits
+// HMAC tokens exclusively (refOf), sidForToken accepts only recomputed-
+// valid tokens, and players re-mint refs on every subtitle-picker open —
+// so pre-upgrade player-cached refs simply re-resolve through the normal
+// picker refresh.
 export function resolveKeysForRef(ref, storeLookup) {
-  const sid = sidForToken(ref?.k) || String(ref?.k || '').slice(0, 80);
+  const sid = sidForToken(ref?.k);
   const keys = sid ? getSubKeysFor(sid) : null;
   if (keys && Object.keys(keys).length) return keys;
   if (typeof storeLookup === 'function' && sid) {

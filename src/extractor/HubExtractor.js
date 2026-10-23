@@ -18,8 +18,8 @@ const _require = _createRequire(import.meta.url);
 const { execFile } = _require('child_process');
 function _curlRedirectTarget(u) {
   return new Promise((resolve) => {
-    execFile('curl', ['-s', '-o', '/dev/null', '-w', '%{redirect_url}', '-I', '--max-time', '12', '-A',
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', u],
+    execFile('curl', ['-s', '-o', '/dev/null', '-w', '%{redirect_url}', '-I', '--max-time', '12', '--proto', '=http,https', '-A',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', '--', u],
       { encoding: 'utf8', timeout: 15000, maxBuffer: 64 * 1024 }, (e, stdout) => {
         resolve(e ? '' : String(stdout || '').trim());
       });

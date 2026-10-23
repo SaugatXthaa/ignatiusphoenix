@@ -13,3 +13,8 @@ scripts/task64/
 .env.local
 scripts/task200_test_account.json.fresh
 public/uploads/
+
+# Task 321 (run-1 hardening): no key material ever belongs in the tree
+*.pem
+*.key
+*.crt

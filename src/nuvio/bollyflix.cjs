@@ -57,6 +57,13 @@ function fetchViaFetcher(url, headers, timeoutMs) {
   return _fetcher.text(NEUTRAL_CTX, new URL(url), { timeout: timeoutMs || 20000, headers: headers })
     .then(function (t) { return { kind: "text", text: t }; })
     .catch(function (e) {
+      // Task 321 (security audit run-1, tracker-domains-json-unguarded-fetch-chain):
+      // EGRESS_PRIVATE is a POLICY refusal, not a network failure — the old
+      // code-only error (no statusCode) fell into the null → fallback branch
+      // and the UNGUARDED got-scraping/native transports re-ran the refused
+      // URL. The refusal is terminal: the caller throws instead of falling
+      // back (the guard already refused this exact URL).
+      if (e && e.code === "EGRESS_PRIVATE") return { kind: "error", status: 403, code: "EGRESS_PRIVATE" };
       var status = e && (e.statusCode || e.status) || 0;
       if (status >= 400) return { kind: "error", status: status };
       return null; // network-level → caller fallback (got-scraping/native)
@@ -80,13 +87,27 @@ function getBaseUrl() {
     })
     .then(function (data) {
       var hit = data && (data.bollyflix || data["bollyflix"]);
-      if (hit && /^https?:\/\//.test(hit)) {
-        domainCache.url = hit.replace(/\/+$/, "");
-      } else {
-        domainCache.url = FALLBACK_BASE_URL;
+      // Task 321: tracker values are untrusted upstream data — https + public
+      // egress policy before the candidate is cached as the chain base.
+      var trackerOk = false;
+      if (hit && /^https:\/\//.test(hit)) {
+        try {
+          var guard = require('../utils/egress-guard.cjs');
+          var u = new URL(hit);
+          if (guard.isPublicHttpUrl(u)) {
+            trackerOk = guard.assertPublicDns(u.hostname).then(function () { return true; }).catch(function () { return false; });
+          }
+        } catch (e2) { trackerOk = false; }
       }
-      domainCache.ts = now;
-      return domainCache.url;
+      return Promise.resolve(trackerOk).then(function (ok) {
+        if (ok) {
+          domainCache.url = hit.replace(/\/+$/, "");
+        } else {
+          domainCache.url = FALLBACK_BASE_URL;
+        }
+        domainCache.ts = now;
+        return domainCache.url;
+      });
     })
     .catch(function () {
       // Network or parse failure - keep using whatever we already had.

@@ -708,12 +708,40 @@ async function deleteUserByUuid(userUUID) {
   try { await runQuery('DELETE FROM version_sids WHERE user_uuid = $1', [userUUID]); } catch { /* best-effort */ }
   for (const [sid, owner] of versionSidOwnerMem) { if (owner === userUUID) { versionSidOwnerMem.delete(sid); versionSidWriteAt.delete(sid); } }
   await runQuery('DELETE FROM users WHERE uuid = $1', [userUUID]);
+  // Task 321 (security audit run-1, confirmed-low deletion-orphan-activity-
+  // events-rows): activity_events was added after the original deletion list
+  // (r26) and never joined it — deleted accounts' feed rows persisted forever
+  // with no retention path (the only per-account delete is the same-uuid
+  // write-time prune, which can never fire post-deletion) while the route
+  // answers "all associated data have been permanently deleted".
+  try { await runQuery('DELETE FROM activity_events WHERE uuid = $1', [userUUID]); } catch { /* best-effort — table may predate the column set */ }
   // Cache hygiene: the read-through caches and the stampede guard must not
   // resurrect a deleted account (a stale configCache row would keep serving
   // the deleted config until its TTL).
   configCache.delete(userUUID);
   negCache.delete(userUUID);
   inflight.delete(userUUID);
+}
+
+// Task 321 (security audit run-1, confirmed-medium delete-user-version-sid-
+// syncstore-orphan): the durable record of EVERY version sid an account ever
+// bridged — the delete route enumerates from this map BEFORE deleteUserByUuid
+// destroys the rows, so removed/cap-evicted versions are purged too (their
+// stale snapshots carry real provider key values). Hard cap: 500 rows per
+// account (far above the 20-version library cap × save history; a corrupted
+// row farm cannot turn this into an unbounded purge loop).
+async function listVersionSidsForOwner(userUUID) {
+  if (!isUuid(userUUID)) return [];
+  if (!(await initialize().catch(() => false))) {
+    // DB unavailable — fall back to the in-memory mirror (covers the live map).
+    const out = [];
+    for (const [sid, owner] of versionSidOwnerMem) { if (owner === userUUID) out.push(sid); }
+    return out.slice(0, 500);
+  }
+  try {
+    const rows = await getQueryAll('SELECT sid FROM version_sids WHERE user_uuid = $1 LIMIT 500', [userUUID]);
+    return (Array.isArray(rows) ? rows : []).map((r) => String(r.sid || '')).filter(Boolean);
+  } catch { return []; }
 }
 
 // ── bridge helpers for the sync-id store ────────────────────────────────────
@@ -1547,6 +1575,20 @@ async function getVersionSidOwner(sid) {
   } catch { /* memory miss stands */ }
   return null;
 }
+
+// Task 321 (security audit run-1, confirmed-high bridge-local-versions-foreign-
+// sid-verified-store-write): SYNC owner-map read for the account-save bridge
+// hot path — the memory mirror is eager-loaded at boot (loadVersionSidOwners)
+// and maintained by every noteVersionSidOwner call, so a foreign owner observed
+// here is authoritative enough to refuse the bridge write without an await.
+// The async durable consult (getVersionSidOwner) remains the authoritative path
+// for the guarded doors.
+function isVersionSidForeignOwned(sid, userUUID) {
+  const key = String(sid || '').trim();
+  if (!key || !isUuid(userUUID)) return false;
+  const owner = versionSidOwnerMem.get(key);
+  return !!owner && owner !== userUUID;
+}
 // Boot-time eager load — the whole table is tiny (one row per version sid
 // ever bridged); a restart re-arms the s-form rehydration with zero queries
 // on the hot path.
@@ -1772,7 +1814,7 @@ module.exports = {
   // Task 241: manifest-gesture hints (the ADD/re-install signal)
   noteManifestHit, getManifestHints,
   // Task 243: durable version-sid ownership (s-form rehydration)
-  noteVersionSidOwner, getVersionSidOwner, loadVersionSidOwners,
+  noteVersionSidOwner, getVersionSidOwner, isVersionSidForeignOwned, loadVersionSidOwners, listVersionSidsForOwner,
   // r26: activity ledger — Recent changes cross-device sync + the addon's
   // own provider events (stream-count shifts, health flips)
   activityAppend, activityAppendGlobal, activityFeed,
