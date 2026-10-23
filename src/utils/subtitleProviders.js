@@ -2510,6 +2510,32 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       keys,
     };
 
+    // Task 327 (subtitle fix 3 — user: "Fix it properly now"; the
+    // any-language class): natsuki AND anonymous osub are IMDB-KEYED, but
+    // tmdb-only requests (the standard addon flow — Stremio/Nuvio address
+    // this addon by tmdb ids) never carried an imdb id and the engine never
+    // converted. Measured on prod: Inception (tmdb:27205) primary=de/fi →
+    // "0 candidates from 4 provider(s)" while the SAME minute granite had
+    // 97 rows (no German/Finnish inventory), natsuki's API held German +
+    // 2×Finnish rows for tt1375666, and anonymous osub held 4 German rows —
+    // both imdb-keyed layers were skipped on an imdbId=null technicality,
+    // not an availability truth. One cached conversion (tmdb.js external_ids
+    // — map + inflight-deduped, so ONE call per title per boot feeds every
+    // later search) heals both layers for every tmdb request: movie, series
+    // and the /stream card path alike. A conversion miss degrades to today's
+    // behavior (imdb-keyed layers honestly skip; granite/subtitlecat cover).
+    if (!q.imdbId && q.tmdbId) {
+      try {
+        const { getImdbIdFromTmdbId } = await import('./tmdb.js');
+        const imdb = await getImdbIdFromTmdbId(fetcher, ctx, { id: q.tmdbId, season: q.season, episode: q.episode });
+        const tt = imdb && typeof imdb === 'object' ? imdb.id : imdb;
+        if (tt && /^tt\d+$/i.test(String(tt))) {
+          q.imdbId = String(tt);
+          log(`tmdb→imdb: ${q.tmdbId} → ${q.imdbId}`);
+        }
+      } catch { /* conversion miss → imdb-keyed layers skip honestly */ }
+    }
+
     // Fire every key-carrying provider in parallel; each bounded by the
     // search timeout inside its adapter. Failures degrade to empty lists.
     // r17: the KEYLESS layer (granite) rides EVERY search — keyed or not —
