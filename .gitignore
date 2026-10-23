@@ -18,3 +18,7 @@ public/uploads/
 *.pem
 *.key
 *.crt
+
+# Task 332 (hygiene): ephemeral probe/debug captures — some hold upstream
+# JWTs from live rounds; probe artifacts never belong in the tree
+.tmp/
