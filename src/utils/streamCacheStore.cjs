@@ -168,7 +168,10 @@ function reviveValue(v, depth = 0) {
 function serializeCards(cards) {
   if (!Array.isArray(cards) || cards.length === 0) return null;
   try {
-    return zlib.gzipSync(JSON.stringify(cards.map(r => serializeValue(r))), { level: 6 });
+    // Task 325: level 9 — these writes are fire-and-forget background work
+    // (never on the request path), so the extra CPU buys ~5-10% fewer durable
+    // bytes per row for free.
+    return zlib.gzipSync(JSON.stringify(cards.map(r => serializeValue(r))), { level: 9 });
   } catch { return null; }
 }
 
@@ -223,7 +226,10 @@ async function loadBundle(type, id, timeoutMs = 2500) {
 // r24: persisted-TTL ceiling — 90min default (was 12h). The bundle cache only
 // needs to bridge restarts/idle spin-downs; hours of extra freshness bought
 // nothing but storage. Env-tunable; 5min floor so a too-low env can't thrash.
-const PERSIST_TTL_CAP_MS = Math.max(5 * 60_000, Number(process.env.STREAM_CACHE_TTL_MS) || 90 * 60_000);
+// Task 325: 90min → 60min — still 4× Render's ~15min idle spin-down plus a
+// deploy window, so its restart-warm purpose is intact; every expired row is
+// one the 30-min sweep would have deleted anyway.
+const PERSIST_TTL_CAP_MS = Math.max(5 * 60_000, Number(process.env.STREAM_CACHE_TTL_MS) || 60 * 60_000);
 // r24: the durable table's row ceiling. Oldest-beyond-cap rows are deleted by
 // cleanupExpired, so worst-case durable bytes stay bounded regardless of
 // traffic volume.
@@ -232,7 +238,14 @@ const PERSIST_TTL_CAP_MS = Math.max(5 * 60_000, Number(process.env.STREAM_CACHE_
 // gzipped cards is ~2-200KB; 2500 rows could hold tens of MB — a material
 // share of the measured 119.7MB DB. 1200 rows still spans hours of cached
 // rounds (the TTL stays the real expiry) with half the worst-case bytes.
-const MAX_ROWS = Math.max(200, Number(process.env.STREAM_CACHE_MAX_ROWS) || 1200);
+// Task 325 (user: "DB takes too much storage for only 1 user — use extremely
+// less data"): 1200 → 240 rows. Rows are keyed per (content_key, source_id);
+// one delivering round writes ≤~50 rows, so 240 still holds the operator's
+// ~4-5 most recent titles across restarts — exactly the hydration window a
+// single user ever hits — while the worst-case table drops to ≈2MB. The
+// hydration value only ever decayed with AGE (ttl); recency coverage for one
+// user is unchanged in practice.
+const MAX_ROWS = Math.max(50, Number(process.env.STREAM_CACHE_MAX_ROWS) || 240);
 // Task 322: the row ceiling alone cannot bound BYTES (one row can hold a
 // 100-card round). STREAM_CACHE_MAX_BYTES (default 24MB) caps the table's
 // total gzipped payload: cleanupExpired evicts oldest-ts rows in bounded
@@ -240,8 +253,11 @@ const MAX_ROWS = Math.max(200, Number(process.env.STREAM_CACHE_MAX_ROWS) || 1200
 // An EXPLICIT env value wins outright (repo env-overridable convention, same
 // as the Task 322 upload caps) with a 4KB sanity floor against garbage;
 // the floor does NOT silently override the owner's explicit choice.
+// Task 325: bytes ceiling 24MB → 2MB — with the 240-row cap above the table's
+// true worst case is already ≈2MB; the byte cap becomes the belt to the row
+// ceiling's braces (a handful of huge multi-card rows can still trip it first).
 const MAX_BYTES = Math.max(4 * 1024,
-  Number(process.env.STREAM_CACHE_MAX_BYTES) || 24 * 1024 * 1024);
+  Number(process.env.STREAM_CACHE_MAX_BYTES) || 2 * 1024 * 1024);
 
 // Fire-and-forget batched write. entries: Array<{sourceId, cards, ts, ttl}>.
 // Never throws; never awaited by the resolver.
@@ -250,7 +266,7 @@ async function saveEntries(type, id, entries) {
   const rows = [];
   for (const en of entries) {
     if (!Array.isArray(en.cards) || !en.cards.length) continue; // empties are never persisted
-    if (en.cards.length > 400) continue; // sane row cap
+    if (en.cards.length > 120) continue; // Task 325: sane row cap (a 100-card round still fits)
     const data = serializeCards(en.cards);
     if (!data || !data.length) continue;
     const ttl = Math.max(60000, Math.min(Number(en.ttl) || PERSIST_TTL_CAP_MS, PERSIST_TTL_CAP_MS));

@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.123';
+const VERSION = '1.9.124';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -6679,8 +6679,13 @@ app.post('/api/upload', uploadRateLimiter, express.raw({ type: '*/*', limit: '20
     // extremely less storage usages") — the durable uploads layer now also
     // carries a HARD 48MB total cap + 7-day retention (userStore side), so
     // the steady-state worst case is ~48MB instead of the r24-era 448MB.
-    const perClientCap = intEnv(process.env.UPLOAD_DURABLE_PER_CLIENT_DAY_BYTES, 8 * 1024 * 1024);
-    const globalCap = intEnv(process.env.UPLOAD_DURABLE_GLOBAL_DAY_BYTES, 12 * 1024 * 1024);
+    // Task 325 (user: "DB takes too much storage for only 1 user"): both
+    // daily budgets tightened (per-client 8MB → 2MB, global 12MB → 3MB) to
+    // match the userStore side's new 6MB total cap + 3-day retention — the
+    // durable layer's true worst case drops to ≈6MB. Over-budget uploads
+    // still serve from the instance disk with durable:false (unchanged UX).
+    const perClientCap = intEnv(process.env.UPLOAD_DURABLE_PER_CLIENT_DAY_BYTES, 2 * 1024 * 1024);
+    const globalCap = intEnv(process.env.UPLOAD_DURABLE_GLOBAL_DAY_BYTES, 3 * 1024 * 1024);
     const today = new Date().toISOString().slice(0, 10);
     if (perClientCap > 0) {
       const client = xffClientKey(req);

@@ -888,8 +888,11 @@ async function uploadsDayBytes(dayStartStr) {
 // storage usages"): default tightened 14 → 7 days — the operator's uploads
 // are bug-report screenshots whose usefulness decays in days, and uploads
 // BLOBs were the single biggest live-data block in the measured 119.7MB DB.
+// Task 325 (user: "DB takes too much storage for only 1 user"): 7 → 3 days.
+// Screenshot evidence is embedded in a bug report within hours; three days
+// still covers every realistic review window at half the steady-state bytes.
 async function cleanupOldUploads(days) {
-  const d = parseInt(days ?? process.env.UPLOAD_RETENTION_DAYS ?? 7, 10);
+  const d = parseInt(days ?? process.env.UPLOAD_RETENTION_DAYS ?? 3, 10);
   if (!(await initialize())) return 0;
   let purged = 0;
   // Task 322: the age sweep is skippable (0 disables) but the volume cap and
@@ -914,7 +917,11 @@ async function cleanupOldUploads(days) {
   // eviction: today's uploads (the ones still being embedded in fresh bug
   // reports) always survive; the sweep runs ONLY in the boot + 30-min
   // maintenance window — never on the request path (zero added latency).
-  const totalCap = parseInt(process.env.UPLOAD_DURABLE_TOTAL_BYTES ?? String(48 * 1024 * 1024), 10);
+  // Task 325: 48MB → 6MB — durable uploads exist so one user's bug-report
+  // screenshots survive redeploys; 6MB holds a handful at full 20MB-per-file
+  // headroom while bounding the whole layer to ≈5% of its previous worst
+  // case. The disk copy (always written first) is unaffected.
+  const totalCap = parseInt(process.env.UPLOAD_DURABLE_TOTAL_BYTES ?? String(6 * 1024 * 1024), 10);
   if (Number.isFinite(totalCap) && totalCap > 0) {
     try {
       for (let pass = 0; pass < 20; pass++) {
@@ -943,6 +950,20 @@ async function cleanupOldUploads(days) {
     try {
       const r = await runQuery('DELETE FROM version_sids WHERE updated_at < ?',
         [Date.now() - sidDays * 24 * 60 * 60 * 1000]);
+      purged += r?.rowCount || 0;
+    } catch { /* table may predate the column set */ }
+  }
+  // Task 325: install_hints AGE RETENTION (30 days, INSTALL_HINT_RETENTION_DAYS;
+  // 0 disables). The (user_uuid, version_id) upsert had NO retirement path —
+  // every addon version bump minted a fresh row per user forever. The badge
+  // history only ever meaningfully reads recent versions (a hint older than a
+  // month can no longer drive any update decision), so the oldest rows are
+  // pure dead weight. Rows are tiny; this is hygiene, not rescue.
+  const hintDays = parseInt(process.env.INSTALL_HINT_RETENTION_DAYS ?? 30, 10);
+  if (Number.isFinite(hintDays) && hintDays > 0) {
+    try {
+      const r = await runQuery('DELETE FROM install_hints WHERE last_seen < ?',
+        [Date.now() - hintDays * 24 * 60 * 60 * 1000]);
       purged += r?.rowCount || 0;
     } catch { /* table may predate the column set */ }
   }
