@@ -474,3 +474,15 @@ Work Log:
 
 Stage Summary:
 - The cinecat engine wave is un-dead on prod from the next deploy; anime TV windows regain their widest delivery layer. Deploy-verify next: AoT/Frieren/OnePiece rounds should now carry nesterov-class engine cards alongside ZCDN/FEM.
+---
+Task ID: 329
+Agent: Super Z (main)
+Task: DesiFlix 404 + FrameX endless-reload — verify-first verdicts; prod battery close-out for the session.
+
+Work Log:
+- DESIFLIX (user: "fix desiflix 404"): MEASURED on v1.9.127 — the addon upstream (desiflix.stremioaddon.workers.dev) is ALIVE and fast (200 in 0.7s) and still returns 3 Inception tiers, but every dl URL points at the DEAD herokuapp host fyvio104-a332a3536326.herokuapp.com (404 from prod AND sandbox, 0.8s). The Task-118 liveness gate drops all 3 pre-ship → honest zero ("3 dead stream(s) dropped, 0 kept"). VERDICT: correct-by-design (rule 117) — a code change can only fake it; the gate auto-recovers when the addon's dl host revives. No code change.
+- FRAMEX (user: "fix framex reloading"): the source id is framextv; MEASURED 3 rounds on v1.9.127 — movie 10 cards @29.5s, series 9 @26.6s and 5 @20.1s. Cards DELIVER inside the merged-round budget (20s early-ship + per-source cache), so the endless-reload window is closed; residual variance is upstream window depth, not a code fault. No code change.
+- FINAL PROD STATE (v1.9.127): health OK; cinecat engine wave UN-BROKEN (the "engine boot failed: require is not defined" line is GONE from every round — Task 328); AoT S1E1 ZCDN-4K+FEM delivering, One Piece S1E1 delivering, Frieren honest-zero on upstream windows; febbox family (aether/peckle/cinecat-FEB) e2e-green on the renewed cookie; subtitles any-language (de/fi real tracks on prod), dual GER+ENG ships on TV; dashboard Server-storage card + Run VACUUM live with the honest Turso platform-denial note; DB file 119.8MB (99.8% free pages — owner's one-time Turso-console VACUUM / DB recreate remains the shrink lever).
+
+Stage Summary:
+- Session shipped v1.9.125 (Turso-only + Neon purge + dashboard VACUUM), v1.9.126 (subtitle fix 3 — tmdb→imdb heals natsuki+osub), v1.9.127 (cinecat engine wave un-dead on prod Node 20) — all prod-verified on 7u20; desiflix/framextv measured healthy-or-honest; the only remaining owner action is the Turso console VACUUM for the one-time file shrink.
