@@ -22,7 +22,7 @@ import { probeMissingMeta } from './metaProbe.js';
 // synchronous Map write of primitives, no I/O (see utils/SourceStatus.js).
 // Task 225: + productiveSourceIds — the learned wave-0 read side.
 import { recordSourceOutcome, productiveSourceIds } from './SourceStatus.js';
-// Task 225: persistent per-source stream cache (Neon tier) — cross-restart
+// Task 225: persistent per-source stream cache (Turso tier) — cross-restart
 // warm rounds. Fail-open everywhere; the resolve pipeline never notices.
 const streamCacheStore = createRequire(import.meta.url)('./streamCacheStore.cjs');
 import { createRequire } from 'module';
@@ -1588,7 +1588,7 @@ export class StreamResolver {
       }
     }
     // Task 225 — PERSISTENT-CACHE HYDRATION + LEARNED WAVE-0.
-    // One batched Neon read loads every still-fresh EXTRACTED-CARD bundle for
+    // One batched Turso read loads every still-fresh EXTRACTED-CARD bundle for
     // this title. Hydrated sources are PRE-RESOLVED: they skip the scrape AND
     // the extraction (the slow half of the pipeline) and their cards ship in
     // the first response — so the FIRST open after an idle window / restart /
@@ -1615,7 +1615,7 @@ export class StreamResolver {
       : streamCacheStore.loadBundle(type, contentKey);
     hydrationP.catch(() => null); // rejection guard — the await below re-catches
     // Task 225 — WRITE-THROUGH: every source that returns non-empty EXTRACTED
-    // cards persists them into the Neon tier (debounced per title, one
+    // cards persists them into the Turso tier (debounced per title, one
     // multi-row UPSERT). Fire-and-forget; errors swallowed in the store.
     const preResolved = new Map(); // sourceId → hydrated cards (skips the race)
     const dbWriteBuffer = new Map();
@@ -1656,7 +1656,7 @@ export class StreamResolver {
     let preResolvedCount = 0;
     let preResolvedCards = 0;
     try {
-      // 2.5s bound: boot-time warm() (index.js) pays the Neon handshake, so
+      // 2.5s bound: boot-time warm() (index.js) pays the Turso handshake, so
       // this race normally lands in 200-400ms; the bound only matters when
       // warm() lost the race itself (rare cold-boot + instant request).
       const bundle = await Promise.race([

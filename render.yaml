@@ -9,7 +9,7 @@ services:
     envVars:
       - key: NODE_ENV
         value: production
-      # Task 274: Turso-only persistent store (Neon removed). Set in the
+      # Task 274: Turso-only persistent store. Set in the
       # Render dashboard (never commit real values): DATABASE_URL is the
       # libsql:// URL of the `phoenix` database; TURSO_AUTH_TOKEN is a
       # read-write database auth token.

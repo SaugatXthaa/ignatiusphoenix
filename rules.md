@@ -150,13 +150,13 @@ When the user sends a new source URL to add, apply the user's standing prompt to
     memory caches (Source.handle + extraction cache) die with every Render free-tier spin-down
     and deploy, so every first open re-ran the SLOW extraction stage and shipped only the
     instant-card sources. Fix architecture (standing):
-    (a) cards, not raw scrapes, are what persist — `stream_cache` (Neon, PK (content_key,
+    (a) cards, not raw scrapes, are what persist — `stream_cache` (Turso, PK (content_key,
     source_id), gzip BYTEA + ts/ttl_ms). The extraction cache is exactly what dies; persisting
     raw would re-run extraction every round (pointless).
     (b) hydrated sources are PRE-RESOLVED: they skip scrape AND extraction, are excluded from
     the concurrency race, and their cards ship in round 1. Measured: post-restart first open
     went 5-6 cards/3 sources → 114 cards/37 sources.
-    (c) the Neon pool is WARMED AT BOOT (streamCacheStore.warm()) — a cold initialize() costs
+    (c) the SQL pool is WARMED AT BOOT (streamCacheStore.warm()) — a cold initialize() costs
     ~2-3s and blew the hydration race window (measured hydrateHits=1 with 0 pre-resolved).
     (d) fail-open everywhere: any DB error degrades to the pre-Task-225 behavior; the kill
     switch is STREAM_CACHE_DB=0; /debug/streamcache exposes counters.
@@ -194,7 +194,7 @@ When the user sends a new source URL to add, apply the user's standing prompt to
 
 58. **The durable LIBRARY is the ENFORCED truth for version store sids** (Task 242): configSync entries carry a VERIFIED flag — set ONLY by writes that prove the account password server-side. Anonymous POSTs to a version sid can heal but NEVER stick (a fresh updatedAt must not beat the library). sync_id is FORCED to the sid on version writes (the WYSIWYG read can never reject what the addon serves). Load bridges ABSENT-ONLY (Task 238) — a READ path must never full-overwrite; user writes (save/update/library-PUT) stay full-overwrite.
 
-59. **A version identity NEVER fails open to the all-on default** (Tasks 240/243/244): resolution failure (deleted version / unknown slug), store MISS after a restart, and the bare version-sid form ALL end in owner-map rehydration or `req.versionGhost` honest empties — never {streams: all-on}, never the main alias. Legacy NON-version sids keep the documented no-config default (compat). The `version_sids` Neon owner map is stamped by every bridge + versionInstallMiddleware and purged on version delete.
+59. **A version identity NEVER fails open to the all-on default** (Tasks 240/243/244): resolution failure (deleted version / unknown slug), store MISS after a restart, and the bare version-sid form ALL end in owner-map rehydration or `req.versionGhost` honest empties — never {streams: all-on}, never the main alias. Legacy NON-version sids keep the documented no-config default (compat). The `version_sids` SQL owner map is stamped by every bridge + versionInstallMiddleware and purged on version delete.
 
 60. **Install/copy URLs are CLEAN manifest.json — no query stamps** (Task 244): Nuvio-class clients validate the addon URL (nuvioweb: "must end with manifest.json") or append "/manifest.json" to whatever they get; a `?r=` freshness stamp on an install URL silently kills the re-add. `withFreshness` survives ONLY on the Diagnose link. The server still accepts `?r=` anywhere (transport-cache buster on re-fetch).
 
@@ -357,3 +357,5 @@ When the user sends a new source URL to add, apply the user's standing prompt to
 122. **Decay memos are URL-keyed, never host-keyed**: the vidcore family decays per-playlist while the same host serves healthy titles (measured: cheaptruckrepairs Obsession 4K segments 502 AND Dune 2 4K real-fMP4 simultaneously). Host-level negative memory falsely drops healthy titles on the same host — E2E must assert the same-host-safety property.
 123. **DASH/MPD bodies are not host-death**: 'not m3u8' on a probe (a .mpd fetched by an HLS gate) is a legit non-HLS manifest, never memoized and never a definitive verdict; non-m3u8 URLs bypass the HLS gate by design.
 124. **Direct DB ops with owner tokens mirror the code's contract**: wiping via a Turso rw token must replicate freshStartWipe exactly (same table list, marker row recorded) so the env-gated boot path and the manual path can never double-fire against each other.
+125. **Neon is gone — the store is Turso-only, and no Neon artifact may return** (Task 326, user: "Its not neon, remove neon completely, im using turso as current and primary DB"): the driver seam (sqlPool.cjs) is libsql-only; every stale Neon comment/doc in live code (userStore/streamCacheStore/StreamResolver/index.js/configure.js/render.yaml/rules.md) is rewritten to the Turso/SQL-store wording; the Neon MCP server config (.mcp.json) and the all-Neon skills-lock.json are DELETED. NOT Neon references (never "clean" these): @neon-rs/load in package-lock (libsql's own Rust loader), the Valorant-agent "Neon" codenames (VideasyTo/speedracelight), the velora-yoru/neon relay name, historical scripts/ + memory.md records.
+126. **The dashboard carries the storage readout AND the maintenance lever** (Task 326, user: "There is no run VACUUM in dashboard"): the Account tab's "Server storage" card renders the /api/status db block (size, reclaimable free pages, uploads, stream-cache rows vs max) and POSTs /api/storage/maintenance (sameOriginApiGuard + strict 4/min tier) → storageMaintenance({full:true}) + forced-fresh db readout. The card is HONEST about the measured Turso behavior: a wire VACUUM is platform-denied, freed pages are REUSED (file stops growing), and the one-time shrink stays a Turso-console VACUUM / DB recreate. Maintenance never touches sync tables (users, user_configs, trusted_uuids, version_sids) — preservation is asserted e2e (user + config-version created → vacuum → load-back intact).

@@ -1,8 +1,8 @@
-// src/utils/sqlPool.cjs — Task 274: TURSO-ONLY SQL DRIVER (Neon removed)
+// src/utils/sqlPool.cjs — Task 274: TURSO-ONLY SQL DRIVER
 //
-// History: Task 273 made this a dual-mode seam (Neon Postgres | Turso libSQL)
-// for the cutover. Task 274 (user order: "No need for neon remove it
-// completely. Remove old values.") strips the Postgres path entirely —
+// History: Task 273 made this a dual-mode seam for the cutover. Task 274
+// (user order: remove the legacy Postgres path completely, remove old
+// values) strips the Postgres path entirely —
 // postgres:// URLs are now REJECTED (store disabled), the pg dependency is
 // gone, and both stores (userStore.cjs, streamCacheStore.cjs) speak libSQL
 // through this seam only, keeping the query surface
@@ -23,7 +23,7 @@
 //         is FALSE for them (probe-measured) — so every returned cell is
 //         normalized to a same-realm Buffer. Without this the v2 password
 //         verifier would misclassify every hash as "legacy" and break logins.
-//   • Anything else (postgres:// — Neon removed, file:, https scaffold
+//   • Anything else (postgres:// rejected outright, file:, https scaffold
 //     values, absent) → disabled, same fail-soft as the pre-273
 //     placeholder-URL rejection.
 //

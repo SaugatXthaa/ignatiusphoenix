@@ -1,6 +1,6 @@
 // src/utils/streamCacheStore.cjs
 //
-// Task 225 — PERSISTENT EXTRACTED-CARD CACHE (Neon Postgres tier).
+// Task 225 — PERSISTENT EXTRACTED-CARD CACHE (Turso libSQL tier).
 //
 // THE PROBLEM IT FIXES (user report, One Piece S1E1): "Only 2 or 3 sources
 // returned streams from 74 sources." The resolver ships at the client budget
@@ -13,7 +13,7 @@
 // the same starved 4-6 cards on every fresh open.
 //
 // THE FIX: persist each source's EXTRACTED cards (the urlResults the
-// resolver would push) in Neon, keyed by (content_key, source_id). At
+// resolver would push) in Turso, keyed by (content_key, source_id). At
 // resolve start one batched SELECT hydrates them; hydrated sources are
 // PRE-RESOLVED — they skip the scrape AND the extraction entirely and their
 // cards ship in the first response. A first open after idle/restart/deploy
@@ -56,7 +56,7 @@
 //     (incremental vacuum) so freed pages actually leave the file.
 //   • stats() carries rowsCount for the /api/status db block.
 // Task 273: dual-mode via src/utils/sqlPool.cjs — Task 274 (user order:
-// "No need for neon remove it completely") stripped the Postgres path:
+// remove the legacy path completely) stripped the Postgres path:
 // Turso libSQL is the only driver. $n/BYTEA-era SQL passes through the
 // adapter translator; only the now() in the upsert needed a rewrite (UTC
 // parameter via sqlPool.nowStr()).
@@ -318,7 +318,7 @@ function stats() {
   };
 }
 
-// Task 225: pay the Neon handshake + schema cost AT BOOT, not inside the
+// Task 225: pay the Turso handshake + schema cost AT BOOT, not inside the
 // first resolve — measured live: a cold initialize() (TLS connect + CREATE
 // TABLE) takes ~2-3s, which blew the resolver's 1.5s hydration race window
 // on every first open after a restart (the hydrate completed LATE, counted
@@ -329,7 +329,7 @@ function warm() {
   return initialize();
 }
 
-// Task 253 run-2 (confirmed medium: stream-cache-no-retention-neon-growth):
+// Task 253 run-2 (confirmed medium: stream-cache-no-retention-growth):
 // the table previously had INSERT/SELECT only — expired rows (ts + ttl_ms in
 // the past) stayed forever and unauthenticated /stream traffic grew operator
 // storage without bound. Mirrors userStore.cleanupOldUploads: called at boot

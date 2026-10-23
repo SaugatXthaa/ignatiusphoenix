@@ -163,8 +163,8 @@ const streamCacheStore = createRequire(import.meta.url)('./utils/streamCacheStor
 // durable per-user configs + bcrypt passwords behind /api/config/{save,load,
 // update,is-trusted,addon-info}, surfaced to installs as /<uuid>/manifest.json.
 const userStore = createRequire(import.meta.url)('./utils/userStore.cjs');
-// Task 274: the Task 273 one-shot Neon → Turso migration module is removed
-// with Neon itself — Turso-only store, clean fresh start (no data migration).
+// Task 274: the Task 273 dual-mode migration scaffolding is removed —
+// Turso-only store, clean fresh start (no data migration).
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.124';
+const VERSION = '1.9.125';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -1176,7 +1176,7 @@ userStore.loadVersionSidOwners().then((n) => {
   if (n) logger.log(`[${ADDON_NAME}] version-sid owners loaded: ${n}`);
   else logger.log(`[${ADDON_NAME}] version-sid eager load EMPTY — provenance guard degraded until the store is reachable`);
 }).catch((e) => logger.log(`[${ADDON_NAME}] version-sid eager load FAILED — provenance guard degraded: ${e?.message || e}`));
-// Task 253 run-2 (confirmed medium: stream-cache-no-retention-neon-growth): the
+// Task 253 run-2 (confirmed medium: stream-cache-no-retention-growth): the
 // Task 225 stream_cache table had INSERT/SELECT only — expired rows were never
 // deleted. Same boot + 24h retention pattern as uploads (mirrors cleanupOldUploads).
 streamCacheStore.cleanupExpired().then((n) => { if (n) logger.log(`[${ADDON_NAME}] stream-cache retention: purged ${n} expired row(s)`); }).catch(() => {});
@@ -1338,6 +1338,13 @@ const FORMATTER_PREVIEW_LIMIT_GLOBAL = envNum(process.env.FORMATTER_PREVIEW_RATE
 const formatterPreviewTier = [mkTier(FORMATTER_PREVIEW_LIMIT_GLOBAL, () => 'global', 'formatter-preview-global'), mkTier(FORMATTER_PREVIEW_LIMIT_PER_CLIENT, xffClientKey, 'formatter-preview-per-client')];
 const STATUS_REFRESH_LIMIT_PER_CLIENT = envNum(process.env.STATUS_REFRESH_RATE_LIMIT_PER_CLIENT, 6);
 const statusRefreshTier = mkTier(STATUS_REFRESH_LIMIT_PER_CLIENT, xffClientKey, 'status-refresh-per-client');
+// Task 326 (user: "There is no run VACUUM in dashboard"): the dashboard's
+// Server-storage card runs the same storageMaintenance the boot/sweep paths
+// use — an operator action, strictly rate-limited (a full VACUUM rebuild is
+// the heaviest single statement the store can run; four presses/min is
+// already far beyond any sane use, and env-tunable like every tier).
+const STORAGE_MAINT_LIMIT_PER_CLIENT = envNum(process.env.STORAGE_MAINT_RATE_LIMIT_PER_CLIENT, 4);
+const storageMaintTier = mkTier(STORAGE_MAINT_LIMIT_PER_CLIENT, xffClientKey, 'storage-maint-per-client');
 const SUBSURF_LIMIT_PER_CLIENT = envNum(process.env.SUBSURF_RATE_LIMIT_PER_CLIENT, 60);
 const SUBSURF_LIMIT_GLOBAL = envNum(process.env.SUBSURF_RATE_LIMIT_GLOBAL, 300);
 const UPLOADS_SERVE_LIMIT_PER_CLIENT = envNum(process.env.UPLOADS_SERVE_RATE_LIMIT_PER_CLIENT, 120);
@@ -4955,6 +4962,41 @@ async function refreshDbBlockCache() {
 refreshDbBlockCache().catch(() => {});
 setInterval(() => { refreshDbBlockCache().catch(() => {}); }, 5 * 60 * 1000).unref();
 
+// Task 326 (user: "There is no run VACUUM in dashboard"): the dashboard's
+// Server-storage card shows the SAME db block /api/status serves (bytes,
+// reclaimable free pages, uploads, stream-cache rows) and carries the
+// missing RUN VACUUM action — an on-demand storageMaintenance({full:true})
+// (auto_vacuum arm → VACUUM with the warm retry → effect-aware
+// incremental_vacuum drain → wal_checkpoint), then a forced-fresh db block
+// readout. Honesty contract: when the platform rejects the wire VACUUM
+// (measured Turso behavior: "SQL not allowed statement"), the response
+// carries the note and the card explains it — freed pages are REUSED by
+// new writes either way, so the file stops growing; the one-time shrink
+// stays a Turso-console VACUUM / DB recreate. Auth surface: same as every
+// /api POST — sameOriginApiGuard (same-origin + JSON content-type) plus a
+// strict per-client rate tier; the endpoint is metadata-only (no user
+// content in or out).
+app.post('/api/storage/maintenance', storageMaintTier, async (req, res) => {
+  try {
+    const r = await userStore.storageMaintenance({ full: true }).catch((e) => ({ ok: false, reason: String(e?.message || e).slice(0, 200) }));
+    dbBlockCache.at = 0; // the 5-minute cache must not serve stale sizes after a vacuum
+    const db = await refreshDbBlockCache().catch(() => dbBlockCache.value);
+    const st = await userStore.storageStatus().catch(() => null);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      ok: !!(r && r.ok),
+      steps: r?.steps ?? null,
+      reason: r?.reason ?? null,
+      note: st?.lastVacuumNote ?? null,
+      bytes: st?.bytes ?? null,
+      free: st?.free ?? null,
+      db: db || null,
+    });
+  } catch (e) {
+    res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 200) });
+  }
+});
+
 // Source registry for the configure UI — ids, labels, content types and the
 // curated display tags. The page's provider order + provider cards read this.
 app.get('/sources.json', (req, res) => {
@@ -7111,8 +7153,8 @@ app.listen(PORT, HOST, () => {
   userStore.initialize()
     .then((ok) => logger.log(`[${ADDON_NAME}] userStore ${ok ? 'ready (schema ensured, users table created)' : 'unavailable — account endpoints degrade to 503 (see /debug/userstore)'}`))
     .catch((e) => logger.log(`[${ADDON_NAME}] userStore init error: ${e?.message || e}`));
-  // Task 274: the one-shot Neon → Turso copy (Task 273) is removed with
-  // Neon itself — the store is Turso-only, starting clean and fresh per the
+  // Task 274: the one-shot copy scaffolding (Task 273) is removed —
+  // the store is Turso-only, starting clean and fresh per the
   // user's order; no data migration runs on any boot.
 });
 

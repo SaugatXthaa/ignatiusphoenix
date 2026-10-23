@@ -1,7 +1,7 @@
-// src/utils/userStore.cjs — Task 192: UUID CREDENTIAL ACCOUNTS on Neon Postgres
-// Task 273: dual-mode storage — Neon Postgres (pg) OR Turso libSQL, selected
-// by the DATABASE_URL scheme (src/utils/sqlPool.cjs is the seam). All SQL
-// shapes, hashes, blob codecs and JSON contracts are unchanged.
+// src/utils/userStore.cjs — Task 192: UUID CREDENTIAL ACCOUNTS on the SQL store
+// Task 274: Turso libSQL ONLY (src/utils/sqlPool.cjs is the driver seam; the
+// dual-mode/pg era is removed). All SQL shapes, hashes, blob codecs and JSON
+// contracts are unchanged.
 //
 // Port of the AIOMetadata (github.com/cedya77/aiometadata, addon/lib/database.ts
 // + configApi.js) per-user configuration account model — SAME-TO-SAME contract:
@@ -39,16 +39,16 @@
 // route reuses for its upsert is the same 49B Buffer — zero re-hash.
 //
 // SECURITY NOTE (explicit trade-off, user-ordered): salted SHA-256 is not
-// memory-hard like bcrypt. The threat model is a Neon-hosted streaming-config
+// memory-hard like bcrypt. The threat model is a hosted streaming-config
 // gate, per-user 16B random salts defeat rainbow tables, and the login speed
 // / storage budget was the explicit requirement. Legacy bcrypt and legacy
 // bare SHA-256 hex hashes still VERIFY (transparent upgrade to the new
 // format on the next successful verify) so a restored/legacy row can never
 // lock its owner out.
 //
-// Storage is Neon Postgres via DATABASE_URL (pooled connection string from
-// `neon link` / the Render env). When DATABASE_URL is absent (local dev without
-// a linked branch) the store reports enabled=false and every account endpoint
+// Storage is Turso libSQL via DATABASE_URL (libsql:// URL + TURSO_AUTH_TOKEN
+// from the Render env). When DATABASE_URL is absent (local dev without a
+// database) the store reports enabled=false and every account endpoint
 // degrades to a clean 503 — the addon itself keeps booting and serving exactly
 // as before (the sync-id store in configSync.cjs remains the live layer; this
 // module is the DURABLE cross-device/cross-redeploy layer behind it).
@@ -109,8 +109,8 @@ const state = {
 };
 
 function enabled() {
-  // Task 273: only a real Postgres (Neon) or libsql (Turso) URL enables the
-  // store — placeholder URLs (e.g. a platform-injected file:/sqlite scaffold
+  // Task 274: only a libsql (Turso) URL enables the store — placeholder URLs
+  // (e.g. a platform-injected file:/sqlite scaffold
   // value) are still rejected cleanly, and a tokenless libsql:// can only
   // 401 so it stays disabled too.
   return !!sqlPool.driverAvailable(sqlPool.dialectOf(String(process.env.DATABASE_URL || '')));
@@ -142,8 +142,8 @@ function initialize() {
     const t0 = Date.now();
     try {
       parseEndpoint(process.env.DATABASE_URL);
-      // Task 273: driver selected by URL scheme — pg (Neon) options preserved
-      // verbatim inside the factory; libsql gets a token-resolved client.
+      // Task 274: driver is Turso libsql, selected by URL scheme — the
+      // token-resolved client is the only path.
       const { pool } = await sqlPool.createStorePool({ max: 5, connectionTimeoutMs: 10000 });
       if (!pool) throw new Error('sql driver unavailable');
       state.pool = pool;
@@ -168,8 +168,8 @@ function initialize() {
 // BOTH tables (fresh CREATE TABLE, successful ALTER, or pre-existing column).
 let emailColumnsOk = false;
 
-// Task 202 v2 schema (Task 274: Turso-only — the Postgres legacy-shape
-// probe, pg DDL and RLS blocks were removed with Neon; a fresh Turso
+// Task 202 v2 schema (Task 274: Turso-only — the legacy-shape probe, pg DDL
+// and RLS blocks are gone; a fresh Turso
 // database starts v2-shaped, and libSQL has no RLS — token-layer auth is
 // the database gate; the API layer's per-request authorization stays the
 // primary gate exactly as before).
@@ -434,7 +434,7 @@ function cacheDel(userUUID) { configCache.delete(userUUID); }
 // ── config blob codec (Task 202: gzip bytea) ────────────────────────────────
 // A typical 8-20KB config JSON compresses to 1.5-4KB; gzip/degzip on that
 // size is well under 1ms even on the 0.1-CPU Render tier — negligible next
-// to one Neon round trip, and ~5x smaller than the JSONB binary encoding.
+// to one SQL round trip, and ~5x smaller than the JSONB binary encoding.
 function encodeConfigBlob(configJson) {
   return zlib.gzipSync(Buffer.from(configJson, 'utf8'), { level: 9 });
 }
@@ -754,8 +754,8 @@ function sidForUuid(userUUID) {
 }
 
 // Store-miss rehydrate used by the segment middleware: pull the account
-// snapshot from Neon into configSync under the account's deterministic sid.
-// Budget-capped (REHYDRATE_BUDGET_MS) so a slow Neon can never stall streams;
+// snapshot from Turso into configSync under the account's deterministic sid.
+// Budget-capped (REHYDRATE_BUDGET_MS) so a slow database can never stall streams;
 // single-flight + short negative cache keep repeat misses cheap.
 async function rehydrateIntoSyncStore(userUUID) {
   if (!enabled()) return null;
@@ -796,7 +796,7 @@ async function rehydrateIntoSyncStore(userUUID) {
   }
 }
 
-// ── Task 195: durable uploads (Neon-backed, disk is only a cache) ──────────
+// ── Task 195: durable uploads (SQL-backed, disk is only a cache) ──────────
 // saveUpload is idempotent per name (ON CONFLICT DO NOTHING — the random
 // 4-byte prefix makes collisions negligible and re-seeding harmless).
 // r23: uploads larger than UPLOAD_BLOB_CHUNK_BYTES (default 8MB — the
@@ -882,7 +882,7 @@ async function uploadsDayBytes(dayStartStr) {
 // Task 252 security-audit run-1 (confirmed medium): uploads used to persist
 // forever — no quota, no retention, durable across redeploys — so repeated
 // uploads (limiter keyed on a spoofable XFF) accumulated 20MB BYTEA rows in
-// the operator's Neon database without bound. Retention cleanup, env-tunable
+// the operator's database without bound. Retention cleanup, env-tunable
 // (UPLOAD_RETENTION_DAYS; 0 disables).
 // Task 322 (user: "reset database to fresh start. Make sure extremely less
 // storage usages"): default tightened 14 → 7 days — the operator's uploads
@@ -1410,7 +1410,7 @@ async function resetAccountPassword(userUUID, newPassword) {
 // resource traffic from the install URL itself (manifest fetches on install /
 // app start / update checks, stream + subtitle calls during playback). Every
 // hit is stamped in an in-memory map (instant, feeds the dashboard badge even
-// before the DB round trip) and persisted to Neon through a 10-minute
+// before the DB round trip) and persisted to Turso through a 10-minute
 // per-key throttle so a redeploy or instance switch never loses the signal.
 // NEVER on the request's critical path: the DB write is detached and every
 // failure swallowed — a hints outage can never break a manifest or stream.
@@ -1447,7 +1447,7 @@ async function getInstallHints(userUUID) {
   for (const [key, ts] of installSeenMem) {
     if (key.startsWith(prefix)) out[key.slice(prefix.length)] = ts;
   }
-  // Neon copy — survives redeploys; the freshest of memory vs DB wins per key.
+  // Turso copy — survives redeploys; the freshest of memory vs DB wins per key.
   if (enabled() && (await initialize().catch(() => false))) {
     try {
       const result = await runQuery('SELECT version_id, last_seen FROM install_hints WHERE user_uuid = $1', [userUUID]);
@@ -1570,7 +1570,7 @@ async function activityFeed(userUUID, limit = 8) {
 
 // ── Task 243: durable version-sid → owner-uuid map ─────────────────────────
 // bridgeVersionsIntoStore stamps every version sid it writes with its owner
-// uuid (memory-first, throttled Neon upsert, full eager load at boot). The
+// uuid (memory-first, throttled SQL upsert, full eager load at boot). The
 // s-form resolver uses it to rehydrate a version's real saved snapshot after
 // a restart instead of failing open to the all-sources default.
 const versionSidOwnerMem = new Map();     // sid -> uuid
