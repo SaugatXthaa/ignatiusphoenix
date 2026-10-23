@@ -97,8 +97,15 @@ const QUERY_TIMEOUT_MS = 9000;
 // resolver's per-source 35s floor / configured ceiling and the client budget).
 // It now names the env-tunable overall budget the tokyo-kyoto leg deadline is
 // clipped against (anime-critical leg — see withLegTimeout call in getStreams).
+// Task 320 (user: "raise the anime cinecat budget on prod"): 33s → 40s — the
+// anime wave (fem /info oracle + gateway window + module rung + engine + the
+// anime-only tokyo-kyoto leg) measured 36-40s under 0.1-CPU contention, so
+// the 33s internal budget clipped the tokyo leg hardest (flappy round class).
+// 40s lets the wave finish; whatever lands past the resolver's per-source
+// race still caches per-source and serves the next open (Task 299 doctrine).
+// Env override wins (render.yaml now arms CINECAT_BUDGET_MS=40000 too).
 const OVERALL_BUDGET_MS = Math.max(21000,
-  parseInt(process.env.CINECAT_BUDGET_MS, 10) || 33000);
+  parseInt(process.env.CINECAT_BUDGET_MS, 10) || 40000);
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 // ─── Task 311: vendored engine runner (lazy ES import from a CJS file) ──────
@@ -782,7 +789,10 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
   // (extra.isAnimePromise — Cinecat.js kicks TMDB detection in parallel with
   // this wave instead of burning ≤8s of the per-source race as a sequential
   // prelude), so the anime check moved INSIDE the job.
-  const TOKYO_LEG_MS = Math.min(Math.max(18000, parseInt(process.env.CINECAT_TOKYO_LEG_MS, 10) || 24000),
+  // Task 320: default 24s → 30s (env wins; render.yaml arms 30000) — the
+  // AniList search + mint + 2 relay fetches measured up to 28s under
+  // contention; the clip stays bounded by the overall budget minus 6s.
+  const TOKYO_LEG_MS = Math.min(Math.max(18000, parseInt(process.env.CINECAT_TOKYO_LEG_MS, 10) || 30000),
     Math.max(12000, OVERALL_BUDGET_MS - 6000));
   jobs.push((async () => {
     let anime = false;
