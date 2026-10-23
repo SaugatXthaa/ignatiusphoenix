@@ -156,25 +156,43 @@ function subtitleEngineOpts(ctx, id, type, hostUrl) {
 // `animeOnly: true` self-register at boot — no edit needed here).
 const sourceRegistry = require_('./sourceRegistry.cjs');
 
-// Task 201: generic gate-check safety net for source-provided subtitle URLs.
-// dl.opensubtitles.org (the src-api SubDownloadLink shape) is session-signed
-// AND serves the SRT GZIPPED — measured on prod: a direct player fetch gets
-// a 403 Cloudflare challenge (dead track in Stremio), and even server-side
-// fetches must be gunzipped. Upstream APIs (measured: nxsha's) hand these
-// URLs over as their own "subtitle" tracks, so ANY card can carry them.
-// Rewriting through /subfix gives the player a cached, clean, DECOMPRESSED
-// text track (the /subfix ladder passes CF via got-scraping — measured 200
-// in a window where the direct fetch was challenged). Unknown hosts pass
-// through untouched.
-const GATED_SUB_HOSTS = /(^|\.)opensubtitles\.org$/i;
+// Task 151 (subtitle fix 4, was Task 201 opensubtitles-only gate): the
+// central relay rule for source-attached subtitle URLs. Measured live on
+// v1.9.127 (AoT S1E1 card set): sources attach RAW upstream files — febbox
+// and vidapi.cloud .srt (comma timestamps), extension-less relays, gzip —
+// served as text/plain|text/srt → Stremio's strict WebVTT parse zero-renders
+// 17/19 languages while the SAME title's movie path (materialized
+// /subtitle-file refs) is 100% WebVTT. Rule: any ABSOLUTE remote URL that
+// does NOT end .vtt (the measured-already-valid class: vdrk / dramahot CDNs
+// serve real WebVTT) is relayed through /subfix — which decompresses,
+// ad-strips (Task 143) and SRT→WebVTT converts (subSanitize Task 151) before
+// serving text/vtt. /proxy-wrapped subtitle URLs are unwrapped to the inner
+// upstream first (no proxy-in-subfix double relay). Addon-own routes
+// (/subtitle-file materialized refs, /subfix, /api/subsync) pass untouched.
 function wrapGatedSubs(tracks, ctx) {
   if (!Array.isArray(tracks) || tracks.length === 0 || !ctx?.hostUrl) return tracks;
+  let baseOrigin = '';
+  try { baseOrigin = new URL(ctx.hostUrl).origin; } catch { /* relative-only tracks stay untouched below */ }
   return tracks.map((t) => {
     if (!t || typeof t.url !== 'string') return t;
     try {
-      if (GATED_SUB_HOSTS.test(new URL(t.url).hostname)) {
-        return { ...t, url: toSubfixUrl(t.url, ctx.hostUrl) };
+      let u = t.url;
+      const resolved = new URL(u, baseOrigin || 'https://phoenix.invalid');
+      // Own-origin track: only a /proxy relay needs unwrapping — our
+      // normalizing routes (/subtitle-file, /subfix, /api/subsync) and any
+      // other addon-relative track pass untouched. Both attachment shapes
+      // are measured live: relative (/proxy?url=…) and absolute
+      // (https://host/proxy?url=…, AnikotoTV cards).
+      if (baseOrigin && resolved.origin === baseOrigin) {
+        if (!/^\/proxy$/.test(resolved.pathname)) return t;
+        const inner = resolved.searchParams.get('url');
+        if (!inner) return t;
+        u = inner;
       }
+      const target = new URL(u);
+      if (!/^https?:$/.test(target.protocol)) return t;
+      if (/\.vtt$/i.test(target.pathname)) return t; // measured-valid class
+      return { ...t, url: toSubfixUrl(u, ctx.hostUrl) };
     } catch { /* keep original */ }
     return t;
   });

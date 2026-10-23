@@ -28,6 +28,13 @@
 const zlib = require('zlib');
 const { boundedGotBuffer } = require('./bounded-read.cjs');
 const { isPublicHttpUrl, assertPublicDns, isPrivateHost } = require('./egress-guard.cjs');
+// Task 151 (subtitle fix 4): format normalization — upstreams ship SRT
+// dialects (comma decimals, short hours, 2-digit ms), gzipped or ad-spam
+// bodies; Stremio's strict WebVTT parse zero-renders anything without a
+// WEBVTT header (measured live on v1.9.127: 17/19 subtitle languages on an
+// anime episode served RAW SRT as text/plain|text/srt while the materialized
+// /subtitle-file path is 100% WebVTT — the movie path was already green).
+const { toWebVtt } = require('./subtitle-normalize.cjs');
 
 const SUBS_FETCH_TIMEOUT_MS = 8000;
 const CLEAN_CACHE_TTL = 6 * 60 * 60 * 1000;   // subtitle sets are stable
@@ -298,7 +305,18 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
     if (/\.srt(\?|$)/i.test(url)) ct = 'application/x-subrip; charset=utf-8';
     else if (/^\s*\d+\s*\r?\n\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->/.test(body)) ct = 'application/x-subrip; charset=utf-8';
 
-    const { body: clean } = sanitizeSubtitle(body, url);
+    const { body: sanitized } = sanitizeSubtitle(body, url);
+    // Task 151 (subtitle fix 4): convert every non-WebVTT cue-bearing body
+    // into VALID WebVTT (idempotent — real WebVTT passes through with only
+    // timestamp normalization; unknown/garbled formats still get a WEBVTT
+    // header so the player at least renders). Conversion happens HERE so the
+    // 6h cache stores the converted body once per upstream and every caller
+    // (player, second user, re-open) gets text/vtt without re-converting.
+    let clean = sanitized;
+    if (/-->/.test(clean) && !/^\uFEFF?WEBVTT/i.test(clean)) {
+      clean = toWebVtt(clean);
+      ct = 'text/vtt; charset=utf-8';
+    }
     // Task 252: cache admission is size-bounded too — the 6h-TTL count-capped
     // map used to admit unbounded entries (storage bloat by distinct URLs).
     if (Buffer.byteLength(clean) > 2 * 1024 * 1024) {
