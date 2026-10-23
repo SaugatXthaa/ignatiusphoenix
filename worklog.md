@@ -503,3 +503,19 @@ Work Log:
 
 Stage Summary:
 - Run-7 complete with both validators green; all four confirmed findings fixed, regression battery green, deployed and prod-verified on v1.9.129. The needs_validation six are owner-actionable leads documented in NEEDS-VALIDATION.md (Turso row-length query, staging curl checks, one intent question). Next-run work order: the three deferred units (/api/proxy-config guard divergence, /api/storage/maintenance lever, /subtitles fan-out).
+
+---
+Task ID: 332
+Agent: Super Z (main)
+Task: User approved config-write hardening under two conditions — zero client-side impact, zero impact on other users'/clients' account configs; fresh GitHub PAT validated first.
+
+Work Log:
+- ACCESS: new fine-grained PAT has the repo grant (GET /repos 200, ls-remote OK); persisted at /home/z/my-project/.secrets/github_token (600); remote rewritten; work-152 == origin/main 3d92c30 clean.
+- VERDICT (verify-first): the approved fix was ALREADY SHIPPED — the "unauthenticated POST /api/config/:sid write" is Task-239 capability doctrine, and every element of the old fix spec exists in code: write tiers 30/min client + 240/min global (index.js:1370-1375, env CONFIG_SID_RATE_LIMIT_*), MAX_CONFIG_BYTES=64KB in setConfig AND the seed path (configSync.cjs:31,132,258), MAX_ENTRIES=1000 LRU, account-sid 403 door (index.js:6491), Task-242 password-verified owner-stamped writes with heal re-alignment, PROTECTED_KEY redact-to-empty reads. An ownership token would have broken /configure — declined per the user's own condition.
+- PROD VERIFY 14/14 (scripts/task153_config_write_verify.mjs, sandbox) on v1.9.129, re-run 14/14 on v1.9.130: account-sid write 403; >64KB → 400 "config too large"; array body 400; malformed sid 400; bogus auth 401; anonymous device-sid write 200 verified:false + read-back ok; tmdb_api_key redacted-to-empty on read; limiter ARMED (draft-7 header limit=30, remaining=29, reset=60, policy 30;w=60); //api cross-site 403; account-shaped version slug benign.
+- HYGIENE SHIP (only code change): .tmp/ was git-tracked with 10 probe captures; mutiny_stream.json holds real upstream master.m3u8 JWTs (eyJ0eXAi…). Untracked all 10, .gitignore'd .tmp/ (nothing in src reads it), VERSION → 1.9.130, pushed 060bf66 (ff 3d92c30..060bf66), Render deployed (poll 3).
+- POST-DEPLOY: guard battery 14/14 + player smoke 4/4 (manifest 1.9.130, tt1375666 11 cards, first card 18 subtracks, subtitle payload 200 text/vtt WEBVTT 113902B).
+- PROBE NOTE for future runs: draft-7 rate limiting emits ONE combined `RateLimit` header + `RateLimit-Policy`, NOT RateLimit-Limit / X-RateLimit-* (legacyHeaders:false) — parse `ratelimit`, not `ratelimit-limit`.
+
+Stage Summary:
+- No client-facing change exists or was made; the config-write guard stack is production-proven live (rate limit + 64KB cap + 1000-entry LRU + redaction + account door + verified-write). Only ship is secret hygiene (060bf66, v1.9.130): .tmp/ out of the tree. Next work order unchanged: run-7's three deferred units (/api/proxy-config guard divergence, /api/storage/maintenance lever, /subtitles fan-out) + the six needs_validation owner leads.
