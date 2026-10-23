@@ -39,7 +39,8 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 // ─── HTTP helpers ───────────────────────────────────────────────────────────
 function fetchText(url, { headers = {}, timeout = 15000, method = 'GET', body = null } = {}) {
   const finalHeaders = { 'User-Agent': UA, 'Accept': '*/*', ...headers };
-  const args = ['-sL', '--max-time', String(Math.floor(timeout / 1000)), '--request', method];
+  // run-7 audit fix (scraper-curl-no-proto-pin parity): Task-265 proto pins
+  const args = ['-sL', '--max-time', String(Math.floor(timeout / 1000)), '--proto', '=http,https', '--proto-redir', '=http,https', '--request', method];
   for (const [k, v] of Object.entries(finalHeaders)) args.push('-H', `${k}: ${v}`);
   if (body) args.push('--data', body);
   args.push('--', url); // Task 253 run-2: end-of-flags before URL

@@ -61,7 +61,10 @@ await t('delete-user enumerates durable version sids + activity delete (delete-u
 await t('uuid arm refuses /debug/stream only (stremio-one-segment-account-url-credential-gate-bypass)', async () => {
   const ix = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'index.js'), 'utf8');
   const seg = ix.slice(ix.indexOf('else if (raw) syncId = typeof raw.sync_id'), ix.indexOf('req.accountUUID = uuidSegment'));
-  assert.match(seg, /if \(uuidSegment && m\[2\] === '\/debug\/stream'\) \{\s*\n\s*return res\.status\(403\)/);
+  // run-7 audit fix: the gate is keyed on the RESOLVED identity — uuidSegment,
+  // attacker-aliased s-form, or any account-shaped syncId — strictly stronger
+  // than the original uuid-arm-only refusal, which this assertion pinned.
+  assert.match(seg, /if \(m\[2\] === '\/debug\/stream' && \(uuidSegment \|\| accountAliased \|\| \(syncId && isAccountSegmentSid\(syncId\)\)\)\) \{\s*\n\s*return res\.status\(403\)/);
 });
 
 // ── F11 activity password ────────────────────────────────────────────────────

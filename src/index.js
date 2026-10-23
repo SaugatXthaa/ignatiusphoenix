@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.128';
+const VERSION = '1.9.129';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -328,6 +328,21 @@ const streamResolver = new StreamResolver(logger, extractorRegistry, fetcher);
 const app = express();
 // r19 audit fix: suppress the framework fingerprint header.
 app.disable('x-powered-by');
+// Task 195: heal double leading slashes (legacy manifest URLs pointed players
+// at https://host//public/... — Express never matched those; see the durable
+// uploads block below the static mount for the full story).
+// run-7 audit fix (confirmed-low api-csrf-guard-double-slash-heal-order-bypass):
+// the heal MUST run before every path-sensitive middleware — sameOriginApiGuard
+// classified on the raw pre-heal path, so '//api/...' spellings skipped the
+// Origin/CT gate entirely while the heal made the same request routable. The
+// HTML-surface header predicate below and every rate-tier mount benefit from
+// the same canonicalization.
+app.use((req, res, next) => {
+  if (typeof req.url === 'string' && req.url.startsWith('//')) {
+    req.url = '/' + req.url.replace(/^\/+/, '');
+  }
+  next();
+});
 app.use(cors({ methods: ['GET', 'HEAD', 'OPTIONS'] }));
 // r19 perf fix (config-UI audit #3): gzip/deflate for every response — the
 // 461KB configure bundle served RAW (525KB cold dashboard load with no
@@ -433,16 +448,6 @@ function sameOriginApiGuard(req, res, next) {
   next();
 }
 app.use(sameOriginApiGuard);
-// Task 195: heal double leading slashes (legacy manifest URLs pointed players
-// at https://host//public/... — Express never matched those; see the durable
-// uploads block below the static mount for the full story).
-app.use((req, res, next) => {
-  if (typeof req.url === 'string' && req.url.startsWith('//')) {
-    req.url = '/' + req.url.replace(/^\/+/, '');
-  }
-  next();
-});
-
 // ──────────── Task 195: DURABLE UPLOADS + double-slash healing ────────────
 // Three layers:
 //   1. WRITE-THROUGH-ON-READ seeder (BEFORE static so it sees disk hits) —
@@ -664,7 +669,18 @@ async function segmentConfigMiddleware(req, res, next) {
   // sync id is 'u' + uuid-without-dashes, so every device using the account's
   // URL resolves the SAME store entry, rehydrated from the DB on a store miss.
   let uuidSegment = null;
-  if (!raw && !underStremio && /^s[a-z0-9_-]{3,47}$/i.test(m[1])) syncId = m[1].slice(1);
+  // run-7 audit fix (confirmed-medium stremio-s-alias-account-sid-debug-gate-bypass):
+  // the s-form arm stripped its prefix and trusted the remainder — an attacker
+  // could craft /su<32hex>/... which resolves EXACTLY the victim's account sid
+  // (sidForUuid shape) and rides this serve path with uuidSegment null. Account
+  // sids are only reachable through the uuid install forms (the same doctrine
+  // the raw doors, seedFromBootstrap and bridgeVersionsIntoStore enforce).
+  let accountAliased = false;
+  if (!raw && !underStremio && /^s[a-z0-9_-]{3,47}$/i.test(m[1])) {
+    const sFormCand = m[1].slice(1);
+    if (isAccountSegmentSid(sFormCand)) accountAliased = true;
+    else syncId = sFormCand;
+  }
   // Task 244: the BARE version-sid form (/<versionId>/stream/…) — a client
   // that stored the addon endpoint as the bare id path (no /stremio/ prefix,
   // no s prefix) previously resolved syncId = null → rawConfig {} → the
@@ -686,7 +702,10 @@ async function segmentConfigMiddleware(req, res, next) {
   // uses the version-alias form /stremio/<uuid>-<versionId>/debug/stream,
   // which versionInstallMiddleware rewrites BEFORE this middleware and whose
   // m[1] is not a bare uuid — so gating bare-uuid debug hits breaks nothing.
-  if (uuidSegment && m[2] === '/debug/stream') {
+  // run-7 audit fix: key the gate on the RESOLVED identity, not on which arm
+  // happened to set uuidSegment — an account-shaped sid from ANY arm (uuid
+  // install, attacker-aliased s-form, embedded raw sync_id) is account identity.
+  if (m[2] === '/debug/stream' && (uuidSegment || accountAliased || (syncId && isAccountSegmentSid(syncId)))) {
     return res.status(403).json({ error: 'debug/stream is not served through the credential-free account URL — use the dashboard Diagnose' });
   }
   // Task 232: an account-URL hit on a real resource (manifest / stream /
@@ -1068,6 +1087,27 @@ async function versionInstallMiddleware(req, res, next) {
     return next();
   }
   const versionSid = configSync.normaliseSid(version.id);
+  // run-7 audit fix (confirmed-high version-install-client-sid-account-store-overwrite):
+  // a client-chosen version id shaped 'u'+32hex IS the victim's account sid —
+  // the seed below would overwrite the victim's live store entry through the
+  // one setConfig door without the account-segment guard its three siblings
+  // (raw doors, seedFromBootstrap, bridgeVersionsIntoStore) all carry. An
+  // account-segment-shaped "version id" can never be a version identity —
+  // serve the same honest-empties path as an unresolvable version.
+  if (versionSid && isAccountSegmentSid(versionSid)) {
+    if (resourceRaw.startsWith('stream/')) {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ streams: [] });
+    }
+    if (resourceRaw.startsWith('subtitles')) {
+      return res.json({ subtitles: [] });
+    }
+    if (resourceRaw === 'debug/stream') {
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json({ streams: [], debug: { sourceCount: 0, ghost: true }, sourceCount: 0 });
+    }
+    return next(); // manifest/configure: fall through to the canonical forms
+  }
   if (!versionSid) {
     if (resourceRaw.startsWith('stream/')) {
       return res.json({ streams: [] });
@@ -1964,12 +2004,17 @@ app.get('/extract',
     // (L1677) but the page-derived redirect target was relayed unvalidated —
     // re-apply the same policy so a poisoned extractor result cannot 302 the
     // victim's browser at a private/internal target.
-    if (!urlResult.url || !isPublicHttpUrl(urlResult.url.href)) {
+    // run-7 fix (functional, measured fail-closed): isPublicHttpUrl requires a
+    // URL object (.protocol/.hostname) — url.href is a STRING, so this guard
+    // refused EVERY successful extraction with 502 Bad target. Parse once.
+    let redirectTarget = null;
+    try { redirectTarget = urlResult.url instanceof URL ? urlResult.url : new URL(String(urlResult.url)); } catch { redirectTarget = null; }
+    if (!redirectTarget || !isPublicHttpUrl(redirectTarget)) {
       logger.log(`[${ADDON_NAME}] extract: refusing non-public redirect target`);
       return res.status(502).send('Bad target');
     }
 
-    res.redirect(urlResult.url.href);
+    res.redirect(redirectTarget.href);
   } catch (err) {
     logger.error(`[${ADDON_NAME}] Extract error: ${err.message}`);
     res.status(504).send('Gateway Timeout');
@@ -3069,7 +3114,9 @@ app.get('/subfix',
   // Same-host guard: only allow http(s) upstreams (no file:, no self-feed loops
   // through /proxy itself — a /subfix?url=<…/subfix…> loop would recurse).
   if (!/^https?:$/.test(targetUrl.protocol)) return res.status(400).send('Unsupported protocol');
-  if (/\/subfix(\?|$)/.test(targetUrl.pathname)) return res.status(400).send('Refusing recursive subfix');
+  // run-7 hardening: canonicalize like the /range-proxy sibling guard —
+  // express default routing maps /SUBFIX and /subfix/ onto this handler too.
+  if (/\/subfix(?:\/|\?|$)/i.test(targetUrl.pathname)) return res.status(400).send('Refusing recursive subfix');
   // Task 253 run-2 (confirmed high: subfix-unauth-ssrf-full-read-no-egress-guard):
   // /subfix relays the fetched body to the caller, so it enforces the SAME
   // shared egress policy as /proxy — private/loopback/metadata targets refused
@@ -4977,6 +5024,16 @@ setInterval(() => { refreshDbBlockCache().catch(() => {}); }, 5 * 60 * 1000).unr
 // strict per-client rate tier; the endpoint is metadata-only (no user
 // content in or out).
 app.post('/api/storage/maintenance', storageMaintTier, async (req, res) => {
+  // run-7 audit fix (api-csrf-guard-double-slash-heal-order-bypass defense-in-depth):
+  // mirror /api/status/refresh's in-handler re-check — a bodyless state-changing
+  // route must not rely on middleware ordering alone.
+  const mOrigin = String(req.headers.origin || '');
+  const mHost = String(req.headers.host || '');
+  const mOriginOk = mOrigin && /^https?:\/\//i.test(mOrigin) && (() => { try { return new URL(mOrigin).host === mHost; } catch { return false; } })();
+  const mTokenOk = ACCOUNT_ADDON_PASSWORD_SET && addonPasswordMatches(req.headers['x-phoenix-token']);
+  if (!mOriginOk && !mTokenOk) {
+    return res.status(403).json({ ok: false, error: 'Maintenance requires a same-origin browser request or the operator token.' });
+  }
   try {
     const r = await userStore.storageMaintenance({ full: true }).catch((e) => ({ ok: false, reason: String(e?.message || e).slice(0, 200) }));
     dbBlockCache.at = 0; // the 5-minute cache must not serve stale sizes after a vacuum
@@ -5429,8 +5486,14 @@ function normalizeLocalVersionsForEmbed(rawList) {
   return list.slice(-LIB_VERSION_CAP).map((v) => {
     const cfg = (v && typeof v.config === 'object' && v.config) ? { ...v.config } : {};
     for (const k of LIB_KEYS) delete cfg[k];
+    // run-7 audit fix (version-install-client-sid-account-store-overwrite):
+    // pin the version-id capability shape server-side — 'u'+32hex would name
+    // a victim's ACCOUNT sid in the shared sync store via the version-install
+    // seed. Legit dashboard ids are v<base36-ms><6 base36> — always in shape.
+    const rawId = String((v && v.id) || '');
+    const id = /^[a-z0-9][a-z0-9-]{0,47}$/.test(rawId) ? rawId : '';
     return {
-      id: String((v && v.id) || '').slice(0, 48),
+      id,
       label: String((v && v.label) || '').slice(0, 120),
       createdAt: String((v && v.createdAt) || '').slice(0, 40) || new Date(0).toISOString(),
       config: cfg,

@@ -134,7 +134,8 @@ const hg = new HeaderGenerator({ browsers: ['chrome'], devices: ['desktop'], ope
 // execFileSync array form passes the URL as ONE argument, no shell involved.
 function curlGet(url, referer) {
   try {
-    const args = ['-sS', '-L', '--max-time', '10', '-A', UA];
+    // run-7 audit fix (scraper-curl-no-proto-pin parity): Task-265 proto pins
+    const args = ['-sS', '-L', '--max-time', '10', '--proto', '=http,https', '--proto-redir', '=http,https', '-A', UA];
     if (referer) args.push('-H', `Referer: ${referer}`);
     args.push('--', url); // Task 253 run-2: URL can never parse as a curl flag
     return execFileSync('curl', args,
