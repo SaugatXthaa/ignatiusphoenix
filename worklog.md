@@ -641,3 +641,20 @@ Work Log:
 
 Stage Summary:
 - ALL EIGHT run-11 confirmed findings fixed in the REPORT.md priority order: ONE guardedProbe wiring pattern closed ①②③⑧ across 4 files (the sweep the run-11 ledger predicted), worker-isolated+pin-capable wasm closed ⑦ (unconditional structural bar met; vendor pin arms when the operator vendored bytes — upstream unreachable from this sandbox), moviesdrive_v2 refusal terminality + anchored origin allowlist closed ⑤⑥, and the guard now lives INSIDE got_scraping_helper so opt-in-notify regressions are structurally impossible (④). Every refusal maps to the caller's fail-closed verdict (NotFoundError / [] / null / card-drop); zero honest-path behavior change beyond the documented EmbedResolver JA3 note (fallback rung only) and the cinecat per-hop-connect residual (vendored transport). v1.9.134 = this commit on origin/main.
+
+---
+Task ID: 339
+Agent: Super Z (main)
+Task: "consider vendoring the vidsrc wasm (pin bar arms automatically)" — evaluate, and arm the pin if the evidence supports it.
+
+Work Log:
+- Task 338 state confirmed first (origin/main 9b3c4ef v1.9.134 prod-verified; run-11 REPORT.md read from the rebuilt user copy).
+- Sandbox egress to vidsrcme.ru re-measured: TCP refused (both 443 via curl and got-scraping); prod /proxy relay 502s (data api rungs need got JA3 per Task-210; the wasm rungs ride plain undici and work from Render). data.vidsrc.sh (Cloudflare) IS reachable from the sandbox.
+- Commit A (716352a, v1.9.135): wasm-run integrity observability — sha384Hex/wasmPinStatus helpers in vidsrcWasm.cjs; VidSrcMe + IMDBPlay log `wasm sha384=<hex> bytes=<n> url=<u> pin=ARMED|off` per decrypt attempt. task338 fixtures 24/0 re-run; pushed ff-only; Render deployed (poll 2).
+- CAPTURE via prod: /debug/source/imdbplay trace → window A wasm sha384=40683dd5…90f5, 6998B, url data.vidsrc.sh/wasm.php?w=5976253&_=1792876063, pin=off, count=3. Sandbox re-capture of that exact URL: 6998B byte-identical hash (cross-egress verification); module compiles; exports memory/calc/ping/seed/alloc/decrypt (contract gate holds).
+- STABILITY probe (decisive): second prod window minutes later → sha384=bd24e75b…d3, 6968B — DIFFERENT bytes, decrypt still 3 streams. The decoder rotates PER DECRYPT WINDOW (per-window w= token). A committed pin would fail-close every later window → VidSrcMe+IMDBPlay dead within minutes. NAIVE VENDOR DEMO TESTED AND REJECTED BY MEASUREMENT.
+- Commit B (this): vidsrcWasm.cjs header corrected — Task-339 VENDORING VERDICT recorded in-source (measurement, both hashes, why the pin stays DELIBERATELY UNARMED, the only legit arming path: multi-window stability first); scripts/task339_fixtures.mjs (6/0): V① rotation tolerance (two contract-valid window modules both decrypt), V② the measured kill as a permanent fixture (window-A pin refuses window-B valid module; refuses to run if a real pin ships), V③ observability wiring + pin-status honesty both states, V④ sha384Hex vector + header presence. task337 23/0 + task338 24/0 re-run green.
+- Records: worklog (this) + memory §335 + user copy download/task339-vidsrc-wasm-vendoring.md. PROD VERIFIED at v1.9.135: /health ok, imdbplay chain 3 streams, observability line live on prod traces.
+
+Stage Summary:
+- The vidsrc wasm vendoring question is CLOSED with evidence: vendoring (hash or bytes) is measured-unsafe for this rotating upstream; the pin bar stays unarmed BY DESIGN, the integrity bar is the rotation-tolerant Task-338 worker stack + the new per-request sha384/pin observability. No future session can follow the stale Task-338 re-vendor procedure and break prod (header corrected + fixture-guarded).

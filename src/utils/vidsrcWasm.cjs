@@ -12,10 +12,25 @@
 // compile is refused. The sandbox could not reach the live upstream to vendor
 // the current module (measured 2026-10-25: vidsrcme.ru unreachable from this
 // egress), so the file ships ABSENT and the source keeps working via worker
-// isolation alone. Re-vendor procedure (owner, one commit): fetch the live
-// vs.wasm_url bytes on a healthy egress, sha38sum them into
-// src/vendor/vidsrc/wasm.sha384, commit — the pin then fail-closes any
-// upstream rotation until deliberately re-pinned (Task 321 refresh doctrine).
+// isolation alone.
+//
+// Task 339 VENDORING VERDICT (measured on prod 2026-10-25 — READ BEFORE
+// ATTEMPTING ANY VENDOR): the vidsrc family ROTATES the decoder module per
+// decrypt window. Two prod-observed windows minutes apart served DIFFERENT
+// bytes (6998B sha384 40683dd5…90f5, then 6968B sha384 bd24e75b…d3 — the
+// per-window `w=` token in api.php's vs.wasm_url selects the module) and BOTH
+// decrypted successfully (3 streams each). A committed wasm.sha384 therefore
+// fail-closes EVERY window after the pinned one — it would kill VidSrcMe +
+// IMDBPlay within minutes, not protect them. The pin stays DELIBERATELY
+// UNARMED for this upstream: the integrity bar here is the Task-338 stack
+// (guarded transport + 5MB bound + magic + import-free instantiate + contract
+// gate + 8s hard-terminate, all rotation-tolerant) plus the Task-339 sha384
+// observability line. If a future owner wants to revisit: first prove hash
+// STABILITY across >= 2 decrypt windows from the debug-trace wasm sha384=
+// lines (scripts/task339_fixtures.mjs enshrines the measured rotation as a
+// fixture); only a multi-window-stable module may be pinned (Task 321
+// refresh doctrine), then commit wasm.sha384 and watch the next windows'
+// traces for pin=ARMED without a MISMATCH warn.
 'use strict';
 
 const path = require('path');
