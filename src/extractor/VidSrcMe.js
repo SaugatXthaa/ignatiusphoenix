@@ -85,7 +85,11 @@ async function decryptStreamUrls(payload) {
   // in-process compile PERMANENTLY; in the worker the parent hard-terminates
   // it at 8s and gets [] (fail-closed). Pin bar arms when vendored
   // (src/vendor/vidsrc/wasm.sha384 — see vidsrcWasm.cjs header).
-  const { decryptStreamUrlsInWorker } = await import('../utils/vidsrcWasm.cjs');
+  // Task 339 (vendoring): integrity observability — the debug trace records
+  // WHICH module bytes ran (sha384), their size, the upstream URL and the pin
+  // state; the committed vendor pin is captured from this exact line on prod.
+  const { decryptStreamUrlsInWorker, sha384Hex, wasmPinStatus } = await import('../utils/vidsrcWasm.cjs');
+  console.log(`[vidsrcme] wasm sha384=${sha384Hex(wasmBytes)} bytes=${wasmBytes.length} url=${payload.vs.wasm_url} pin=${wasmPinStatus().armed ? 'ARMED' : 'off'}`);
   return decryptStreamUrlsInWorker(wasmBytes, enc);
 }
 

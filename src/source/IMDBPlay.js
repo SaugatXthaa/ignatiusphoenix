@@ -175,8 +175,12 @@ async function decryptStreamUrls(encryptedB64, wasmUrl) {
     // loop into a hard-terminable worker (run-11 fixture: a 45-byte import-
     // free module blocks an in-process compile PERMANENTLY). Pin bar arms
     // when src/vendor/vidsrc/wasm.sha384 is vendored (vidsrcWasm.cjs header).
-    const { decryptStreamUrlsInWorker } = gpReq('../utils/vidsrcWasm.cjs');
+    // Task 339 (vendoring): integrity observability — the debug trace records
+    // WHICH module bytes ran (sha384), their size, the upstream URL and the
+    // pin state; the committed vendor pin is captured from this line on prod.
+    const { decryptStreamUrlsInWorker, sha384Hex, wasmPinStatus } = gpReq('../utils/vidsrcWasm.cjs');
     const enc = Buffer.from(encryptedB64, 'base64');
+    console.log(`[imdbplay] wasm sha384=${sha384Hex(wasmBytes)} bytes=${wasmBytes.length} url=${String(wasmUrl).slice(0, 120)} pin=${wasmPinStatus().armed ? 'ARMED' : 'off'}`);
     return await decryptStreamUrlsInWorker(wasmBytes, enc);
   } catch (e) {
     console.log(`[imdbplay] WASM decrypt error: ${e.message}`);

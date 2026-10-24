@@ -99,4 +99,23 @@ function decryptStreamUrlsInWorker(wasmBytes, encBuffer, opts = {}) {
   });
 }
 
-module.exports = { decryptStreamUrlsInWorker, checkVendorPin };
+// Task 339 (vendoring follow-through): integrity observability for the wasm
+// rung — the consumers log the ACTUAL bytes' sha384 + the pin state on every
+// decrypt attempt, so a debug trace always answers "which module ran, and was
+// it the pinned one?" (rotation shows up as a changed hash + a MISMATCH warn;
+// the committed pin was captured from THIS log line on prod, see wasm.sha384).
+function sha384Hex(buf) {
+  return crypto.createHash('sha384').update(buf).digest('hex');
+}
+
+function wasmPinStatus() {
+  try {
+    if (fs.existsSync(VENDOR_HASH_FILE)) {
+      const expected = fs.readFileSync(VENDOR_HASH_FILE, 'utf8').trim().split(/\s+/)[0];
+      if (expected) return { armed: true, expected };
+    }
+  } catch { /* fall through */ }
+  return { armed: false, expected: null };
+}
+
+module.exports = { decryptStreamUrlsInWorker, checkVendorPin, sha384Hex, wasmPinStatus };
