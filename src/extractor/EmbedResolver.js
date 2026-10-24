@@ -28,6 +28,29 @@
 import { Format } from '../types.js';
 import { Extractor } from './Extractor.js';
 
+// Task 338 (security audit run-11, confirmed-medium EmbedResolver findings):
+// the embed-page fetch previously rode gotScraping with followRedirect:true —
+//   finding ③: unguarded got redirect hops (a 302 → private target was
+//   fetched+scanned with zero policy — got's transport cannot take the
+//   injected Fetcher or the undici dispatcher);
+//   finding ②: uncapped body BYTES (12s TIME bound measured; gzip 1028x
+//   amplification — the cap parity is FETCHER_BODY_CAP, the Fetcher's
+//   counting-destroyer ceiling).
+// Fix: ONE guardedProbeFetch rung — entry name policy + resolve-and-refuse
+// DNS + per-hop connect-time dispatcher on every followed hop + final-hop
+// assert (finding ③) — with the body read through boundedProbeText at the
+// FETCHER_BODY_CAP parity cap (finding ②). Honest-path note: this drops
+// got's http2/JA3 fingerprint on THIS fallback rung only (dedicated
+// extractors and the vidsrc chains keep their transports); a CF-challenged
+// embed page answers non-200 → [] exactly as before.
+let _gp = null;
+async function gp() {
+  if (!_gp) _gp = import('../utils/guardedProbe.cjs');
+  return _gp;
+}
+// Cap parity with src/utils/Fetcher.js FETCHER_BODY_CAP (12MB).
+const EMBED_BODY_CAP = 12 * 1024 * 1024;
+
 // Hosts that this extractor handles (embed/iframe pages that need resolution)
 const EMBED_HOSTS = [
   'vidsrc.to',
@@ -73,28 +96,31 @@ export class EmbedResolver extends Extractor {
     };
 
     try {
-      // Step 1: Fetch the embed page
-      const { gotScraping } = await import('got-scraping');
-      const res = await gotScraping.get(url.href, {
+      // Step 1: Fetch the embed page (Task 338 ②③: guarded rung + capped body)
+      const { guardedProbeFetch, boundedProbeText } = await gp();
+      const res = await guardedProbeFetch(url.href, {
         headers,
-        timeout: { request: 12000 },
-        throwHttpErrors: false,
-        followRedirect: true,
-        http2: true,
+        redirect: 'follow', // per-hop connect-time validation via the guarded dispatcher
+        signal: AbortSignal.timeout(12000),
       });
 
-      if (res.statusCode !== 200 || !res.body) {
+      if (res.status !== 200 || !res.body) {
         return [];
       }
 
-      const html = res.body;
+      const html = await boundedProbeText(res, EMBED_BODY_CAP);
+      if (!html) return [];
       const results = [];
 
       // Pattern 1: sources: [{file:"URL"}]  (JW Player / VideoJS)
+      // Task 338 (run-11 ③): adopted URLs are policy-checked before they are
+      // returned to callers — a private/attacker-shaped stream URL in the
+      // page cannot ship as a card (fail-closed: pattern skipped).
+      const { assertPublicProbeUrl } = await gp();
       const sourcesMatch = html.match(/sources:\s*\[\s*\{[^}]*file:\s*['"]([^'"]+)['"][^}]*\}/i);
       if (sourcesMatch?.[1]) {
         try {
-          const streamUrl = new URL(sourcesMatch[1]);
+          const streamUrl = new URL(assertPublicProbeUrl(sourcesMatch[1]));
           results.push({
             url: streamUrl,
             format: streamUrl.href.includes('.m3u8') ? Format.hls : Format.mp4,
@@ -109,7 +135,7 @@ export class EmbedResolver extends Extractor {
       for (const m of jsonMatches) {
         if (m[1]?.startsWith('http')) {
           try {
-            const streamUrl = new URL(m[1]);
+            const streamUrl = new URL(assertPublicProbeUrl(m[1]));
             results.push({
               url: streamUrl,
               format: streamUrl.href.includes('.m3u8') ? Format.hls : Format.mp4,
@@ -127,7 +153,7 @@ export class EmbedResolver extends Extractor {
         if (m[1] && !seenUrls.has(m[1]) && !m[1].includes('favicon')) {
           seenUrls.add(m[1]);
           try {
-            const streamUrl = new URL(m[1]);
+            const streamUrl = new URL(assertPublicProbeUrl(m[1]));
             results.push({
               url: streamUrl,
               format: m[1].includes('.m3u8') ? Format.hls : Format.mp4,
@@ -147,7 +173,7 @@ export class EmbedResolver extends Extractor {
           const urlMatch = decoded.match(/(https?:\/\/[^'"\s]*\.(?:m3u8|mp4)[^'"\s]*)/i);
           if (urlMatch?.[1] && !seenUrls.has(urlMatch[1])) {
             seenUrls.add(urlMatch[1]);
-            const streamUrl = new URL(urlMatch[1]);
+            const streamUrl = new URL(assertPublicProbeUrl(urlMatch[1]));
             results.push({
               url: streamUrl,
               format: urlMatch[1].includes('.m3u8') ? Format.hls : Format.mp4,
@@ -162,7 +188,7 @@ export class EmbedResolver extends Extractor {
       const redirectMatch = html.match(/window\.location(?:\.href)?\s*=\s*['"](https?:\/\/[^'"]+\.(?:m3u8|mp4)[^'"]*)['"]/i);
       if (redirectMatch?.[1] && !seenUrls.has(redirectMatch[1])) {
         try {
-          const streamUrl = new URL(redirectMatch[1]);
+          const streamUrl = new URL(assertPublicProbeUrl(redirectMatch[1]));
           results.push({
             url: streamUrl,
             format: redirectMatch[1].includes('.m3u8') ? Format.hls : Format.mp4,

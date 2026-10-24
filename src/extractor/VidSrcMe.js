@@ -23,6 +23,19 @@ import { Format } from '../types.js';
 import { Extractor } from './Extractor.js';
 import { NotFoundError } from '../error/index.js';
 
+// Task 338 (security audit run-11, confirmed-medium vidsrc transport rungs
+// zero egress policy): every fetch rung in this chain rides the shared
+// guardedProbe helper — entry name policy + resolve-and-refuse DNS + the
+// Task-335 connect-time dispatcher on EVERY hop + final-hop check. Upstream-
+// derived URLs (decoy embed src, extracted api.php URL, wasm-decrypted /pl
+// origins, mint/ship-probe candidates) can no longer drive an unguarded
+// socket; refusals map to the honest-empty verdict (NotFoundError / drop).
+let _gp = null;
+async function gp() {
+  if (!_gp) _gp = import('../utils/guardedProbe.cjs');
+  return _gp;
+}
+
 const VSRCME_BASE = 'https://vidsrcme.ru';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const MINT_REFERER = 'https://cloudorchestranova.com/';
@@ -30,11 +43,16 @@ const MINT_REFERER = 'https://cloudorchestranova.com/';
 const EXTRACT_TTL = 4 * 60 * 1000;
 
 async function fetchText(url, extraHeaders = {}, timeoutMs = 15000) {
-  const res = await fetch(url, {
+  // Task 338 (run-11 ⑧): guardedProbeFetch — per-hop connect-time policy via
+  // the guarded dispatcher + final-hop assert; the body rides boundedProbeText
+  // (1MB head — every honest body here is JSON/php-token/m3u8 KB-scale) so a
+  // hostile rung cannot stream unbounded bytes into res.text().
+  const { guardedProbeFetch, boundedProbeText } = await gp();
+  const res = await guardedProbeFetch(url, {
     headers: { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9', ...extraHeaders },
     signal: AbortSignal.timeout(timeoutMs),
   });
-  return { status: res.status, text: await res.text() };
+  return { status: res.status, text: await boundedProbeText(res, 1024 * 1024) };
 }
 
 async function decryptStreamUrls(payload) {
@@ -52,19 +70,23 @@ async function decryptStreamUrls(payload) {
     if (wu.protocol !== 'https:' || !guard.isPublicHttpUrl(wu)) return [];
     await guard.assertPublicDns(wu.hostname);
   } catch { return []; }
-  const wasmRes = await fetch(payload.vs.wasm_url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
-  const wasmBytes = Buffer.from(await wasmRes.arrayBuffer());
-  // Task 321: hard ceiling on compiled bytes (a hostile upstream cannot turn
-  // the decryptor into a memory bomb); valid wasm modules for this protocol
-  // are ~10¹-10² KB.
-  if (!wasmBytes.length || wasmBytes.length > 5 * 1024 * 1024) return [];
+  // Task 338 (run-11 ⑧+⑦): the wasm transport rides guardedProbeFetch
+  // (connect-time dispatcher parity — the Task-321 name+DNS gate alone left
+  // the actual fetch unguarded) and the bytes ride boundedProbeBytes — the
+  // old arrayBuffer() read the ENTIRE body before the 5MB check (OOM window
+  // inside the pre-cap read).
+  const { guardedProbeFetch, boundedProbeBytes } = await gp();
+  const wasmRes = await guardedProbeFetch(payload.vs.wasm_url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+  const wasmBytes = await boundedProbeBytes(wasmRes, 5 * 1024 * 1024);
+  if (!wasmBytes || !wasmBytes.length) return [];
   if (!(wasmBytes[0] === 0x00 && wasmBytes[1] === 0x61 && wasmBytes[2] === 0x73 && wasmBytes[3] === 0x6d)) return [];
-  const inst = await WebAssembly.instantiate(await WebAssembly.compile(wasmBytes), {});
-  const ex = inst.exports;
-  const ptr = ex.alloc(enc.length);
-  new Uint8Array(ex.memory.buffer, ptr, enc.length).set(enc);
-  const outLen = ex.decrypt(ptr, enc.length);
-  return new TextDecoder().decode(new Uint8Array(ex.memory.buffer, ptr + 12, outLen)).split('\n').filter(Boolean);
+  // Task 338 (run-11 ⑦): compile moved OUT of the server event loop — the
+  // 45-byte import-free hostile module from the run-11 fixture blocks an
+  // in-process compile PERMANENTLY; in the worker the parent hard-terminates
+  // it at 8s and gets [] (fail-closed). Pin bar arms when vendored
+  // (src/vendor/vidsrc/wasm.sha384 — see vidsrcWasm.cjs header).
+  const { decryptStreamUrlsInWorker } = await import('../utils/vidsrcWasm.cjs');
+  return decryptStreamUrlsInWorker(wasmBytes, enc);
 }
 
 export class VidSrcMe extends Extractor {
@@ -97,14 +119,19 @@ export class VidSrcMe extends Extractor {
     if (!src) throw new NotFoundError();
 
     // 3) decoy embed page → data API URL (query escapes '&' as \u0026)
-    const s2 = await fetchText(src, { Referer: `${VSRCME_BASE}/` });
+    // Task 338 (run-11 ⑧): src is UPSTREAM-JSON — a policy refusal (or any
+    // transport failure) on an attacker-shaped URL maps to the honest-empty
+    // verdict instead of a generic error.
+    const s2 = await fetchText(src, { Referer: `${VSRCME_BASE}/` }).catch(() => null);
+    if (!s2) throw new NotFoundError();
     const apiMatch = s2.text.match(/data\.vidsrcme\.ru\/api\.php\?[^"'<\s]+/);
     if (!apiMatch) throw new NotFoundError();
     const apiUrl = 'https://' + apiMatch[0].replace(/\\u0026/g, '&').replace(/&amp;/g, '&');
 
     // 4) api.php + stream_urls → decrypt
-    const s3 = await fetchText(`${apiUrl}&stream_urls`, { Referer: src, accept: 'application/json' });
-    if (s3.status !== 200) throw new NotFoundError();
+    // Task 338 (run-11 ⑧): apiUrl is page-extracted — refusal → honest-empty.
+    const s3 = await fetchText(`${apiUrl}&stream_urls`, { Referer: src, accept: 'application/json' }).catch(() => null);
+    if (!s3 || s3.status !== 200) throw new NotFoundError();
     let payload;
     try { payload = JSON.parse(s3.text); } catch { throw new NotFoundError(); }
     if (!payload?.data?.stream_urls) throw new NotFoundError();

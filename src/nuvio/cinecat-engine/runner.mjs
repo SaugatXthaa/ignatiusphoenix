@@ -33,6 +33,33 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const require_ = createRequire(import.meta.url);
 const PKG_ROOT = path.join(__dirname, '..', '..'); // repo package.json for node version sanity
 
+// Task 338 (security audit run-11, confirmed-medium cinecat engine fetch
+// path zero egress parity): the engine's runtime fetches are UPSTREAM-
+// RESOLVED URLs (embed fan-out, source payloads) — after run-10 this was the
+// ONLY scraper-content rung family still unguarded. Two rungs:
+//   1. probePlayable → guardedProbeFetch (FULL parity: entry + DNS + per-hop
+//      connect dispatcher + final-hop).
+//   2. BOTH engine fetcher slots → a policy-gate wrapper around the vendored
+//      makeCdnAwareStandardFetcher: entry name policy + resolve-and-refuse
+//      DNS BEFORE the vendored transport dials, final-hop NAME check on the
+//      response URL when the transport exposes it. The sig header + zcdn
+//      origin rewrite stay intact (measured requirement), and per-hop
+//      CONNECT-time validation remains a documented residual (the vendored
+//      bundle owns its transport; the dispatcher is not injectable there).
+//      Wrapper refusals land in the engine's per-source/embed error paths
+//      (runSource catch / allSettled) = honest skip, fail-closed.
+const { guardedProbeFetch, assertPublicProbeEntry, assertPublicDns } = require_('../../utils/guardedProbe.cjs');
+function makeGatedEngineFetcher(baseFetch) {
+  return async (url, opts) => {
+    const parsed = assertPublicProbeEntry(String(url)); // throws EGRESS_PRIVATE
+    await assertPublicDns(parsed.hostname);             // resolve-and-refuse
+    const res = await baseFetch(parsed.href, opts);
+    const eff = res && res.url;                          // final-hop NAME policy when exposed
+    if (eff) assertPublicProbeEntry(eff);
+    return res;
+  };
+}
+
 // ─── browser shims (installed once; only fill what is MISSING so we never
 // ─── clobber the addon server's real globals) ────────────────────────────────
 function installShims() {
@@ -127,9 +154,10 @@ function bootEngine() {
     // plain fetchers get silently rejected ({"sources":{}} / "ZCDN: not built"),
     // because the sig header + zcdn origin rewrite live in that wrapper.
     const stdFetch = dibo.n();
+    const gatedFetch = makeGatedEngineFetcher(stdFetch);
     const engine = mod.a({
-      fetcher: stdFetch,
-      proxiedFetcher: stdFetch,
+      fetcher: gatedFetch,
+      proxiedFetcher: gatedFetch,
       target: mod.u.BROWSER_EXTENSION,
       consistentIpForRequests: true,
     });
@@ -198,7 +226,11 @@ async function probePlayable(url) {
   const u = String(url || '');
   if (/hm-decoy|atlantic\.st\/edge/i.test(u)) return { ok: false, why: 'decoy-url' };
   try {
-    const r = await fetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
+    // Task 338 (run-11 ①): probePlayable was the last bare-fetch scraper-
+    // content rung — guardedProbeFetch gives it the identical four-step
+    // policy chain (entry + DNS + per-hop connect dispatcher + final-hop);
+    // a refused probe = { ok:false, why:'probe-fail' } = card dropped.
+    const r = await guardedProbeFetch(u, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(PROBE_TIMEOUT_MS) });
     const ct = (r.headers.get('content-type') || '').toLowerCase();
     // Task 321 (security audit run-1, confirmed-low cinecat-probe-playable-
     // unbounded-upstream-body-read): the old `await r.text()` retained the
@@ -380,3 +412,7 @@ if (major < 18) {
   console.error(`[cinecat-engine] Node ${process.versions.node} too old for the vendored engine (need >=18)`);
 }
 void PKG_ROOT; void require_;
+
+// Task 338: exported for the offline fixture battery (task338_fixtures.mjs) —
+// the engine-fetcher policy gate and the ship-time probe rung.
+export { makeGatedEngineFetcher, probePlayable };

@@ -1,0 +1,102 @@
+// src/utils/vidsrcWasm.cjs
+// Task 338 (security audit run-11, confirmed-medium vidsrc-pair unpinned
+// in-process wasm — VidSrcMe.js:62, IMDBPlay.js:141): worker-isolated decrypt
+// with a hard terminate-timeout. Structural bar (unconditional): NO upstream
+// wasm byte ever compiles on the main thread again — the 45-byte import-free
+// hostile module from run-11's fixture can only hang its own worker thread,
+// which the parent SIGKILL-terminates at WORKER_TIMEOUT_MS and reports []
+// (fail-closed, same verdict as every other refusal in the vidsrc chain).
+//
+// Pin bar (stellar/cinecat precedent, arms when vendored): if
+// src/vendor/vidsrc/wasm.sha384 exists, remote bytes MUST hash-match it or
+// compile is refused. The sandbox could not reach the live upstream to vendor
+// the current module (measured 2026-10-25: vidsrcme.ru unreachable from this
+// egress), so the file ships ABSENT and the source keeps working via worker
+// isolation alone. Re-vendor procedure (owner, one commit): fetch the live
+// vs.wasm_url bytes on a healthy egress, sha38sum them into
+// src/vendor/vidsrc/wasm.sha384, commit — the pin then fail-closes any
+// upstream rotation until deliberately re-pinned (Task 321 refresh doctrine).
+'use strict';
+
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const { Worker } = require('worker_threads');
+
+// Honest decrypt is sub-second; 8s covers cold-spawn + contended 0.1-CPU
+// boots with wide margin. A worker still running at the deadline is by
+// definition hostile (or hopelessly starved) — terminated, never trusted.
+const WORKER_TIMEOUT_MS = 8000;
+const VENDOR_HASH_FILE = path.join(__dirname, '..', 'vendor', 'vidsrc', 'wasm.sha384');
+let _pinWarned = false;
+
+function checkVendorPin(wasmBytes) {
+  let expected = null;
+  try {
+    if (fs.existsSync(VENDOR_HASH_FILE)) {
+      expected = fs.readFileSync(VENDOR_HASH_FILE, 'utf8').trim().split(/\s+/)[0];
+    }
+  } catch { expected = null; }
+  if (!expected) {
+    if (!_pinWarned) {
+      _pinWarned = true;
+      console.warn('[vidsrc-wasm] no vendored pin (src/vendor/vidsrc/wasm.sha384) — worker isolation only; see file header for the re-vendor procedure');
+    }
+    return true;
+  }
+  const actual = crypto.createHash('sha384').update(wasmBytes).digest('hex');
+  if (actual !== expected) {
+    console.warn(`[vidsrc-wasm] pinned-hash MISMATCH (${actual.slice(0, 16)}… ≠ pinned ${expected.slice(0, 16)}…) — refusing compile (upstream rotation? re-vendor per file header)`);
+    return false;
+  }
+  return true;
+}
+
+// Returns the decrypted newline-split URL list, or [] on ANY failure
+// (timeout, hostile module, contract mismatch, pin mismatch) — callers map
+// [] to their honest-empty verdict exactly like every other refusal.
+function decryptStreamUrlsInWorker(wasmBytes, encBuffer, opts = {}) {
+  return new Promise((resolve) => {
+    // Pin bar — fail-closed BEFORE any thread spawns when a vendored
+    // reference exists (stellar/cinecat integrity precedent).
+    try {
+      if (!checkVendorPin(wasmBytes)) { resolve([]); return; }
+    } catch { resolve([]); return; }
+    let settled = false;
+    let worker = null;
+    const done = (v) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { if (worker) worker.terminate(); } catch { }
+      resolve(v);
+    };
+    const timer = setTimeout(() => done([]), opts.timeoutMs || WORKER_TIMEOUT_MS);
+    try {
+      worker = new Worker(path.join(__dirname, 'vidsrcWasmDecryptWorker.cjs'));
+    } catch {
+      done([]);
+      return;
+    }
+    worker.on('message', (m) => {
+      if (!m || !m.ok) { done([]); return; }
+      const urls = String(m.text || '').split('\n').filter(Boolean);
+      done(urls);
+    });
+    worker.on('error', () => done([]));
+    worker.on('exit', () => done([]));
+    try {
+      // wasmBytes is a standalone buffer from the bounded read — transfer it.
+      worker.postMessage(
+        { wasm: wasmBytes, encB64: Buffer.from(encBuffer).toString('base64') },
+        [wasmBytes.buffer]
+      );
+    } catch {
+      // structured-clone fallback (no transfer) — still isolated
+      try { worker.postMessage({ wasm: Buffer.from(wasmBytes), encB64: Buffer.from(encBuffer).toString('base64') }); }
+      catch { done([]); }
+    }
+  });
+}
+
+module.exports = { decryptStreamUrlsInWorker, checkVendorPin };

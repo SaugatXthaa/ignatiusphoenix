@@ -47,6 +47,10 @@
 
 'use strict';
 
+// Task 338 (security audit run-11, findings ⑤⑥): guardedProbe policy for the
+// manual redirect walk + ANCHORED family-origin adoption (see each site).
+const { assertPublicProbeHop, assertPublicProbeUrl } = require('../utils/guardedProbe.cjs');
+
 const PROVIDER_NAME = 'MoviesDrive';
 // Task 24: site rotates subdomains AND base TLDs (new2→new3→new4→new5 on
 // .christmas; Task 208b 2026-10-07: the WHOLE .christmas family now 302s to
@@ -60,7 +64,26 @@ const PROVIDER_NAME = 'MoviesDrive';
 // self-heals (Task 148 resolveMirrorOrigin pattern, 10min cache).
 const MAIN_URL = 'https://new1.moviesdrive.beer';
 const MAIN_URL_FALLBACK = 'https://new5.moviesdrive.christmas';
-const FAMILY_ORIGIN_RE = /^https?:\/\/[a-z0-9.-]*moviesdrive\.[a-z]+/i;
+// Task 338 (run-11 ⑥): the old FAMILY_ORIGIN_RE was UNANCHORED at the tail —
+// /^https?:\/\/[a-z0-9.-]*moviesdrive\.[a-z]+/i matched
+// `https://x.moviesdrive.evil.com/…` as `https://x.moviesdrive.evil`, so a
+// poisoned redirect could adopt a 10-min module-global base on an
+// attacker-shaped origin (the "adopted base ≠ answering origin" class).
+// Replacement: URL-parse the Location, require https (no plaintext-base
+// downgrade) and require the HOSTNAME to END exactly at the family TLD —
+// no suffix ride-along, nothing after the TLD letters. The adopted value is
+// always a clean origin (no path/query).
+function familyOriginFromLocation(loc) {
+  try {
+    const u = new URL(String(loc));
+    if (u.protocol !== 'https:') return null;
+    if (u.port) return null; // non-default port = not the family origin shape
+    if (!/^(?:[a-z0-9-]+\.)*moviesdrive\.[a-z]{2,}$/i.test(u.hostname)) return null;
+    return u.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
 let __mainBase = null;
 let __mainBaseAt = 0;
 async function getMainUrl() {
@@ -82,12 +105,16 @@ async function getMainUrl() {
       }
       // Family redirect (301/302/307/308): adopt the target origin — the
       // redirector drops path+query (Task 147 class) so search must rebuild
-      // on the new home instead of following.
-      const m = loc.match(FAMILY_ORIGIN_RE);
-      if (res.statusCode >= 300 && res.statusCode < 400 && m) {
-        __mainBase = m[0].toLowerCase(); __mainBaseAt = Date.now();
-        console.log(`[MoviesDrive] family redirect ${cand} → ${__mainBase} (adopted as base)`);
-        return __mainBase;
+      // on the new home instead of following. Task 338 (run-11 ⑥): only
+      // ANCHORED https family origins are adoptable; anything else falls
+      // through to the next candidate (never adopted, never cached).
+      if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
+        const fam = familyOriginFromLocation(loc);
+        if (fam) {
+          __mainBase = fam; __mainBaseAt = Date.now();
+          console.log(`[MoviesDrive] family redirect ${cand} → ${__mainBase} (adopted as base)`);
+          return __mainBase;
+        }
       }
     } catch { /* try next candidate */ }
   }
@@ -197,6 +224,15 @@ async function fetchRedirectChain(url, maxHops) {
   let currentUrl = url;
   const referer = HUBCLOUD_BASE + '/';
   for (let i = 0; i < maxHops; i++) {
+    // Task 338 (run-11 ⑤): per-hop policy BEFORE any transport dials — the
+    // walk is manual, so every hop is known (name + resolve-and-refuse DNS;
+    // the movieshunt_v2 run-10 parity shape). A refused hop is TERMINAL for
+    // the whole chain: null = honest zero, never an unguarded fallback.
+    try {
+      await assertPublicProbeHop(currentUrl);
+    } catch {
+      return null;
+    }
     let res;
     // Task 87: hop transport ladder — Fetcher (plain node https) FIRST.
     // Measured 2026-10-01: from Render's IP the 4K chain stalled 70s+ on the
@@ -215,7 +251,15 @@ async function fetchRedirectChain(url, maxHops) {
         res = { statusCode: fr.status, headers: fr.headers || {}, body: String(fr.data || '') };
         if (res.statusCode >= 400) res = null; // real HTTP answer, but let the CF-capable fallback try the hop
       }
-    } catch { res = null; } // fall through to got-scraping
+    } catch (e) {
+      // Task 338 (run-11 ⑤): EGRESS_PRIVATE / EGRESS_PAYLOAD_TOO_LARGE are
+      // POLICY refusals, not network failures — the Task-321 terminality
+      // contract. The old bare `catch { res = null; }` DEFEATED it: the
+      // refused URL fell through to the unguarded got/plain rungs with the
+      // real Fetcher injected (production wiring). Refusal → null, terminal.
+      if (e && (e.code === 'EGRESS_PRIVATE' || e.code === 'EGRESS_PAYLOAD_TOO_LARGE')) return null;
+      res = null; // fall through to got-scraping
+    }
     if (!res) {
       try {
         res = await gotScraping(currentUrl, {
@@ -265,19 +309,22 @@ async function fetchRedirectChain(url, maxHops) {
     // If 200 — could be the final URL OR a gamerxyt.com/dl.php wrapper page
     if (res.statusCode === 200) {
       const parsed = (() => { try { return new URL(currentUrl); } catch { return null; } })();
-      // gamerxyt.com/dl.php?link=<actual_video_url> — extract the link param
+      // gamerxyt.com/dl.php?link=<actual_video_url> — extract the link param.
+      // Task 338 (run-11 ⑤): adopted URLs are policy-checked before they are
+      // returned (the link param is UPSTREAM-CONTROLLED — a private target
+      // must not ship as the resolved URL).
       if (parsed && parsed.hostname.includes('gamerxyt') && parsed.pathname.includes('dl.php')) {
         const link = parsed.searchParams.get('link');
         if (link && link.startsWith('http')) {
-          return link;
+          try { return assertPublicProbeUrl(link); } catch { return null; }
         }
       }
       // Check body for embedded googleusercontent URL
       if (res.body) {
         const googleMatch = res.body.match(/https:\/\/video-downloads\.googleusercontent\.com\/[A-Za-z0-9_-]+/i);
-        if (googleMatch) return googleMatch[0];
+        if (googleMatch) { try { return assertPublicProbeUrl(googleMatch[0]); } catch { return null; } }
         const lh3Match = res.body.match(/https:\/\/lh3\.googleusercontent\.com\/[A-Za-z0-9_/-]+/i);
-        if (lh3Match) return lh3Match[0];
+        if (lh3Match) { try { return assertPublicProbeUrl(lh3Match[0]); } catch { return null; } }
       }
     }
     // Non-redirect, non-200, or no URL found — return current URL
@@ -1615,6 +1662,9 @@ module.exports = {
   resolveFileUrl,
   resolvePixelToDirect,
   MAIN_URL,
+  // Task 338: exported for the offline fixture battery (task338_fixtures.mjs)
+  fetchRedirectChain,
+  familyOriginFromLocation,
 };
 
 // ─── CLI ────────────────────────────────────────────────────────────────────

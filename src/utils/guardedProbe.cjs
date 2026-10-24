@@ -26,8 +26,15 @@
 // Cookie — refusal must not leak it anywhere), UnlimPlay._isHls (+ the
 // uncapped res.text hardening note via boundedProbeText), streamGate.fetchWithTimeout,
 // seekGate.probe.
+// Task 338 (run-11 fix sweep) consumers: VidSrcMe fetchText/decryptStreamUrls
+// transport + mint/ship-probe rungs, IMDBPlay gotGet manual redirect walk +
+// fetchToken + ship-probe + wasm transport, cinecat engine probePlayable +
+// the gated engine-fetcher boundary (both slots), EmbedResolver embed-page
+// fetch (guardedProbeFetch + boundedProbeText FETCHER_BODY_CAP parity).
 'use strict';
 
+// Task 338: assertPublicDns re-exported for boundary consumers that gate
+// EXTERNAL transports (cinecat engine fetcher gate) on the helper's policy.
 const { isPublicHttpUrl, assertPublicDns, assertPublicFinalHop, guardedDispatcher } = require('./egress-guard.cjs');
 
 let probeDispatcherPromise = null;
@@ -91,6 +98,32 @@ async function guardedProbeFetch(url, init = {}) {
   return res;
 }
 
+// Bounded BYTES replacement for the uncapped `res.arrayBuffer()` class
+// (run-11 finding ⑦ hardening: the vidsrc wasm transport read the ENTIRE body
+// before its 5MB length check — a hostile wasm_url could stream gigabytes into
+// memory inside the pre-cap window). Reads at most maxBytes; returns null when
+// the body exceeds the cap (fail-closed — the caller refuses) or on any read
+// error. The honest wasm module for this protocol is ~10¹-10² KB.
+async function boundedProbeBytes(res, maxBytes = 5 * 1024 * 1024) {
+  try {
+    if (!res || !res.body) return null;
+    const reader = res.body.getReader();
+    const chunks = [];
+    let got = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      got += value.length;
+      if (got > maxBytes) { try { await reader.cancel(); } catch { } return null; }
+    }
+    try { await reader.cancel(); } catch { }
+    return Buffer.concat(chunks);
+  } catch {
+    return null;
+  }
+}
+
 // Bounded text replacement for the uncapped `res.text()` class (run-10
 // hardening note: UnlimPlay._isHls). Reads at most maxBytes, cancels the
 // body either way, returns ''. Never throws for body/encoding reasons —
@@ -116,4 +149,4 @@ async function boundedProbeText(res, maxBytes = 1024 * 1024) {
   }
 }
 
-module.exports = { assertPublicProbeEntry, assertPublicProbeUrl, assertPublicProbeHop, guardedProbeFetch, boundedProbeText };
+module.exports = { assertPublicProbeEntry, assertPublicProbeUrl, assertPublicProbeHop, guardedProbeFetch, boundedProbeText, boundedProbeBytes, isPublicHttpUrl, assertPublicDns, assertPublicFinalHop, guardedDispatcher };
