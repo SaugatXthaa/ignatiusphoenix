@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.132';
+const VERSION = '1.9.133';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -5761,7 +5761,11 @@ app.post('/api/config/save', ...accountTier, async (req, res) => {
     // dashboard's own flows are unaffected: createConfiguration only POSTs
     // /save for NEW UUIDs; existing accounts go through /api/config/update
     // (the verified path), and re-saves via /save send the account password.
-    if (existingUUID && !(await userStore.verifyPassword(userUUID, password))) {
+    // Task 337 (run-10, confirmed low account-password-verify-write-no-cas):
+    // capture the hash the verify proved — it becomes the durable write's CAS
+    // anchor so a concurrent credential reset can never be reverted below.
+    const verifiedSaveHash = existingUUID ? await userStore.verifyPasswordGetHash(userUUID, password) : null;
+    if (existingUUID && !verifiedSaveHash) {
       return res.status(403).json({ error: 'This UUID already belongs to an account. Provide the CURRENT account password to save over it.' });
     }
     // Task 200: hash and the stale-read are independent — run concurrently
@@ -5786,7 +5790,7 @@ app.post('/api/config/save', ...accountTier, async (req, res) => {
     // r23: server-side library shaping (see normalizeLocalVersionsForEmbed) —
     // a client can no longer persist a config-less version row here.
     if (config.local_versions !== undefined) configWithTimestamp.local_versions = normalizeLocalVersionsForEmbed(config.local_versions);
-    const persistedConfig = await userStore.saveUserConfig(userUUID, passwordHash, configWithTimestamp, securityEmailNorm);
+    const persistedConfig = await userStore.saveUserConfig(userUUID, passwordHash, configWithTimestamp, securityEmailNorm, verifiedSaveHash).catch((e) => { if (e?.code === 'SAVE_CAS_CONFLICT') { res.status(409).json({ error: 'Account credential changed during save — please retry.' }); return null; } throw e; });
 
     // Task 234: embedded version snapshots ride along under their own sids —
     // the library and the per-version store entries can never diverge.
@@ -6131,7 +6135,8 @@ app.put('/api/config/update/:userUUID', ...accountTier, async (req, res) => {
     // r23: server-side library shaping (see normalizeLocalVersionsForEmbed) —
     // a client can no longer persist a config-less version row here.
     if (config.local_versions !== undefined) configWithTimestamp.local_versions = normalizeLocalVersionsForEmbed(config.local_versions);
-    const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, configWithTimestamp, securityEmailNorm);
+    // Task 337: CAS anchor = the hash this verify proved (run-10 no-cas fix).
+    const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, configWithTimestamp, securityEmailNorm, verified.passwordHash).catch((e) => { if (e?.code === 'SAVE_CAS_CONFLICT') { res.status(409).json({ error: 'Account credential changed during save — please retry.' }); return null; } throw e; });
 
     // Task 200: cost downgrade for legacy cost-12 hashes — fired AFTER the
     // upsert so the two writes can never race (the downgrade always wins).
@@ -6297,7 +6302,8 @@ app.put('/api/config/library/:userUUID', ...accountTier, async (req, res) => {
     if (Buffer.byteLength(JSON.stringify(patched)) > 64 * 1024) {
       return res.status(413).json({ success: false, error: 'Config too large (64KB limit) — reduce local version snapshots or stored fields.' });
     }
-    const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, patched);
+    // Task 337: CAS anchor = the hash this verify proved (run-10 no-cas fix).
+    const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, patched, null, verified.passwordHash).catch((e) => { if (e?.code === 'SAVE_CAS_CONFLICT') { res.status(409).json({ success: false, error: 'Account credential changed during save — please retry.' }); return null; } throw e; });
     userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
 
     // Bridge: version installs resolve through the store's account entry.

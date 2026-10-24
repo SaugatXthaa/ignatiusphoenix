@@ -30,6 +30,11 @@
 import * as cheerio from 'cheerio';
 import { CountryCode, Format } from '../types.js';
 import { Extractor } from './Extractor.js';
+// Task 337 (run-10, confirmed medium scraper-content-fetch-rungs-egress-policy-parity
+// + the uncapped-res.text hardening note): the _isHls playlist probe now rides
+// the shared guarded-probe helper and reads the body through a 1MB-capped
+// bounded reader instead of an uncapped res.text().
+import { guardedProbeFetch, boundedProbeText } from '../utils/guardedProbe.cjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const EXTRACT_ENDPOINT = 'https://unlimplay.com/f.php?_hlsextract=1';
@@ -195,14 +200,15 @@ export class UnlimPlay extends Extractor {
   // to actually answer HLS before emitting (everything-plays rule).
   async _isHls(url) {
     try {
-      const res = await fetch(url, {
+      // Task 337: guarded probe + bounded read (was plain fetch + res.text()).
+      const res = await guardedProbeFetch(url, {
         headers: { 'User-Agent': UA },
         signal: AbortSignal.timeout(VERIFY_TIMEOUT),
       });
       const ct = res.headers.get('content-type') || '';
       if (res.status >= 400) { try { res.body?.cancel().catch(() => {}); } catch {} return false; } // Task 189
       if (/mpegurl|x-mpegURL/i.test(ct)) { try { await res.body?.cancel(); } catch {} return true; }
-      const text = await res.text();
+      const text = await boundedProbeText(res, 1024 * 1024);
       return text.includes('#EXTM3U');
     } catch {
       return false;

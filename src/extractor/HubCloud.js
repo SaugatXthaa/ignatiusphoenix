@@ -7,6 +7,13 @@ import { Format } from '../types.js';
 import { findCountryCodes, findHeight, HUBCLOUD_CACHE_TTL } from '../utils/index.js';
 import { Extractor } from './Extractor.js';
 import { encodeDl } from '../utils/playtimeResolve.js';
+// Task 337 (run-10, confirmed medium scraper-content-fetch-rungs-egress-policy-parity):
+// these three probe/resolve rungs fetch UPSTREAM-RESOLVED URLs with zero egress
+// policy (run-10 loopback fixture T1-T8 fetched private targets here). Every
+// fetch now rides the shared guarded-probe helper: entry name+DNS policy,
+// connect-time validation on EVERY followed redirect hop, final-hop re-check.
+import { guardedProbeFetch, assertPublicProbeUrl } from '../utils/guardedProbe.cjs';
+import { isPublicHttpUrl } from '../utils/egress-guard.cjs';
 
 /**
  * Task 41 (OOM fix): direct MEDIA FILE URLs must never be fetched as text or
@@ -527,7 +534,9 @@ export class HubCloud extends Extractor {
     }
     let verdict = false;
     try {
-      const res = await fetch(urlStr, {
+      // Task 337: guarded probe — a private/refused target maps to verdict
+      // false (card drops), the same shape as any other probe failure.
+      const res = await guardedProbeFetch(urlStr, {
         headers: { ...(referer ? { Referer: referer } : {}), Range: 'bytes=0-0' },
         redirect: 'follow',
         signal: AbortSignal.timeout(5000),
@@ -556,7 +565,10 @@ export class HubCloud extends Extractor {
     const headers = { Referer: referer ?? parsed.href };
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
-        const res = await fetch(parsed.href, {
+        // Task 337: guarded probe. An EGRESS_PRIVATE refusal is a VERDICT
+        // (the URL is private-shaped — the card must not ship), not egress
+        // flakiness, so it exits the alive-preserving catch below as false.
+        const res = await guardedProbeFetch(parsed.href, {
           headers: { ...headers, Range: 'bytes=0-1' },
           redirect: 'follow',
           signal: AbortSignal.timeout(6000),
@@ -568,7 +580,8 @@ export class HubCloud extends Extractor {
           continue;
         }
         return false;
-      } catch {
+      } catch (e) {
+        if (e?.code === 'EGRESS_PRIVATE') return false;
         // network error / timeout — treat as alive (do not drop on our own
         // egress flakiness); only upstream CONFIRMED 4xx/5xx answers kill cards
         return true;
@@ -596,26 +609,35 @@ export class HubCloud extends Extractor {
     let current = urlStr;
     try {
       for (let hop = 0; hop < 5; hop++) {
+        // Task 337: per-hop egress policy (the resolvePixelChainLite parity
+        // bar) — the adopted Location and the dl.php?link= fast path are both
+        // UPSTREAM-CHOSEN values and are validated before use.
         let parsed;
         try { parsed = new URL(current); } catch { return null; }
+        if (!isPublicHttpUrl(parsed)) return null;
         // dl.php fast path — the link param is the final direct URL (raw or
         // encoded both parse correctly via searchParams)
         if (parsed.pathname === '/dl.php') {
           const link = parsed.searchParams.get('link');
-          if (link && /^https?:\/\//i.test(link)) return link;
+          if (link && /^https?:\/\//i.test(link)) {
+            try { return assertPublicProbeUrl(link); } catch { return null; }
+          }
         }
         let res;
         try {
-          res = await fetch(parsed.href, {
+          res = await guardedProbeFetch(parsed.href, {
             headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Referer: 'https://gamerxyt.com/' },
             redirect: 'manual',
             signal: AbortSignal.timeout(8000),
           });
-        } catch { return null; } // our-vantage network flake — unresolved, skip
+        } catch { return null; } // our-vantage network flake / egress refusal — skip
         try { res.body?.cancel?.(); } catch {}
         const loc = res.headers.get('location');
         if (res.status >= 300 && res.status < 400 && loc) {
-          current = new URL(loc, parsed).href;
+          let next;
+          try { next = new URL(loc, parsed); } catch { return null; }
+          if (!isPublicHttpUrl(next)) return null;
+          current = next.href;
           continue;
         }
         if (res.status === 200) {

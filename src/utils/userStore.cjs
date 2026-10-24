@@ -451,8 +451,45 @@ function decodeConfigBlob(blob) {
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function isUuid(s) { return UUID_RE.test(String(s || '')); }
 
+// Task 337: CAS bookkeeping — a guarded (expectedHash) write that matched
+// zero rows means the credential changed between verify and write; fail loud
+// so the route can answer 409 instead of claiming a save that never landed
+// (or worse, having the caller retry into the same race).
+function assertCasApplied(result, expectedHash) {
+  if (!expectedHash) return;
+  const affected = Number(result?.rowCount ?? result?.rowsAffected ?? result?.changes ?? 0);
+  if (affected === 0) {
+    const err = new Error('account credential changed during save');
+    err.code = 'SAVE_CAS_CONFLICT';
+    throw err;
+  }
+}
+
+// Task 337: verify + return the CURRENT stored hash (the CAS anchor for the
+// gated /api/config/save write). Same gate as verifyPassword, one more
+// returned fact; null = verify failed.
+async function verifyPasswordGetHash(userUUID, password) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!isUuid(userUUID)) return null;
+  const row = await getQuery('SELECT password_hash FROM user_configs WHERE user_uuid = $1', [userUUID]);
+  if (!row) return null;
+  if (!verifyPasswordHash(password, row.password_hash)) return null;
+  return row.password_hash;
+}
+
 // ── core account methods (SQL shapes changed, JSON contract identical) ─────
-async function saveUserConfig(userUUID, passwordHash, configData, securityEmail) {
+// Task 337 (run-10, confirmed low account-password-verify-write-no-cas): the
+// verify-then-write window — every gated write verifies the CURRENT password,
+// then upserts — could revert a CONCURRENT credential reset: the verify read
+// OLD=true, a reset landed (row now NEW=false-shaped), and the unconditional
+// `DO UPDATE SET password_hash = <hash-of-old>` restored the pre-reset
+// credential (fixture: OLD=true/NEW=false post-reset). Fix: CAS predicate —
+// the caller passes the hash it VERIFIED (expectedHash); the durable upsert
+// only lands `WHERE user_configs.password_hash = expectedHash`. A concurrent
+// reset (or any credential change) between verify and write makes the UPDATE
+// match zero rows and the save FAILS LOUDLY (SAVE_CAS_CONFLICT) instead of
+// silently reverting the reset or silently dropping the write.
+async function saveUserConfig(userUUID, passwordHash, configData, securityEmail, expectedHash = null) {
   if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
   if (!isUuid(userUUID)) throw new Error('invalid user uuid format');
 
@@ -479,22 +516,29 @@ async function saveUserConfig(userUUID, passwordHash, configData, securityEmail)
   const emailNorm = securityEmail != null ? normalizeSecurityEmail(securityEmail) : null;
   if (emailNorm === false) throw new Error('invalid security email format');
   const emailCol = emailColumnsOk && emailNorm ? ', security_email' : '';
+  // Task 337: CAS predicate on the UPDATE branch — the write lands only when
+  // the row still carries the hash the caller verified. expectedHash === null
+  // keeps the unconditional upsert (byte-identical for non-gated callers).
+  const casCol = expectedHash ? ' WHERE user_configs.password_hash = ?' : '';
+  const casParams = expectedHash ? [expectedHash] : [];
   if (emailCol) {
-    await runQuery(
+    const r = await runQuery(
       `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at${emailCol})
        VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT (user_uuid)
-       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?, security_email = ?`,
-      [userUUID, passwordHash, blob, ts, ts, emailNorm, passwordHash, blob, ts, emailNorm]
+       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?, security_email = ?${casCol}`,
+      [userUUID, passwordHash, blob, ts, ts, emailNorm, passwordHash, blob, ts, emailNorm, ...casParams]
     );
+    assertCasApplied(r, expectedHash);
   } else {
-    await runQuery(
+    const r = await runQuery(
       `INSERT INTO user_configs (user_uuid, password_hash, config_data, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?)
        ON CONFLICT (user_uuid)
-       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?`,
-      [userUUID, passwordHash, blob, ts, ts, passwordHash, blob, ts]
+       DO UPDATE SET password_hash = ?, config_data = ?, updated_at = ?${casCol}`,
+      [userUUID, passwordHash, blob, ts, ts, passwordHash, blob, ts, ...casParams]
     );
+    assertCasApplied(r, expectedHash);
   }
 
   cacheDel(userUUID);
@@ -577,9 +621,14 @@ async function verifyUserGetConfigAndHash(userUUID, password) {
       if (isLegacyHash(storedHash)) {
         try {
           const v2 = hashPassword(password);
+          // Task 337: same CAS discipline as the gated saves — the upgrade
+          // only lands when the row still carries the legacy hash we proved;
+          // a concurrent reset keeps its credential (upgrade skipped, the
+          // effective hash stays the legacy value and the caller's own CAS
+          // then refuses the save — the reset always wins the race).
           await runQuery(
-            'UPDATE user_configs SET password_hash = ?, updated_at = ? WHERE user_uuid = ?',
-            [v2, sqlPool.nowStr(), userUUID]
+            'UPDATE user_configs SET password_hash = ?, updated_at = ? WHERE user_uuid = ? AND password_hash = ?',
+            [v2, sqlPool.nowStr(), userUUID, storedHash]
           );
           // The caller may persist this hash back (update route reuses it) — it
           // must be the EFFECTIVE (upgraded) hash, or the upsert would restore
@@ -721,6 +770,18 @@ async function deleteUserByUuid(userUUID) {
   configCache.delete(userUUID);
   negCache.delete(userUUID);
   inflight.delete(userUUID);
+  // Task 337 (run-10, confirmed low userstore-deleteuserbyuuid-authcache-residual):
+  // the deletion path cleared configCache/negCache/inflight but NOT the auth
+  // cache — a warm deleted-credential entry kept authenticating
+  // /stremio/:uuid/:enc/* for up to AUTH_CACHE_TTL_MS (60s) after deletion.
+  // (The reset path's authCache.clear() covers reset; deletion had no
+  // equivalent.) Entries are keyed by sha256(uuid\u0000credential) — no uuid
+  // column to index — so match on the cached userData.uuid; the map is capped
+  // at AUTH_CACHE_MAX (500) so the scan is bounded, and only the deleted
+  // account's entries die (no cross-account cache impact).
+  for (const [k, v] of authCache) {
+    if (v?.userData?.uuid === userUUID) authCache.delete(k);
+  }
 }
 
 // Task 321 (security audit run-1, confirmed-medium delete-user-version-sid-
@@ -1217,10 +1278,16 @@ async function mirrorCompactIntoV2(userUUID, password, config, { rehash = false,
   try {
     const v2Hash = hash || (password != null ? hashPassword(String(password)) : hashPassword(crypto.randomBytes(16).toString('hex')));
     if (rehash && previousHash) {
-      await runQuery(
-        'UPDATE user_configs SET password_hash = ?, config_data = ?, updated_at = ? WHERE user_uuid = ?',
-        [v2Hash, encodeConfigBlob(JSON.stringify(config && typeof config === 'object' ? config : {})), sqlPool.nowStr(), userUUID]
+      // Task 337: CAS — the rehash lands only when the row still carries the
+      // hash the verify read. A concurrent reset between read and write keeps
+      // its hash (skip → null → the caller falls back to the proven
+      // credential's fresh hash; the next verify re-reads current state).
+      const r = await runQuery(
+        'UPDATE user_configs SET password_hash = ?, config_data = ?, updated_at = ? WHERE user_uuid = ? AND password_hash = ?',
+        [v2Hash, encodeConfigBlob(JSON.stringify(config && typeof config === 'object' ? config : {})), sqlPool.nowStr(), userUUID, previousHash]
       );
+      const affected = Number(r?.rowCount ?? r?.rowsAffected ?? r?.changes ?? 0);
+      if (affected === 0) return null;
       return v2Hash;
     }
     await runQuery(
@@ -1954,7 +2021,7 @@ module.exports = {
   initialize, enabled, health,
   hashPassword, verifyPasswordHash, isLegacyHash, generateUserUUID,
   verifyUserGetConfigAndHash, verifyUserAndGetConfig, rehashDowngradeAsync,
-  saveUserConfig, getUserConfig, getUser, verifyPassword,
+  saveUserConfig, getUserConfig, getUser, verifyPassword, verifyPasswordGetHash,
   trustUUID, isUUIDTrusted, untrustUUID, deleteUserByUuid,
   sidForUuid, isUuid, rehydrateIntoSyncStore, listAccountUuids,
   saveUpload, getUpload, cleanupOldUploads, uploadsDayBytes,

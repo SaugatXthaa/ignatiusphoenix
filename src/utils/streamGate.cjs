@@ -326,11 +326,23 @@ function isNxDomainErr(e) {
   return String(e?.cause?.code || e?.code || '').toUpperCase() === 'ENOTFOUND';
 }
 
+// Task 337 (run-10, confirmed low streamGate-probe-rungs): the probe fetches
+// ride the shared guarded-probe helper — entry name+DNS policy, connect-time
+// validation on EVERY followed redirect hop, final-hop re-check. The 1-2 bit
+// internal-response oracle (private target answers 200/403 differently than
+// it times out) collapses: a refused target is a definitive 'dead' verdict,
+// the same constant answer for every private shape.
+const { guardedProbeFetch } = require('./guardedProbe.cjs');
+function isEgressRefused(e) {
+  return String(e?.code || '') === 'EGRESS_PRIVATE';
+}
+
 async function fetchWithTimeout(url, opts) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
   try {
-    return await fetch(url, { ...opts, signal: ctrl.signal, redirect: 'follow' });
+    // Task 337: guarded probe (was plain fetch) — refusals throw EGRESS_PRIVATE.
+    return await guardedProbeFetch(url, { ...opts, signal: ctrl.signal, redirect: 'follow' });
   } finally {
     clearTimeout(t);
   }
@@ -517,6 +529,9 @@ async function fetchHlsLevel(url, headers = {}) {
     res = await fetchWithTimeout(url, { headers: { 'user-agent': UA, ...headers } });
     body = await readBodyCapped(res, 16384); // playlists are KB-sized; files stop at 16KB
   } catch (e) {
+    // Task 337: egress refusal = definitive dead (private-shaped hop target),
+    // the same constant verdict for every private shape — no oracle bits.
+    if (isEgressRefused(e)) return { state: 'dead', err: 'egress-refused' };
     if (isNxDomainErr(e)) {
       // DNS NXDOMAIN (Task 44: prox.anicore.tv relay outage — every anikage
       // card unresolvable). Confirm with a second OS-resolver lookup so a

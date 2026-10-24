@@ -766,23 +766,60 @@ function buildGofileWtGenerator(bundle) {
   } catch {
     return null;
   }
-  const hasGen = typeof context.generateWT === 'function'
-    || (context.globalThis && typeof context.globalThis.generateWT === 'function');
+  // Task 337 (run-10, confirmed low katdrama-vm-timeout-crossings): the vm
+  // watchdog CANNOT interrupt accessor bodies or promise-reaction microtasks,
+  // so every host-side crossing of the sandbox object is a timeout bypass:
+  //   :769/:770  `typeof context.generateWT` / `context.globalThis.…` fire a
+  //              hostile GETTER on the host stack (measured 5000ms getter
+  //              under a 50ms timeout),
+  //   :778       `context.__wtToken = …` fires a hostile SETTER,
+  //   :779-782   the Promise.resolve adoption + .then(String(v)) reaction run
+  //              user thenable/toPrimitive code as UNCAPPED microtasks.
+  // Fix (all three crossings closed, locally verified):
+  //   1. descriptor SHAPE-PROBE — Object.getOwnPropertyDescriptor reads the
+  //      property descriptor WITHOUT invoking any accessor; only a plain
+  //      data-property function passes (the second readback is dropped: the
+  //      bootstrap pins window/globalThis to the context object, and bare
+  //      identifiers inside the script resolve via the context global anyway).
+  //   2. the token crosses via Object.defineProperty with a VALUE descriptor —
+  //      defining a property never invokes setters, replaces hostile
+  //      accessors when configurable, and throws (fail-closed → null) when
+  //      the bundle made the slot non-configurable.
+  //   3. SYNC-STRING RE-ENTRY — the re-entry script is fully synchronous and
+  //      coerces INSIDE the context under the vm timeout (a hostile
+  //      thenable/toPrimitive getter is now interruptible). The measured
+  //      gofile bundle returns a sync string; a hypothetical promise-returning
+  //      bundle would String() to '[object Object]' → token mismatch → the
+  //      gofile request fails honestly → card dropped (no security change).
+  const genDesc = Object.getOwnPropertyDescriptor(context, 'generateWT');
+  const hasGen = Boolean(genDesc && !genDesc.get && !genDesc.set && typeof genDesc.value === 'function');
   if (!hasGen) return null;
   // Task 253 run-2 (confirmed low: vm-readback-host-stack-timeout-bypass):
   // the bundle's own function was previously stored and invoked on the HOST
   // stack, outside any vm timeout — a hostile generateWT busy-loop froze the
   // event loop (measured 2000ms drift with the vm run itself instant). The
-  // cached callable now re-enters the context under a vm timeout per call.
+  // cached callable still re-enters the context under a vm timeout per call.
   const generate = async (token) => {
-    context.__wtToken = String(token == null ? '' : token);
-    // Promise.resolve keeps the old await semantics (sync OR promise return),
-    // String(v) coerces INSIDE the context, and the vm timeout kills any
-    // synchronous busy-loop the old host-stack call allowed through.
-    const wt = await vm.runInContext(
-      "Promise.resolve(typeof generateWT === 'function' ? generateWT(__wtToken) : (typeof globalThis.generateWT === 'function' ? globalThis.generateWT(__wtToken) : null)).then((v) => (v == null ? '' : String(v)))",
-      context, { timeout: 3000 }
-    );
+    try {
+      Object.defineProperty(context, '__wtToken', {
+        value: String(token == null ? '' : token),
+        writable: true, configurable: true, enumerable: false,
+      });
+    } catch {
+      return null; // hostile/non-configurable token slot — fail closed
+    }
+    // The re-entry is TOTAL: a vm timeout (hostile busy-loop/toPrimitive —
+    // now interruptible because nothing escapes as a microtask) or any script
+    // throw degrades to '' — both production callers already map rejection to
+    // ''/null (:717 probe, :853 token), so this only makes the same contract
+    // local to the helper.
+    let wt = '';
+    try {
+      wt = vm.runInContext(
+        "(function(){ try { var v = (typeof generateWT === 'function') ? generateWT(__wtToken) : ''; return v == null ? '' : String(v); } catch (e) { return ''; } })()",
+        context, { timeout: 3000 }
+      );
+    } catch { return ''; }
     return wt == null ? '' : String(wt);
   };
   _gofileWt = { at: Date.now(), generate };

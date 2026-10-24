@@ -95,7 +95,10 @@ async function probe(targetHref) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), PROBE_TIMEOUT_MS);
   try {
-    const r = await fetch(targetHref, {
+    // Task 337 (run-10, confirmed low streamGate-probe-rungs): guarded probe
+    // (was plain fetch) — a refused/private target maps to the conservative
+    // 'linear' verdict through the existing error path (never throws).
+    const r = await guardedProbeFetch(targetHref, {
       headers: { 'User-Agent': UA, 'Accept': '*/*', 'Range': 'bytes=0-1023' },
       signal: ac.signal,
       redirect: 'follow',
@@ -179,5 +182,8 @@ function _setVerdict(cardHref, state) {
   const target = googleTargetOf(cardHref);
   if (target) verdicts.set(target, { state, at: Date.now() });
 }
+
+// Task 337: shared guarded-probe helper (see streamGate.cjs for the rationale).
+const { guardedProbeFetch } = require('./guardedProbe.cjs');
 
 module.exports = { googleTargetOf, kick, verdictSync, pendingCount, pendingSettled, _debug, _setVerdict };

@@ -53,6 +53,13 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { countryCodeTable as countryCodeMap } from '../utils/language.js';
 import { Source } from './Source.js';
+// Task 337 (run-10, confirmed medium scraper-content-fetch-rungs-egress-policy-parity):
+// validateShegu fetches UPSTREAM-RESOLVED URLs while carrying the febbox
+// Cookie — a private/refused target must never receive the probe (nor the
+// credential on it). The guarded probe enforces entry name+DNS policy,
+// connect-time validation on every followed hop and a final-hop re-check;
+// the catch below already drops refused probes (card dropped, no leak).
+import { guardedProbeFetch } from '../utils/guardedProbe.cjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -482,7 +489,8 @@ async function validateShegu(results, cookieHeader, log) {
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 8000);
-      const res = await fetch(r.url.href, {
+      // Task 337: guarded probe (was plain fetch) — refusal drops the card.
+      const res = await guardedProbeFetch(r.url.href, {
         headers: { 'User-Agent': UA, Cookie: cookieHeader, Range: 'bytes=0-64' },
         signal: ctrl.signal,
       }).finally(() => clearTimeout(timer));

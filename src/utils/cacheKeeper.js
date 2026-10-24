@@ -195,14 +195,45 @@ export function startCacheKeeper({ sources = [], parseId, logger, hostUrl }) {
   if (timer.unref) timer.unref(); // never keep the process alive for the keeper
 }
 
+// Task 337 (run-10, confirmed low health-cachekeeper-hotkeys): /health is a
+// PUBLIC endpoint, and getCacheKeeperInfo() serialized the hot keys as
+// `type:rawId` — rawId is the TITLE id (imdb/tmdb), i.e. which titles real
+// users opened (viewing-activity disclosure) — plus stats.lastPassKey in the
+// same shape. The run-5 redaction doctrine covered every other /health and
+// /status surface but skipped this module. Fix: digest the per-title
+// identifiers with a BOOT-RANDOM peppered sha256 (first 12 hex) — stable
+// within the process (the operator can still correlate passes for the same
+// title across /health polls, which is all keep-alive tuning needs) but not
+// brute-forceable from a catalog keyspace and never carrying the raw id.
+// Counts, timings and warm behavior are unchanged; the /health JSON SHAPE is
+// unchanged (same field names, digested values) — zero client impact.
+import crypto from 'crypto';
+const KEEPER_ID_PEPPER = crypto.randomBytes(16).toString('hex');
+function keeperDigest(type, rawId) {
+  try {
+    return crypto.createHash('sha256').update(`${KEEPER_ID_PEPPER}\u0000${type}:${rawId}`).digest('hex').slice(0, 12);
+  } catch {
+    return 'redacted';
+  }
+}
+
 export function getCacheKeeperInfo() {
   return {
     enabled: state.enabled,
     running: state.running,
     idleMs: IDLE_MS,
     hotKeys: [...state.hotKeys.values()].map(v => ({
-      key: `${v.type}:${v.rawId}`, lastAt: v.lastAt, lastWarmedAt: v.lastWarmedAt, warmCount: v.warmCount,
+      key: `${v.type}:${keeperDigest(v.type, v.rawId)}`, lastAt: v.lastAt, lastWarmedAt: v.lastWarmedAt, warmCount: v.warmCount,
     })),
-    stats: { ...state.stats },
+    stats: { ...state.stats, lastPassKey: state.stats.lastPassKey ? digestPassKey(state.stats.lastPassKey) : '' },
   };
+}
+
+// stats.lastPassKey arrives as `type:rawId` — digest the rawId part with the
+// same pepper so both surfaces redact identically.
+function digestPassKey(passKey) {
+  const idx = String(passKey).indexOf(':');
+  if (idx < 0) return keeperDigest('key', passKey);
+  const type = String(passKey).slice(0, idx);
+  return `${type}:${keeperDigest(type, String(passKey).slice(idx + 1))}`;
 }

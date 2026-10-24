@@ -22,6 +22,13 @@
 import { createRequire } from 'module';
 import { Format } from '../types.js';
 import { findCountryCodes } from '../utils/index.js';
+// Task 337 (run-10, confirmed medium scraper-content-fetch-rungs-egress-policy-parity):
+// the liveness probe rungs (plain filterDeadStreams, hlsProbePlaylist walk and
+// the segment byte-fetch) fetch UPSTREAM-RESOLVED URLs with zero egress policy
+// (run-10 loopback fixture T1-T8 fetched private targets here). Every probe
+// fetch rides the shared guarded-probe helper; an EGRESS_PRIVATE refusal is a
+// VERDICT (drop the card) — never the keep-on-network-error path.
+import { guardedProbeFetch } from '../utils/guardedProbe.cjs';
 
 export function parseHeight(q) {
   if (!q) return undefined;
@@ -553,7 +560,7 @@ export async function filterDeadStreams(streams, { timeoutMs = 8000, dropOnNetwo
     let host = '(bad-url)';
     try { host = new URL(s.url).hostname; } catch { return null; }
     try {
-      const res = await fetch(s.url, {
+      const res = await guardedProbeFetch(s.url, {
         headers: { 'User-Agent': UA, Range: 'bytes=0-1023', ...(s.headers || {}) },
         redirect: 'follow',
         signal: AbortSignal.timeout(timeoutMs),
@@ -586,6 +593,12 @@ export async function filterDeadStreams(streams, { timeoutMs = 8000, dropOnNetwo
       }
       return s;
     } catch (e) {
+      // Task 337: an egress refusal is a VERDICT (the URL is private-shaped —
+      // the card must not ship), never the keep-on-network-error path.
+      if (e?.code === 'EGRESS_PRIVATE') {
+        console.log(`[liveness] drop (egress-refused) ${host}`);
+        return null;
+      }
       // Task 38: under resolver concurrency (Render 0.1-CPU) these probes can
       // time out for streams that play fine from the player's own connection —
       // an abort/timeout is NOT proof of death. Callers that opt out keep the
@@ -677,12 +690,15 @@ function hlsFirstSegmentUrl(playlistText, baseUrl) {
 async function hlsProbePlaylist(url, headers, timeoutMs) {
   let res;
   try {
-    res = await fetch(url, {
+    res = await guardedProbeFetch(url, {
       headers: { 'User-Agent': HLS_LIVENESS_UA, Accept: '*/*', ...(headers || {}) },
       redirect: 'follow',
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
+    // Task 337: egress refusal = definitive (private-shaped target) — dead,
+    // not unproven; every other error keeps the unproven keep-contract.
+    if (e?.code === 'EGRESS_PRIVATE') return { dead: true, why: 'egress-refused' };
     return { unproven: true, why: String(e?.message || e).slice(0, 40) };
   }
   try {
@@ -833,12 +849,14 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
     for (let attempt = 0; attempt < 2; attempt++) {
       let seg;
       try {
-        seg = await fetch(segUrl, {
+        seg = await guardedProbeFetch(segUrl, {
           headers: { 'User-Agent': HLS_LIVENESS_UA, Range: 'bytes=0-2047', ...(headers || {}) },
           redirect: 'follow',
           signal: AbortSignal.timeout(timeoutMs),
         });
       } catch (e) {
+        // Task 337: egress refusal = definitive dead (private-shaped segment).
+        if (e?.code === 'EGRESS_PRIVATE') { console.log(`ls-liveness] drop (segment egress-refused) ${host}${path}`); return [url, { dead: true }]; }
         if (isUrlMemoDead(segUrl)) { console.log(`[hls-liveness] memo-dead drop (segment probe error) ${host}${path}`); return [url, { dead: true }]; }
         console.log(`[hls-liveness] keep (segment probe error: ${String(e?.message || e).slice(0, 40)}) ${host}${path}`);
         return [url, { dead: false }];

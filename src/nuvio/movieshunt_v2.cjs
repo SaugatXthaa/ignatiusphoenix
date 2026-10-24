@@ -29,6 +29,14 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 // season-pack ZIPs as "streams" (sweep-caught: Breaking.Bad.S05...zip).
 // pdVideoOk demands video evidence (ct / Content-Disposition filename).
 const { pdVideoOk } = require('../utils/streamGate.cjs');
+// Task 337 (run-10, confirmed medium scraper-content-fetch-rungs-egress-policy-parity):
+// the fetchText plain-fetch fallback and the resolvePixelChain manual walk fetch
+// UPSTREAM-RESOLVED URLs with zero egress policy (run-10 loopback fixture T1-T8
+// fetched private targets here). The fallback rides the shared guarded-probe
+// helper; the got-scraping walk (no undici dispatcher on got transports — the
+// Task-335 no-playback-transport doctrine) validates name+DNS at EVERY hop and
+// refuses private URL VALUES (adopted Locations, dl.php?link= returns).
+const { guardedProbeFetch, assertPublicProbeHop, assertPublicProbeUrl } = require('../utils/guardedProbe.cjs');
 
 // got-scraping helper for Cloudflare bypass (Chrome TLS fingerprint)
 let _gotScraping = null;
@@ -86,8 +94,9 @@ async function fetchText(url, referer, timeout) {
       if (res.statusCode >= 200 && res.statusCode < 400) return typeof res.body === 'string' ? res.body : res.body.toString();
     } catch (e) { /* fall through */ }
   }
-  // Fallback: plain fetch
-  const res = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeout || 15000) });
+  // Fallback: guarded probe fetch (Task 337) — a refused/private target throws
+  // EGRESS_PRIVATE, which the caller's catch already treats as fetch failure.
+  const res = await guardedProbeFetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeout || 15000) });
   if (!res.ok) throw new Error('HTTP ' + res.status);
   return res.text();
 }
@@ -366,6 +375,10 @@ async function resolvePixelChain(pixelUrl) {
   const gs = await loadGotScraping();
   if (!gs) return null;
   let current = pixelUrl;
+  // Task 337: per-hop egress policy (the resolvePixelChainLite parity bar) —
+  // the entry URL and every adopted Location are UPSTREAM-CHOSEN and are
+  // name+DNS validated before each hop; every RETURNED value is re-validated.
+  try { await assertPublicProbeHop(current); } catch (e) { return null; }
   for (let i = 0; i < 5; i++) {
     let res;
     try {
@@ -377,6 +390,7 @@ async function resolvePixelChain(pixelUrl) {
     const loc = res.headers.location || '';
     if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
       try { current = loc.startsWith('http') ? loc : new URL(loc, current).toString(); } catch (e) { return null; }
+      try { await assertPublicProbeHop(current); } catch (e) { return null; }
       continue;
     }
     if (res.statusCode === 200) {
@@ -384,14 +398,18 @@ async function resolvePixelChain(pixelUrl) {
         const u = new URL(current);
         if (u.hostname.includes('gamerxyt') && u.pathname.includes('dl.php')) {
           const link = u.searchParams.get('link');
-          if (link && link.startsWith('http')) return link;
+          if (link && link.startsWith('http')) {
+            try { return assertPublicProbeUrl(link); } catch (e) { return null; }
+          }
         }
       } catch (e) { /* not a URL */ }
       const body = typeof res.body === 'string' ? res.body : (res.body ? res.body.toString() : '');
       const vd = body.match(/https:\/\/video-downloads\.googleusercontent\.com\/[A-Za-z0-9_-]+/i);
-      if (vd) return vd[0];
+      if (vd) { try { return assertPublicProbeUrl(vd[0]); } catch (e) { return null; } }
     }
-    if (/workers\.dev|googleusercontent\.com/.test(current)) return current;
+    if (/workers\.dev|googleusercontent\.com/.test(current)) {
+      try { return assertPublicProbeUrl(current); } catch (e) { return null; }
+    }
     return null;
   }
   return null;
