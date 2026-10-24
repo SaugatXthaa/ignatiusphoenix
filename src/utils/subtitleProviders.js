@@ -300,6 +300,43 @@ export function getSubKeysFor(syncId) {
   return sid ? (keyVault.get(sid) || null) : null;
 }
 
+// ─── Task 335 (run-8 owner decision ②): rotatable-sync_id cache partition ────
+// The search-cache fingerprint's tail used to be the RAW syncId — a client
+// can rotate ?sync_id per request, and every rotation minted a NEW cache
+// partition, replaying the full upstream fan-out under the operator's
+// inherited (env) keys. Normalization (the run-8 "anonymous fp namespace
+// for search" option): an install whose materialization resolves NO keys
+// from the vault OR the store — i.e. every ref resolves envProviderKeys()
+// through exactly resolveKeysForRef's first two rungs — shares ONE 'anon'
+// namespace, so rotations hit the existing cached row instead of replaying.
+// Keyed installs keep the per-sid namespace: Task 275's measured cross-
+// install key-resolution 404 class stays closed (a keyed install never
+// shares a row with a keyless one), and the key-material component higher
+// in the fp still separates distinct key sets. Callers also mint k='' refs
+// for anon-namespace rows so materialization deterministically resolves the
+// env keys — a first-search sid gaining keys mid-TTL can never leak into
+// another install's materialization.
+export function subtitleRefNamespace(syncId, storeLookup) {
+  const sid = String(syncId || '');
+  if (!sid) return '';
+  try {
+    const vk = getSubKeysFor(sid);
+    if (vk && Object.keys(vk).length) return sid;
+  } catch { /* fall through to the store rung */ }
+  if (typeof storeLookup === 'function') {
+    try {
+      const raw = storeLookup(sid);
+      if (raw && typeof raw === 'object') {
+        for (const k of SUB_CONFIG_KEYS) {
+          const v = raw[k];
+          if (typeof v === 'string' && v.trim()) return sid;
+        }
+      }
+    } catch { /* store-less installs rely on the vault */ }
+  }
+  return 'anon';
+}
+
 // ─── Install capability tokens (user: "is there leakage then fix it") ────
 // BEFORE: subtitle track refs embedded k=<sync id> in the /subtitle-file URL.
 // The picker showed those URLs (entries carried no label → the client falls
@@ -2479,6 +2516,12 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     hi: sanitizeSubHi(opts.subHi),
   };
 
+  // Task 335 (run-8 owner decision ②): the ref namespace replaces the raw
+  // rotatable syncId as the fp tail — keyless installs (no vault/store keys
+  // → env-key materialization) share one 'anon' partition instead of every
+  // ?sync_id rotation minting its own. Keyed installs are byte-identical to
+  // the old behavior (namespace = the sid itself).
+  const refNamespace = subtitleRefNamespace(opts.syncId, opts.storeLookup);
   const fp = [opts.imdbId || opts.tmdbId || '', opts.type || 'movie', opts.season || 0, opts.episode || 0,
     wanted.join(','), opts.dual ? 'd1' : 'd0', subPrefs.hi, [...subPrefs.typeSet].sort().join('+'),
     // Task 286: the fingerprint includes a key-derived component (still no
@@ -2502,7 +2545,11 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // must NOT share cached refs — a keyless install's cached tracks carried
     // k:'' and materialized 404 on a keyed install (measured live), and the
     // inverse would resolve ANOTHER install's keys. Namespace by syncId.
-    opts.syncId || ''].join('~');
+    // Task 335: the anon namespace (keyless installs, env-key materialization
+    // for every ref) collapses rotatable syncIds into one partition; its refs
+    // mint k='' so the shared row always materializes through the env rung —
+    // no install can inherit a later-added first-sid key.
+    refNamespace].join('~');
 
   cacheSweep();
   const cached = searchCache.get(fp);
@@ -2615,7 +2662,9 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // k = capability token, NOT the raw sync id — the token resolves keys
     // server-side (tok→sid map + vault) while leaking nothing if the URL
     // is exposed (subtitle picker URL fallback, copy-url, logs).
-    const installTok = installTokenForSid(opts.syncId);
+    // Task 335: anon-namespace rows mint k='' refs — every shared-row
+    // materialization deterministically resolves envProviderKeys().
+    const installTok = refNamespace === 'anon' ? '' : installTokenForSid(opts.syncId);
     if (installTok) rememberInstallToken(opts.syncId);
     const refOf = (cand) => ({ ...cand.ref, k: installTok });
 

@@ -11,7 +11,7 @@ import { Fetcher } from './utils/Fetcher.js';
 // /api/proxy-config handler) — applied to /proxy, /range-proxy,
 // /reanime-proxy and /debug/rawfetch so no relay can reach private,
 // loopback, link-local or file/gopher targets.
-import { isPrivateHost, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl, assertPublicFinalHop, canonicalizeHost } from './utils/egress-guard.cjs';
+import { isPrivateHost, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl, assertPublicFinalHop, canonicalizeHost, guardedDispatcher } from './utils/egress-guard.cjs';
 import { createSources } from './source/index.js';
 import { createExtractors, ExtractorRegistry } from './extractor/index.js';
 import { StreamResolver } from './utils/StreamResolver.js';
@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.131';
+const VERSION = '1.9.132';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -277,6 +277,25 @@ async function selfPingOnce(reason) {
 }
 
 const fetcher = new Fetcher(logger);
+
+// ─── Task 335 (run-8 owner decision ③): connect-time-guarded fetch ────
+// The guarded plain-fetch rung: same fetch contract, but the connection is
+// made through the egress-guard dispatcher whose lookup validates EVERY
+// resolved address at connect time (closes the entry-check→connect DNS
+// TOCTOU on the rungs that carry user-controlled URLs). Falls back to the
+// plain global fetch when the kill-switch (EGRESS_CONNECT_GUARD=0) is set
+// or the lazy undici import fails — boot and playback never depend on it.
+// The self-ping deliberately stays on the plain fetch (it fetches loopback
+// by design), and the got-scraping rungs keep their entry + per-hop +
+// final-hop chain (owner condition: no playback-transport changes).
+let GUARDED_DISPATCHER_PROMISE = null;
+async function guardedFetch(url, init = {}) {
+  if (!GUARDED_DISPATCHER_PROMISE) GUARDED_DISPATCHER_PROMISE = guardedDispatcher();
+  const dispatcher = await GUARDED_DISPATCHER_PROMISE;
+  if (!dispatcher) return fetch(url, init);
+  const { fetch: undiciFetch } = await import('undici');
+  return undiciFetch(url, { ...init, dispatcher });
+}
 
 // Task 178: protocol-aware self-URL builder. Every route used to hardcode
 // `https://${req.headers.host}` — correct on Render (TLS terminates at the
@@ -1392,6 +1411,18 @@ const ACCOUNT_LIMIT_PER_CLIENT = envNum(process.env.ACCOUNT_API_RATE_LIMIT_PER_C
 const ACCOUNT_LIMIT_GLOBAL = envNum(process.env.ACCOUNT_API_RATE_LIMIT_GLOBAL, 240);
 const USER_CREATE_LIMIT_PER_CLIENT = envNum(process.env.USER_CREATE_RATE_LIMIT_PER_CLIENT, 10);
 const USER_CREATE_LIMIT_GLOBAL = envNum(process.env.USER_CREATE_RATE_LIMIT_GLOBAL, 30);
+// Task 335 (run-8 owner decision ① — /api/user ADDON_PASSWORD gate intent):
+// RULING: account CREATION stays public — it is the signup contract; the nine
+// sibling gates verify an EXISTING account's password, which creation cannot
+// have by construction, and an operator-password gate would break the
+// dashboard's create-account flow (client-side impact — declined per the
+// owner's standing condition). The helpful zero-impact residue is a global
+// DAILY ceiling: the per-minute tiers bound bursts, but 30/min sustained
+// still parks ~43k durable Turso rows/day (~2.8GB worst case) toward the
+// 5GB ceiling. Default 300/day ≈ 30× realistic signup volume; env-tunable,
+// 0 disables. In-memory rolling window (restart resets — same best-effort
+// class as every other tier).
+const USER_CREATE_DAILY_GLOBAL = envNum(process.env.USER_CREATE_DAILY_GLOBAL, 300);
 const SUBKEY_TEST_LIMIT_PER_CLIENT = envNum(process.env.SUBKEY_TEST_RATE_LIMIT_PER_CLIENT, 20);
 // run-5 hardening (residual "test-keys global tier"): the Test endpoint fans
 // out up to 5 upstream API calls per press and carried only a per-client
@@ -1401,6 +1432,23 @@ const SUBKEY_TEST_LIMIT_GLOBAL = envNum(process.env.SUBKEY_TEST_RATE_LIMIT_GLOBA
 const HINTS_LIMIT_PER_CLIENT = envNum(process.env.HINTS_RATE_LIMIT_PER_CLIENT, 30);
 const accountTier = [mkTier(ACCOUNT_LIMIT_GLOBAL, () => 'global', 'account-global'), mkTier(ACCOUNT_LIMIT_PER_CLIENT, xffClientKey, 'account-per-client')];
 const userCreateTier = [mkTier(USER_CREATE_LIMIT_GLOBAL, () => 'global', 'user-create-global'), mkTier(USER_CREATE_LIMIT_PER_CLIENT, xffClientKey, 'user-create-per-client')];
+// Task 335: rolling-24h global creation ceiling (bounded memory: at most
+// USER_CREATE_DAILY_GLOBAL timestamps). Slots are reserved at gate-pass time
+// (a create that then errors consumes its slot — conservative and simple).
+const userCreateDaily = { stamps: [] };
+function userCreateDailyGate() {
+  const cap = USER_CREATE_DAILY_GLOBAL;
+  if (!cap) return { ok: true };
+  const now = Date.now();
+  const cutoff = now - 24 * 60 * 60 * 1000;
+  while (userCreateDaily.stamps.length && userCreateDaily.stamps[0] <= cutoff) userCreateDaily.stamps.shift();
+  if (userCreateDaily.stamps.length >= cap) {
+    const retryAfterSec = Math.max(60, Math.ceil((userCreateDaily.stamps[0] + 24 * 60 * 60 * 1000 - now) / 1000));
+    return { ok: false, retryAfterSec };
+  }
+  userCreateDaily.stamps.push(now);
+  return { ok: true, remaining: cap - userCreateDaily.stamps.length };
+}
 // r22 security-audit run-1 (confirmed high/medium): the remaining unthrottled
 // compute surfaces get the same tier doctrine. All ENV-tunable, 0 disables.
 const CONFIG_SID_WRITE_LIMIT_PER_CLIENT = envNum(process.env.CONFIG_SID_RATE_LIMIT_PER_CLIENT, 30);
@@ -1437,6 +1485,7 @@ const SUBSURF_LIMIT_GLOBAL = envNum(process.env.SUBSURF_RATE_LIMIT_GLOBAL, 300);
 const UPLOADS_SERVE_LIMIT_PER_CLIENT = envNum(process.env.UPLOADS_SERVE_RATE_LIMIT_PER_CLIENT, 120);
 console.log(`[PhoeniX] r22 rate limits: config-sid ${CONFIG_SID_WRITE_LIMIT_PER_CLIENT}w/${CONFIG_SID_READ_LIMIT_PER_CLIENT}r per client, formatter-preview ${FORMATTER_PREVIEW_LIMIT_PER_CLIENT}/min, status-refresh ${STATUS_REFRESH_LIMIT_PER_CLIENT}/min, subsurf ${SUBSURF_LIMIT_PER_CLIENT}/min pc + ${SUBSURF_LIMIT_GLOBAL} global, uploads-serve ${UPLOADS_SERVE_LIMIT_PER_CLIENT}/min`);
 console.log(`[PhoeniX] r19 rate limits: account api ${ACCOUNT_LIMIT_PER_CLIENT}/min per client, ${ACCOUNT_LIMIT_GLOBAL}/min global; /api/user ${USER_CREATE_LIMIT_PER_CLIENT}/min per client, ${USER_CREATE_LIMIT_GLOBAL}/min global`);
+console.log(`[PhoeniX] task335 rate limits: /api/user daily global cap ${USER_CREATE_DAILY_GLOBAL}/24h (0 disables); egress connect-guard ${String(process.env.EGRESS_CONNECT_GUARD || '1') === '0' ? 'OFF' : 'ON'}; subtitle fp anon-namespace armed`);
 // r22 security-audit run-1 (confirmed medium: subtitles-surfaces-missing-rate-tiers):
 // /stream carries global+per-client tiers; the subtitle surfaces — 8-provider
 // search fan-out per /subtitles request, unbounded in-flight jobs per forged
@@ -2507,7 +2556,8 @@ app.get('/proxy', async (req, res) => {
           }
           for (let tier = 0; tier < headerTiers.length && m3u8Res.statusCode >= 400; tier++) {
             try {
-              const alt = await fetch(targetUrl.href, {
+              // Task 335: connect-time-guarded rung (see guardedFetch above).
+              const alt = await guardedFetch(targetUrl.href, {
                 headers: headerTiers[tier],
                 redirect: 'follow',
                 signal: AbortSignal.timeout(15000),
@@ -2928,7 +2978,8 @@ app.get('/proxy', async (req, res) => {
       } catch { /* fall through to plain fetch */ }
       if (subText === null) {
         try {
-          const alt = await fetch(targetUrl.href, {
+          // Task 335: connect-time-guarded rung (see guardedFetch above).
+          const alt = await guardedFetch(targetUrl.href, {
             headers: proxyHeaders,
             redirect: 'follow',
             signal: AbortSignal.timeout(15000),
@@ -3803,7 +3854,8 @@ function getAtlanticCjs() {
 // handed off, false when the caller must keep its own error path.
 async function proxyPlainFetchPipe(res, targetUrl, headers, tag) {
   try {
-    const alt = await fetch(targetUrl.href, { headers, redirect: 'follow', signal: AbortSignal.timeout(20000) });
+    // Task 335: connect-time-guarded rung (see guardedFetch above).
+    const alt = await guardedFetch(targetUrl.href, { headers, redirect: 'follow', signal: AbortSignal.timeout(20000) });
     // Task 265 (CF/security audit): name+DNS final-hop re-check. The old
     // name-only check passed public-NAME→private-IP redirect hops (measured
     // live on loopback: a public-shaped name resolving to 127.0.0.1 relayed
@@ -6413,7 +6465,9 @@ app.get('/api/proxy-config',
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 15000);
     try {
-      return await fetch(u, { signal: ac.signal, redirect: 'manual', headers: { 'user-agent': 'PhoeniX-ConfigProxy/1.0', accept: 'application/json,text/plain;q=0.8,*/*;q=0.5' } });
+      // Task 335: connect-time-guarded rung — proxy-config carries
+      // user-pasted URLs, the strongest attacker-control surface.
+      return await guardedFetch(u, { signal: ac.signal, redirect: 'manual', headers: { 'user-agent': 'PhoeniX-ConfigProxy/1.0', accept: 'application/json,text/plain;q=0.8,*/*;q=0.5' } });
     } finally { clearTimeout(timer); }
   };
   // run-8 security-audit fix (confirmed low proxy-config-body-read-no-deadline):
@@ -6553,6 +6607,14 @@ app.post('/api/user', ...userCreateTier, async (req, res) => {
       return res.status(400).json({ error: 'Invalid security email format' });
     }
     if (!userStore.enabled()) return accountStoreUnavailable(res);
+    // Task 335: global daily creation ceiling (see USER_CREATE_DAILY_GLOBAL).
+    const dailyGate = userCreateDailyGate();
+    if (!dailyGate.ok) {
+      res.setHeader('Retry-After', String(dailyGate.retryAfterSec));
+      res.setHeader('Cache-Control', 'no-store');
+      logger.log(`[api/user] daily creation ceiling reached (${USER_CREATE_DAILY_GLOBAL}/24h) — 503`);
+      return res.status(503).json({ error: 'Account creation is temporarily capped. Please try again later.' });
+    }
     const out = await userStore.createUserAccount(password, configForCreate, securityEmailNorm);
     res.setHeader('Cache-Control', 'no-store');
     return res.json(out); // { uuid, encryptedPassword }
@@ -7121,7 +7183,9 @@ app.get('/debug/rawfetch', async (req, res) => {
   if (rangeHeader) extraHeaders['Range'] = rangeHeader;
   const t0 = Date.now();
   try {
-    const r = await fetch(rawUrl, {
+    // Task 335: connect-time-guarded rung — /debug/rawfetch fetches
+    // operator-pasted URLs through the guarded dispatcher.
+    const r = await guardedFetch(rawUrl, {
       method: method === 'GET' ? 'GET' : method,
       ...(method !== 'GET' && body ? { body } : {}),
       headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', 'Accept': 'text/html,*/*', ...extraHeaders },

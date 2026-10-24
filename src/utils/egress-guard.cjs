@@ -175,4 +175,64 @@ function assertPublicFinalHopUrl(u) {
   }
 }
 
-module.exports = { isPrivateHost, canonicalizeHost, expandIPv6, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl, assertPublicFinalHop, assertPublicFinalHopUrl };
+// ─── Task 335 (run-8 owner decision ③): connect-time DNS validation ────
+// The TOCTOU residual: assertPublicDns validates the resolution at ENTRY,
+// but the actual TCP connect re-resolves the hostname — attacker-controlled
+// DNS (TTL 0) can answer public at guard time and private at connect time.
+// Fix per the run-8 sketch ("resolve-once-then-pin via custom
+// lookup/dispatcher"): a dns.lookup-shaped wrapper that resolves with
+// all:true, validates EVERY resolved address with isPrivateHost, and only
+// then hands the addresses to the connect — the exact address the socket
+// uses has been checked (validate-at-use closes the window without any
+// cross-request resolution cache that could break rotating-DNS CDNs).
+// Fail-closed: any private-shaped resolution, malformed input, or resolver
+// error surfaces as the connect error the guarded routes already map.
+// Scope (owner condition — zero client impact): wired ONLY into the
+// plain-fetch rungs that carry user-controlled URLs (proxy-config, the
+// /proxy + /range-proxy plain-fetch fallbacks, the shared pipe helper,
+// /debug/rawfetch) via a dedicated undici Agent dispatcher. Deliberately
+// NOT global: the self-ping fetches loopback by design, and the got-scraping
+// rungs (the playback main path) keep their entry + per-hop + final-hop
+// chain — got transports take no undici dispatcher and touching the
+// playback transport for a LOW finding violates the no-client-impact bar.
+// EGRESS_CONNECT_GUARD=0 disables (kill-switch, default armed).
+function makeGuardedLookup(dnsMod) {
+  return function guardedLookup(hostname, options, callback) {
+    const cb = typeof options === 'function' ? options : callback;
+    const opts = (typeof options === 'function' ? {} : options) || {};
+    dnsMod.lookup(hostname, { ...opts, all: true }, (err, addresses) => {
+      if (err) return cb(err);
+      const list = Array.isArray(addresses) ? addresses.filter(Boolean) : [];
+      const bad = list.find((a) => isPrivateHost(a.address));
+      if (bad) {
+        const e = new Error(`private resolution refused for ${String(hostname).slice(0, 80)}`);
+        e.code = 'EGRESS_PRIVATE';
+        e.hostname = String(hostname).slice(0, 80);
+        return cb(e);
+      }
+      if (!list.length) return cb(new Error(`no addresses for ${String(hostname).slice(0, 80)}`));
+      if (opts.all) return cb(null, list);
+      let pick = list[0];
+      if (Number(opts.family) === 4) pick = list.find((a) => a.family === 4) || pick;
+      if (Number(opts.family) === 6) pick = list.find((a) => a.family === 6) || pick;
+      return cb(null, pick.address, pick.family);
+    });
+  };
+}
+
+let guardedAgentPromise = null;
+// Resolves to an undici Agent whose connect validates every resolution, or
+// undefined when the kill-switch is set or the undici import fails (lazy —
+// boot never depends on it; undici arrives transitively via cheerio so the
+// import succeeds wherever the app itself boots).
+async function guardedDispatcher() {
+  if (String(process.env.EGRESS_CONNECT_GUARD || '1') === '0') return undefined;
+  if (!guardedAgentPromise) {
+    guardedAgentPromise = Promise.all([import('undici'), import('node:dns')])
+      .then(([{ Agent }, dnsMod]) => new Agent({ connect: { lookup: makeGuardedLookup(dnsMod) } }))
+      .catch(() => undefined);
+  }
+  return guardedAgentPromise;
+}
+
+module.exports = { isPrivateHost, canonicalizeHost, expandIPv6, isPublicHttpUrl, assertPublicDns, assertPublicResponseUrl, assertPublicFinalHop, assertPublicFinalHopUrl, makeGuardedLookup, guardedDispatcher };
