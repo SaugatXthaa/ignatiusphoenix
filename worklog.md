@@ -536,3 +536,18 @@ Work Log:
 
 Stage Summary:
 - Run-8 complete: 10 confirmed (3 medium / 6 low / 1 informational) + 1 needs_validation; 8 fixes shipped, deployed, and prod-verified on v1.9.131; both validators PASS; zero client-facing regressions (player byte-identical, dashboard flows intact). Open owner items: /api/user gate intent, subfan mitigation choice, fleet DNS-pinning decision. The next full-profile run should rebuild the fleet ledger (runs 1-7 artifacts lost).
+
+---
+Task ID: 334
+Agent: Super Z (main)
+Task: User approved carrying the run-7 work order (3 deferred units + 6 owner leads) after a fresh PAT arrived post-env-reset; independent cross-verification of run-8's shipped state + records.
+
+Work Log:
+- ACCESS RECOVERY (third env reset this arc): user supplied a fresh fine-grained PAT; persisted /home/z/my-project/.secrets/github_token (600); API 200; remote rewritten; ls-remote OK; fetched (no resets) — origin/main 7ac2217 → bb24bb2; local main fast-forwarded; VERSION 1.9.131 @ index.js:210 confirmed. run-8 artifacts at security-audit-runs/ were wiped by the reset (worklog + memory + commit messages carry the substance).
+- DISCOVERY: a parallel session had already executed the ENTIRE approved work order as Task 333 / run-8 (commit b9b541f, v1.9.131): 10 confirmed findings (3 medium / 6 low / 1 informational), 8 fixes shipped + prod-verified 17/17. This session therefore became an INDEPENDENT CROSS-VERIFICATION pass, not a duplicate fix run.
+- INDEPENDENT BLACK-BOX CORROBORATION (my 30 probes across 3 phases ran blind before the records were readable — they predicted run-8's verdicts): proxy-config private-address guard solid incl. per-hop redirect re-validation (matches "fleet-strongest" verdict; 3 loopback-literal encodings stopped at Cloudflare edge = defense in depth); maintenance same-origin gate header-only-spoofable + global-tier gap (run-8 shipped STORAGE_MAINT_RATE_LIMIT_GLOBAL 20/min); the SQL_PARSE_ERROR note is a DESIGNED verdict (run-8 preserved it, added scrubInfraText redaction at 4 sites); subtitles fan-out bounded + cached (matches 6/6 clean).
+- PROD SPOT-CHECK 10/10 (scripts/task334_run8_spotcheck.mjs on deployed v1.9.131): maintenance 200 with global RateLimit header (limit=4 remaining=3 — global tier counting my earlier probes' spend, tier ARMED and shared across callers), note infra-scrubbed with designed verdict intact, /proxy loopback 400, frame headers (XFO + CSP frame-ancestors) on all 3 previously-missed surfaces (/configure, /<seg>/configure, /public/configure.html), subtitles 34 tracks with text/vtt + WEBVTT intact (neutralizer did not touch legit CTs), proxy-config private block intact.
+- OPEN OWNER DECISIONS (run-8 recorded, not mine to decide): ① api-user ADDON_PASSWORD gate intent (needs_validation — does the user want the /api/user family password-gated; local+deployment plans existed in the lost NEEDS-VALIDATION.md); ② subfan-syncid-cache-partition (design-level fp normalization / upstream budget — client-rotatable cache partition burns operator quota); ③ egress-dns-rebind-toctou (fleet-wide resolve-once-then-pin vs per-hop re-guard status quo).
+
+Stage Summary:
+- Run-8's shipped state is independently confirmed on prod (10/10 spot-check on top of run-8's own 17/17). No code change this task — the approved work was already deployed; this session's contribution is the blind-probe corroboration + owner-decision surfacing + records. Session probe scripts: task333_audit_units_probe*.mjs, task333_probe3_redirect_ssrf.mjs, task334_run8_spotcheck.mjs (sandbox).
