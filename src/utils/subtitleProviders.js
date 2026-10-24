@@ -1875,7 +1875,16 @@ async function searchSubtitleCat(fetcher, ctx, q, log) {
       let m;
       while ((m = re.exec(r.body)) !== null) {
         let href = m[1].replace(/&amp;/g, '&');
-        if (href.startsWith('http')) { /* absolute as-is */ }
+        // run-8 security-audit fix (informational subtitlecat-crawl-unpinned-hrefs):
+        // absolute hrefs were fetched off-host as-is during the detail-page
+        // crawl — the only provider layer without a host pin (granite/natsuki
+        // pin at ref creation). A poisoned subtitlecat page could force up to
+        // 2 off-host public fetches per round through our egress. Pin the
+        // crawl stage to the provider's own host like every sibling layer;
+        // non-subtitlecat absolute hrefs are ignored.
+        if (href.startsWith('http')) {
+          try { if (new URL(href).hostname.replace(/^www\./, '') !== 'subtitlecat.com') continue; } catch { continue; }
+        }
         else if (href.startsWith('/')) href = SUBTITLECAT_BASE + href;
         else href = `${SUBTITLECAT_BASE}/${href}`;
         if (seenHref.has(href)) continue;
@@ -1926,7 +1935,12 @@ async function searchSubtitleCat(fetcher, ctx, q, log) {
         let sm;
         while ((sm = sre.exec(pr.body)) !== null) {
           let href = sm[1].replace(/&amp;/g, '&');
-          if (href.startsWith('/')) href = SUBTITLECAT_BASE + href;
+          // run-8 fix (subtitlecat-crawl-unpinned-hrefs): same host pin for
+          // the SRT-link stage — off-host absolute hrefs are ignored.
+          if (href.startsWith('http')) {
+            try { if (new URL(href).hostname.replace(/^www\./, '') !== 'subtitlecat.com') continue; } catch { continue; }
+          }
+          else if (href.startsWith('/')) href = SUBTITLECAT_BASE + href;
           else if (!href.startsWith('http')) href = `${SUBTITLECAT_BASE}/${href}`;
           const raw = (href.match(/-([A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?)(?:\.orig)?\.srt/i) || [])[1] || '';
           const codeRaw = raw.toLowerCase();

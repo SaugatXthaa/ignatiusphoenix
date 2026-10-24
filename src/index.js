@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.130';
+const VERSION = '1.9.131';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -372,7 +372,19 @@ app.use((req, res, next) => {
 // routes are consumed by apps, not frames — the header is inert there).
 app.use((req, res, next) => {
   const p = req.path || req.url || '';
-  const isHtmlSurface = p === '/' || p === '/configure' || p.startsWith('/stremio/') || p === '/upload';
+  // run-8 security-audit fix (confirmed medium frame-allowlist-segment-configure-static-html):
+  // the exact-match allowlist missed four dashboard-serving surfaces — the
+  // per-install segment form (ANY /<seg>/configure, served by segmentConfigMiddleware),
+  // the static /public/*.html copies, and the trailing-slash spellings
+  // (/configure/ + /upload/ match the routes under Express 4 non-strict
+  // routing while missing an exact match). All spellings of the same HTML
+  // surfaces now carry the same protection.
+  const isHtmlSurface = p === '/'
+    || p === '/configure' || p.startsWith('/configure/')
+    || p === '/upload' || p.startsWith('/upload/')
+    || p.startsWith('/stremio/')
+    || /\/configure\/?$/.test(p)
+    || (p.startsWith('/public/') && p.endsWith('.html'));
   if (isHtmlSurface) {
     res.setHeader('X-Frame-Options', 'SAMEORIGIN');
     res.setHeader('Content-Security-Policy', [
@@ -530,7 +542,31 @@ app.get('/public/uploads/:name', (req, res, next) => {
     const p = join(UPLOAD_DIR, name);
     if (existsSync(p)) {
       const buf = readFileSync(p);
-      userStore.saveUpload(name, uploadSniff(buf) || 'application/octet-stream', buf).catch(() => {});
+      // run-8 security-audit fix (confirmed medium uploads-seeder-durable-budget-bypass):
+      // the write-through-on-read seeder persisted budget-refused disk-only
+      // uploads into Turso with zero accounting, silently contradicting the
+      // durable:false contract the POST path promised. The GET cannot be
+      // attributed to the uploader's client key (bug-report viewers trigger
+      // it), so the seeder enforces the GLOBAL daily budget — per-client was
+      // already charged at POST time. Over-budget files keep serving from
+      // disk exactly as durable:false + durableNote promised; legit
+      // durable:true rows re-seed as a no-op (ON CONFLICT DO NOTHING), so
+      // the restart path is unchanged. Budget-read failure fails open to the
+      // legacy behavior — the 30-min sweep's 6MB total cap still bounds.
+      const seedDay = new Date().toISOString().slice(0, 10);
+      const seedCap = intEnv(process.env.UPLOAD_DURABLE_GLOBAL_DAY_BYTES, 3 * 1024 * 1024);
+      const maybeSeed = seedCap > 0
+        ? (async () => {
+            let used = null;
+            try { used = await userStore.uploadsDayBytes(`${seedDay} 00:00:00`); } catch { used = null; }
+            if (used == null) return true; // reconciliation unavailable — sweep remains the backstop
+            const reservedNow = (globalDayReservation.day === seedDay ? globalDayReservation.bytes : 0);
+            return used + reservedNow + buf.length <= seedCap;
+          })()
+        : Promise.resolve(true);
+      maybeSeed.then((ok) => {
+        if (ok) return userStore.saveUpload(name, uploadSniff(buf) || 'application/octet-stream', buf);
+      }).catch(() => {});
     }
   } catch { /* seeding is best-effort — static/DB layers still answer */ }
   return next();
@@ -1384,7 +1420,18 @@ const statusRefreshTier = mkTier(STATUS_REFRESH_LIMIT_PER_CLIENT, xffClientKey, 
 // the heaviest single statement the store can run; four presses/min is
 // already far beyond any sane use, and env-tunable like every tier).
 const STORAGE_MAINT_LIMIT_PER_CLIENT = envNum(process.env.STORAGE_MAINT_RATE_LIMIT_PER_CLIENT, 4);
-const storageMaintTier = mkTier(STORAGE_MAINT_LIMIT_PER_CLIENT, xffClientKey, 'storage-maint-per-client');
+// run-8 security-audit fix (confirmed low storage-maint-no-global-tier-duty-cycle):
+// the heaviest store lever (~19-21 sequential DB round trips per accepted
+// call, VACUUM-per-request on file:// deployments) carried only a per-client
+// tier — aggregate invocations scaled with source-IP diversity, contra the
+// global+per-client doctrine every other heavy surface follows (stream,
+// debug, account, config-sid, subtitles) and /api/status/refresh's duty
+// cycle. Global tier added, ENV-tunable, 0 disables.
+const STORAGE_MAINT_LIMIT_GLOBAL = envNum(process.env.STORAGE_MAINT_RATE_LIMIT_GLOBAL, 20);
+const storageMaintTier = [
+  mkTier(STORAGE_MAINT_LIMIT_GLOBAL, () => 'global', 'storage-maint-global'),
+  mkTier(STORAGE_MAINT_LIMIT_PER_CLIENT, xffClientKey, 'storage-maint-per-client'),
+];
 const SUBSURF_LIMIT_PER_CLIENT = envNum(process.env.SUBSURF_RATE_LIMIT_PER_CLIENT, 60);
 const SUBSURF_LIMIT_GLOBAL = envNum(process.env.SUBSURF_RATE_LIMIT_GLOBAL, 300);
 const UPLOADS_SERVE_LIMIT_PER_CLIENT = envNum(process.env.UPLOADS_SERVE_RATE_LIMIT_PER_CLIENT, 120);
@@ -2944,7 +2991,21 @@ app.get('/proxy', async (req, res) => {
         }
         res.status(rawResp.statusCode);
         const rawCt = rawResp.headers['content-type'];
-        if (rawCt) res.setHeader('Content-Type', rawCt);
+        // run-8 security-audit fix (confirmed medium proxy-html-ct-relay-exits-unneutralized):
+        // this raw passthrough exit relayed the upstream Content-Type verbatim —
+        // a >12MB text/html body at an attacker .srt/.vtt URL herds the request
+        // onto this uncapped stream rung and served attacker HTML with an
+        // explicit text/html CT from this origin (nosniff inert vs explicit CT).
+        // Same shared neutralizer as the six existing exits — only html/xhtml
+        // CTs are rewritten; legit subtitle CTs (text/vtt, x-subrip, text/plain,
+        // application/octet-stream) pass untouched.
+        const rawNeutral = neutralizeHtmlRelay(rawCt);
+        if (rawNeutral) {
+          res.setHeader('Content-Type', rawNeutral.contentType);
+          res.setHeader('Content-Disposition', rawNeutral.disposition);
+        } else if (rawCt) {
+          res.setHeader('Content-Type', rawCt);
+        }
         rawStream.pipe(res);
         rawStream.on('error', () => { try { res.end(); } catch {} });
         return;
@@ -3758,6 +3819,19 @@ async function proxyPlainFetchPipe(res, targetUrl, headers, tag) {
       const { Readable } = await import('stream');
       res.status(alt.status);
       for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+        // run-8 security-audit fix (confirmed medium proxy-html-ct-relay-exits-unneutralized):
+        // this plain-fetch pipe forwarded the upstream content-type verbatim —
+        // the mapple 403-retry / stellar tarpit paths funnel attacker text/html
+        // here. The shared neutralizer rewrites only html/xhtml CTs; media
+        // CTs (mp2t/mp4/m3u8) and subtitle CTs pass untouched.
+        if (h === 'content-type') {
+          const neutral = neutralizeHtmlRelay(alt.headers.get(h));
+          if (neutral) {
+            res.setHeader('Content-Type', neutral.contentType);
+            res.setHeader('Content-Disposition', neutral.disposition);
+            continue;
+          }
+        }
         const v = alt.headers.get(h);
         if (v) res.setHeader(h, v);
       }
@@ -6161,6 +6235,16 @@ app.put('/api/config/library/:userUUID', ...accountTier, async (req, res) => {
     const patched = { ...existingConfig, local_versions: versions, lastModified: Date.now(), configVersion: Date.now() + 1 };
     if (activated) patched.activated_version_id = activated;
     else delete patched.activated_version_id;
+    // run-8 security-audit fix (confirmed low library-put-durable-row-cap-missing):
+    // the third durable user_configs writer escaped the codebase's 64KB row
+    // contract — /save (run-5) and /update both 413 above 64KB and
+    // configSync.setConfig enforces the same cap, but this handler persisted
+    // whatever arrived (up to express.json's 2MB) via unbounded per-version
+    // snapshot configs. Same contract, same message, same client semantics
+    // (configure.js has no 413 expectation here and fails soft).
+    if (Buffer.byteLength(JSON.stringify(patched)) > 64 * 1024) {
+      return res.status(413).json({ success: false, error: 'Config too large (64KB limit) — reduce local version snapshots or stored fields.' });
+    }
     const persistedConfig = await userStore.saveUserConfig(userUUID, verified.passwordHash, patched);
     userStore.rehashDowngradeAsync(userUUID, password, verified.passwordHash);
 
@@ -6174,7 +6258,13 @@ app.put('/api/config/library/:userUUID', ...accountTier, async (req, res) => {
     // Task 242: VERIFIED writes (authed route) — unverified store copies are
     // re-aligned here, so a rename/delete/save-this-change also heals any
     // poison an old client left under the version's sid.
-    configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || patched);
+    // run-8 fix (library-put-durable-row-cap-missing): HONOR the setConfig
+    // rejection (the 64KB memory-store cap) instead of ignoring it, exactly
+    // like /save does.
+    {
+      const setOut = configSync.setConfig(userStore.sidForUuid(userUUID), persistedConfig || patched);
+      if (setOut && setOut.ok === false) return res.status(413).json({ success: false, error: setOut.error || 'config too large' });
+    }
     bridgeVersionsIntoStore(persistedConfig || patched, { accountWrittenAt: (persistedConfig || patched).configVersion || 0, ownerUuid: userUUID });
 
     res.json({
@@ -6284,7 +6374,8 @@ app.delete('/api/config/delete-user/:userUUID', ...accountTier, async (req, res)
 //   • hostname-pattern blocklist (loopback / RFC1918 / link-local / UDS /
 //     .localhost / [::1] / IPv4-mapped IPv6), plus DNS resolution re-checked
 //     against the same ranges so a name→private-IP rebinding is refused
-//   • 15s timeout, 2MB cap, JSON-in-text-out, never cached
+//   • 15s to HEADERS (run-8: the body phase now carries its own deadline —
+//     see the reader loop below), 2MB cap, JSON-in-text-out, never cached
 app.get('/api/proxy-config',
   // run-5 hardening (residual "/api/proxy-config tier"): the route performs a
   // SERVER-SIDE fetch of an arbitrary (SSRF-guarded) URL — unauthenticated
@@ -6325,6 +6416,18 @@ app.get('/api/proxy-config',
       return await fetch(u, { signal: ac.signal, redirect: 'manual', headers: { 'user-agent': 'PhoeniX-ConfigProxy/1.0', accept: 'application/json,text/plain;q=0.8,*/*;q=0.5' } });
     } finally { clearTimeout(timer); }
   };
+  // run-8 security-audit fix (confirmed low proxy-config-body-read-no-deadline):
+  // the 15s AbortController covered only the headers phase — it is cleared the
+  // moment fetch() settles, and the 2MB reader loop below had NO wall-clock
+  // deadline, so an attacker-controlled slow-drip upstream (≥1 byte per <300s,
+  // inside undici's idle backstop) pinned one inbound + one outbound socket
+  // per request indefinitely (~120 fresh pins/min at the global tier). Every
+  // sibling bounded sink ceilings the body phase (bounded-read.cjs request
+  // timeout + 5s wall, rawfetch 12s AbortSignal, subSanitize 8s AbortSignal).
+  // Same shape here: a total 25s deadline armed across fetch + body read.
+  const BODY_DEADLINE_MS = 25_000;
+  const bodyDeadline = setTimeout(() => { try { res.status(504).json({ error: 'That link took too long to respond' }); } catch {} }, BODY_DEADLINE_MS);
+  const routeStart = Date.now();
   try {
     let response = await fetchWithGuard(target);
     // One manual redirect hop, re-guarded (a public URL must not bounce into
@@ -6344,6 +6447,9 @@ app.get('/api/proxy-config',
     const cfgReader = response.body.getReader();
     const cfgChunks = []; let cfgTotal = 0; let cfgOver = false;
     for (;;) {
+      // run-8 body-deadline: a drip upstream cannot outwait the 25s total
+      // deadline armed above — cancel the stream and 504 when it fires.
+      if (Date.now() - routeStart > BODY_DEADLINE_MS) { try { await cfgReader.cancel(); } catch {} return res.status(504).json({ error: 'That link took too long to respond' }); }
       const { done, value } = await cfgReader.read();
       if (done) break;
       cfgTotal += value.byteLength;
@@ -6361,7 +6467,7 @@ app.get('/api/proxy-config',
     if (error?.message === 'private') return res.status(400).json({ error: 'That link points at a private address and cannot be fetched' });
     logger.error('proxy-config error:', error?.message || error);
     res.status(502).json({ error: 'Could not fetch that link' });
-  }
+  } finally { clearTimeout(bodyDeadline); }
 });
 
 // ──────────── Task 232: install hints (which versions are in the app) ────────────

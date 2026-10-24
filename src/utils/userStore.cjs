@@ -1735,13 +1735,32 @@ async function dbStats() {
 // never break boot or a request.
 let lastVacuumNote = '';
 let platformVacuumDenied = false;
+// run-8 security-audit fix (confirmed low lastvacuumnote-unredacted-two-sinks):
+// driver error text captured here reached TWO unauthenticated sinks — the
+// maintenance route's response note (index.js:5047, Origin-forging callers)
+// and /debug/userstore's storageStatus rest-spread passthrough (index.js:3957)
+// — while the repo's own r19-F15 doctrine redacts this exact class
+// ("libsql connect errors with the DB endpoint host") at /debug/userstore
+// lastError and /debug/streamcache stats.lastError. Scrub at the SOURCE so
+// every present and future consumer inherits the redaction: strip URLs,
+// host-like tokens and emails from the message before it is stored. The
+// designed steady-state verdict ("SQL_PARSE_ERROR: SQL not allowed
+// statement") contains none of those shapes and passes through unchanged,
+// keeping the dashboard's honest Turso note intact.
+function scrubInfraText(msg) {
+  return String(msg || '')
+    .replace(/[a-z][a-z0-9+.-]*:\/\/[^\s'"`,;)\]}]+/gi, '<redacted-url>')
+    .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, '<redacted-email>')
+    .replace(/\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?:com|net|org|io|dev|app|io|sh|xyz|turso\.io)\b/gi, '<redacted-host>')
+    .slice(0, 200);
+}
 async function storageMaintenance({ full = false } = {}) {
   if (!state.pool) {
     if (!(await initialize().catch(() => false))) return { ok: false, reason: 'store unavailable' };
   }
   const steps = [];
   try { await runQuery('PRAGMA auto_vacuum = INCREMENTAL'); steps.push('auto_vacuum=ok'); }
-  catch (e) { steps.push('auto_vacuum=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
+  catch (e) { steps.push('auto_vacuum=skip'); lastVacuumNote = scrubInfraText(e?.message || e).slice(0, 120); }
   // Adaptive rebuild: a full VACUUM at boot, AND in the 30-min sweeps WHENEVER
   // waste exceeds 10% of the file (measured prod case: 93MB free of 119MB).
   // incremental_vacuum is a NO-OP until a rebuild arms auto_vacuum, so the
@@ -1775,7 +1794,7 @@ async function storageMaintenance({ full = false } = {}) {
       const t0 = Date.now();
       try { await runQuery('VACUUM'); steps.push(`vacuum=${Date.now() - t0}ms${attempt ? '(retry)' : ''}`); break; }
       catch (e) {
-        lastVacuumNote = String(e?.message || e).slice(0, 200);
+        lastVacuumNote = scrubInfraText(e?.message || e).slice(0, 200);
         if (/not allowed/i.test(lastVacuumNote)) platformVacuumDenied = true;
         if (attempt === 1) steps.push('vacuum=skip');
       }
@@ -1797,9 +1816,9 @@ async function storageMaintenance({ full = false } = {}) {
       drained += before.bytes - after.bytes;
     }
     if (drained > 0) steps.push(`drained=${(drained / 1024 / 1024).toFixed(1)}MB`);
-  } catch (e) { steps.push('drain=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
+  } catch (e) { steps.push('drain=skip'); lastVacuumNote = scrubInfraText(e?.message || e).slice(0, 120); }
   try { await runQuery('PRAGMA wal_checkpoint(TRUNCATE)'); steps.push('wal=ok'); }
-  catch (e) { steps.push('wal=skip'); lastVacuumNote = String(e?.message || e).slice(0, 120); }
+  catch (e) { steps.push('wal=skip'); lastVacuumNote = scrubInfraText(e?.message || e).slice(0, 120); }
   pages = await readPages();
   return { ok: true, steps: steps.join(' '), bytes: pages?.bytes ?? null, free: pages?.free ?? null };
 }
