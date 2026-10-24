@@ -566,3 +566,23 @@ Work Log:
 
 Stage Summary:
 - All three run-8 owner items CLOSED under the no-client-impact condition: ① ruled (public signup + daily ceiling), ② fixed (anon fp namespace + k='' refs), ③ fixed (connect-time validation on the 5 user-controlled rungs). Zero client-facing changes: no client asset touched (no buster bump), signup flow untouched, playback transports untouched, all dashboards byte-identical. v1.9.132 = d9a073e on origin/main.
+
+---
+Task ID: 336
+Agent: Super Z (main)
+Task: User: "run a fresh full-profile audit run (rebuild the fleet ledger, since runs 1-7 artifacts were lost to the resets)" — standard-profile security-audit run-10 per security-audit/RUNBOOK, artifacts outside the repo.
+
+Work Log:
+- RECOVERY FIRST: fresh session validated (PAT 200, fetch ff-only to 202c221 = v1.9.132), confirmed Task 335 owner decisions already shipped + prod-verified (16/16) — this run is the ledger rebuild, not a fix task. Validators self-tested green before use.
+- READ THE FULL SKILL CHAIN before planning: SKILL.md, RUNBOOK.md, RECONNAISSANCE.md, HUNTING.md, VALIDATION-AND-REPORTING.md, ATTACK-CLASSES.md, report-schema.json + all 6 selected companions (WEB/CLIENT-SIDE/RESOURCE/DATA-ISOLATION/CLOUD/SUPPLY-CHAIN); 4 companions excluded with source facts (AI-LLM/MEMORY-SAFETY/PROTOCOLS-RPC/DESKTOP-IPC).
+- SEEDED 32-unit deterministic coverage ledger (RFC 3986 canonical IDs, generator script) from inline recon (50 routes, tier doctrine, env flags, guard anchors); both validators PASS at every step. Profile: standard, budget null, execution sandboxed-source-and-local-only (zero live probing).
+- WAVE 1 (8 hunters, prompt-packs with verbatim skill blocks after a platform tool-arg size limit forced the pack-file pattern): 24 units covered, 8 candidate. Two carried residuals RESOLVED with local fixtures (/extract + /subfix tiers now mounted; boundedGotBuffer plain-body transient GONE — 7.65MB peak heap on endless body, gzip bomb tripped at 12MB/155ms); /reanime-proxy confirmed removed (Task 264).
+- CRITIC 1 accepted 2 missing units (streamGate/seekGate/srlSeed probe rungs; vendored dualsub engine — subtitleMerge.js found DEAD, real path is src/vendor/dualsub) → wave 2 (hunter9): 1 confirmed candidate (probe rungs egress oracle, loopback-proven) + dualsub covered (allocation capped incidentally via 99h round-trip; worst in-bounds merge 1.73s — clamp hardening).
+- CRITIC 2 accepted 1 unit (scraper-content fetch rungs) → wave 3 (hunter10): CONFIRMED MEDIUM — HubCloud/nuvioHelpers/movieshunt_v2/Aether/UnlimPlay fetch upstream-derived URLs with zero egress policy (8-case loopback fixture T1-T8; guarded Fetcher refused the identical URL EGRESS_PRIVATE).
+- PHASE 3 (9 fresh verifiers): 6 confirmed / 3 needs_validation. PHASE 4: findings.json PASS. PHASE 5 (9 fresh record verifiers): 8 verified + 2 non-material corrections applied (caller labels + trace-kind relabels).
+- CRITIC 3 accepted 3 more sibling units (EmbedResolver+ExtractorRegistry; remote-wasm rungs outside stellar pins; got_scraping_helper consumers) — EARLY STOP per skill: recorded as deferred units with verbatim reasons (run-11 first work items), disclosed in the report; no final-clean-critic claim made.
+- FINAL LEDGER: 38 units (25 covered / 10 candidate / 3 deferred) PASS; findings.json 9 records PASS. Artifacts at /home/z/my-project/security-audit-runs/phoenix-analysis/run-10/ (outside repo per RUNBOOK) + user copy download/run-10-fleet-ledger/. Records-only commit: worklog + memory §331 + RUNBOOK run-history row. No VERSION bump.
+
+Stage Summary:
+- Fleet ledger REBUILT: run-10 = 31 agent invocations (10 hunters, 3 critics, 9+9 verifiers), 38-unit ledger, 9 schema-valid records — 6 CONFIRMED (1 medium: scraper-content egress parity; 5 low: katdrama vm-timeout crossings, streamGate/seekGate probe oracle, userStore authCache deletion residual, saveUserConfig verify-then-write CAS race, /health hotKeys viewing-activity disclosure) + 3 NEEDS_VALIDATION (committed probe-account credential ×2 carriers; long-lived upstream JWTs ×6 future-expiry; upload disk writes unbounded). Highest-value systemic theme: egress policy enforced everywhere EXCEPT where upstream content chooses the URL — fix is one shared guarded-probe helper wired across the named rungs (+ the 3 deferred sibling files).
+- 14 hardening notes retained in the ledger (dualsub span clamp, srlSeed dead code, seekGate clear()-parity, UnlimPlay uncapped read, Aether cookie scoping, ares/upload map-eviction parity, /stremio pre-tier bcrypt.compareSync, ADDON_PASSWORD render.yaml omission, NODE_ENV drift, digest-pinning, dockerignore trim, install-hints global tier, dead isUUIDTrusted if, maintenance .catch scrub).

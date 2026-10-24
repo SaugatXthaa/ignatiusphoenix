@@ -32,6 +32,7 @@ two zero-dependency validators (`validate-findings.cjs`,
 |---|---|---|---|---|
 | run-1 | 2026-10-12 | 46258c0 (1.8.6) | quick | 3 critical / 3 high / 8 medium confirmed, 4 needs_validation → ALL fixed in the 1.8.7 commit; artifacts at `security-audit-runs/phoenix-analysis/run-1/` |
 | run-2 | 2026-10-12 | 24b8c13 (1.8.7) | quick | 19 confirmed (1 critical / 4 high / 7 medium / 7 low) + 1 needs_validation; ALL 4 run-1 needs_validation items re-derived by fresh verifiers and CONFIRMED (all low, one location-corrected); 5 fix-revalidation FAILURES found; ALL 19 fixed in the 1.8.8 commit; artifacts at `security-audit-runs/phoenix-analysis/run-2/` |
+| run-10 | 2026-10-24 | 202c221 (1.9.132) | standard (fleet-ledger rebuild; runs 1-8 artifacts lost to resets) | 38-unit ledger (25 covered / 10 candidate / 3 deferred at early stop), 31 agents (10 hunters + 3 critics + 9+9 verifiers), 6 confirmed (1 medium: scraper-content egress parity; 5 low) + 3 needs_validation; artifacts at security-audit-runs/phoenix-analysis/run-10/ (outside repo) + worklog Task 336 / memory §331 |
 
 ## Run-1 confirmed findings (all fixed in this commit)
 
