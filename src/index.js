@@ -1474,6 +1474,11 @@ const SUBKEY_TEST_LIMIT_PER_CLIENT = envNum(process.env.SUBKEY_TEST_RATE_LIMIT_P
 // every other surface: global + per-client, ENV-tunable, 0 disables.
 const SUBKEY_TEST_LIMIT_GLOBAL = envNum(process.env.SUBKEY_TEST_RATE_LIMIT_GLOBAL, 60);
 const HINTS_LIMIT_PER_CLIENT = envNum(process.env.HINTS_RATE_LIMIT_PER_CLIENT, 30);
+// R14-21 (run-14 wave 4): doctrine parity — install-hints SELECTs the shared
+// account store per request, so it mounts the run-5 doctrine pair (global +
+// per-client, ENV-tunable, 0 disables) exactly like its sibling is-trusted
+// (TRUSTED_TIER_RATE_LIMIT_GLOBAL 600). 0 disables, matching the house rule.
+const HINTS_LIMIT_GLOBAL = envNum(process.env.HINTS_RATE_LIMIT_GLOBAL, 600);
 const accountTier = [mkTier(ACCOUNT_LIMIT_GLOBAL, () => 'global', 'account-global'), mkTier(ACCOUNT_LIMIT_PER_CLIENT, xffClientKey, 'account-per-client')];
 const userCreateTier = [mkTier(USER_CREATE_LIMIT_GLOBAL, () => 'global', 'user-create-global'), mkTier(USER_CREATE_LIMIT_PER_CLIENT, xffClientKey, 'user-create-per-client')];
 // Task 335: rolling-24h global creation ceiling (bounded memory: at most
@@ -6584,7 +6589,7 @@ app.get('/api/proxy-config',
 // the response carries only version ids and last-seen timestamps, nothing
 // about the configuration. Unknown uuid → empty object (never an error), so
 // the badge logic stays a pure absence check on the client.
-app.get('/api/install-hints/:uuid', mkTier(HINTS_LIMIT_PER_CLIENT, xffClientKey, 'hints-per-client'), async (req, res) => {
+app.get('/api/install-hints/:uuid', mkTier(HINTS_LIMIT_GLOBAL, () => 'global', 'hints-global'), mkTier(HINTS_LIMIT_PER_CLIENT, xffClientKey, 'hints-per-client'), async (req, res) => {
   try {
     const { uuid } = req.params;
     if (!userStore.isUuid(uuid)) return res.status(400).json({ error: 'Invalid UUID format' });
