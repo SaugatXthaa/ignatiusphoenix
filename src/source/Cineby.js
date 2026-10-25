@@ -1,15 +1,16 @@
 // src/source/Cineby.js
 // cineby.by — movies, series and anime with multi-quality HLS streams (up to 4K)
 //
-// Task 258 REWRITE (2026-10-13): api.speedracelight.com (the Task 40 vidking
-// backend) is dead at the edge — 502 with every transport from every egress
-// we can reach (curl plain/h2/tls12, got-scraping default + chrome), and
-// cineby.by's own player no longer embeds vidking (NXDOMAIN since Task 148):
-// it now embeds vidfast.vc. The family revival rides filmu.in — vidbolt.xyz
-// (cinebyrocks' successor site) embeds filmu, whose unminified bundles ship
-// the full provider API map. Backend: embed.filmu.in/api/singularity-*
-// (TMDB-id keyed, absolute HLS finals, playable direct — Inception 1080p
-// dual-audio master verified). Full trail in src/nuvio/filmu.cjs.
+// Task 357 REWRITE (2026-10-26): the Task 258 filmu chain is dead —
+// embed.filmu.in 301s every path (incl. /api/singularity-*) to vidly.pro,
+// which serves a Next.js SPA (prod evidence: cineby 0/4 titles, '[filmu]
+// got-scraping error' on every probe). The family's embed player lives at
+// vidly.pro/embed/{movie,tv}/... behind a SEALED-TOKEN protocol, fully
+// reverse-engineered from the public embed bundle (Task 357): flight-payload
+// sealed+token extraction → FNV-keystream sealed decode (server list) →
+// per-server /api/sources sealed decode → absolute HLS masters on the
+// filmu-family CDNs (img.rousav.tech, verified playable DIRECT). Full trail
+// in src/nuvio/vidly.cjs.
 //
 // Task 40 reverse engineering (HISTORICAL, backend now dead):
 //   https://cineby.by/ is a Laravel Livewire catalog (TMDB-driven). Its player
@@ -41,10 +42,10 @@ import { buildStreamResults } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-// Task 258: backend swapped to the filmu singularity chain (speedracelight
-// dead — header note). Same getStreams(tmdbId, mediaType, season, episode)
-// calling convention as the dormant cineby.cjs.
-const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'filmu.cjs');
+// Task 357: backend swapped to the vidly.pro sealed-token chain (filmu dead —
+// header note). Same getStreams(tmdbId, mediaType, season, episode) calling
+// convention as filmu.cjs / the dormant cineby.cjs.
+const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'vidly.cjs');
 const require_ = createRequire(import.meta.url);
 
 // Cache the scraper module — module code doesn't change between requests

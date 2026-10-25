@@ -1,0 +1,200 @@
+// src/nuvio/vidly.cjs — Task 357 revival backend for cineby (filmu.in dead).
+//
+// WHY: embed.filmu.in 301s EVERY path (incl. /api/singularity-*) to
+// vidly.pro, which serves a Next.js SPA — the Task 258 filmu chain is dead
+// (prod evidence: '[filmu] got-scraping error on embed.filmu.in: RequestError'
+// on every probe, cineby 0/4 titles). The family's embed player now lives at
+// vidly.pro/embed/{movie,tv}/... and its API moved to a SEALED-TOKEN
+// protocol, reverse-engineered 2026-10-26 from the public embed bundle
+// (chunks app/(embed)/movie/[tmdbId]/page-*.js + 259-*.js), every step
+// verified live:
+//
+//   1. GET https://vidly.pro/embed/movie/{tmdbId}
+//         (tv: /embed/tv/{tmdbId}/{s}/{e} — verified 200)
+//      → Next.js SSR flight payload (self.__next_f.push fragments) carries
+//        the player props: {"media":{kind,tmdbId,season,episode},
+//        "sealed":"v1.<b64url>","token":"<id>.<hex>"}
+//   2. sealed = AES-free stream cipher (bundle function `ta`, key string
+//        "vY7#qL2!mZ9@wK4$" verbatim from chunk 259): 12-byte nonce prefix +
+//        ciphertext; 4 key words derived FNV-1a-style (0x1000193) from the
+//        NONCE bytes; quarter-round keystream byte-per-4. Decodes to
+//        {"provider":{id,label,tag},"servers":[{id,label,tag}…]}.
+//   3. GET /api/sources?kind=movie|tv&provider={serverId}&t={token}&tmdb={id}
+//        [&s={s}&e={e} for tv]
+//      → ANOTHER v1. sealed payload → decodes to {provider, servers, streams:
+//        [{url, type:'hls', quality:'1080p', label:'Edge #1', subtitles:[]}]}
+//      Server catalogs DIFFER per kind (movie: singularity/flux… carry the
+//        HD masters; tv: prism 7 streams for BB S1E1, evion/pulse/volt/citadel
+//        1-2 each) — the per-page sealed list is authoritative.
+//   4. Finals are absolute HLS masters on the filmu-family CDNs
+//      (img.rousav.tech — verified playable DIRECT: bare curl 200 #EXTM3U,
+//      1080p dual-audio EN/HI + embedded subtitle group, Inception).
+//
+// The task355 V2a/R14 sweep rules apply: every body read here is BOUNDED
+// (bounded-read.cjs), and the got-scraping rung carries Chrome headers +
+// Referer https://vidly.pro/.
+
+const BOUNDED = require('../utils/bounded-read.cjs');
+const { boundedGotText } = BOUNDED;
+
+const EMBED_BASE = process.env.VIDLY_EMBED_BASE || 'https://vidly.pro';
+const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+const REFERER = `${EMBED_BASE}/`;
+const CALL_TIMEOUT_MS = Number(process.env.VIDLY_TIMEOUT_MS || 12000);
+// per-server /api/sources parallelism — 7-8 servers, 2 waves max
+const SERVER_CONCURRENCY = 4;
+
+function log(...a) { if (process.env.DEBUG_SCRAPERS) console.log('[vidly]', ...a); }
+
+// ─── sealed-payload cipher (byte-exact port of the bundle's `ta`) ───────────
+const SEALED_KEY = 'vY7#qL2!mZ9@wK4$';
+
+function b64bytes(e) {
+  const bin = Buffer.from(e, 'base64').toString('binary');
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function decodeSealed(sealed) {
+  if (!sealed || !sealed.startsWith('v1.')) throw new Error('bad sealed payload');
+  const t = b64bytes(sealed.slice(3));
+  const s = t.subarray(0, 12);
+  const n = t.slice(12);
+  (function (e, t) {
+    let [s, n, l, a] = (function (e) {
+      const t = [];
+      for (let s = 0; s < 4; s++) {
+        let n = (0x811c9dc5 ^ 0x9e3779b9 * s) >>> 0;
+        for (let e = 0; e < SEALED_KEY.length; e++) n = Math.imul(n ^ SEALED_KEY.charCodeAt(e), 0x1000193) >>> 0;
+        for (let t = 0; t < e.length; t++) n = Math.imul(n ^ e[t], 0x1000193) >>> 0;
+        t.push(n);
+      }
+      return t;
+    })(t);
+    let r = 0;
+    for (let t = 0; t < e.length; t++) {
+      if ((3 & t) === 0) {
+        l >>>= 0; a >>>= 0;
+        let w = (s >>> 0) + (n >>> 0) | 0;
+        s = n ^ n >>> 9;
+        n = l + (l << 3) | 0;
+        l = (l = l << 21 | l >>> 11) + (w = w + (a = a + 1 | 0) | 0) | 0;
+        r = w >>> 0;
+      }
+      e[t] ^= r >>> (3 & t) * 8 & 255;
+    }
+  })(n, s);
+  return JSON.parse(new TextDecoder().decode(n));
+}
+
+// ─── flight-payload extraction ──────────────────────────────────────────────
+function extractPlayerProps(html) {
+  // Join the SSR flight fragments (JSON-string literals inside
+  // self.__next_f.push([1,"…"])) then regex the joined blob — the verified
+  // extraction path (Task 357 live RE).
+  const frags = [];
+  const re = /self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)/g;
+  let m;
+  while ((m = re.exec(html)) !== null) {
+    try { frags.push(JSON.parse(m[1])); } catch { /* skip malformed fragment */ }
+  }
+  const blob = frags.join('');
+  const sealed = blob.match(/"sealed":"(v1\.[A-Za-z0-9_-]+)"/);
+  const token = blob.match(/"token":"([^"]+)"/);
+  if (!sealed || !token) return null;
+  return { sealed: sealed[1], token: token[1] };
+}
+
+// ─── guarded upstream calls ─────────────────────────────────────────────────
+async function fetchText(url) {
+  // got-scraping primary (Chrome TLS — the embed is CF-fronted), bounded read
+  const { statusCode, body } = await boundedGotText(url, {
+    headers: { 'User-Agent': CHROME_UA, Referer: REFERER, Accept: 'text/html,application/json,*/*' },
+    timeout: { request: CALL_TIMEOUT_MS },
+    throwHttpErrors: false, http2: false,
+  });
+  if (statusCode && statusCode >= 400) return '';
+  return body || '';
+}
+
+async function fetchSourcesForServer(serverId, kind, tmdbId, season, episode, token) {
+  const q = new URLSearchParams({ kind, provider: serverId, t: token, tmdb: String(tmdbId) });
+  if (kind === 'tv') { q.set('s', String(season || 1)); q.set('e', String(episode || 1)); }
+  const url = `${EMBED_BASE}/api/sources?${q}`;
+  try {
+    const body = await fetchText(url);
+    if (!body || !body.startsWith('v1.')) { log(`server ${serverId}: non-sealed response (${String(body).slice(0, 60)})`); return []; }
+    const dec = decodeSealed(body);
+    const streams = Array.isArray(dec && dec.streams) ? dec.streams : [];
+    return streams.filter(s => s && typeof s.url === 'string' && /^https?:\/\//.test(s.url));
+  } catch (e) {
+    log(`server ${serverId}: ${e?.message || e}`);
+    return [];
+  }
+}
+
+function qualityRank(q) {
+  const m = String(q || '').match(/(\d{3,4})/);
+  if (m) return parseInt(m[1], 10);
+  if (/4k|2160/i.test(String(q))) return 2160;
+  return 0; // 'Auto' sorts below concrete heights
+}
+
+// ─── public contract (filmu.cjs getStreams shape) ───────────────────────────
+async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) {
+  try {
+    const kind = mediaType === 'tv' ? 'tv' : 'movie';
+    const embedUrl = kind === 'tv'
+      ? `${EMBED_BASE}/embed/tv/${tmdbId}/${season || 1}/${episode || 1}`
+      : `${EMBED_BASE}/embed/movie/${tmdbId}`;
+    const html = await fetchText(embedUrl);
+    if (!html) { console.log('[vidly] embed page empty for', tmdbId); return []; }
+    const props = extractPlayerProps(html);
+    if (!props) { console.log('[vidly] no player props in flight payload for', tmdbId); return []; }
+    let servers;
+    try {
+      servers = decodeSealed(props.sealed).servers || [];
+    } catch (e) {
+      console.log('[vidly] sealed decode failed:', e?.message || e);
+      return [];
+    }
+    const ids = servers.map(s => s.id).filter(Boolean);
+    if (!ids.length) return [];
+    log(`tmdb=${tmdbId} kind=${kind} servers=[${ids.join(',')}]`);
+
+    // bounded parallel waves
+    const out = [];
+    for (let i = 0; i < ids.length; i += SERVER_CONCURRENCY) {
+      const wave = ids.slice(i, i + SERVER_CONCURRENCY).map(id =>
+        fetchSourcesForServer(id, kind, tmdbId, season, episode, props.token));
+      out.push(...await Promise.all(wave));
+    }
+    const seen = new Set();
+    const streams = [];
+    for (const list of out) {
+      for (const s of list) {
+        if (seen.has(s.url)) continue;
+        seen.add(s.url);
+        const q = String(s.quality || 'Auto').replace(/\s*HLS\s*$/i, '').trim() || 'Auto';
+        streams.push({
+          url: s.url,
+          quality: q,
+          type: 'm3u8',
+          // Finals verified playable DIRECT (bare curl 200); the UA/Referer
+          // ship as card headers defensively (hosts ignore them today).
+          headers: { 'User-Agent': CHROME_UA, Referer: REFERER },
+          ...(s.label ? { title: String(s.label) } : {}),
+        });
+      }
+    }
+    streams.sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality));
+    console.log(`[vidly] ${streams.length} stream(s) for tmdb=${tmdbId} ${kind}`);
+    return streams;
+  } catch (e) {
+    console.error(`[vidly] getStreams error: ${e?.message || e}`);
+    return [];
+  }
+}
+
+module.exports = { getStreams, decodeSealed, extractPlayerProps };
