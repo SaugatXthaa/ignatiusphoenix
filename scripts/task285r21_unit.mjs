@@ -101,13 +101,12 @@ await t('vendor: 4 files exist with provenance headers; no esm.sh URLs remain', 
     assert.ok(!/from"\/(react|react-dom|scheduler)@/.test(src) && !/from "\/(react|react-dom|scheduler)@/.test(src), `${f} still imports an esm.sh absolute URL`);
   }
 });
-await t('vendor: dual-React guard — react-dom.mjs imports react.mjs WITH the SAME buster', () => {
+await t('vendor: dual-React guard — every vendor import is QUERY-LESS (one URL per module; ETag revalidation; R14-23)', () => {
   const dom = readFileSync(new URL('../public/vendor/react-dom.mjs', import.meta.url), 'utf8');
-  const appImports = [...jsSrc.matchAll(/\.\/vendor\/(react|react-dom-client)\.mjs\?v=(\d+)/g)];
-  assert.equal(appImports.length, 2, 'configure.js must import both vendor files with ?v=');
-  const v = appImports[0][2];
-  assert.equal(appImports[1][2], v, 'vendor busters differ between imports');
-  assert.ok(dom.includes(`from"./react.mjs?v=${v}"`), `react-dom.mjs must import ./react.mjs?v=${v} (dual-React guard)`);
+  const appImports = [...jsSrc.matchAll(/\.\/vendor\/(react|react-dom-client)\.mjs/g)];
+  assert.equal(appImports.length, 2, 'configure.js must import both vendor files, query-less');
+  assert.ok(!/\.\/vendor\/(react|react-dom-client)\.mjs\?/.test(jsSrc), 'no ?v= pin on vendor import specifiers (any ?v= earns immutable 7d with nothing to move it — R14-23)');
+  assert.ok(dom.includes('from"./react.mjs"') && !/react\.mjs\?v=/.test(dom), 'react-dom.mjs imports ./react.mjs query-less (dual-React guard)');
 });
 await t('configure.js: zero esm.sh imports remain', () => {
   assert.ok(!jsSrc.includes('esm.sh/react') && !jsSrc.includes('esm.sh/react-dom'), 'esm.sh import remains');

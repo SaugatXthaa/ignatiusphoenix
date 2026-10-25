@@ -85,7 +85,10 @@ await t('A6 index.js: owner binding + owner stamp + heal owner rule', () => {
 await t('A7 index.js: config-sid tiers + GET redaction + formatter/status/subsurf/upload tiers', () => {
   assert.match(indexSrc, /app\.post\('\/api\/config\/:sid', \.\.\.configSidWriteTier,/);
   assert.match(indexSrc, /app\.get\('\/api\/config\/:sid', \.\.\.configSidReadTier,/);
-  assert.match(indexSrc, /REDACTED_KEY_RE = \/\^\(subsource\|subdl\|wyzie\|jimaku\)_api_key\$\//);
+  // re-pinned (run-14 wave 4, pre-existing stale selector): the Task-270-era
+  // REDACTED_KEY_RE regex grew into the PROTECTED_KEY_NAMES vocabulary
+  // (R14-27/Task-348) — same redaction intent, richer key set, array-walking.
+  assert.match(indexSrc, /const PROTECTED_KEY_NAMES = new Set\(\['api_key', 'apikey', 'tmdb_api_key'/);
   assert.match(indexSrc, /app\.post\('\/api\/formatter-preview', formatterPreviewTier,/);
   assert.match(indexSrc, /app\.post\('\/api\/status\/refresh', statusRefreshTier,/);
   assert.match(indexSrc, /app\.use\('\/subtitle-file',/);
@@ -118,7 +121,7 @@ await t('A10 index.js: security-email gate + CSP backstops + /upload surface', (
 await t('A11 subtitleProviders: natsuki ref validation + probe sink guard + dual depth + inflight cap', () => {
   assert.match(providersSrc, /import \{ isPublicHttpUrl \} from '\.\/egress-guard\.cjs';/);
   assert.match(providersSrc, /!ALLOWED_HOSTS\.natsuki\.test\(fu\.hostname\)\) continue;/);
-  assert.match(providersSrc, /if \(!isPublicHttpUrl\(probeUrl\)\) return \[c, \{ keep: true \}\];/);
+  assert.match(providersSrc, /if \(!isPublicHttpUrl\(probeUrl\)\) \{ verdicts\.set\(c, \{ keep: true \}\); return; \}/);
   assert.match(providersSrc, /const isNestedDual = \(x\) => x && typeof x === 'object' && x\.p === 'dual';/);
   assert.match(providersSrc, /if \(fileInflight\.size >= 200\) fileInflight\.delete\(fileInflight\.keys\(\)\.next\(\)\.value\);/);
 });
@@ -138,14 +141,14 @@ await t('A15 client: activation key rescue from the password-verified account lo
   assert.match(jsSrc, /keyRescue/);
   assert.match(jsSrc, /prev\.subsource \|\| rescued\.subsource/);
 });
-await t('A16 supply chain + identity: fast-levenshtein gone; version + vendor v=N coupling intact (version-agnostic per the r20 rule)', () => {
+await t('A16 supply chain + identity: fast-levenshtein gone; version + vendor QUERY-LESS import coupling intact (R14-23: pins removed — any ?v= earns immutable 7d with nothing to move it)', () => {
   assert.equal(pkg.dependencies['fast-levenshtein'], undefined);
   assert.match(indexSrc, /const VERSION = '1\.9\.\d+';/);
   const vb = htmlSrc.match(/configure\.js\?v=(\d+)/);
   assert.ok(vb, 'html carries a configure.js v=N buster');
-  assert.equal((jsSrc.match(new RegExp(`v=${vb[1]}`, 'g')) || []).length, 2, 'react + react-dom-client vendor pins (same v=N)');
+  assert.equal((jsSrc.match(/\.\/vendor\/(react|react-dom-client)\.mjs\?/g) || []).length, 0, 'vendor import specifiers query-less (R14-23: ?v= pins removed — ETag revalidation)');
   const rdm = readFileSync(new URL('../public/vendor/react-dom.mjs', import.meta.url), 'utf8');
-  assert.equal((rdm.match(new RegExp(`v=${vb[1]}`, 'g')) || []).length, 1, 'react-dom.mjs react import pin (same v=N — the dual-React coupling)');
+  assert.equal((rdm.match(/\?v=/g) || []).length, 0, 'react-dom.mjs react import query-less (dual-React guard)');
 });
 
 // ─── B. BEHAVIORAL (offline / loopback only) ────────────────────────────────

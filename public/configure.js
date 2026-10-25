@@ -29,8 +29,13 @@
 // inside), served compressed+cached like every other asset — the whole graph
 // is one HTTP/2 origin the page is already connected to. Same library, same
 // version, same API; the import URLs are the only change.
-import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs?v=235";
-import { createRoot } from "./vendor/react-dom-client.mjs?v=235";
+// R14-23 (run-14 wave 4): the vendor imports are QUERY-LESS — any ?v= earns
+// express.static's immutable 7-day cache with nothing to move the pin when
+// vendor bytes change (the Task-354 stale-pinned-build class, one layer
+// down). Query-less imports ride ETag revalidation, and one URL per module
+// makes the dual-React dispatcher failure structurally impossible.
+import React, { useEffect, useState, useCallback, useRef, useMemo } from "./vendor/react.mjs";
+import { createRoot } from "./vendor/react-dom-client.mjs";
 
 const h = React.createElement;
 
