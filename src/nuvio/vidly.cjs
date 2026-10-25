@@ -40,9 +40,24 @@ const { boundedGotText } = BOUNDED;
 const EMBED_BASE = process.env.VIDLY_EMBED_BASE || 'https://vidly.pro';
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const REFERER = `${EMBED_BASE}/`;
-const CALL_TIMEOUT_MS = Number(process.env.VIDLY_TIMEOUT_MS || 12000);
-// per-server /api/sources parallelism — 7-8 servers, 2 waves max
-const SERVER_CONCURRENCY = 4;
+const CALL_TIMEOUT_MS = Number(process.env.VIDLY_TIMEOUT_MS || 7000);
+// per-server /api/sources — SEQUENTIAL with a small gap: measured (Task 357
+// merged-round RE) that vidly's edge fails concurrent /api/sources calls from
+// one IP (10-parallel AND 4-parallel waves returned empty bodies for every
+// server while the near-sequential isolated chain always succeeded). The
+// site's own player calls one server at a time on click — we mirror that.
+// Early-exit once enough streams landed; the sealed server order is the
+// site's own priority (singularity/Edge first).
+const SERVER_GAP_MS = Number(process.env.VIDLY_GAP_MS || 300);
+const ENOUGH_STREAMS = Number(process.env.VIDLY_ENOUGH || 6);
+// token budget (measured, Task 357): a fresh embed token serves only ~1-2
+// successful /api/sources calls — further calls with the SAME token 404 (the
+// site's player calls exactly ONE server per click). So: sequential servers,
+// stop at the first non-empty (or two), and NEVER reuse a token across chain
+// runs (the caller's empty-retry re-roll must mint a fresh token — no cache).
+const MAX_EMPTY_SERVERS = Number(process.env.VIDLY_MAX_EMPTY || 4);
+// whole-chain deadline: return whatever landed before the caller's race cap
+const CHAIN_DEADLINE_MS = Number(process.env.VIDLY_DEADLINE_MS || 24000);
 
 function log(...a) { if (process.env.DEBUG_SCRAPERS) console.log('[vidly]', ...a); }
 
@@ -114,7 +129,8 @@ async function fetchText(url) {
     timeout: { request: CALL_TIMEOUT_MS },
     throwHttpErrors: false, http2: false,
   });
-  if (statusCode && statusCode >= 400) return '';
+  if (statusCode && statusCode >= 400) { log(`fetch ${url.split('?')[0]} → ${statusCode}`); return ''; }
+  if (!body) log(`fetch ${url.split('?')[0]} → empty body (status ${statusCode})`);
   return body || '';
 }
 
@@ -143,11 +159,15 @@ function qualityRank(q) {
 
 // ─── public contract (filmu.cjs getStreams shape) ───────────────────────────
 async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) {
+  const t0 = Date.now();
+  const left = () => CHAIN_DEADLINE_MS - (Date.now() - t0);
   try {
     const kind = mediaType === 'tv' ? 'tv' : 'movie';
     const embedUrl = kind === 'tv'
       ? `${EMBED_BASE}/embed/tv/${tmdbId}/${season || 1}/${episode || 1}`
       : `${EMBED_BASE}/embed/movie/${tmdbId}`;
+    // FRESH token every run — token budget is ~1-2 calls (header note); a
+    // reused token 404s everything after its budget.
     const html = await fetchText(embedUrl);
     if (!html) { console.log('[vidly] embed page empty for', tmdbId); return []; }
     const props = extractPlayerProps(html);
@@ -161,15 +181,25 @@ async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) 
     }
     const ids = servers.map(s => s.id).filter(Boolean);
     if (!ids.length) return [];
-    log(`tmdb=${tmdbId} kind=${kind} servers=[${ids.join(',')}]`);
+    log(`tmdb=${tmdbId} kind=${kind} servers=[${ids.join(',')}] left=${left()}ms`);
 
-    // bounded parallel waves
-    const out = [];
-    for (let i = 0; i < ids.length; i += SERVER_CONCURRENCY) {
-      const wave = ids.slice(i, i + SERVER_CONCURRENCY).map(id =>
-        fetchSourcesForServer(id, kind, tmdbId, season, episode, props.token));
-      out.push(...await Promise.all(wave));
+    // SEQUENTIAL (the player's own one-server-per-click pattern), early-exit
+    // at the token budget: stop after the first non-empty server or a bounded
+    // run of empty ones. The sealed order is the site's own priority.
+    const lists = [];
+    let collected = 0;
+    let empties = 0;
+    for (const id of ids) {
+      if (left() < 3000 || collected >= ENOUGH_STREAMS || empties >= MAX_EMPTY_SERVERS) break;
+      const list = await fetchSourcesForServer(id, kind, tmdbId, season, episode, props.token);
+      lists.push(list);
+      if (list.length) { collected += list.length; empties = 0; }
+      else empties++;
+      if (collected < ENOUGH_STREAMS && left() >= 3000) {
+        await new Promise(r => setTimeout(r, SERVER_GAP_MS));
+      }
     }
+    const out = lists;
     const seen = new Set();
     const streams = [];
     for (const list of out) {
@@ -181,15 +211,15 @@ async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) 
           url: s.url,
           quality: q,
           type: 'm3u8',
-          // Finals verified playable DIRECT (bare curl 200); the UA/Referer
-          // ship as card headers defensively (hosts ignore them today).
+          // Finals verified playable DIRECT (bare 200; segments are MPEG-TS in
+          // .png anti-download naming); the UA/Referer ship defensively.
           headers: { 'User-Agent': CHROME_UA, Referer: REFERER },
           ...(s.label ? { title: String(s.label) } : {}),
         });
       }
     }
     streams.sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality));
-    console.log(`[vidly] ${streams.length} stream(s) for tmdb=${tmdbId} ${kind}`);
+    console.log(`[vidly] ${streams.length} stream(s) for tmdb=${tmdbId} ${kind} @${Date.now() - t0}ms`);
     return streams;
   } catch (e) {
     console.error(`[vidly] getStreams error: ${e?.message || e}`);
