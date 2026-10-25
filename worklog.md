@@ -843,3 +843,16 @@ Work Log:
 
 Stage Summary:
 - tamtaro wave CLOSED on prod (v1.9.140, 73dc563): parse cap 4096→20000 with an O(n) probe (the root cause of BOTH the user-reported raw-token preview AND the 5 "pre-existing" task99b baseline failures), tamtaro preset byte-synced to the official AIOStreams v2 template ({source.name} contract kept), 148/0/21 matrix, prod preview clean. Both directives of the session are now shipped and prod-verified: Task 343 (run-13 fix wave, 1.9.139) + Task 344 (tamtaro wave, 1.9.140).
+---
+Task ID: 345 (vidsrc wasm vendoring — the owed formal recommendation)
+Agent: Super Z (main)
+Task: Deliver the owed vidsrc WASM vendoring evaluation (feasibility + security, recommendation BEFORE implementation).
+
+Work Log:
+- Reconciled: Task 339 (v1.9.135) already measured the decisive fact — the vidsrc decoder ROTATES per decrypt window (windows A 6998B 40683dd5… / B 6968B bd24e75b…, both decrypted 3 streams); the pin stayed deliberately UNARMED; observability + fixtures shipped; the FORMAL evaluation document was the owed deliverable (the earlier user copy was reset-wiped).
+- Fresh prod verification on v1.9.140 TODAY (2026-10-25, /debug/source/imdbplay): Window C = sha384 854824d3…491b bytes=7198 (w=5976467); Window D = sha384 47155956…ed48 bytes=6955 (w=5976468), 3 streams in 3.6s — FOUR distinct modules across four observed windows; consecutive-token same-day C→D pair proves rotation is ongoing. pin=off correct on both; observability line live.
+- Wrote + committed the formal recommendation: docs/task345_vidsrc_wasm_vendoring_recommendation.md — verdict NO for a static pin (R1); keep the shipped worker/bounds/contract/observability bar (R2); the only arming path = hash STABLE across ≥2 consecutive windows then one-commit vendor + ARMED-without-MISMATCH watch (R3); if that gate passes, vendor BYTES stellar-doctrine with passive drift NOTICE, never auto-adopt (R4); never auto-arm (R5); run-11 item ② closed RESOLVED-BY-DECISION (R6). Decision-gate table + evidence index included.
+- Battery: task339_fixtures 6/0 + task338_fixtures 24/0 re-run green. No code changed; VERSION stays 1.9.140 (no deploy needed — this is a decision record).
+
+Stage Summary:
+- The vidsrc wasm vendoring question is now CLOSED with a measured, re-verified-on-prod-today decision record committed to the repo: static pin = proven outage class (fixture V②), pin stays deliberately unarmed, integrity bar = Task-338 stack + Task-339 trace observability, re-arm gate defined. User copy: download/task345-vidsrc-wasm-vendoring-recommendation.md.
