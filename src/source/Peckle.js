@@ -208,11 +208,13 @@ async function getVideoQualities(shareCode, fid, cands) {
     const qualities = await getVideoQualitiesOnce(shareCode, fid, cand.header);
     if (qualities.length) {
       markFebboxTokenGood(cand.token);
-      return qualities;
+      // Task 350 hotfix: the WINNING rung's header rides ITS cards (the ship
+      // requestHeaders must carry the cookie that actually resolved them).
+      return { qualities, header: cand.header };
     }
     markFebboxTokenEmpty(cand.token);
   }
-  return [];
+  return { qualities: [], header: '' };
 }
 
 export class Peckle extends Source {
@@ -288,7 +290,7 @@ export class Peckle extends Source {
 
     for (let i = 0; i < filesToProcess.length; i++) {
       const file = filesToProcess[i];
-      const qualities = fileQualities[i] || [];
+      const { qualities, header: winnerHeader } = fileQualities[i] || { qualities: [], header: '' };
       const fileName = file.file_name || '';
 
       for (const q of qualities) {
@@ -346,7 +348,9 @@ export class Peckle extends Source {
           // Task 319 fix2: the session cookie rides EVERY shegu card (the
           // shegu gate flaps between 206 and 403 for the same sign class —
           // Aether's transport contract; harmless when the gate is open).
-          requestHeaders: { 'User-Agent': UA, Cookie: cookieHeader },
+          // Task 350: the cookie is the WINNING rung's header (the rung whose
+          // video_quality_list answer produced these qualities).
+          requestHeaders: { 'User-Agent': UA, Cookie: winnerHeader },
           meta: {
             countryCodes: [...countryCodes],
             title: `${titleBase} (2Peckle ${qualityLabel})`,
