@@ -8,8 +8,12 @@
 //   4. For each video file, fetch video_quality_list with FEBBOX_COOKIE
 //      → returns HLS URLs (ORG/4K/1080p/720p/360p) from hls.shegu.net
 //
-// REQUIRES: FEBBOX_COOKIE env var (FebBox JWT cookie)
-// Without cookie: returns 0 streams (can't resolve download URLs)
+// REQUIRES: a FebBox JWT cookie — the per-user febbox_ui_token config
+// (Sources tab → Source credentials; Task 303/318) FIRST, the FEBBOX_*
+// env ladder as the instance fallback (Task 348: the UI's "powers 2Peckle"
+// claim was false before — getCookie read env ONLY, so a per-user cookie
+// never reached this source). Without any: 0 streams (can't resolve
+// download URLs)
 //
 // Stream URL patterns:
 //   ORG:  https://usa7-as05.shegu.net/vip/.../movie.mkv?KEY1=... (direct MKV)
@@ -31,8 +35,13 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 
 const hg = new HeaderGenerator({ browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'], locales: ['en-US', 'en'] });
 
-// Load FebBox cookie from env — check multiple possible env var names
-function getCookie() {
+// Load FebBox cookie — Task 348 (img 5259): the per-user febbox_ui_token
+// config is the FIRST rung (the same ladder Aether.js resolveToken() rides:
+// config > env), the four-name FEBBOX_* env ladder the instance fallback.
+// Returns the header-ready `ui=<jwt>` string, or null (→ honest zero).
+function getCookie(ctx) {
+  const cfgTok = typeof ctx?.addonConfig?.febboxUiToken === 'string' ? ctx.addonConfig.febboxUiToken.trim() : '';
+  if (cfgTok) return cfgTok.startsWith('ui=') ? cfgTok : `ui=${cfgTok}`;
   const raw = process.env.FEBBOX_COOKIES || process.env.FEBBOX_COOKIE ||
               process.env.FEBBOX_API_KEY || process.env.FEBBOX_JWT || '';
   const jwt = raw.split(',').map(c => c.trim()).filter(Boolean)[0];
@@ -197,9 +206,9 @@ export class Peckle extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
-    const cookieHeader = getCookie();
+    const cookieHeader = getCookie(ctx);
     if (!cookieHeader) {
-      console.error('[peckle] No FEBBOX_COOKIE env var set');
+      console.error('[peckle] no febbox token (set per-user febbox_ui_token in Sources → Source credentials, or FEBBOX_COOKIES env)');
       return [];
     }
 

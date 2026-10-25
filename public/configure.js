@@ -3094,6 +3094,13 @@ function App() {
   const [impexImporting, setImpexImporting] = useState(false);
   const [impexUrl, setImpexUrl] = useState("");
   const [impexMsg, setImpexMsg] = useState(null); // { ok, text }
+  // Task 346: the import file input must LIVE IN THE DOM (ref-mounted next
+  // to the Import File button). The old build created a DETACHED input and
+  // click()ed it — iOS Safari opens the picker but never delivers the first
+  // `change` on a detached node, so the file had to be selected twice before
+  // it imported. The template-library import (a ref-mounted input, Task 125
+  // era) never had this bug — same pattern adopted here.
+  const impexImportFileRef = useRef(null);
   // Keys a previous import carried (future API-based settings). They ride
   // re-exports subject to the same include/exclude switch.
   const importedApiKeysRef = useRef(null);
@@ -4178,6 +4185,17 @@ function App() {
     }
   }, [editingSavedId, activeTemplateId, savedTemplates, formatterName, formatterDescription]);
   const selectedProviderCount = providers().filter(({ key }) => selectedSources?.[key]).length;
+  // Task 347 (img 5258): search over the provider wall — match the card's
+  // visible text (name + tags, plus the id) so "hindi", "4k", "anime"
+  // narrow 77 cards to a tappable few. Select/Deselect-shown act ONLY on
+  // the filtered list (a search result set is the scope the user sees).
+  const [providerSearch, setProviderSearch] = useState("");
+  const providerSearchQ = providerSearch.trim().toLowerCase();
+  const filteredProviders = providerSearchQ ? providers().filter((p) =>
+    String(p.name || "").toLowerCase().includes(providerSearchQ)
+    || String(p.id || "").toLowerCase().includes(providerSearchQ)
+    || (Array.isArray(p.tags) ? p.tags.join(" ") : String(p.tags || "")).toLowerCase().includes(providerSearchQ)
+  ) : providers();
   const selectedQualityCount = qualities.filter(({ key }) => selectedQualities[key]).length;
   const canGenerate = selectedProviderCount > 0 && selectedQualityCount > 0;
   const status = selectedProviderCount === 0
@@ -5900,24 +5918,27 @@ function App() {
     setImpexMsg({ ok: true, text: `Imported from ${sourceLabel}: ${versions} version${versions === 1 ? "" : "s"}, ${templates} format${templates === 1 ? "" : "s"} and every setting.${mismatch ? ` (File was exported from v${fileVersion}; this addon runs v${addonVersion} — check your settings.)` : ""}${keysNote} Press Save Configuration to store it on the server.` });
   }
   function importConfigurationFile() {
-    const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".json,application/json";
-    input.onchange = async (event) => {
-      const file = event.target?.files?.[0];
-      input.value = "";
-      if (!file) return;
-      setImpexImporting(true);
-      try {
-        const parsed = JSON.parse(await file.text());
-        importConfigurationData(parsed, `the file "${file.name}"`);
-      } catch (e) {
-        setImpexMsg({ ok: false, text: e?.message === "Not a PhoeniX configuration file" || e?.message === "Invalid configuration file format" ? e.message : `Could not import "${file.name}": not valid JSON.` });
-      } finally {
-        setImpexImporting(false);
-      }
-    };
-    input.click();
+    // Task 346 (img 5257): opener only — the real input is ref-mounted in
+    // the DOM (impex card, impexImportFileRef). The old detached-input build
+    // dropped the FIRST selection on iOS Safari (change never fired on the
+    // detached node); the ref-mounted template-library import never had that
+    // bug. value is reset in the handler, so picking the SAME file again
+    // still re-fires change.
+    impexImportFileRef.current?.click();
+  }
+  async function handleImpexImportFileChange(event) {
+    const file = event.target?.files?.[0];
+    event.target.value = ""; // reset BEFORE any await — a same-file re-pick always re-fires
+    if (!file) return;
+    setImpexImporting(true);
+    try {
+      const parsed = JSON.parse(await file.text());
+      importConfigurationData(parsed, `the file "${file.name}"`);
+    } catch (e) {
+      setImpexMsg({ ok: false, text: e?.message === "Not a PhoeniX configuration file" || e?.message === "Invalid configuration file format" ? e.message : `Could not import "${file.name}": not valid JSON.` });
+    } finally {
+      setImpexImporting(false);
+    }
   }
   async function readJsonTarget(target) {
     const response = await fetch(target, { cache: "no-store" });
@@ -7036,14 +7057,28 @@ function App() {
             h("div", { className: "preset-bar" },
               presets().map((preset) => h("button", { key: preset.id, className: `preset-chip${isPresetActive(preset) ? " is-active" : ""}`, title: `${preset.ids.length} source${preset.ids.length === 1 ? "" : "s"}${typeof preset.match === "function" ? " — follows the registry tags, so new matching sources join automatically" : ""}`, onClick: () => applyPreset(preset.ids, preset.label) }, preset.label)),
             ),
-            h("div", { className: "provider-grid" },
-              providers().map((provider) => h(ProviderCard, {
-                key: provider.key, provider,
-                selected: Boolean(selectedSources[provider.key]),
-                status: statusById[provider.id]?.status,
-                onToggle: () => toggleSource(provider.key),
-              })),
+            // Task 347 (img 5258): search + scoped select/deselect for the
+            // provider grid. The actions touch ONLY the cards the filter
+            // currently shows, each guarded so it flips just the cards that
+            // still need flipping (idempotent per card).
+            h("div", { style: { display: "flex", gap: "8px", margin: "10px 0 2px", flexWrap: "wrap", alignItems: "center" } },
+              h("input", { type: "search", value: providerSearch, onChange: (e) => setProviderSearch(e.target.value), placeholder: "Search providers (name or tag)…", "aria-label": "Search providers", style: { flex: "1 1 170px", minWidth: "130px" } }),
+              providerSearchQ ? h(React.Fragment, null,
+                h("button", { className: "clear-button", type: "button", title: "Select every provider matching the search", onClick: () => filteredProviders.forEach((p) => { if (!selectedSources[p.key]) toggleSource(p.key); }) }, `Select ${filteredProviders.length} shown`),
+                h("button", { className: "clear-button", type: "button", title: "Deselect every provider matching the search", onClick: () => filteredProviders.forEach((p) => { if (selectedSources[p.key]) toggleSource(p.key); }) }, "Deselect shown"),
+                h("button", { className: "clear-button", type: "button", "aria-label": "Clear provider search", onClick: () => setProviderSearch("") }, "Clear"),
+              ) : null,
             ),
+            filteredProviders.length
+              ? h("div", { className: "provider-grid" },
+                  filteredProviders.map((provider) => h(ProviderCard, {
+                    key: provider.key, provider,
+                    selected: Boolean(selectedSources[provider.key]),
+                    status: statusById[provider.id]?.status,
+                    onToggle: () => toggleSource(provider.key),
+                  })),
+                )
+              : h("p", { style: { margin: "10px 0", color: "var(--subtle)", fontSize: "0.84rem" } }, `No providers match "${providerSearch.trim()}" — clear the search to see all ${providers().length}.`),
             h("div", { style: { marginTop: "12px", color: "var(--subtle)", fontSize: "0.78rem" } }, "Tip: pick 4–7 sources for best speed vs coverage. Add more if you watch regional or anime."),
           ),
           h("section", { className: "section", style: { marginTop: "16px" } },
@@ -8005,6 +8040,10 @@ function App() {
                   h("p", { style: { margin: 0, display: "flex", gap: "6px", alignItems: "flex-start", color: "#d9a03f", fontSize: "0.76rem", lineHeight: 1.5 } }, h(AlertTriangleIcon, { size: 13, style: { flex: "none", marginTop: "2px" } }), "Make sure to export a backup first — importing overwrites the draft."),
                   h("button", { className: "button", type: "button", onClick: importConfigurationFile, disabled: impexImporting, style: { width: "100%", justifyContent: "center" } },
                     h(Upload, { size: 15 }), impexImporting ? "Importing…" : "Import File"),
+                  // Task 346: the import file input lives in the DOM — a
+                  // detached input's change event is unreliable on iOS
+                  // (first selection silently dropped).
+                  h("input", { ref: impexImportFileRef, type: "file", accept: ".json,application/json", style: { display: "none" }, "aria-hidden": "true", onChange: handleImpexImportFileChange }),
                   h("div", { style: { display: "flex", alignItems: "center", gap: "10px", margin: "2px 0" } },
                     h("span", { style: { flex: 1, height: "1px", background: "var(--line)" } }),
                     h("span", { style: { color: "var(--subtle)", fontSize: "0.72rem" } }, "or from a link"),
