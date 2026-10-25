@@ -307,68 +307,106 @@ export class Fetcher {
               };
               import('got-scraping').then(async ({ gotScraping }) => {
                 const cookieString = this.cookieJar.getCookieStringSync(url.href);
-                try {
-                  const resp = await gotScraping.get(url.href, {
-                    headers: {
-                      ...(cookieString && { Cookie: cookieString }),
-                      ...(options.headers || {}),
-                    },
-                    timeout: { request: options.timeout ?? this.DEFAULT_TIMEOUT },
-                    throwHttpErrors: false,
-                  });
-                  // Task 265 (CF/security audit): got follows redirects
-                  // internally — check the FINAL url (name + DNS) before
-                  // resolving anything it fetched.
-                  if (resp.url) {
-                    const finalHost = new URL(resp.url).hostname;
-                    let privateFinal = isPrivateHost(finalHost);
-                    if (!privateFinal) {
-                      try { await assertPublicDns(finalHost); } catch (dnsErr) {
-                        if (dnsErr?.code === 'EGRESS_PRIVATE') privateFinal = true;
-                      }
-                    }
-                    if (privateFinal) {
-                      reject(Object.assign(new Error('EGRESS_PRIVATE: redirect landed on private host'), { code: 'EGRESS_PRIVATE' }));
-                      return;
+                // r14 wave-2 (R14-05, run-13 out-of-scope lead `got-fallback-body-uncapped`
+                // confirmed): this fallback resolved got's BUFFERED resp.body with no
+                // byte cap — the 12MB counting-destroyer covered only the direct path
+                // below, so a hostile/slow-drip upstream behind a 403 → fallback dial
+                // could accumulate unbounded memory on the 512MB tier. Same transport,
+                // same final-hop policy, bounded body: stream-accumulate and destroy
+                // past FETCHER_BODY_CAP (mapped terminal EGRESS_PAYLOAD_TOO_LARGE — a
+                // size refusal is not a CF block, so it must NOT feed cacheIfCf).
+                const gsStream = gotScraping.stream(url.href, {
+                  headers: {
+                    ...(cookieString && { Cookie: cookieString }),
+                    ...(options.headers || {}),
+                  },
+                  timeout: { request: options.timeout ?? this.DEFAULT_TIMEOUT },
+                  throwHttpErrors: false,
+                  isStream: true,
+                });
+                const fbTimeout = options.timeout ?? this.DEFAULT_TIMEOUT;
+                const fbChunks = [];
+                let fbTotal = 0;
+                const resp = await new Promise((res2) => {
+                  const t2 = setTimeout(() => { try { gsStream.destroy(); } catch {} res2(null); }, fbTimeout);
+                  gsStream.once('response', (r2) => { clearTimeout(t2); res2(r2); });
+                  gsStream.once('error', () => { clearTimeout(t2); res2(null); });
+                });
+                if (!resp) {
+                  this.logger.log(`[fetcher] got-scraping fallback threw for ${url.hostname}`.slice(0, 180));
+                  cacheIfCf();
+                  rejectPlain();
+                  return;
+                }
+                // Task 265 (CF/security audit): got follows redirects internally —
+                // check the FINAL url (name + DNS) before resolving anything it fetched.
+                if (resp.url) {
+                  const finalHost = new URL(resp.url).hostname;
+                  let privateFinal = isPrivateHost(finalHost);
+                  if (!privateFinal) {
+                    try { await assertPublicDns(finalHost); } catch (dnsErr) {
+                      if (dnsErr?.code === 'EGRESS_PRIVATE') privateFinal = true;
                     }
                   }
+                  if (privateFinal) {
+                    reject(Object.assign(new Error('EGRESS_PRIVATE: redirect landed on private host'), { code: 'EGRESS_PRIVATE' }));
+                    return;
+                  }
+                }
 
-                  if (resp.statusCode >= 200 && resp.statusCode <= 399) {
-                    const setCookies = resp.headers['set-cookie'];
-                    if (setCookies) {
-                      const cookies = Array.isArray(setCookies) ? setCookies : [setCookies];
-                      for (const c of cookies) {
-                        try { this.cookieJar.setCookieSync(c, url.href); } catch {}
+                if (resp.statusCode >= 200 && resp.statusCode <= 399) {
+                  const bodyText = await new Promise((res2) => {
+                    const t2 = setTimeout(() => { try { gsStream.destroy(); } catch {} res2(null); }, fbTimeout);
+                    gsStream.on('data', (c) => {
+                      fbTotal += c.length;
+                      if (fbTotal > FETCHER_BODY_CAP) {
+                        clearTimeout(t2);
+                        try { gsStream.destroy(); } catch {}
+                        res2({ over: true });
+                        return;
                       }
-                    }
-                    // Task 167: the fallback PASSING is also positive evidence
-                    // the host is not hard-blocked — clear poison + counters
-                    // so the next window of flaky challenges starts from zero.
-                    this.cfProtectedDomains.delete(url.hostname);
-                    this.cfChallengeRecent.delete(url.hostname);
-                    this.cfProbeRecent.delete(url.hostname);
-                    resolve({
-                      status: resp.statusCode,
-                      statusText: resp.statusMessage || '',
-                      headers: resp.headers,
-                      data: resp.body,
+                      fbChunks.push(c);
                     });
+                    gsStream.once('end', () => { clearTimeout(t2); res2({ over: false }); });
+                    gsStream.once('error', () => { clearTimeout(t2); res2({ over: false }); });
+                  });
+                  if (bodyText?.over) {
+                    const err = new Error(`EGRESS_PAYLOAD_TOO_LARGE: fallback body exceeded ${FETCHER_BODY_CAP} bytes from ${url.hostname}`);
+                    err.code = 'EGRESS_PAYLOAD_TOO_LARGE';
+                    reject(err);
                     return;
                   }
-                  this.logger.log(`[fetcher] got-scraping fallback ${url.hostname} → ${resp.statusCode} (not 2xx)`.slice(0, 180));
-                  // Task 166: a got-scraping 404 means the fallback GOT
-                  // THROUGH the edge and received the app's real answer —
-                  // the resource simply does not exist (dexter.pw's dead
-                  // server families answered exactly this). Mapping it to
-                  // NotFoundError keeps the domain cache clean; treating it
-                  // as a block poisoned hosts for the full TTL.
-                  if (resp.statusCode === 404) {
-                    reject(new NotFoundError());
-                    return;
+                  const setCookies = resp.headers['set-cookie'];
+                  if (setCookies) {
+                    const cookies = Array.isArray(setCookies) ? setCookies : [setCookies];
+                    for (const c of cookies) {
+                      try { this.cookieJar.setCookieSync(c, url.href); } catch {}
+                    }
                   }
-                } catch (e) {
-                  // got-scraping also failed
-                  this.logger.log(`[fetcher] got-scraping fallback threw for ${url.hostname}: ${e?.code || e?.message || e}`.slice(0, 180));
+                  // Task 167: the fallback PASSING is also positive evidence
+                  // the host is not hard-blocked — clear poison + counters
+                  // so the next window of flaky challenges starts from zero.
+                  this.cfProtectedDomains.delete(url.hostname);
+                  this.cfChallengeRecent.delete(url.hostname);
+                  this.cfProbeRecent.delete(url.hostname);
+                  resolve({
+                    status: resp.statusCode,
+                    statusText: resp.statusMessage || '',
+                    headers: resp.headers,
+                    data: Buffer.concat(fbChunks).toString('utf8'),
+                  });
+                  return;
+                }
+                this.logger.log(`[fetcher] got-scraping fallback ${url.hostname} → ${resp.statusCode} (not 2xx)`.slice(0, 180));
+                // Task 166: a got-scraping 404 means the fallback GOT
+                // THROUGH the edge and received the app's real answer —
+                // the resource simply does not exist (dexter.pw's dead
+                // server families answered exactly this). Mapping it to
+                // NotFoundError keeps the domain cache clean; treating it
+                // as a block poisoned hosts for the full TTL.
+                if (resp.statusCode === 404) {
+                  reject(new NotFoundError());
+                  return;
                 }
                 // got-scraping failed — cache the block ONLY on real CF evidence
                 cacheIfCf();
