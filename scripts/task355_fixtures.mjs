@@ -76,7 +76,7 @@ await tA('V1e JSON.parse failure propagates honestly (same class as .json())', a
 // with the triage rules: cheerio-DOM .text() and fix-history comments are not
 // body reads; nxsha's curl sniff writes to a kill-capped temp file.
 t('V2a sweep: no unbounded fetch-Response body reads remain in the swept surface', () => {
-  const out = execFileSync('node', ['/home/z/my-project/scripts/task355_wave3_sweep.cjs'], { encoding: 'utf8', timeout: 60000 });
+  const out = execFileSync('node', [new URL('./task355_wave3_sweep.cjs', import.meta.url).pathname], { encoding: 'utf8', timeout: 60000 });
   const d = JSON.parse(out);
   const real = [];
   for (const [f, items] of Object.entries(d.detail)) {
