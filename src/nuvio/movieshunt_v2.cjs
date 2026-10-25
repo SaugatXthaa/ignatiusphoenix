@@ -22,7 +22,13 @@ const PROVIDER_NAME = 'MoviesHunt';
 // 2026-10-12 Task 254: .casa AND .beer now 301-chain → movieshunt.icu
 // (verified live: root 200 "MoviesHunt – Download Latest Movies, Web Series
 // & Anime"). Seed refreshed; history: Task 184 skipped .monster/.casa dead hops.
-const ORIGIN = 'https://movieshunt.icu';
+// Task 357 (2026-10-26): SIXTH hop measured live — the ladder is now
+// casa→icu→living→new1→new2.movieshunt.website (multi-hop 301 chain, every
+// intermediate serves only Cloudflare 301s); new2.movieshunt.website is the
+// live member: root 200, /lookup.php?q=&page=1 serves the SAME JSON contract
+// ({ok, hits:[{id, post_title, permalink…}]}, permalink values now RELATIVE
+// paths — handled below). Seed refreshed to new2.
+const ORIGIN = 'https://new2.movieshunt.website';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // Task 42: pixeldrain hosts ANY file type — a status-only HEAD ships 7GB
@@ -165,9 +171,10 @@ async function searchSite(title) {
   } catch (e) { /* fall through to legacy search */ }
   try {
     const html = await fetchText(ORIGIN + '/?s=' + encodeURIComponent(title));
-    // Task 184: accept the whole domain family (beer/monster/casa) — the site
-    // rotates TLDs during migrations; mixed legacy anchors still occur.
-    const links = [...html.matchAll(/href="(https:\/\/movieshunt\.(?:beer|monster|casa)\/([a-z0-9-]+)\/)"/g)];
+    // Task 184: accept the whole domain family (beer/monster/casa + the icu/
+    // living ladder + the newN.movieshunt.website rotations) — the site
+    // rotates hosts during migrations; mixed legacy anchors still occur.
+    const links = [...html.matchAll(/href="(https:\/\/(?:new\d+\.)?movieshunt\.(?:website|beer|monster|casa|icu|living)\/([a-z0-9-]+)\/)"/g)];
     const results = [];
     const seen = new Set();
     for (const m of links) {
