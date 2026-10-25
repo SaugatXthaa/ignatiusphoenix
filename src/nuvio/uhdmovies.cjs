@@ -307,7 +307,18 @@ async function resolveInstant(instantUrl) {
     const u = new URL(instantUrl);
     if (u.searchParams.get('url')) {
       const token = u.searchParams.get('url');
-      if (/^https?:/i.test(token)) return isDirectVideo(token) ? token : token;
+      // r14 wave-2 (R14-10, confirmed: uhdmovies chain+dead gate): this gate
+      // was DEAD CODE — `isDirectVideo(token) ? token : token` returned the
+      // token on BOTH branches, so ANY http(s) `?url=` value the instant page
+      // carries was adopted verbatim as the final playable URL with zero
+      // policy (attacker-host adoption through the upstream-resolved chain;
+      // the same adoption-time class run-13 closed on the moviesdrive sibling).
+      // The intended gate is the family anchor the sibling fallback at the
+      // bottom of this function already uses (`if (isDirectVideo(real))
+      // return real`): only the measured family CDN hosts (workers.dev / R2 /
+      // googleusercontent / googlevideo) ship; anything else fails the leg
+      // honestly (null) and the chain moves on.
+      if (/^https?:/i.test(token)) return isDirectVideo(token) ? token : null;
       const apiRes = await fetch(`${u.origin}/api`, {
         method: 'POST',
         headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', 'x-token': u.hostname, Referer: instantUrl },
