@@ -68,7 +68,13 @@ import { Source } from './Source.js';
 // credential on it). The guarded probe enforces entry name+DNS policy,
 // connect-time validation on every followed hop and a final-hop re-check;
 // the catch below already drops refused probes (card dropped, no leak).
-import { guardedProbeFetch } from '../utils/guardedProbe.cjs';
+import { guardedProbeFetch, boundedProbeText } from '../utils/guardedProbe.cjs';
+// r14 wave-2 (R14-11, run-10 leftover class): Aether was run-10's egress sweep
+// target (validateShegu wired) but its BODY reads stayed uncapped — the fem
+// gateway JSON leg (res.json()), the module-API fallback rung (r.text()) and
+// the fem /info mapping leg (r.json()) all accumulated whole bodies with no
+// cap. All three read bounded now (12MB FETCHER_BODY_CAP parity; over-cap
+// destroyed in-flight → the legs' existing fail-honest paths answer).
 // Task 350: the shared dual-rung febbox token resolver (config + env rungs,
 // content-walked failover, good/empty memo). One source of truth for
 // Aether/2Peckle/Cinecat/cinecat.cjs.
@@ -138,7 +144,9 @@ async function femJson(path, token, log) {
         }
         continue;
       }
-      const data = await res.json().catch(() => null);
+      // R14-11: bounded body read (was uncapped res.json())
+      const _txt = await boundedProbeText(res, 12 * 1024 * 1024);
+      const data = _txt === null ? null : (() => { try { return JSON.parse(_txt); } catch { return null; } })();
       if (!data) { log(`fem ${host} → non-JSON body`); continue; }
       return { data, host };
     } catch (e) {
@@ -478,7 +486,11 @@ async function ssSend(data, uid, apiIdx = 0) {
               headers: { Platform: 'android', 'Content-Type': 'application/x-www-form-urlencoded', 'User-Agent': 'okhttp/3.2.0' },
               body: form.toString(),
             });
-            return { status: r.status, text: await r.text() };
+            // R14-11: bounded body read (was uncapped r.text()); over-cap →
+            // empty text → the existing JSON.parse failure moves to the next
+            // host honestly.
+            const _t = await boundedProbeText(r, 12 * 1024 * 1024);
+            return { status: r.status, text: _t === null ? '' : _t };
           })();
       try { return { status: res.status, ...JSON.parse(res.text) }; } catch { last = { status: res.status, parseError: String(res.text || '').slice(0, 100) }; }
     } catch (e) {
@@ -567,7 +579,15 @@ export class Aether extends Source {
       const info = await fetch(`https://fembox.aether.cx/info/${isTv ? 'tv' : 'movie'}/${tmdbId.id}`, {
         headers: { 'User-Agent': UA, Accept: 'application/json' },
         signal: ctrl.signal,
-      }).finally(() => clearTimeout(timer)).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      }).finally(() => clearTimeout(timer))
+        // R14-11: bounded body read (was uncapped r.json())
+        .then(async (r) => {
+          if (!r.ok) return null;
+          const t = await boundedProbeText(r, 12 * 1024 * 1024);
+          if (t === null) return null;
+          try { return JSON.parse(t); } catch { return null; }
+        })
+        .catch(() => null);
       if (info?.superstream?.id) {
         const upTitle = String(info.superstream.title ?? '');
         if (femTitleMatches(upTitle, safeName)) {

@@ -42,4 +42,14 @@ async function boundedGotBuffer(href, opts = {}, cap = PROXY_BUFFER_CAP) {
   return { statusCode: resp.statusCode, headers: resp.headers || {}, body: Buffer.concat(chunks), url: resp.url };
 }
 
-module.exports = { boundedGotBuffer, PROXY_BUFFER_CAP };
+// r14 wave-2 (R14-11, run-10 leftover class): got TEXT-mode shape for the
+// buffered gotScraping.get() call sites — identical counting-destroyer, body
+// materialized as a utf8 string so {statusCode, headers, body, url} consumers
+// swap 1:1 with zero body-use changes. Over-cap bodies are destroyed
+// in-flight and reject with EGRESS_PAYLOAD_TOO_LARGE (boundedGotBuffer).
+async function boundedGotText(href, opts = {}, cap = PROXY_BUFFER_CAP) {
+  const r = await boundedGotBuffer(href, opts, cap);
+  return { ...r, body: Buffer.isBuffer(r.body) ? r.body.toString('utf8') : String(r.body ?? '') };
+}
+
+module.exports = { boundedGotBuffer, boundedGotText, PROXY_BUFFER_CAP };

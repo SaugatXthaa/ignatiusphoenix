@@ -36,7 +36,15 @@ const { pdVideoOk } = require('../utils/streamGate.cjs');
 // helper; the got-scraping walk (no undici dispatcher on got transports — the
 // Task-335 no-playback-transport doctrine) validates name+DNS at EVERY hop and
 // refuses private URL VALUES (adopted Locations, dl.php?link= returns).
-const { guardedProbeFetch, assertPublicProbeHop, assertPublicProbeUrl } = require('../utils/guardedProbe.cjs');
+const { guardedProbeFetch, assertPublicProbeHop, assertPublicProbeUrl, boundedProbeText } = require('../utils/guardedProbe.cjs');
+// r14 wave-2 (R14-11, run-10 leftover class): this file was run-10's egress
+// sweep (fetchText fallback + resolvePixelChain wired) but its BODY reads were
+// left uncapped — the got-scraping primary rung buffered the whole response
+// and the guarded fallback res.text()ed it. Both read bounded now (12MB
+// FETCHER_BODY_CAP parity; over-cap destroyed in-flight → terminal
+// EGRESS_PAYLOAD_TOO_LARGE which the callers' existing catches treat as
+// honest fetch failure).
+const { boundedGotText } = require('../utils/bounded-read.cjs');
 
 // got-scraping helper for Cloudflare bypass (Chrome TLS fingerprint)
 let _gotScraping = null;
@@ -90,7 +98,8 @@ async function fetchText(url, referer, timeout) {
       // Task 53b: 10s/retry-0 → 15s/retry-1 — ALIGNED TO THE TRUE ORIGINAL
       // REPO (SaugatXthaa/PhoeniX fetchText). The tightened values zeroed
       // slow-but-alive fetches under Render contention.
-      const res = await gs({ url, headers, timeout: { request: timeout || 15000 }, retry: { limit: 1 } });
+      // R14-11: bounded body (was got's unbounded buffered read).
+      const res = await boundedGotText(url, { headers, timeout: { request: timeout || 15000 }, retry: { limit: 1 } });
       if (res.statusCode >= 200 && res.statusCode < 400) return typeof res.body === 'string' ? res.body : res.body.toString();
     } catch (e) { /* fall through */ }
   }
@@ -98,7 +107,9 @@ async function fetchText(url, referer, timeout) {
   // EGRESS_PRIVATE, which the caller's catch already treats as fetch failure.
   const res = await guardedProbeFetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeout || 15000) });
   if (!res.ok) throw new Error('HTTP ' + res.status);
-  return res.text();
+  const txt = await boundedProbeText(res, 12 * 1024 * 1024); // R14-11: bounded (was uncapped res.text())
+  if (txt === null) throw new Error('EGRESS_PAYLOAD_TOO_LARGE: upstream body exceeded the 12MB cap');
+  return txt;
 }
 
 // ---------------------------------------------------------------------------
@@ -112,7 +123,9 @@ async function getTMDBInfo(tmdbId, type) {
   }
   const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error('TMDB HTTP ' + res.status);
-  const j = await res.json();
+  const txt = await boundedProbeText(res, 12 * 1024 * 1024); // R14-11: bounded (was uncapped res.json())
+  if (txt === null) throw new Error('EGRESS_PAYLOAD_TOO_LARGE: TMDB body exceeded the 12MB cap');
+  const j = JSON.parse(txt);
   return { title: j.name || j.title || 'Unknown', year: (j.first_air_date || j.release_date || '').slice(0, 4), type, tmdbId: String(tmdbId) };
 }
 
