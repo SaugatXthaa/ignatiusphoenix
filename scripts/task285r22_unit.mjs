@@ -125,9 +125,10 @@ await t('A11 subtitleProviders: natsuki ref validation + probe sink guard + dual
 await t('A12 subtitleText: aggregate zip budget (16MB admitted bytes)', () => {
   assert.match(subTextSrc, /if \(admittedBytes \+ size > 16 \* 1024 \* 1024\) return false;/);
 });
-await t('A13 formatter: probe window + parse input cap', () => {
+await t('A13 formatter: probe window + parse input cap (Task 343: cap raised 4096→20000 to cover the built-in tamtaro preset, 4515 chars — the old cap truncated it mid-token; probe now precomputed-O(n))', () => {
   assert.match(formatterSrc, /const PROBE_WINDOW = 2048;/);
-  assert.match(formatterSrc, /if \(src\.length > 4096\) src = src\.slice\(0, 4096\);/);
+  assert.match(formatterSrc, /if \(src\.length > 20000\) src = src\.slice\(0, 20000\);/);
+  assert.doesNotMatch(formatterSrc, /src\.length > 4096/);
 });
 await t('A14 SuperVideo: derived playlist URL egress-gated before the raw probe', () => {
   assert.match(svSrc, /import \{ isPublicHttpUrl \} from '\.\.\/utils\/egress-guard\.cjs';/);

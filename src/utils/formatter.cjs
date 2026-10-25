@@ -749,16 +749,32 @@ function parseTemplate(src) {
   // r22 security-audit run-1 (confirmed high: formatter-template-quadratic-parse-dos):
   // the unmatched-'{' failure path below is Θ(n²) on '}'-free templates
   // (measured 121.7ms @20k chars; 16 parses ≈ 1.9s per max-shape anonymous
-  // preview request). Two linear bounds, byte-identical for real templates
-  // (all legit templates are <1KB; the addonConfig save cap is 20000):
-  //   1. the parse input is capped at 4096 chars — longer inputs are
-  //      truncation-garbage by definition, and the per-card /stream parse
-  //      stays bounded for a saved junk template;
+  // preview request). Two linear bounds:
+  //   1. the parse input is capped at 20000 chars — matches the addonConfig
+  //      save cap, so ANY savable template parses in full. (Task 343 tamtaro
+  //      fix: the old 4096 cap truncated the BUILT-IN tamtaro description
+  //      preset — 4515 chars — mid-token at exactly char 4096; the cut landed
+  //      inside {stream.seadex::…::length::>0[…]} leaving a raw unclosed
+  //      fragment, the template's whole tail never rendered, every real card
+  //      fail-opened to the native text, and the editor preview showed the raw
+  //      token — the user-reported "tamtaro shows the token itself".) Longer
+  //      inputs remain truncation-garbage by definition, and the per-card
+  //      /stream parse stays bounded for a saved junk template;
   //   2. the closing-probe window is 2048 chars — spans beyond it are prose
-  //      by definition (real tokens are <200 chars), so the per-char probe is
-  //      O(window) instead of O(remaining).
+  //      by definition (real tokens are <200 chars); the '}' positions are
+  //      precomputed in one linear pass and read through a monotonic pointer,
+  //      so the whole parse is O(n) (Task 343).
   const PROBE_WINDOW = 2048;
-  if (src.length > 4096) src = src.slice(0, 4096);
+  if (src.length > 20000) src = src.slice(0, 20000);
+  // Task 343: one linear pass collecting every '}' position; the walk below
+  // reads them through a monotonic pointer (i only moves forward), so the
+  // closing probe is O(n) total instead of a 2048-char slice+scan per
+  // unmatched '{' (the old windowed-slice probe measured 129ms on the r22 B3
+  // shape once the input cap rose to 20000 — the precompute returns it to
+  // ~1ms with byte-identical semantics).
+  const closePositions = [];
+  for (let j = src.indexOf('}'); j !== -1; j = src.indexOf('}', j + 1)) closePositions.push(j);
+  let closePtr = 0;
   const nodes = [];
   let i = 0;
   let text = '';
@@ -787,11 +803,24 @@ function parseTemplate(src) {
     // broken spans — no closing brace, empty prop ('{stream.}'), or an
     // unclosed argument paren — render as LITERAL text there (prose rule /
     // modifier-arguments class), never as markers.
-    const closing = src.length - i <= PROBE_WINDOW + 1
-      ? src.indexOf('}', i)
-      : (() => { const rel = src.slice(i + 1, i + 1 + PROBE_WINDOW).indexOf('}'); return rel === -1 ? -1 : i + 1 + rel; })();
-    const inner = closing === -1 ? src.slice(i + 1) : src.slice(i + 1, closing);
-    const bracesClosed = closing !== -1;
+    // Task 343: unified closing probe — the first '}' at or after i, taken
+    // only when it sits within PROBE_WINDOW (the old dual-path form — full
+    // indexOf on a short tail, windowed slice on a long one — reduces to
+    // exactly this rule; a '}' beyond the window is prose by definition).
+    while (closePtr < closePositions.length && closePositions[closePtr] < i) closePtr++;
+    const rawClose = closePtr < closePositions.length ? closePositions[closePtr] : -1;
+    const closing = rawClose !== -1 && rawClose - i <= PROBE_WINDOW ? rawClose : -1;
+    if (closing === -1) {
+      // Task 343: an unclosed '{' is prose — the marker branch below needs a
+      // closed span, so skip it WITHOUT materialising the whole remaining
+      // string (the old `inner = src.slice(i + 1)` + 2 regexes per unclosed
+      // brace was the real quadratic: 129ms @20k once the input cap rose).
+      text += src[i];
+      i += 1;
+      continue;
+    }
+    const inner = src.slice(i + 1, closing);
+    const bracesClosed = true;
     const propWellFormed = /^\s*(?:stream|addon|service|metadata|user|config|debug|tools)\.[A-Za-z_]/i.test(inner);
     const parensBalanced = (inner.match(/\(/g) || []).length === (inner.match(/\)/g) || []).length;
     if (bracesClosed && parensBalanced && !inner.includes('{') && propWellFormed) {
