@@ -84,7 +84,18 @@ function fetchBuf(url, { headers = {}, timeout = 30000 } = {}) {
       timeout,
     }, (res) => {
       const chunks = [];
-      res.on('data', c => chunks.push(c));
+      let total = 0;
+      // Task 355 (run-14 wave 3, R14-17): counting-destroyer cap at the 12MB
+      // parity bar — over-cap destroys the socket; the caller's catch answers
+      // honestly (fetchJson → provider leg failure).
+      res.on('data', (c) => {
+        total += c.length;
+        if (total > 12 * 1024 * 1024) {
+          req.destroy(Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' }));
+          return;
+        }
+        chunks.push(c);
+      });
       res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
     });
     req.on('error', reject);

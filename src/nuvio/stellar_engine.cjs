@@ -30,6 +30,10 @@
 const crypto = require('crypto');
 const path = require('path');
 const fs = require('fs');
+// Task 355 (run-14 wave 3, R14-17): bounded upstream body reads — the engine
+// asset ladder and the encrypted API dials buffered whole bodies (fetch
+// arrayBuffer / got library buffer) with no byte cap.
+const { boundedFetchBytes, boundedFetchText, boundedGotBuffer } = require('../utils/bounded-read.cjs');
 
 // Task 253 security-audit run-2 (confirmed high: stellar-engine-remote-js-host-eval):
 // engine.js/engine.wasm used to be fetched from stellar.gdn and executed with
@@ -80,19 +84,20 @@ async function fetchAsset(url, timeoutMs = 30000) {
       headers: { 'User-Agent': UA, Referer: STELLAR_SITE + '/' },
       signal: AbortSignal.timeout(timeoutMs),
     });
-    if (r.ok) return Buffer.from(await r.arrayBuffer());
+    if (r.ok) return boundedFetchBytes(r); // Task 355 R14-17: was Buffer.from(await r.arrayBuffer()) unbounded
   } catch { /* ladder continues */ }
   if (getGot()) {
-    const { gotScraping } = await import('got-scraping');
-    const res = await gotScraping({
-      url,
+    // Task 355 R14-17: the dial itself is bounded now (counting-destroyer,
+    // 12MB parity) — got's default buffered body answered AFTER the whole
+    // asset was already in the heap.
+    const r = await boundedGotBuffer(url, {
       headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
       headers: { 'User-Agent': UA, Referer: STELLAR_SITE + '/' },
       throwHttpErrors: false,
       timeout: { request: timeoutMs },
     });
-    if (res.statusCode === 200) return Buffer.from(res.body);
-    throw new Error(`engine asset HTTP ${res.statusCode}`);
+    if (r.statusCode === 200) return r.body;
+    throw new Error(`engine asset HTTP ${r.statusCode}`);
   }
   throw new Error('engine asset fetch failed');
 }
@@ -162,9 +167,9 @@ async function callEncrypted(engine, route, payload, timeoutMs = 25000) {
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch {
-    const { gotScraping } = await import('got-scraping');
-    res = await gotScraping({
-      url: STELLAR_API + route,
+    // Task 355 R14-17: the encrypted-response dial is bounded (12MB parity);
+    // shape {statusCode, body:Buffer, url} keeps the got-shape branch below.
+    res = await boundedGotBuffer(STELLAR_API + route, {
       method: 'POST',
       body,
       headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
@@ -185,9 +190,9 @@ async function callEncrypted(engine, route, payload, timeoutMs = 25000) {
   if (res && typeof res.arrayBuffer === 'function') {
     status = res.status;
     if (!res.ok) {
-      try { errText = (await res.text()).slice(0, 120); } catch { /* ignore */ }
+      try { errText = (await boundedFetchText(res, 65536)).slice(0, 120); } catch { /* ignore */ } // Task 355 R14-17: error body bounded
     } else {
-      buf = new Uint8Array(await res.arrayBuffer());
+      buf = new Uint8Array(await boundedFetchBytes(res)); // Task 355 R14-17: was res.arrayBuffer() unbounded
     }
   } else {
     status = res ? res.statusCode : 0;

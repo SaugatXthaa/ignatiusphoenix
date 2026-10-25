@@ -136,7 +136,19 @@ function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 9000, depth = 0 } = {})
         return reject(new Error(`HTTP ${res.statusCode} for ${url.slice(0, 80)}`));
       }
       const chunks = [];
-      res.on('data', c => chunks.push(c));
+      let total = 0;
+      // Task 355 (run-14 wave 3, R14-17): counting-destroyer cap at the 12MB
+      // parity bar — the JSON leg used to answer only after the WHOLE body
+      // was in the heap; over-cap destroys the socket and rejects honestly
+      // (the retry wrapper's catch treats it like any other fetch failure).
+      res.on('data', (c) => {
+        total += c.length;
+        if (total > 12 * 1024 * 1024) {
+          req.destroy(Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' }));
+          return;
+        }
+        chunks.push(c);
+      });
       res.on('end', () => {
         try {
           resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')));
