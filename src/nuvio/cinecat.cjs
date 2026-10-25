@@ -882,16 +882,46 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
   // upstream — drop it honestly instead of shipping a dead card (fail-honest
   // doctrine; auto-recovers when the upstream heals). AFTER assembly + dedupe
   // so the probe budget only spends on distinct URLs.
+  // r14 wave-2 (R14-09, confirmed: cinecat probe-Cookie exfil): this probe
+  // dialed the card URL with the card's FULL header set — FEM cards ship
+  // `Cookie: ui=<febbox token>` (Task 319 fix2 session contract), so every
+  // liveness probe relayed the owner's credential to whatever host the card
+  // names (beyond the fem gateway that actually authenticates it). Three
+  // closures, delivery-preserving:
+  //   1. CREDENTIAL STRIP — the probe sends only transport-safe headers
+  //      (UA/Referer/Origin/Accept/Range); Cookie/Authorization/token-shaped
+  //      headers never leave for a probe. Lumen cards (cookie-less headers)
+  //      dial byte-identically to before.
+  //   2. AUTH-403 FAIL-OPEN (FEM only) — with the cookie stripped, a
+  //      gate-closed flap window answers 403 (the measured Task-319 fix2
+  //      flap class); that verdict says nothing about liveness for a player
+  //      who DOES carry the session, so FEM 403s keep the card instead of
+  //      dropping it. Lumen 403s keep the historical drop (no cookie class
+  //      there — no truth change).
+  //   3. EGRESS + BOUND — the probe rides guardedProbeFetch (entry name
+  //      policy; refusal → card dropped, the never-playable class) and the
+  //      body read is bounded (boundedProbeText 64KB — was an unbounded
+  //      r.text() that materialized whole 200 MP4/TS bodies before the ct
+  //      check could run).
+  const __gp = require('../utils/guardedProbe.cjs');
   const PROBE_MS = 4500;
+  const PROBE_SAFE_HEADER_RE = /^(user-agent|referer|origin|accept|accept-language|range)$/i;
   const probeOk = async (c) => {
+    try { __gp.assertPublicProbeEntry(c.url); } catch { return false; }
     try {
-      const r = await fetch(c.url, {
-        headers: { 'User-Agent': UA, ...(c.headers || {}) },
+      const safeHeaders = {};
+      for (const [k, v] of Object.entries(c.headers || {})) {
+        if (PROBE_SAFE_HEADER_RE.test(String(k)) && typeof v === 'string' && v.length <= 512) safeHeaders[k] = v;
+      }
+      const r = await __gp.guardedProbeFetch(c.url, {
+        headers: { 'User-Agent': UA, ...safeHeaders },
         signal: AbortSignal.timeout(PROBE_MS),
       });
       const ct = (r.headers.get('content-type') || '').toLowerCase();
       if (r.status === 206) return true;
-      const head = (await r.text()).slice(0, 512);
+      if (r.status === 403 && c.server === 'FEB') return true; // R14-09 fail-open: auth flap ≠ dead for the cookie-carrying player
+      const head = await __gp.boundedProbeText(r, 64 * 1024);
+      if (head === null) return false;
       if (head.includes('#EXTM3U')) return true;
       if (ct.includes('video/') || ct.includes('mpegurl') || ct.includes('octet-stream')) return true;
       return false;
