@@ -96,7 +96,19 @@ export class ExtractorRegistry {
 
     const normalizedUrl = extractor.normalize(url);
     const canonicalUrl = await extractor.normalizeAsync(ctx, normalizedUrl);
-    const cacheKey = `${extractor.id}_${canonicalUrl.href}${extractor.cacheVersion ? `_${extractor.cacheVersion}` : ''}${meta?.sourceId ? `__${meta.sourceId}` : ''}`;
+    // R14-24 rider (run-14 wave 4): when the meta carries per-user request
+    // headers (the febbox ui Cookie Aether/DirectStream cards ride), the cache
+    // key MUST be scoped by ctx.configIdentity — the exact R14-02 fix one
+    // tier up (Source.js sourceResultCache). Without it, identity B resolving
+    // the same canonical URL inside the TTL window received identity A's
+    // cached results VERBATIM (fixture-proven), including A's Cookie, which
+    // then ships on B's cards as behaviorHints.proxyHeaders. Sources WITHOUT
+    // requestHeaders keep the old key byte-for-byte (zero honest-path
+    // change, zero extra dials); requestHeaders-carrying identities get their
+    // own cache/in-flight slot, so a shared URL costs one dial per identity
+    // instead of leaking credentials across principals.
+    const identityScope = meta?.requestHeaders && ctx?.configIdentity ? `__ci_${ctx.configIdentity}` : '';
+    const cacheKey = `${extractor.id}_${canonicalUrl.href}${extractor.cacheVersion ? `_${extractor.cacheVersion}` : ''}${meta?.sourceId ? `__${meta.sourceId}` : ''}${identityScope}`;
 
     // Check cache
     const cached = this.urlResultCache.get(cacheKey);
