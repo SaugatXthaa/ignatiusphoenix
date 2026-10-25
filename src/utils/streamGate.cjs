@@ -231,28 +231,98 @@ const R2_HOST_RE = FILE_LEVEL_HOST_RE2;
 //                         2026-10-13: s-gb-102760 pod blackholes both egresses
 //                         → the user's img_5132 502-on-click)
 //   anything else       → unknown (fail-open)
+// r14 wave-2 (R14-08, run-11/13 out-of-scope lead
+// `probeVeevCdn-unguarded-followRedirect-rung` confirmed): the probe dial had
+// NO entry/per-hop policy — got followed redirects internally with zero checks
+// (a hostile/decoy pod front could 302 this probe onto loopback/RFC1918
+// targets, and `rawBody` buffered the ENTIRE body of a Range-ignoring origin).
+// Serving-transport parity with the /proxy path is preserved (got-scraping,
+// same headers class) while the dial now rides the shared guard chain:
+// assertPublicProbeEntry (name policy) → manual followRedirect:false hop walk
+// with assertPublicProbeHop (name + resolve-and-refuse DNS per hop, 10-hop
+// budget = got's old default) → bounded HEAD read (64KB counting destroyer —
+// the probe classifies from the first 64 bytes; a Range-ignoring origin
+// streaming megabytes is destroyed in-flight, verdict unaffected).
+// EGRESS_PRIVATE refusals answer the honest 'dead' ('egress-refused' — the
+// never-playable class; veevcdn is file-level so this stays per-URL and never
+// feeds the host circuit breaker).
+const PROBE_HEAD_CAP = 64 * 1024;
 async function probeVeevCdn(target, headers = {}) {
   let got;
   try { got = (await import('got-scraping')).gotScraping; } catch { return 'unknown'; }
+  let gp;
+  try { gp = require('./guardedProbe.cjs'); } catch { return 'unknown'; }
+  let current;
   try {
-    const resp = await got.get(target, {
-      headers: { Range: 'bytes=0-2047', ...headers },
-      followRedirect: true,
-      timeout: { request: PROBE_TIMEOUT_MS },
-      throwHttpErrors: false,
-      http2: false,
-      retry: { limit: 0 },
-    });
-    const status = resp.statusCode;
-    if (status === 200 || status === 206) {
-      const head = (resp.rawBody ? resp.rawBody.subarray(0, 64) : Buffer.alloc(0)).toString('latin1').trimStart().slice(0, 32).toLowerCase();
-      if (head.startsWith('<!doctype') || head.startsWith('<html')) return 'dead'; // html page, not media
-      return 'alive';
-    }
-    if (status === 403 || status === 404 || status === 410) return 'dead';
-    if (status >= 500) return 'dead'; // serving-path honesty — the player gets this exact status
-    return 'unknown';
+    current = gp.assertPublicProbeEntry(target).href;
   } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') {
+      try { console.log(`[streamGate] veevcdn probe egress-refused (${String(e.hostname || '').slice(0, 80)}) — dead`); } catch {}
+      return 'dead';
+    }
+    return 'unknown';
+  }
+  try {
+    const probeHeaders = { Range: 'bytes=0-2047', ...headers };
+    let resp = null;
+    for (let hop = 0; ; hop++) {
+      await gp.assertPublicProbeHop(current); // name policy + resolve-and-refuse DNS pre-dial
+      const s = got.stream(current, {
+        headers: probeHeaders,
+        followRedirect: false,
+        timeout: { request: PROBE_TIMEOUT_MS },
+        throwHttpErrors: false,
+        http2: false,
+        retry: { limit: 0 },
+        isStream: true,
+      });
+      resp = await new Promise((resolve, reject) => {
+        // Header-phase stall keeps the historical ETIMEDOUT classification
+        // (isConnectClassErr → 'dead' — the measured s-gb-102760 blackhole
+        // class: a pod that never answers headers is dead for every user).
+        const t = setTimeout(() => { try { s.destroy(); } catch {} reject(Object.assign(new Error('veevcdn probe response timeout'), { code: 'ETIMEDOUT' })); }, PROBE_TIMEOUT_MS);
+        s.once('response', (r) => { clearTimeout(t); resolve(r); });
+        s.once('error', (e) => { clearTimeout(t); reject(e); });
+      });
+      const loc = resp.headers && (resp.headers.location || resp.headers.Location);
+      if (resp.statusCode >= 300 && resp.statusCode < 400 && loc) {
+        if (hop >= 10) return 'unknown'; // got's old maxRedirects default — budget exhausted, fail-open
+        try { current = new URL(String(loc), current).href; } catch { return 'unknown'; }
+        try { (resp.request || resp.socket || s).destroy?.(); } catch {}
+        try { s.destroy(); } catch {}
+        continue;
+      }
+      // Bounded head read: the probe needs the first 64 bytes for the HTML
+      // decoy check; a Range-ignoring origin's full body is destroyed
+      // in-flight past PROBE_HEAD_CAP (memory bounded regardless of upstream).
+      const head = await new Promise((resolve) => {
+        const chunks = [];
+        let total = 0;
+        const finish = () => { try { s.destroy(); } catch {} resolve(Buffer.concat(chunks)); };
+        const t = setTimeout(finish, PROBE_TIMEOUT_MS);
+        s.on('data', (c) => {
+          chunks.push(c);
+          total += c.length;
+          if (total >= PROBE_HEAD_CAP) { clearTimeout(t); finish(); }
+        });
+        s.once('end', () => { clearTimeout(t); finish(); });
+        s.once('error', () => { clearTimeout(t); finish(); });
+      });
+      const status = resp.statusCode;
+      if (status === 200 || status === 206) {
+        const h = head.subarray(0, 64).toString('latin1').trimStart().slice(0, 32).toLowerCase();
+        if (h.startsWith('<!doctype') || h.startsWith('<html')) return 'dead'; // html page, not media
+        return 'alive';
+      }
+      if (status === 403 || status === 404 || status === 410) return 'dead';
+      if (status >= 500) return 'dead'; // serving-path honesty — the player gets this exact status
+      return 'unknown';
+    }
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') {
+      try { console.log('[streamGate] veevcdn probe egress-refused mid-walk — dead'); } catch {}
+      return 'dead';
+    }
     if (isConnectClassErr(e)) return 'dead';
     return 'unknown';
   }
