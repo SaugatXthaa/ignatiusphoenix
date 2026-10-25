@@ -94,7 +94,8 @@ t('V2a sweep: no unbounded fetch-Response body reads remain in the swept surface
 
 t('V2b every swept file imports the bounded readers (wiring)', () => {
   const files = [
-    'src/extractor/UnlimPlay.js', 'src/source/AcerMovies.js', 'src/source/AniDoor.js', 'src/source/AnimeGG.js',
+    // (AcerMovies.js REMOVED from this list — source removed by user request.)
+    'src/extractor/UnlimPlay.js', 'src/source/AniDoor.js', 'src/source/AnimeGG.js',
     'src/source/AnimeKai.js', 'src/source/AnimeLover.js', 'src/source/CineLite.js', 'src/source/Gogo.js',
     'src/source/Itachi.js', 'src/source/PlayImdb.js', 'src/source/VerHdLink.js',
     'src/nuvio/4khdhub_one.cjs', 'src/nuvio/anikoto_chain.cjs', 'src/nuvio/animecube.cjs', 'src/nuvio/animesdigital.cjs',

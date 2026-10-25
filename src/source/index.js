@@ -9,13 +9,10 @@ import { createRequire } from 'module';
 const registry = createRequire(import.meta.url)('../utils/sourceRegistry.cjs');
 import { CineWave } from './CineWave.js';
 import { AnimeFlix } from './AnimeFlix.js';
-import { AcerMovies } from './AcerMovies.js';
 import { FrameX } from './FrameX.js';
 import { CineJoyAllInOne } from './CineJoyAllInOne.js';
 // nikastream.blog — anime sub+dub via Anivexa API (multi-language subtitles)
 import { NikaStream } from './NikaStream.js';
-// cineby.rocks — movies/TV/anime via VidRock API (8 servers, up to 4K)
-import { CinebyRocks } from './CinebyRocks.js';
 // vidy.st — movies/TV/anime via the wecollege.net city-server API
 // (Task 248: miami/boise 4K ffprobe-verified, austin multi-audio, language
 // dubs, anikoto anime sub+dub leg wired; Referer-gated hosts → /proxy)
@@ -71,7 +68,6 @@ import { Movix } from './Movix.js';
 // search/detail/extraction legs still work but NO anonymous final URL exists.
 import { MovieBox } from './MovieBox.js';
 import { Necro } from './Necro.js';
-import { PrimeShows } from './PrimeShows.js';
 import { VerHdLink } from './VerHdLink.js';
 import { VidSrcSbs } from './VidSrcSbs.js';
 import { WatchSeries } from './WatchSeries.js';
@@ -180,10 +176,7 @@ import { PersianStremio } from './PersianStremio.js';
 // locally AND on prod); the relay ladder is drowning (allorigins NETERR
 // timeouts, codetabs 429/503/522) and the Livewire POST is unrelayable through
 // GET-only public relays.
-// videasy.to — movies/TV via Playwright headless browser (speedracelight API)
-//   9 providers, direct playable HLS/MP4 up to 4K with subtitles
-//   SEPARATE from 'videasy' (which uses player.videasy.net without Playwright)
-import { VideasyTo } from './VideasyTo.js';
+// videasyto REMOVED (user request) — source + file deleted; 'videasy' (player.videasy.net) stays.
 // kmmovies REMOVED 2026-09 (Task 96) — w3.magiclinks.lol CF-gates Render's
 //   egress at the resolve step (Tasks 86→88, egress IP never rotated);
 //   zero deliveries from prod since Task 86.
@@ -254,7 +247,6 @@ export const createSources = (fetcher) => {
     //   The VidKing EXTRACTOR stays (resolves foreign vidking.net URLs).
     new VidFast(fetcher),
     new VegaMovies(fetcher),
-    new PrimeShows(fetcher),
     // netlio REMOVED Task 126 (upstream data provider wiped — the
     // Watchout2025/api GitHub repo that hosted every HLS URL was reduced to a
     // 48-byte README; source + extractor deleted).
@@ -271,8 +263,6 @@ export const createSources = (fetcher) => {
     // source scraped no longer exist). DeVideoSRC itself is a potential
     // future source (IMDb-integrated embed API) if the user wants it RE'd.
     // IT — Eurostreaming and MostraGuarda removed (DNS dead)
-    // Multi-region (acermovies.fun API — GDrive CDN movies)
-    new AcerMovies(fetcher),
     // New sources (additive — no existing source modified)
     // streamxtv — streamxtv.sbs direct streams (api.framextv.tech, 20
     // providers, up to 4K, multi-language subs) + megaplay anime (sub/dub)
@@ -383,8 +373,6 @@ export const createSources = (fetcher) => {
     new CineJoyAllInOne(fetcher),
     // nikastream.blog — anime sub+dub HLS via Anivexa API (multi-language subtitles)
     new NikaStream(fetcher),
-    // cineby.rocks — movies/TV/anime via VidRock API (8 servers, direct m3u8/mp4, up to 4K)
-    new CinebyRocks(fetcher),
     // vidy.st — movies/TV/anime via the wecollege.net city-server API
     // (Task 248: enc=2 cipher RE'd byte-for-byte; miami/boise 4K verified
     // with ffprobe; austin multi-audio; language dubs; anikoto sub+dub leg
@@ -434,8 +422,6 @@ export const createSources = (fetcher) => {
     new VixSrc(fetcher),
     // allwish — anime via all-wish.me (AnimeSuge-like, megaplay.buzz backend)
     new AllWish(fetcher),
-    // videasy.to — movies/TV via speedracelight API (9 providers, up to 4K, subtitles)
-    new VideasyTo(fetcher),
     // kmmovies REMOVED 2026-09 (Task 96) — magiclinks.lol CF-gates Render egress.
     // atlantic.st — movies/TV/anime via Aphrodite (4K, signed) + Artemis
     // (Orbit 4K multi-audio / Nova muxed), granite+natsuki subtitles, all

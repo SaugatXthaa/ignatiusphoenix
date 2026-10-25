@@ -1103,7 +1103,6 @@ const WAVE1_SOURCE_ORDER = [
   'playimdb',      // 3 @1.6s local fresh
   'cineby',        // 11 @7.2s local fresh
   'hdhub4uv2',     // 6 @4.1s production isolated (user-reported source)
-  'acermovies',    // 3 @2.1s local fresh
   'hindmovie',     // 1 @4.4s
   // (cinefreak wave-0 entry REMOVED Task 264 — source removed: OAuth+Turnstile mint gate.)
   // Task 47: cinejoyaio FIXED (api.shegu.st→api.wing.st + rotated-wasm
@@ -1155,7 +1154,7 @@ const WAVE1_SOURCE_ORDER = [
   // settled, no cinecat row). Wave-0 = no queue time + the Task 70 gate holds
   // the response until it settles; budget raise (runner zcdn 15s / engine 30s
   // / tokyo leg 24s) keeps the chain inside the 35s per-source floor.
-  'primeshows',    // 6 @4.0s
+  // (primeshows wave-0 entry REMOVED — source removed by user request.)
   // meinecloud REMOVED Task 126 (domain pivoted to "DeVideoSRC" — old flow dead)
   // raflix REMOVED Task 148 (Vercel 402 DEPLOYMENT_DISABLED)
   'videasy',       // 6 (proven cold lander, slower fresh)
@@ -1197,7 +1196,7 @@ const WAVE2_SOURCE_IDS = new Set([
   // Task 177: duplicate 'hindmoviez' entry removed — it is ALREADY in
   // WAVE1_SOURCE_ORDER above (Task 70 repromotion comment), and wave-0 wins
   // waveOf(), so this WAVE2 entry was unreachable stale drift.
-  'cinebyrocks',
+  // (cinebyrocks wave-2 entry REMOVED — source removed by user request.)
   'imdbplay', 'framextv',
   // Task 70: 'vixsrc' and 'peckle' promoted to wave-0 (user-named class).
   // kmmovies REMOVED Task 96 (magiclinks CF-gates Render egress — zero prod
@@ -1229,7 +1228,7 @@ const BACKGROUND_ONLY_SOURCE_IDS = new Set([
   // in-request under the 40s client budget)
   // persianstremio REMOVED Task 61: promoted to wave-2 (measured 21 cards
   // @11.3s isolated — inside the 40s budget, was invisible as background-only)
-  'videasyto',      // Playwright headless 30-60s
+  // (videasyto wave-2 entry REMOVED — source removed by user request.)
   // Task 177: stale 'movix' removed — the Movix class is deliberately dormant
   // (upstream alive but embed hosts lack extractors; see
   // scripts/task177_registration_audit.mjs DORMANT_CLASSES). A wave entry for

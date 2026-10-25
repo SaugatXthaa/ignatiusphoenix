@@ -18,8 +18,6 @@ import { SuperVideo } from './SuperVideo.js';
 import { Vidara } from './Vidara.js';
 import { Vidsonic } from './Vidsonic.js';
 import { VidKing } from './VidKing.js';
-// AcerMovies — passthrough for direct GDrive CDN URLs
-import { AcerMovies } from './AcerMovies.js';
 // DirectStream — passthrough for direct playable CDN URLs (CineWave HdHub, Fmovies)
 import { DirectStream } from './DirectStream.js';
 import { EmbedResolver } from './EmbedResolver.js';
@@ -136,8 +134,6 @@ export const createExtractors = (fetcher, logger) => {
     new VidKing(fetcher, logger),
 
     // Cinepro-org/core ports (additive — placed before fallback)
-    // AcerMovies — passthrough for direct GDrive CDN URLs
-    new AcerMovies(fetcher, logger),
     // DirectStream — passthrough for direct playable CDN URLs
     new DirectStream(fetcher, logger),
     // VidZee — dedicated player.vidzee.wtf resolver (claims before the

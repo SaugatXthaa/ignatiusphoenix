@@ -998,7 +998,7 @@ const providerKey = (id) => `source_${id}`;
 const PRESETS_BY_ID = {
   // Task 185: 4khdhub removed from dev ids — duplicate registration of
   // fourkhdhubone (same scraper); fourkhdhubone joins via its tags.
-  dev: { id: "dev", label: "Developer's Choice", ids: ["fourkhdhubone", "moviebox", "cinebyrocks", "hdhub4uv2", "cinewave"] },
+  dev: { id: "dev", label: "Developer's Choice", ids: ["fourkhdhubone", "moviebox", "hdhub4uv2", "cinewave"] },
   "4k": { id: "4k", label: "4K Cinema", match: (p) => p.tags.includes("4K") },
   fast: { id: "fast", label: "Fast & Light", match: (p) => p.tags.includes("Fast") },
   regional: { id: "regional", label: "Regional / South Asian", match: (p) => p.tags.includes("Regional") || p.tags.includes("Hindi") || p.tags.includes("Persian") },

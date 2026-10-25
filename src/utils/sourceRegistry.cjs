@@ -43,7 +43,7 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   'videasy', 'anikototv', 'animesdigital',
   'anichan',
   'uhdmovies', 'framextv', 'cinejoyaio',
-  'nikastream', 'animesuge', 'streamxtv', 'atlantic', 'cinebyrocks', 'stellar',
+  'nikastream', 'animesuge', 'streamxtv', 'atlantic', 'stellar',
   // Task 288: mapple — Referer/Origin-gated HLS masters ride /proxy
   // (whole-tree header injection; the registration-trap class, Task 167)
   'mapple',
@@ -64,7 +64,7 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   // "registration trap", Task 167 dexter). animecube ships Dailymotion/Rumble
   // HLS masters that need the /proxy referer wrap.
   'katdrama', 'animecube',
-  'vixsrc', 'persianstremio', 'videasyto', 'imdbplay', 'animotvslash',
+  'vixsrc', 'persianstremio', 'imdbplay', 'animotvslash',
   // r19 audit fix (P0 — the Task-167 registration trap, THREE more victims):
   // movieblast / moviesmod / rogmovies / vegamovies2 all emit
   // meta.nuvioProvider cards via buildStreamResults but were NOT in this

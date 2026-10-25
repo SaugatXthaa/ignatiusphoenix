@@ -112,7 +112,7 @@ const GLYPHS = {
 const MOVIE = 'tt1375666';            // Inception
 const SERIES = 'tt0903747:1:1';       // Breaking Bad S1E1
 const COMBOS = [
-  { id: 'videasyto', sources: ['videasyto'], type: 'movie', title: MOVIE, note: 'QHD·HLS single' },
+  { id: 'vidfast', sources: ['vidfast'], type: 'movie', title: MOVIE, note: '4K·HLS single' }, // (videasyto combos swapped to vidfast — source removed by user request)
   { id: 'stellar', sources: ['stellar'], type: 'movie', title: MOVIE, note: 'QHD single' },
   { id: 'vidlink2', sources: ['vidlink2'], type: 'movie', title: MOVIE, note: 'QHD single' },
   { id: '4khdhub', sources: ['fourkhdhubone'], type: 'movie', title: MOVIE, note: 'direct MKV big files' }, // Task 185: probe id kept, source swapped — 4khdhub registration removed (same scraper)
@@ -123,9 +123,9 @@ const COMBOS = [
   //   expectations and flaked on every card without a filename. Registry guard
   //   below now skips any combo whose source ids are absent from the live
   //   registry, per the user's add/delete auto-sync rule.)
-  { id: 'merged4', sources: ['videasyto', 'stellar', 'fourkhdhubone', 'uhdmovies'], type: 'movie', title: MOVIE, note: 'merged multi' },
-  { id: 'videasyto-series', sources: ['videasyto'], type: 'series', title: SERIES, note: 'episode cards' },
-  { id: 'merged3-series', sources: ['videasyto', 'stellar', 'fourkhdhubone'], type: 'series', title: SERIES, note: 'merged episodes' },
+  { id: 'merged4', sources: ['vidfast', 'stellar', 'fourkhdhubone', 'uhdmovies'], type: 'movie', title: MOVIE, note: 'merged multi' },
+  { id: 'vidfast-series', sources: ['vidfast'], type: 'series', title: SERIES, note: 'episode cards' },
+  { id: 'merged3-series', sources: ['vidfast', 'stellar', 'fourkhdhubone'], type: 'series', title: SERIES, note: 'merged episodes' },
 ];
 const caseId = (c, p) => `${c.id}×${p}`;
 const want = (id) => !ONLY || ONLY.split(',').includes(id);
@@ -332,8 +332,8 @@ try {
   console.log('\n── regression: malformed template still fails open ──');
   {
     const BAD = '{stream.resolution::exists["unterminated';
-    // Task 136: no single-source whitelist — videasyto's seed upstream gates by
-    // egress reputation (Seed HTTP 502 flake, proven by stash A/B) and a 0-card
+    // Task 136: no single-source whitelist — a removed source's seed upstream once
+    // gated by egress reputation (Seed HTTP 502 flake, proven by stash A/B) and a 0-card
     // round would vacuously skip the junk check. Default source set = any alive
     // source still exercises the malformed template.
     const cfg = { formatter_name: BAD };

@@ -115,14 +115,15 @@ export function getSourceStatus() {
   return out;
 }
 
-// Plain-language verdicts for the two actively-watched sources, driven by the
+// Plain-language verdicts for the actively-watched source, driven by the
 // Task 89 watch vocabulary. Returns {cls, note} or null when no watch data.
+// (acermovies arm REMOVED — source removed by user request.)
 export function watchVerdictFor(id, watchSummary) {
-  if (!watchSummary || (id !== 'kmmovies' && id !== 'acermovies')) return null;
+  if (!watchSummary || id !== 'kmmovies') return null;
   const w = watchSummary[id];
   if (!w) return { cls: 'waiting', note: 'Auto-probe scheduled — first check still warming up' };
   const v = String(w.verdict || '');
-  const cadence = id === 'kmmovies' ? 'every 1.5 h' : 'every 3 h';
+  const cadence = 'every 1.5 h';
   if (/delivering|HEALED/.test(v)) {
     return { cls: 'delivering', note: `Recovered — auto-check ${cadence} confirmed it` };
   }

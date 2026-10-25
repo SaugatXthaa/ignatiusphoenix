@@ -77,7 +77,9 @@ const DIRECT_CDN_HOSTS = [
   'nhdapi.com',
   // AnimeSuge/NikaStream — direct HLS from cdn.kryntal.top (needs Referer via proxyHeaders)
   'cdn.kryntal.top',
-  // CinebyRocks — HLS proxy from scraper.vidbolt.xyz
+  // scraper.vidbolt.xyz — vidking-family m3u8 proxy host (cinebyrocks, its
+  // former co-consumer, was removed by user request; host gate stays for the
+  // kept dormant VidKing extractor path)
   'scraper.vidbolt.xyz',
   // VidHawk — direct HLS from edge.vidhawk.buzz (public CDN, no Referer needed)
   'edge.vidhawk.buzz',
