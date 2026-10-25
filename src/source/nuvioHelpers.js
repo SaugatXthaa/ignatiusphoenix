@@ -28,7 +28,7 @@ import { findCountryCodes } from '../utils/index.js';
 // (run-10 loopback fixture T1-T8 fetched private targets here). Every probe
 // fetch rides the shared guarded-probe helper; an EGRESS_PRIVATE refusal is a
 // VERDICT (drop the card) — never the keep-on-network-error path.
-import { guardedProbeFetch } from '../utils/guardedProbe.cjs';
+import { guardedProbeFetch, assertPublicProbeUrl } from '../utils/guardedProbe.cjs';
 
 export function parseHeight(q) {
   if (!q) return undefined;
@@ -286,6 +286,16 @@ export function buildStreamResults({ streams, title, sourceId, sourceLabel, coun
 
     let url;
     try { url = new URL(s.url); } catch { continue; }
+
+    // Task 343 (run-13 finding ⑧): the wrapper SHIP BOUNDARY. A stream URL
+    // that is not a public http(s) URL must not cross this boundary carrying
+    // nuvioProvider=true — the trust flag the NuvioExtractor reads to route
+    // the card DIRECT to the player (loopback: a private-URL stream shipped
+    // with the flag set). Refusal is fail-closed: the stream is DROPPED.
+    // (Every server-side post-ship dial face is egress-guarded — the run-13
+    // verifier's settled boundary — so this gate closes the realized class:
+    // client-dialed playback spoofing.)
+    try { assertPublicProbeUrl(url.href); } catch { continue; }
 
     const referer = s.headers?.Referer || s.headers?.referer || '';
     const userAgent = s.headers?.['User-Agent'] || s.headers?.['user-agent'] || '';

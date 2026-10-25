@@ -785,3 +785,23 @@ Work Log:
 
 Stage Summary:
 - Residual wave CLOSED on prod (v1.9.138, c3552ad): curl status-200 fake cleared (real status via the -w sentinel, fail-closed) + PROBE_CONCURRENCY dead config removed; 24/0 new fixtures, full battery on recorded baselines, prod-verify green. The only remaining owner-visible residual is the bar-side helper httpGet body cap (owner decision, untouched). Next: Task 343 = run-13 fix wave per REPORT.md priority order.
+---
+Task ID: 343 (run-13 fix wave)
+Agent: Super Z (main)
+Task: Open the Task 343 fix wave in run-13's REPORT.md priority order — one guardedProbe wiring pattern closes the three dial faces (findings ①②③), mirroring the run-11/12 one-pattern-wins shape; then the rest of the queue (ship faces ④⑤, base ⑦, body caps ⑥, wrapper boundary ⑧) + named hardening riders.
+
+Work Log:
+- SETUP: PAT re-validated (api.github.com/user 200, SaugatXthaa); fetch + ff-only to origin/main 27d1b81 (Task 342-c, v1.9.138 prod-verified); branch topology settled (main authoritative; local task143-integration tracking origin/main; watcher stash re-stashed "task343 start: watcher state").
+- P1 DIAL FACES (one pattern, findings ①②③): fetchText fallback rung → entry assertPublicProbeHop + MANUAL followRedirect:false walk (5-hop budget, adoption-checked Locations, boundedGotBuffer body — the movieshunt_v2 run-10 parity shape; refusal = honest throw); fetchRedirectChain Location adoption checked AT ADOPTION (the exhaustion-return class closed); headOk → guarded manual HEAD walk; rangeOk → guardedProbeFetch (per-connect dispatcher + final hop); probeGpdl → guarded manual walk returning the every-hop-verified final URL (Task-87 flap + hubcloud-front retry contracts preserved; GET rung bounded); fetchViaFetcher maps EGRESS_PAYLOAD_TOO_LARGE terminal (the REPORT's first bullet).
+- P2 SHIP FACES (④⑤): resolveGpdlTarget return gate (fail-closed → PixelDrain fallback); isFamilyPermalink end-anchored family gate on the wp-json permalink; var-url gamerUrl pinned to the gamerxyt bridge family; pixelUrl/workerUrl/r2Url/gpdlUrl adoption-gated at the match sites.
+- P3 (⑦): __hubcloudBase → hubcloudBaseFromUrl (https, no-port, END-anchored bare hubcloud.<tld>) + 10-min TTL (__mainBase parity).
+- P4 (⑥): boundedGotBuffer on the fallback + gpdl-GET rungs (12MB parity); chain plain-retry body via boundedProbeText(12MB).
+- P5 (⑧): buildStreamResults boundary gate — assertPublicProbeUrl before the nuvioProvider grant; refusal drops the stream; protects all Nuvio-family wrappers.
+- RIDERS: host-anchored class gates isGoogleusercontentUrl/isWorkersDevUrl/isPixeldrainUrl across the ship ladder + buildStream classification (the cjs:1412-1418 substring class closed); _pdAliveCache FIFO eviction; TMDB key → site-secrets.cjs TMDB_SECONDARY.
+- SEAM: additive _internals (10 rungs/helpers + _pdAliveCache); scraper export surface byte-preserved.
+- FIXTURES: scripts/task343_fixtures.mjs 66/0 (F1 unit vectors + Task-338 pin re-proofs; F2 zero-dial refusals on all five hardened rungs vs a real loopback server; F3 13MB bomb refused in-ms via the disclosed pass-through child; F4 walk behaviors incl. budget exhaustion + flap contracts; F5 ship faces; F6 FIFO; F7 source shapes incl. "no followRedirect:true left" + export surface byte-preserved).
+- REGRESSION BATTERY: task337 23/0, task338 24/0, task339 6/0, task340 20/0, task341 8/0, task342 24/0, task343 66/0 (new); task243_unit 54/1 + task99b 143/5/21 = EXACTLY the recorded baselines (stale node_modules npm-ci'd first — the documented boot rot, A/B-clean: server boots + /health 200 after ci).
+- LOCAL ROUND: moviesdrivev2-only (Inception tmdb:27205, real upstreams) 2/2 cards through the hardened walks (2160p+1080p seekable PixelDrain, nuvioProvider=true), bounded 17.5s; pool 2/4 = the recorded honest upstream class. VERSION 1.9.139.
+
+Stage Summary:
+- run-13 fix wave CLOSED in code (v1.9.139): all 8 findings patched in the REPORT.md queue order + 4 named riders; 66 new fixtures + full battery green on recorded baselines; local e2e round green. Render deploy + prod verify next (Task 343-b).
