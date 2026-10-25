@@ -867,3 +867,17 @@ Work Log:
 
 Stage Summary:
 - vidsrc wasm vendoring FULLY CLOSED: measured verdict (Task 339) → formal recommendation (Task 345, 15e58bf) → owner-ratified (Task 345-b). The only future trigger is the R3 stability gate.
+---
+Task ID: 346/347/348 (user wave: one-shot import + provider search + FEBBOX per-user/export)
+Agent: Super Z (main)
+Task: ① Fix config import needing a 2nd file pick ② add provider search+select/deselect in Sources ③ verify FEBBOX COOKIE wiring + couple it to the export api-key include/exclude switch.
+
+Work Log:
+- 346 (img 5257): root cause = the Account import picker was a DETACHED input (createElement+click, never appended) — iOS Safari drops the first `change` on a detached node; the template-library import (ref-mounted) never had the bug. Fixed: impexImportFileRef-mounted hidden input rendered beside the button; importConfigurationFile is an opener; handler resets target.value synchronously pre-await (same-file re-pick re-fires).
+- 347 (img 5258): provider search box (name+tags+id match) + scoped Select-N-shown / Deselect-shown buttons acting ONLY on the filtered list, per-card guarded; empty-state note; grid renders filteredProviders.
+- 348 (img 5259): WIRING GAP FOUND — 2Peckle's getCookie read env ONLY (UI's "powers 2Peckle" was false for per-user configs); fixed to the Aether-parity ladder ctx.addonConfig.febboxUiToken FIRST, FEBBOX_* env fallback, honest guidance log. Export coupling VERIFIED both paths: client file export strips febbox_ui_token iff "Exclude API keys" (isApiKeyField/_token$ + buildConfig emit + local_versions strip), server /api/manifest-config strip has febbox_ui_token in PROTECTED_KEY_NAMES (share artifact always stripped). Registry check: admitted in addonConfig (→febboxUiToken), saved/restored (buildConfig/applyServerConfig + activation rescue 6456), dirty-compare + subtitle-inherit sync field, consumed by Aether/Cinecat/cinecat.cjs.
+- Fixtures task346_347_348 17/0. Battery: task337 23/0, task338 24/0, task339 6/0, task340 20/0, task341 8/0, task342 24/0, task343 66/0; task237 56/1 + task318 11/1 A/B-identical pre-existing (stash-verified on clean HEAD).
+- DEPLOY v1.9.141 (9f06d9e) landed poll 2. PROD: served JS carries all client fixes (mounted input present, detached pattern gone; search+Deselect-shown live; febbox export coupling live); /debug/source/peckle = 5 cards in 2.3s (chain live via env rung; per-user rung wired above it); febbox.com + fembox.aether.cx HTTP 200 (upstreams alive).
+
+Stage Summary:
+- All three user asks shipped and prod-verified on v1.9.141. The FEBBOX verdict for the user: credential IS registered + per-user synced + now genuinely reaches ALL THREE claimed consumers (2Peckle was the gap, fixed); export INCLUDES it when API keys are included, EXCLUDES it when they are excluded (client file export), and the shareable manifest-config link always strips it.
