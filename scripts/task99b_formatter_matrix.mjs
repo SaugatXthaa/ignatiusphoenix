@@ -113,7 +113,6 @@ const MOVIE = 'tt1375666';            // Inception
 const SERIES = 'tt0903747:1:1';       // Breaking Bad S1E1
 const COMBOS = [
   { id: 'vidfast', sources: ['vidfast'], type: 'movie', title: MOVIE, note: '4K·HLS single' }, // (videasyto combos swapped to vidfast — source removed by user request)
-  { id: 'stellar', sources: ['stellar'], type: 'movie', title: MOVIE, note: 'QHD single' },
   { id: 'vidlink2', sources: ['vidlink2'], type: 'movie', title: MOVIE, note: 'QHD single' },
   { id: '4khdhub', sources: ['fourkhdhubone'], type: 'movie', title: MOVIE, note: 'direct MKV big files' }, // Task 185: probe id kept, source swapped — 4khdhub registration removed (same scraper)
   { id: 'uhdmovies', sources: ['uhdmovies'], type: 'movie', title: MOVIE, note: 'huge sizes' },
@@ -123,9 +122,9 @@ const COMBOS = [
   //   expectations and flaked on every card without a filename. Registry guard
   //   below now skips any combo whose source ids are absent from the live
   //   registry, per the user's add/delete auto-sync rule.)
-  { id: 'merged4', sources: ['vidfast', 'stellar', 'fourkhdhubone', 'uhdmovies'], type: 'movie', title: MOVIE, note: 'merged multi' },
+  { id: 'merged4', sources: ['vidfast', 'vidlink2', 'fourkhdhubone', 'uhdmovies'], type: 'movie', title: MOVIE, note: 'merged multi' }, // (stellar → vidlink2 — stellar removed 2026-10, user request)
   { id: 'vidfast-series', sources: ['vidfast'], type: 'series', title: SERIES, note: 'episode cards' },
-  { id: 'merged3-series', sources: ['vidfast', 'stellar', 'fourkhdhubone'], type: 'series', title: SERIES, note: 'merged episodes' },
+  { id: 'merged3-series', sources: ['vidfast', 'vidlink2', 'fourkhdhubone'], type: 'series', title: SERIES, note: 'merged episodes' }, // (stellar → vidlink2 — stellar removed 2026-10)
 ];
 const caseId = (c, p) => `${c.id}×${p}`;
 const want = (id) => !ONLY || ONLY.split(',').includes(id);

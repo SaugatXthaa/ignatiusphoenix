@@ -43,7 +43,8 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   'videasy', 'anikototv', 'animesdigital',
   'anichan',
   'uhdmovies', 'framextv', 'cinejoyaio',
-  'nikastream', 'animesuge', 'streamxtv', 'atlantic', 'stellar',
+  'nikastream', 'animesuge', 'streamxtv', 'atlantic',
+  // (stellar REMOVED 2026-10 — source removed by user request.)
   // Task 288: mapple — Referer/Origin-gated HLS masters ride /proxy
   // (whole-tree header injection; the registration-trap class, Task 167)
   'mapple',
@@ -84,7 +85,8 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
 // ── Anime-only sources (skipped on movie requests — Task 69) ────────────────
 // Seed = the previous ANIME_ONLY_SOURCE_IDS set (src/utils/StreamResolver.js).
 const ANIME_ONLY_SOURCE_IDS = new Set([
-  'animeflix', 'anikoto', 'anikage', 'anibd', '2dhive',
+  'animeflix', 'anikoto', 'anikage', '2dhive',
+  // (anibd REMOVED 2026-10 — source removed by user request.)
   'anidoor', 'animegg', 'hianime', 'animekai', 'animesdigital',
   'itachi', 'anikototv', 'animotvslash',
   'allwish', 'animesuge', 'nikastream', 'anichan', // (reanime REMOVED Task 264)

@@ -6,7 +6,7 @@
 //   verbatim — transport-safe allowlist at all three faces; Aether's
 //   documented shegu contract probe untouched.
 // R14-17: node-callback accumulators (desiflix/rivestream) capped inline;
-//   stellar engine rungs ride the shared bounded readers.
+//   (V2d stellar-engine check REMOVED 2026-10 — stellar removed by user request.)
 // No external network; source assertions + tiny behavioral units only.
 import { strict as assert } from 'assert';
 import { readFileSync } from 'node:fs';
@@ -120,15 +120,7 @@ t('V2c uhdmovies discard reads are cancellations now (was: await r.text() then i
   assert.ok(!/\bawait r\.text\(\);/.test(src), 'an await r.text() discard read remains');
 });
 
-t('V2d stellar engine rungs ride the bounded readers (R14-17)', () => {
-  const src = read('../src/nuvio/stellar_engine.cjs');
-  assert.ok(src.includes("require('../utils/bounded-read.cjs')"));
-  assert.ok(src.includes('boundedGotBuffer(url,'), 'asset got rung must dial through boundedGotBuffer');
-  assert.ok(src.includes('boundedGotBuffer(STELLAR_API + route,'), 'encrypted-API got rung must dial through boundedGotBuffer');
-  assert.ok(!src.includes('return Buffer.from(await r.arrayBuffer())'), 'fetch asset rung must not read unbounded');
-  assert.ok(src.includes('await boundedFetchBytes(res)'), 'resolve fetch branch must read bounded');
-  assert.ok(!/res = await gotScraping\(\{/.test(src), 'the raw buffered gotScraping dial must be gone');
-});
+// (V2d REMOVED 2026-10 — stellar engine deleted with the source.)
 
 t('V2e node-callback accumulators carry the 12MB cap (R14-17)', () => {
   const des = read('../src/nuvio/desiflix.cjs');

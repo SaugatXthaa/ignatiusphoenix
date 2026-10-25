@@ -20,9 +20,9 @@ const registry = require_('/home/z/my-project/phoenix-analysis/src/utils/sourceR
 // later sweeps (movies4u, animesalt, zinkmovies, oneembed, moviesdrive), so
 // the assert is "every listed id that is still in the set is routed" (a
 // regression here = a source silently losing nuvio routing + its Referer).
-const legacyNuvio = ['cineby','hindmoviez','movies4u','playimdb','videasy','anikototv','animesalt','animesdigital','anichan','zinkmovies','oneembed','uhdmovies','moviesdrive','framextv','cinejoyaio','nikastream','animesuge','streamxtv','atlantic','stellar','desiflix','hindmovie','hdhub4uv2','movieshuntv2','moviesdrivev2','vixsrc','persianstremio','imdbplay','animotvslash'];
+const legacyNuvio = ['cineby','hindmoviez','movies4u','playimdb','videasy','anikototv','animesalt','animesdigital','anichan','zinkmovies','oneembed','uhdmovies','moviesdrive','framextv','cinejoyaio','nikastream','animesuge','streamxtv','atlantic','desiflix','hindmovie','hdhub4uv2','movieshuntv2','moviesdrivev2','vixsrc','persianstremio','imdbplay','animotvslash']; // (stellar out 2026-10 — user request)
 ok('NUVIO routed seed intact (' + registry.NUVIO_ROUTED_SOURCE_IDS.size + ' ids in set)', legacyNuvio.every(id => !registry.NUVIO_ROUTED_SOURCE_IDS.has(id) || registry.isNuvioRouted(id)), `stale-listed: ${legacyNuvio.filter(id => registry.NUVIO_ROUTED_SOURCE_IDS.has(id) && !registry.isNuvioRouted(id)).join(',') || 'none'}`);
-const legacyAnime = ['animeflix','anikoto','anikage','anibd','2dhive','anidoor','animegg','hianime','animekai','animesdigital','itachi','anikototv','animotvslash','allwish','animesuge','nikastream','anichan']; // (reanime dropped Task 264)
+const legacyAnime = ['animeflix','anikoto','anikage','2dhive','anidoor','animegg','hianime','animekai','animesdigital','itachi','anikototv','animotvslash','allwish','animesuge','nikastream','anichan']; // (reanime dropped Task 264; anibd out 2026-10 — user request)
 ok('anime-only seed complete (18 legacy ids)', legacyAnime.every(id => registry.isAnimeOnly(id)), `${registry.ANIME_ONLY_SOURCE_IDS.size} ids in set`);
 
 console.log('── 2. Task 111 removals + Task 112 nxsha re-add: registry truth ──');

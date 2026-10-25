@@ -21,7 +21,7 @@
 //      cf-ray present. 15+ dead anime cards in one sweep.
 //   4. nhdapi.com/anime/<id>/<ep> (raflix): returns 200 text/html — an API
 //      HTML PAGE shipped as a stream URL. Never a media stream.
-//   5. moon|sun.peakstorm.top + playeng.animeapps.top + scraper.vidbolt.xyz
+//   5. moon|sun.peakstorm.top + scraper.vidbolt.xyz (playeng.animeapps.top row out — anibd removed 2026-10)
 //      (the vidking/speedracelight family behind cinewave/videasy/cineby/
 //      videasyto/vidsrcsbs/watchseries/vidking/streamxtv/anibd): these trees
 //      DIE TRANSIENTLY — 2026-09-16 sweep caught peakstorm r2/cdn1 trees
@@ -87,7 +87,7 @@ const MAX_PD_QUEUE = 64;
 //   pixeldrain.com|dev  — any-file-type host (zips ship as "streams")
 //   vimeos.zip|net      — inverted-referer HLS, now unconditional 403 html
 //   peakstorm.top       — vidking/speedracelight family (moon/sun/… rotate)
-//   animeapps.top       — anibd/nikastream playeng trees
+//   (animeapps.top row REMOVED 2026-10 — anibd removed; nikastream never emitted it.)
 //   vidbolt.xyz         — vidking family m3u8 proxy (segments went html)
 //   nexabloom.top       — CF 403-html anime CDN (itachi/anikoto/…)
 //   nhdapi.com          — HTML page shipped as stream URL (raflix)
@@ -154,7 +154,7 @@ const MAX_PD_QUEUE = 64;
 // family (all framextv "Lit" server subdomains) — the deep probe + init
 // check below then drops the tree while the origin is down and self-heals
 // when it recovers (the peakstorm doctrine, #5 in the header note).
-const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)animeapps\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)hakunaymatata\.com$|(^|\.)lh3\.googleusercontent\.com$|(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$|(^|\.)acek-cdn\.com$|(^|\.)dramiyos-cdn\.com$|(^|\.)veevcdn\.co$|(^|\.)cheaptruckrepairs\.cc$/i;
+const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)hakunaymatata\.com$|(^|\.)lh3\.googleusercontent\.com$|(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$|(^|\.)acek-cdn\.com$|(^|\.)dramiyos-cdn\.com$|(^|\.)veevcdn\.co$|(^|\.)cheaptruckrepairs\.cc$/i;
 // Task 110: sources can declare extra gated hosts via `this.gatedHosts`
 // (sourceRegistry) — e.g. dahmermovies4k's a/p.111477.xyz CF-challenge class.
 // Suffix semantics: a source declaring '111477.xyz' gates every subdomain.
@@ -698,7 +698,7 @@ async function fetchHlsLevel(url, headers = {}) {
   return { state: 'unknown', status, ct };
 }
 
-// Gated HLS host verdict (vimeos.*, peakstorm.*, animeapps.*, vidbolt.xyz,
+// Gated HLS host verdict (vimeos.*, peakstorm.*, vidbolt.xyz,
 // nexabloom.top, nhdapi.com): walk the tree as the player would, up to 3
 // fetches. Catches alive-master-with-dead-children and html-segment trees.
 //   alive → every probed level is a valid playlist ending in real media

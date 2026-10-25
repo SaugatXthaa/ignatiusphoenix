@@ -66,13 +66,15 @@ const SOURCE_TAGS = {
   'atlantic':       ['HLS', '4K', '1080p', 'Multi-Audio', 'Anime'],
   // Task 288 — mapple.fun (4 servers, PoW-gated, in-source subs + multi-audio)
   'mapple':         ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'],
-  'stellar':        ['HLS', '4K', '1440p', '1080p', 'Mainstream', 'Anime'],
+  // (stellar tags REMOVED 2026-10 — source removed by user request; Task 357
+  //  terminal verdict: operator discontinued, api NXDOMAIN.)
   'anikoto':        ['Anime', 'HLS', 'Subtitles', 'Dub'],
   'anikototv':      ['Anime', 'HLS', 'Series'],
   'anikage':        ['Anime', 'HLS', 'Dub', 'Series', 'Subtitles'],
   'animo':          ['Anime', 'HLS', 'Dub', 'Series', 'Subtitles'],
   'anipm':          ['Anime', 'HLS', 'Dub', 'Series', 'Subtitles'],
-  'anibd':          ['Anime', 'HLS', 'Series'],
+  // (anibd tags REMOVED 2026-10 — source removed by user request; animeapps
+  //  API cluster 404-drift measured 2026-10-01.)
   'animeflix':      ['Anime', 'HLS', 'Dub', 'Series'],
   '2dhive':         ['Anime', 'HLS', 'Movies Only'],
   'anidoor':        ['Anime', 'HLS', 'Dub'],

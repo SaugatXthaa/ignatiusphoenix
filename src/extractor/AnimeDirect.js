@@ -33,8 +33,9 @@ const DIRECT_HLS_HOSTS = [
   // (measured live: never responds >180s) while the SAME masters fetch
   // fine sequentially during source validation. §C#19 class — ship
   // direct+proxyHeaders so the player's own IP fetches them.
-  // AniBD — playeng.animeapps.top serves direct HLS (requires Referer: anibd.app)
-  'playeng.animeapps.top',
+  // (playeng.animeapps.top row REMOVED 2026-10 — anibd removed by user
+  //  request; it was the row's only consumer. animeapps API 404-drift
+  //  measured 2026-10-01.)
   // AniVault — megap.* serves direct HLS (requires Referer: megaplay.buzz)
   'megap.norami.top',
   'megap.shiora.top',
@@ -99,7 +100,7 @@ export class AnimeDirect extends Extractor {
         : url.hostname === 'prox.anicore.tv' ? 'https://anikage.cc/'
         : url.hostname === 'og.bakayaro.live' ? 'https://anikage.cc/'
         : url.hostname === 'cdn.4animo.xyz' ? 'https://zanix.tr/' // r29: portal moved (4animo.xyz 301s here); cards carry their own per-embed Referer, this is the fallback
-        : url.hostname === 'playeng.animeapps.top' ? 'https://anibd.app/'
+        // (playeng.animeapps.top referer arm REMOVED 2026-10 — anibd removed.)
         : url.hostname.endsWith('.netrocdn.site') ? 'https://vidspark.to/'
         : url.hostname.startsWith('megap.') ? 'https://megaplay.buzz/'
         : 'https://anineko.to/');

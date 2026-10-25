@@ -18,7 +18,7 @@
 //   is only possible via /proxy, Task 60 precedent).
 //
 // Security: the hub walker ONLY accepts hubcloud.*/drive/<id> payloads
-// (SSRF-guarded); videasy/stellar resolvers only call our own scrapers with
+// (SSRF-guarded); the videasy resolver only calls our own scrapers with
 // numeric TMDB ids. Every step is timeout-bounded. /dl responses are
 // no-store: the 302 target is fresh by construction.
 
@@ -27,7 +27,9 @@ import { fileURLToPath } from 'url';
 import { createRequire } from 'module';
 import { isPublicHttpUrl, assertPublicDns, assertPublicFinalHop } from './egress-guard.cjs';
 import { applyJsHrefOverrides, REDIRECT_STRATEGIES } from '../extractor/HubCloud.js';
-import { stellarEngineStreams } from '../source/Stellar.js';
+// (stellar resolver import REMOVED 2026-10 — source removed by user request;
+//  Task 357 terminal verdict. resolveStellar + the /dl r='stellar' arm died
+//  with it — no card can mint that payload anymore.)
 
 // run-6 security-audit fix (confirmed high: /dl SSRF): every URL this module
 // fetches passes the shared egress policy BEFORE any socket — isPublicHttpUrl
@@ -47,8 +49,7 @@ async function assertEgress(urlStr) {
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const VIDKING_REFERER = 'https://www.vidking.net/';
-const STELLAR_REFERER = 'https://stellar.gdn/';
-const STELLAR_ORIGIN = 'https://stellar.gdn';
+// (STELLAR_REFERER/STELLAR_ORIGIN REMOVED 2026-10 — source removed.)
 
 // ── payload codec (base64url, no padding) ──────────────────────────────
 
@@ -129,7 +130,7 @@ function parseH(q) {
   return parseInt(m[1], 10);
 }
 
-// shared with the card-wrap sites (VidEasy/Stellar) so list-time quality
+// shared with the card-wrap site (VidEasy) so list-time quality
 // indexing and play-time pool matching use the identical normalizer.
 export function heightOf(q) {
   const s = String(q ?? '').toLowerCase();
@@ -385,119 +386,10 @@ export async function resolveVideasy(p) {
   throw new Error('videasy fresh URL failed both header variants');
 }
 
-// ── STELLAR (PoW engine — token drift + rotating CDN family) ───────────
-
-const _stellarInflight = new Map(); // key → Promise<{entries,dlFiles}|null>
-const _stellarFresh = new Map();    // key → { at, raw }
-
-async function stellarRawBounded(id, mediaType, season, episode) {
-  const key = `${id}|${mediaType}|${season}|${episode}`;
-  const hit = _stellarFresh.get(key);
-  if (hit && Date.now() - hit.at < 45000) return hit.raw;
-  if (_stellarInflight.has(key)) return _stellarInflight.get(key);
-  const p = (async () => {
-    try {
-      const raw = await Promise.race([
-        stellarEngineStreams(String(id), mediaType, season, episode),
-        new Promise(r => setTimeout(() => r(null), 26000)),
-      ]);
-      if (raw) {
-        // run-6 fix: bounded memo — stale entries swept, FIFO cap 512 (the
-        // old map grew unbounded across attacker-chosen keys for process life)
-        for (const [k, v] of _stellarFresh) if (Date.now() - v.at >= 45000) _stellarFresh.delete(k);
-        _stellarFresh.set(key, { at: Date.now(), raw });
-        while (_stellarFresh.size > 512) _stellarFresh.delete(_stellarFresh.keys().next().value);
-      }
-      return raw;
-    } finally {
-      _stellarInflight.delete(key);
-    }
-  })();
-  _stellarInflight.set(key, p);
-  return p;
-}
-
-// Card-tag parity: derive the same quality/server strings the card builder
-// used (Stellar.js hlsStreams/DL loops) so play-time matching selects the
-// exact variant the user picked.
-function stellarCandidateKey(c) {
-  return c;
-}
-
-/**
- * Re-run the stellar PoW sweep at PLAY time (shared stellarEngineStreams).
- * Every stellar stream needs Origin/Referer stellar.gdn (measured 403
- * without it) — the card carries behaviorHints.proxyHeaders and the player
- * (ffmpeg protocol options) re-sends them to the 302 target, so the winner
- * ships DIRECT. NEVER wrap in /proxy: the segment CDN hard-403s datacenter
- * egress (Task 276 class — Render cannot fetch those segments even with
- * correct headers).
- */
-export async function resolveStellar(p) {
-  const id = parseInt(p.id, 10);
-  if (!Number.isFinite(id) || id <= 0) throw new Error('bad tmdb id');
-  const mediaType = p.t === 'tv' ? 'tv' : 'movie';
-  const season = p.s ? parseInt(p.s, 10) : null;
-  const episode = p.e ? parseInt(p.e, 10) : null;
-
-  let raw = await stellarRawBounded(id, mediaType, season, episode);
-  if (!raw) {
-    // one engine retry (transient 429/asset windows — Task 38 class)
-    await new Promise(r => setTimeout(r, 2000));
-    _stellarFresh.delete(`${id}|${mediaType}|${season}|${episode}`);
-    raw = await stellarRawBounded(id, mediaType, season, episode);
-  }
-  if (!raw) throw new Error('stellar PoW resolve returned nothing');
-
-  // Build candidates with the card builder's own quality/server formulas.
-  const cands = [];
-  const seen = new Set();
-  for (const en of raw.entries) {
-    if (seen.has(en.url)) continue;
-    seen.add(en.url);
-    const height = parseH(en.quality) || 1080;
-    const is4k = /4k|2160/i.test(en.quality);
-    cands.push({
-      url: en.url,
-      quality: height === 2160 || is4k ? '4K' : height + 'p',
-      server: en.server,
-      hls: true,
-    });
-  }
-  for (const f of raw.dlFiles) {
-    const height = parseH(f.resolution) || parseH(f.label) || 1080;
-    cands.push({
-      url: f.urls[0],
-      quality: height + 'p',
-      server: 'DL ' + (f.release || height + 'p'),
-      hls: false,
-    });
-  }
-  if (cands.length === 0) throw new Error('stellar returned no usable URLs');
-
-  const wantH = heightOf(p.q);
-  const wantSrv = String(p.srv || '').toLowerCase();
-  let pool = cands;
-  if (wantSrv) {
-    const bySrv = pool.filter(c => String(c.server || '').toLowerCase().includes(wantSrv));
-    if (bySrv.length) pool = bySrv;
-  }
-  if (wantH) {
-    const byQ = pool.filter(c => heightOf(c.quality) === wantH);
-    if (byQ.length) pool = byQ;
-  }
-  const chosen = pool[0] || cands[0];
-
-  // The card's proxyHeaders (Referer/Origin stellar.gdn) ride the redirect
-  // (ffmpeg http options apply to every request in the chain) — probe with
-  // the SAME headers to guarantee the 302 target answers.
-  const hdrs = { Referer: STELLAR_REFERER, Origin: STELLAR_ORIGIN };
-  const probe = await probeStatus(chosen.url, hdrs);
-  if (probe.status !== 200 && probe.status !== 206) {
-    throw new Error(`stellar fresh URL probe ${probe.status}`);
-  }
-  return { location: chosen.url };
-}
+// (resolveStellar + the stellar play-time PoW re-sweep REMOVED 2026-10 —
+// source removed by user request; Task 357 terminal verdict: operator
+// "Service Discontinued". Stellar.js encoded the only r='stellar' /dl
+// payloads and died with this removal — the dispatcher arm is gone.)
 
 // ── dispatcher ─────────────────────────────────────────────────────────
 
@@ -505,7 +397,6 @@ export async function resolveDl(payload, { hostUrl }) {
   const parsed = typeof payload === 'string' ? decodeDl(payload) : payload;
   const out = await (parsed.r === 'hub' ? resolveHubDrive(parsed.u)
     : parsed.r === 'videasy' ? resolveVideasy(parsed)
-    : parsed.r === 'stellar' ? resolveStellar(parsed)
     : Promise.reject(new Error('unknown resolver')));// run-6 fix: no attacker-controlled string in the /dl 502 body (reflected-XSS class)
   if (!out || !out.location) throw new Error('resolver produced nothing');
   const location = out.abs ? new URL(out.location, hostUrl.origin).href : out.location;

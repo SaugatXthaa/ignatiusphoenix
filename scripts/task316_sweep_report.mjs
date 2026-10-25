@@ -18,7 +18,7 @@ for (const p of rows.filter((x) => x.status === 'down')) {
   console.log(`  ${p.name}: ${p.error} (${p.titlesDelivered}/${p.titlesTested})`);
 }
 console.log('\n-- sample UP cards --');
-for (const id of ['cinecat', 'cineby', 'vienna', 'stellar']) {
+for (const id of ['cinecat', 'cineby', 'vienna', 'vidy']) { // (stellar out 2026-10 — user request; vidy is a stable QHD sample)
   const p = (st.providers || {})[id];
   if (!p || !(p.testedMovies || []).length) continue;
   console.log(`  ${p.name}: ${p.status} ${p.titlesDelivered}/${p.titlesTested} — ${p.testedMovies.map((t) => `${t.success ? '✓' : '✕'}${t.streamCount}`).join(' ')}`);

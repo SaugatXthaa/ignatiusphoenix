@@ -31,8 +31,9 @@ import { Mapple } from './Mapple.js';
 //   Lumen (lul.aether.cx) + keyless vdrk multi-language subs. Provider trail
 //   in src/nuvio/cinecat.cjs (string tables decoded 2026-10-22)
 import { Cinecat } from './Cinecat.js';
-// stellar.gdn — movies/TV/anime via PoW + AES-GCM API (direct HLS, up to 4K)
-import { Stellar } from './Stellar.js';
+// (stellar REMOVED 2026-10, user request — Task 357 terminal verdict: operator
+//  "Service Discontinued — permanently terminated"; api.stellar.gdn NXDOMAIN;
+//  stellargdn.com = parking page. File + engine + playtime resolver deleted.)
 // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
 import { HDHub4uV2 } from './HDHub4uV2.js';
 // MoviesHunt v2 — movies/TV via movieshunt.casa (up to 4K)
@@ -93,7 +94,7 @@ import { Animo } from './Animo.js';
 // media.settlar.io HLS (Task 150: UA-gated master, raw direct cards +
 // requestHeaders, sub+dub, 8-10 VTT subs in-source-proxied)
 import { AniPm } from './AniPm.js';
-import { AniBD } from './AniBD.js';
+// (AniBD import REMOVED 2026-10 — source removed by user request.)
 import { TwoDhive } from './TwoDhive.js';
 import { AniDoor } from './AniDoor.js';
 // nowhdtime REMOVED 2026-09 (Task 96) — nhdapi.com 401s Render's egress at the
@@ -279,8 +280,8 @@ export const createSources = (fetcher) => {
     // ani.pm — anime TV+movies via settlar embed → media.settlar.io HLS
     // (Task 150): sub+dub, per-card-validated master, UA-gated direct cards
     new AniPm(fetcher),
-    // anibd.app — anime BD with animeapps.top API → playeng.animeapps.top HLS (SUB-only)
-    new AniBD(fetcher),
+    // (anibd REMOVED 2026-10, user request — animeapps API cluster 404-drift
+    //  measured 2026-10-01, zero prod deliveries; file deleted.)
     // 2dhive.com — MAL-ID-keyed anime archive via megaplay.buzz (sub/dub)
     new TwoDhive(fetcher),
     // all-wish.me — Animesuge clone with Laravel AJAX → megaplay.buzz (sub/dub)
@@ -381,8 +382,9 @@ export const createSources = (fetcher) => {
     // stellarrip REMOVED 2026-09 (user request): stellar.rip gates the
     // stream-encrypted step by egress-IP class incl. every prod-reachable exit
     // (Task 82/83 A/B evidence: relay PoW-session-bound to issuing IP).
-    // stellar.gdn — movies/TV/anime via PoW + AES-GCM (direct HLS, up to 4K)
-    new Stellar(fetcher),
+    // stellar.gdn REMOVED 2026-10 (user request, Task 359) — Task 357 terminal
+    // verdict: operator "Service Discontinued — permanently terminated";
+    // api.stellar.gdn NXDOMAIN; stellargdn.com = parking page.
     // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
     new HDHub4uV2(fetcher),
     // MoviesHunt v2 — movies/TV via movieshunt.casa (up to 4K)

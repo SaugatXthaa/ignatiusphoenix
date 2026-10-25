@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.149';
+const VERSION = '1.9.150';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -1561,7 +1561,7 @@ if (SUBSURF_LIMIT_PER_CLIENT > 0 || SUBSURF_LIMIT_GLOBAL > 0) {
 
 // ──────────── run-6 security-audit fix (confirmed medium: /dl untiered) ────────
 // The play-time resolver is the heaviest unauthenticated surface in the code
-// (hub re-walk ~10 fetches, videasy 2x18s scrape races, stellar PoW sweeps up
+// (hub re-walk ~10 fetches, videasy 2x18s scrape races
 // to ~54s + a race that abandons-but-does-not-cancel engine work). The ares
 // precedent gave a 12s race a scoped 30/min per-client tier — /dl gets the
 // same doctrine. 30/min per client is ~30x the real player rate (one /dl per
@@ -2188,7 +2188,7 @@ app.get('/extract',
 
 // ============== PLAY-TIME RESOLVER (Task 150) ==============
 // Stable card endpoint for short-lived-token sources (4khdhub-family
-// hubcloud finals, videasy, stellar). Cards carry /dl/<base64url payload>
+// hubcloud finals, videasy; stellar REMOVED 2026-10 — user request). Cards carry /dl/<base64url payload>
 // INSTEAD of the expiring upstream URL; at play time the payload is
 // re-resolved fresh and the player is 302'd to a brand-new direct URL or
 // to our /proxy (when the m3u8 tree needs Referer/Origin header injection
@@ -2203,7 +2203,7 @@ app.get('/extract',
 // assertPublicFinalHop after every followed redirect) — the run-5
 // isPublicHttpUrl discipline on /extract, extended per-hop by run-6. The
 // route's own final-302 check below re-verifies the RESULT target, and the
-// route is tier-limited (run-6: DL_RATE_LIMIT_*). videasy/stellar only call
+// route is tier-limited (run-6: DL_RATE_LIMIT_*). the videasy resolver only calls
 // our own scrapers with numeric ids. Everything timeout-bounded. no-store:
 // the 302 target is fresh by construction.
 app.get('/dl/:payload', async (req, res) => {
@@ -2264,8 +2264,8 @@ app.get('/proxy', async (req, res) => {
   res.on('close', () => playbackGate.end());
   const rawUrl = req.query.url;
   const rawReferer = req.query.referer;
-  // origin=: optional Origin header forwarded upstream (Stellar's workers CDNs
-  // reject playlist/segment requests without Origin: https://stellar.gdn).
+  // origin=: optional Origin header forwarded upstream (origin-gated CDN
+  // class — Atlantic payload gate still uses it).
   // Like referer=, it is ALSO propagated onto every rewritten m3u8 URL below
   // so the whole variant/segment tree authenticates identically. Additive:
   // absent for every pre-existing proxy consumer → byte-identical behavior.
@@ -2276,7 +2276,7 @@ app.get('/proxy', async (req, res) => {
   // returns application/vnd.apple.mpegurl from /api?d=... endpoint).
   let forceHls = req.query.forceHls === '1';
   // hls=1: explicit "this URL is part of a proxied HLS tree" marker that
-  // rewriteM3u8Urls propagates onto rewritten child URLs (stellar-style
+  // rewriteM3u8Urls propagates onto rewritten child URLs (origin-gated-CDN style
   // origin-gated trees whose variant paths like cdn.reallyfast.ch/v/<token>
   // match NO urlIsM3u8 pattern and would otherwise be served raw, leaving
   // absolute segment URLs that the player then fetches without Origin → 403).
@@ -2420,16 +2420,9 @@ app.get('/proxy', async (req, res) => {
                               /(^|\.)transcode\.cfd$/i.test(atlHost) ||
                               /(^|\.)hls\.lol$/i.test(atlHost) ||
                               /\.workers\.dev$/i.test(atlHost);
-    // Task 176: stellar resolved-playlist hosts (h.plumbingservice.cc family —
-    // rotates, so no hostname pattern can track it) TARPIT got-scraping's
-    // browser TLS fingerprint from Render's egress: /proxy?forceHls=1 produced
-    // no byte in 150s (measured 2026-10-04) while the SAME url without
-    // forceHls 200'd in 0.6s, and the plain Fetcher + plain undici fetch pass
-    // every time. The rotation-proof discriminator: stellar is the only source
-    // that ships origin=https://stellar.gdn on its /proxy cards (and
-    // rewriteM3u8Urls propagates origin onto every child), so the whole tree
-    // is covered by one query check.
-    const isStellarPayload = rawOrigin === 'https://stellar.gdn';
+    // (Task 176 isStellarPayload discriminator REMOVED 2026-10 — stellar
+    // removed by user request; the whole h.plumbingservice.cc tarpit family
+    // died with the source. Atlantic's isAtlanticPayload discriminator stays.)
     if (isAtlanticPayload) {
       proxyHeaders['Accept-Language'] = 'en-US,en;q=0.9';
       proxyHeaders['Sec-Fetch-Dest'] = 'empty';
@@ -2507,11 +2500,9 @@ app.get('/proxy', async (req, res) => {
 
       // Task 150: skip the HEAD for Animo too — cdn.4animo.xyz NEVER answers
       // HEAD on /p?t= (tarpit — measured 3× on prod).
-      // Task 176: skip the HEAD for stellar resolved hosts too — the gateway
-      // tarpits got-scraping from Render's egress (see isStellarPayload); the
-      // HEAD burns 8s of the play window and the GET below carries the answer.
+      // (Task 176 stellar HEAD-skip arm REMOVED 2026-10 — source removed.)
       const isAnimoCdn = targetUrl.hostname === 'cdn.4animo.xyz';
-      if (forceHls && !isAnimoCdn && !isAtlanticPayload && !isStellarPayload) {
+      if (forceHls && !isAnimoCdn && !isAtlanticPayload) {
         try {
           const headRes = await gotScraping.head(targetUrl.href, {
             headers: proxyHeaders,
@@ -2545,11 +2536,8 @@ app.get('/proxy', async (req, res) => {
         //   2. plain node TLS via the Fetcher — same client ship-time
         //      validation used, which the gateway does not gate.
         // got-scraping stays as the fallback for both.
-        // Task 176: stellar resolved hosts get bypass (2) — the gateway tarpits
-        // got-scraping from Render (measured: forceHls=1 no byte in 150s) —
-        // with no stash (stellar's payload tokens live longer than the request
-        // window, so the ship-time probe body is stale by play time).
-        if (isAtlanticPayload || isStellarPayload) {
+        // (Task 176 stellar bypass arm REMOVED 2026-10 — source removed.)
+        if (isAtlanticPayload) {
           let atlMod = null;
           try { atlMod = createRequire(import.meta.url)('./nuvio/atlantic.cjs'); } catch { }
           const cachedBody = isAtlanticPayload ? (atlMod?.takeValidatedBody?.(targetUrl.href) || null) : null;
@@ -2563,7 +2551,6 @@ app.get('/proxy', async (req, res) => {
               // URL shape; a utf8-decoded string destroys binary bodies.
               const plain = await fetcher.fetchWithTimeout(null, targetUrl, { timeout: 15000, headers: proxyHeaders, rawBuffer: true });
               m3u8Res = { statusCode: plain.status, headers: plain.headers || {}, body: Buffer.isBuffer(plain.data) ? plain.data : Buffer.from(String(plain.data || ''), 'utf8') };
-              if (isStellarPayload) logger.log(`[${ADDON_NAME}] proxy stellar plain-fetch ${plain.status} for ${targetUrl.hostname}`);
             } catch (e) {
               lastErr = e; // fall through to got-scraping below
             }
@@ -2983,10 +2970,7 @@ app.get('/proxy', async (req, res) => {
       }
     } catch (e) {
       try { stream.destroy(); } catch {}
-      // Task 176: stellar gate tarpits got-scraping from Render's egress — a
-      // response timeout here IS the tarpit, not a dead upstream. Retry once
-      // with plain undici fetch piped unbuffered before declaring failure.
-      if (isStellarPayload && await proxyPlainFetchPipe(res, targetUrl, proxyHeaders, 'stellar')) return;
+      // (Task 176 stellar tarpit-retry arm REMOVED 2026-10 — source removed.)
       throw e;
     }
 
@@ -2995,11 +2979,10 @@ app.get('/proxy', async (req, res) => {
     // branch's plain-client path). When the streaming path still lands >=400
     // for those hosts, retry once with plain undici fetch and pipe through
     // UNBUFFERED (segments can be large — never buffer them on 512MB).
-    // Task 176: stellar hosts get the same >=400 fallback (their gateway
-    // 403/429s got-scraping from Render instead of tarpitting in some windows).
-    if ((isAtlanticPayload || isStellarPayload) && response.statusCode >= 400) {
+    // (Task 176 stellar >=400 fallback arm REMOVED 2026-10 — source removed.)
+    if (isAtlanticPayload && response.statusCode >= 400) {
       try { stream.destroy(); } catch {}
-      if (await proxyPlainFetchPipe(res, targetUrl, proxyHeaders, isStellarPayload ? 'stellar' : 'atlantic')) return;
+      if (await proxyPlainFetchPipe(res, targetUrl, proxyHeaders, 'atlantic')) return;
     }
 
     // Task 308: mapple-class 403 on the STREAMING path — segments/MP4s whose
@@ -3949,7 +3932,7 @@ function getAtlanticCjs() {
 }
 
 // Task 176 helper — shared plain-undici pipe fallback for gated payload hosts
-// (Atlantic + stellar). Streams the upstream body through to the player
+// (Atlantic). Streams the upstream body through to the player
 // UNBUFFERED (segments can be large); returns true when the response was
 // handed off, false when the caller must keep its own error path.
 async function proxyPlainFetchPipe(res, targetUrl, headers, tag) {
@@ -3973,7 +3956,7 @@ async function proxyPlainFetchPipe(res, targetUrl, headers, tag) {
       for (const h of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
         // run-8 security-audit fix (confirmed medium proxy-html-ct-relay-exits-unneutralized):
         // this plain-fetch pipe forwarded the upstream content-type verbatim —
-        // the mapple 403-retry / stellar tarpit paths funnel attacker text/html
+        // the mapple 403-retry path funnels attacker text/html
         // here. The shared neutralizer rewrites only html/xhtml CTs; media
         // CTs (mp2t/mp4/m3u8) and subtitle CTs pass untouched.
         if (h === 'content-type') {

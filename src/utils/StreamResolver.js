@@ -1183,7 +1183,8 @@ const WAVE2_SOURCE_IDS = new Set([
   // (Task 53: movieshuntv2/moviesdrivev2/uhdmovies PROMOTED to wave-0 —
   // user-reported missing; see WAVE1_SOURCE_ORDER)
   'streamxtv',     // 4-5
-  'stellar', 'vegamovies2',   // uhdmovies: promoted (6.7s+ multi-hop, 4K group)
+  // (stellar wave-2 entry REMOVED 2026-10 — source removed by user request.)
+  'vegamovies2',   // uhdmovies: promoted (6.7s+ multi-hop, 4K group)
   // Task 59: desiflix promoted BACKGROUND_ONLY → wave 2 (medium). Its
   // manifest.desitvhub aggregation chain measures 23-32s — the restored
   // 40s client budget (Task 56) means it now lands IN-request on cold
