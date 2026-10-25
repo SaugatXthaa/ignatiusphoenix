@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.143';
+const VERSION = '1.9.144';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -603,6 +603,49 @@ app.use('/public', express.static(join(__dirname, '..', 'public'), {
   },
 }));
 
+// ──────────── Task 354: content-derived asset busters for the configure UI ────────────
+// The Task-150 policy above caches /public/* WITH a ?v= query as immutable
+// for 7 days — correct ONLY if v= changes whenever the asset changes. The
+// v= literals in configure.html were hand-edited, and configure.js?v=252
+// never moved since Task 321 — so every later deploy (Task 346 one-shot
+// import, Task 351 server-storage card removal, waves of UI fixes since)
+// reached only fresh browsers. Returning visitors — iOS Safari in the
+// measured case (img 5262, 2026-10-25) — kept EXECUTING the week-old pinned
+// build: the removed Server-storage card and the pre-346 two-step import
+// both "still present" while the served bytes were already clean.
+// The buster is now derived from the ASSET BYTES (sha1, 12 hex) at serve
+// time: content changes → URL changes → every client refetches on the next
+// page load; unchanged content keeps the same URL and the long cache holds.
+// Computed per request (no memo — a memo keyed on anything less than the
+// bytes themselves would re-open the staleness class this closes): ~0.7ms
+// sha1 over the 580KB bundle, on a route that already does disk I/O.
+const CONFIGURE_PUBLIC_DIR = join(__dirname, '..', 'public');
+const CONFIGURE_HTML_PATH = join(CONFIGURE_PUBLIC_DIR, 'configure.html');
+
+function configureAssetBuster(name) {
+  // sha1 (12 hex) of the asset bytes. null = unreadable → the caller busts
+  // with a timestamp instead of pinning whatever the HTML shipped with.
+  try {
+    return createHash('sha1').update(readFileSync(join(CONFIGURE_PUBLIC_DIR, name))).digest('hex').slice(0, 12);
+  } catch { return null; }
+}
+
+function sendConfigureHtml(res) {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  try {
+    const jsV = configureAssetBuster('configure.js');
+    const cssV = configureAssetBuster('configure.css');
+    const html = readFileSync(CONFIGURE_HTML_PATH, 'utf8')
+      .replace(/configure\.css\?v=[0-9a-f]*/i, `configure.css?v=${cssV || Date.now().toString(36)}`)
+      .replace(/configure\.js\?v=[0-9a-f]*/i, `configure.js?v=${jsV || Date.now().toString(36)}`);
+    return res.send(html);
+  } catch {
+    // Unreadable html/assets — legacy sendFile path (no-store already set).
+    return res.sendFile(CONFIGURE_HTML_PATH);
+  }
+}
+
 // Task 195: DB fallback for uploads whose disk copy no longer exists.
 app.get('/public/uploads/:name', uploadsServeLimiter, async (req, res) => {
   const name = String(req.params.name || '');
@@ -699,9 +742,7 @@ async function segmentConfigMiddleware(req, res, next) {
   // registry + browser/account state), so serve it immediately for ANY segment
   // form — /<seg>/configure and /stremio/<uuid>/configure alike.
   if (m[2] === '/configure') {
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    return res.sendFile(join(__dirname, '..', 'public', 'configure.html'));
+    return sendConfigureHtml(res); // Task 354: content-busted assets
   }
   const raw = decodeSegment(m[1]);
   // Task 192: true when the /stremio/<uuid>/… prefix form was consumed — the
@@ -7097,9 +7138,7 @@ app.post('/api/formatter-preview', formatterPreviewTier, (req, res) => {
 // /api/status, /api/formatter-preview. No donation UI, no external service
 // references anywhere in the page.
 app.get('/configure', (req, res) => {
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  res.sendFile(join(__dirname, '..', 'public', 'configure.html'));
+  sendConfigureHtml(res); // Task 354: content-busted assets
 });
 
 // Task 89: egress watch telemetry — rolling probe history for the upstream-gated
@@ -7241,9 +7280,7 @@ app.get('/', (req, res) => {
   lastRootHitAt = new Date().toISOString();
   // Task 98: the configure dashboard IS the landing page now (same-to-same
   // with the reference addon). Keepalive counters stay untouched.
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.setHeader('Cache-Control', 'no-store');
-  res.sendFile(join(__dirname, '..', 'public', 'configure.html'));
+  sendConfigureHtml(res); // Task 354: content-busted assets
 });
 
 // ============== START ==============

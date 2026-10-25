@@ -5893,6 +5893,18 @@ function App() {
       || typeof config.formatter_name === "string"
       || Object.keys(config).some((k) => k.startsWith("source_"));
     if (!looksLikeConfig) throw new Error("Invalid configuration file format");
+    // Task 354 rider (measured on the one-shot-import battery): the manifest
+    // vocabulary passes this gate (source_ prefix) but reads as NEITHER "on"
+    // nor true in applyServerConfig — a Stremio-native manifest-config file
+    // (source_x: "checked"/"unchecked") imported "successfully" and silently
+    // ZEROED every selection. Normalize that vocabulary into booleans before
+    // the apply; the app's own export shape ("on"/true) is untouched.
+    for (const k of Object.keys(config)) {
+      if ((k.startsWith("source_") || k.startsWith("res_") || k === "subtitles_disabled")
+        && (config[k] === "checked" || config[k] === "unchecked")) {
+        config[k] = config[k] === "checked";
+      }
+    }
     const fileVersion = typeof data.version === "string" ? data.version : "";
     const keysExcluded = !!(data.metadata && data.metadata.apiKeysExcluded);
     // Stash key-shaped fields the file carried (future API-based settings)
