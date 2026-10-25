@@ -597,6 +597,25 @@ app.get('/public/uploads/:name', (req, res, next) => {
 // they are safe to cache long. Unversioned files keep the default max-age=0
 // revalidation so nothing can ever be pinned stale. Saves the per-load ETag
 // round-trips for the ~140KB editor bundle on repeat configure-page visits.
+// Task 358 / run-14 wave 5 (R14-25): the four vendored React builds carry
+// dashboard-origin script authority — each is sha384-pinned
+// (src/vendor/react-dashboard/react.sha384s) and the gate below refuses
+// (500) any file whose bytes mismatch its pin, BEFORE express.static can
+// serve it. Missing pin file degrades warn-once + serve (vidsrcWasm parity).
+const { checkVendorPin, vendorPinBootSummary } = createRequire(import.meta.url)('./utils/vendorPins.cjs');
+const VENDOR_PINNED = new Set(['react.mjs', 'react-dom.mjs', 'react-dom-client.mjs', 'scheduler.mjs']);
+app.use('/public/vendor', (req, res, next) => {
+  const name = String(req.path || '').replace(/^\//, '').split('?')[0];
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  if (!VENDOR_PINNED.has(name)) return next();
+  let bytes;
+  try { bytes = readFileSync(join(__dirname, '..', 'public', 'vendor', name)); } catch { return next(); }
+  if (!checkVendorPin(name, bytes)) {
+    return res.status(500).type('text/plain').send('vendored asset failed its integrity pin — refusing to serve (see server log)');
+  }
+  return next();
+});
+vendorPinBootSummary();
 app.use('/public', express.static(join(__dirname, '..', 'public'), {
   setHeaders(res) {
     if (res.req?.query?.v) res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
@@ -3998,8 +4017,10 @@ async function atlanticReresolve(req) {
     const episode = parseInt(parts[3], 10) || null;
     const mod = getAtlanticCjs();
     if (!mod || typeof mod.getStreams !== 'function') return null;
-    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-    const hostUrl = `${forwardedProto || req.protocol}://${req.get('host')}`;
+    // Task 358 / run-14 wave 5 (R14-NV proxy-host-face-2): raw forwardedProto
+    // || req.protocol + raw Host minted the atlantic re-resolve ctx hostUrl
+    // below the Task-321 bar — rides hostUrlFromReq now (scheme clamp + host pin).
+    const hostUrl = hostUrlFromReq(req).origin;
     const preloaded = { title: '', year: '', imdbId: '', hostUrl, fetcher, ctx: {} };
     const streams = await Promise.race([
       Promise.resolve().then(() => mod.getStreams(tmdbId, type, season, episode, preloaded)),
@@ -4043,9 +4064,14 @@ function rewriteM3u8Urls(m3u8Text, baseUrl, referer, req, extraParams) {
   // don't follow cross-protocol redirects inside a playlist tree (manifests
   // as "stuck on loading"). X-Forwarded-Proto is always set by Render;
   // absent locally → req.protocol fallback keeps dev behavior byte-identical.
-  const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
-  const proxyProto = forwardedProto || req.protocol;
-  const proxyBase = `${proxyProto}://${req.get('host')}/proxy`;
+  // Task 358 / run-14 wave 5 (R14-NV proxy-host-face-1): this minting face
+  // predates the Task-321 bar and reflected raw client-controlled
+  // x-forwarded-proto + Host into EVERY rewritten /proxy child URL. It now
+  // rides hostUrlFromReq — scheme clamped to https|http and Host pinned to
+  // RENDER_EXTERNAL_URL when the deployment knows its origin (durable-cache
+  // re-serving rationale per the bar's doctrine). Honest traffic unchanged:
+  // same scheme/host byte-for-byte on Render.
+  const proxyBase = `${hostUrlFromReq(req).origin}/proxy`;
 
   // Optional decrypt-mode params (xor/strip/ct) propagated onto every
   // rewritten /proxy URL so variant playlists and segments decrypt too
@@ -5585,11 +5611,15 @@ const ACCOUNT_ADDON_PASSWORD_SET = !!(process.env.ADDON_PASSWORD && process.env.
 function accountInstallUrl(req, userUUID) {
   // AIOMetadata installUrl.js buildInstallUrl() — HOST_NAME env wins, else the
   // request's own host; always https (Render terminates TLS).
+  // Task 358 / run-14 wave 5 (R14-NV proxy-host-face-3): the request path
+  // minted from raw req.get('host') below the Task-321 bar — rides
+  // hostUrlFromReq now (Host pinned to RENDER_EXTERNAL_URL when set; scheme
+  // clamped; malformed Host shapes fall back to the pinned origin).
   if (process.env.HOST_NAME) {
     const base = process.env.HOST_NAME.startsWith('http') ? process.env.HOST_NAME : `https://${process.env.HOST_NAME}`;
     return `${base}/stremio/${userUUID}/manifest.json`;
   }
-  return `https://${req.get('host')}/stremio/${userUUID}/manifest.json`;
+  return `${hostUrlFromReq(req).origin}/stremio/${userUUID}/manifest.json`;
 }
 function accountNewerThanBase(req, stored) {
   const base = Number(req.body?.baseVersion);
