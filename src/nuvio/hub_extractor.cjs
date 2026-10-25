@@ -127,10 +127,17 @@ var FULL_HEADERS = {
 
 // ===== SECURITY (ported from src/extractor/HubExtractor.js) =====
 
+// Task 341 (run-12 residual): canonicalize BEFORE the dead-list lookup — the
+// shared egress-guard canonicalizer (lowercase + ALL FQDN root dots stripped
+// + IDNA/integer-IPv4 collapse; the run-6 "shared canonical classifier"
+// doctrine). The old exact Set.has() missed "hubcloud.ink." — WHATWG URL
+// preserves the trailing root dot — which is the run-12 measured root-dot
+// escape that dialed a dead mirror. Honest mirrors with a root dot
+// ("hubcloud.cx.") still resolve live (the Set lookup stays exact).
 // Returns true if the host is in the dead-list. Used to skip dead mirrors
 // (e.g. hubcloud.ink, hubcloud.co) before wasting a fetch.
 function isDeadHost(hostname) {
-  return DEAD_HUBCLOUD_HOSTS.has(hostname);
+  return DEAD_HUBCLOUD_HOSTS.has(egressGuard.canonicalizeHost(hostname));
 }
 
 // SSRF guard — reject URLs that point at private/local network ranges.
@@ -296,18 +303,42 @@ function extractMetadata(html) {
 // Same TTL + eviction strategy as the ESM HubExtractor.
 var resolutionCache = new Map();
 
-// Returns cached result if fresh, else null.
-function getCached(cacheKey) {
+// Task 341 (run-12 residual): POLICY TAGS. One shared Map serves three
+// resolver families with no record of WHICH chain produced a value — the
+// run-12 fixture measured a hubcloud-family write satisfying a hubcdn-family
+// read once the query-stripped keys collide (the unanchored dispatch
+// regexes make cross-family keys reachable:
+//   https://public.tld/f?x=https://hubcloud.cx/drive/1  → hubcloud branch
+//   https://public.tld/f?u=https://hubcdn.sbs/file/1    → hubcdn branch
+// both strip to https://public.tld/f), and the reading resolver then
+// trusted a value its own policy never validated. Every write now tags
+// the resolver family; every read requires the SAME tag — a mismatched or
+// missing tag is a MISS (fresh resolution under the reader's own policy).
+// Legacy no-tag round-trips (setCached(key,url) → getCached(key)) still hit
+// so the exported API surface stays behavioral.
+var POLICY_HUBCLOUD = "hubcloud";
+var POLICY_HUBCDN = "hubcdn";
+var POLICY_HUBDRIVE = "hubdrive";
+
+// Returns cached result if fresh AND policy-matching, else null.
+function getCached(cacheKey, policy) {
   var cached = resolutionCache.get(cacheKey);
-  if (cached && Date.now() - cached.ts < HUBCLOUD_CACHE_TTL) {
+  var wantPolicy = policy === undefined ? null : policy;
+  if (cached && cached.policy === wantPolicy &&
+      Date.now() - cached.ts < HUBCLOUD_CACHE_TTL) {
     return cached.url;
   }
   return null;
 }
 
-// Stores a resolved URL in cache. Evicts expired entries when threshold exceeded.
-function setCached(cacheKey, resolvedUrl) {
-  resolutionCache.set(cacheKey, { url: resolvedUrl, ts: Date.now() });
+// Stores a resolved URL in cache (policy = resolver-family tag). Evicts
+// expired entries when threshold exceeded.
+function setCached(cacheKey, resolvedUrl, policy) {
+  resolutionCache.set(cacheKey, {
+    url: resolvedUrl,
+    ts: Date.now(),
+    policy: policy === undefined ? null : policy,
+  });
   if (resolutionCache.size > DEFAULT_EVICTION_THRESHOLD) {
     evictExpired();
   }
@@ -609,9 +640,9 @@ function resolveHubcloudUrl(hubcloudUrl) {
     return Promise.reject(new Error("Invalid URL: " + String(hubcloudUrl).slice(0, 80)));
   }
 
-  // CACHING: check cache first
+  // CACHING: check cache first (Task 341: family-tagged — hubcloud)
   var cacheKey = stripQueryParams(hubcloudUrl);
-  var cached = getCached(cacheKey);
+  var cached = getCached(cacheKey, POLICY_HUBCLOUD);
   if (cached) {
     return Promise.resolve(cached);
   }
@@ -651,8 +682,8 @@ function resolveHubcloudUrl(hubcloudUrl) {
       if (!isSafeUrl(gdriveUrl) || gdriveUrl.indexOf("googleusercontent.com") === -1) {
         throw new Error("Final URL is not a googleusercontent URL: " + gdriveUrl.slice(0, 80));
       }
-      // CACHING: store resolved URL
-      setCached(cacheKey, gdriveUrl);
+      // CACHING: store resolved URL (Task 341: family-tagged — hubcloud)
+      setCached(cacheKey, gdriveUrl, POLICY_HUBCLOUD);
       return gdriveUrl;
     });
 }
@@ -667,9 +698,9 @@ function resolveHubcdnUrl(hubcdnUrl) {
     return Promise.reject(new Error("Unsafe URL blocked: " + String(hubcdnUrl).slice(0, 80)));
   }
 
-  // CACHING: check cache first
+  // CACHING: check cache first (Task 341: family-tagged — hubcdn)
   var cacheKey = stripQueryParams(hubcdnUrl);
-  var cached = getCached(cacheKey);
+  var cached = getCached(cacheKey, POLICY_HUBCDN);
   if (cached) {
     return Promise.resolve(cached);
   }
@@ -695,8 +726,8 @@ function resolveHubcdnUrl(hubcdnUrl) {
         throw new Error("Decoded URL is not safe: " + gdriveUrl.slice(0, 80));
       }
 
-      // CACHING: store resolved URL
-      setCached(cacheKey, gdriveUrl);
+      // CACHING: store resolved URL (Task 341: family-tagged — hubcdn)
+      setCached(cacheKey, gdriveUrl, POLICY_HUBCDN);
       return gdriveUrl;
     });
 }
@@ -807,7 +838,7 @@ function resolveHubDriveUrl(hubdriveUrl, _ctx) {
   // below only bounds the RECURSIVE cycle, which never produces cache hits:
   // writes are success-only)
   var cacheKey = stripQueryParams(hubdriveUrl);
-  var cached = getCached(cacheKey);
+  var cached = getCached(cacheKey, POLICY_HUBDRIVE);
   if (cached) {
     return Promise.resolve(cached);
   }
@@ -833,7 +864,7 @@ function resolveHubDriveUrl(hubdriveUrl, _ctx) {
   return _resolveHubDriveViaAjax(hubdriveUrl, fileId, ctx)
     .then(function (gdriveUrl) {
       if (gdriveUrl) {
-        setCached(cacheKey, gdriveUrl);
+        setCached(cacheKey, gdriveUrl, POLICY_HUBDRIVE);
         return gdriveUrl;
       }
       // AJAX failed — fall back to page scraping
@@ -841,7 +872,7 @@ function resolveHubDriveUrl(hubdriveUrl, _ctx) {
     })
     .then(function (gdriveUrl) {
       if (gdriveUrl) {
-        setCached(cacheKey, gdriveUrl);
+        setCached(cacheKey, gdriveUrl, POLICY_HUBDRIVE);
         return gdriveUrl;
       }
       throw new Error("HubDrive file not found or expired: " + hubdriveUrl.slice(0, 80));
@@ -1253,6 +1284,11 @@ module.exports = {
   stripQueryParams: stripQueryParams,
   getCached: getCached,
   setCached: setCached,
+  // Task 341: resolver-family policy tags (additive) — the cache contract
+  // requires a matching tag on read; see getCached/setCached.
+  POLICY_HUBCLOUD: POLICY_HUBCLOUD,
+  POLICY_HUBCDN: POLICY_HUBCDN,
+  POLICY_HUBDRIVE: POLICY_HUBDRIVE,
   evictExpired: evictExpired,
   HUBCLOUD_CACHE_TTL: HUBCLOUD_CACHE_TTL,
   DEFAULT_EVICTION_THRESHOLD: DEFAULT_EVICTION_THRESHOLD,

@@ -769,7 +769,11 @@ async function probeStream(url, referer, isHls) {
     // direct files: verify range support without a full download
     args.push('-r', '0-262143', '--max-filesize', '1M');
   }
-  args.push(url);
+  // Task 341 (run-12 residual): NO url operand here — curlRaw appends the
+  // URL after '--'. The old duplicated operand push handed curl the SAME
+  // url twice in one argv (the run-12 "curl ×2" measurement: every probe
+  // invocation dialed an upstream-adopted URL twice before the Task-340
+  // entry policy gated it pre-socket). One operand, one dial.
   let ok = false, quality = '';
   try {
     const buf = await curlRaw(url, args);
