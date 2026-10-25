@@ -723,3 +723,16 @@ Work Log:
 
 Stage Summary:
 - All 3 named run-12 documented residuals cleared (v1.9.137): probeStream dials once per invocation, dead-host detection survives root-dot/case shapes via the shared canonicalizer, and the resolution cache can no longer serve a value across resolver families. 8 new fixtures + 5 prior suites green; both baselines proven identical. moviesdrive_v2 sibling (run-13) remains the recorded next scoped run.
+
+---
+Task ID: 341-b (prod-verify)
+Agent: Super Z (main)
+Task: Render deploy poll + prod verification of Task 341 (run-12 documented residuals cleared).
+
+Work Log:
+- DEPLOY: manifest polled 1.9.136 → 1.9.137 landed at 07:55:09 UTC (commit lineage 5e9738e → 1c6c318).
+- PROD CHECKS: manifest 200 + /configure 200 on 1.9.137. Full-registry probe tt37287335: count=50 across 12 hosts in 43.5s (CineWave/R2/VixSrc/shegu/zcdn all shipping — no global behavior break). UHDMovies-only via config segment (source_uhdmovies on): count=1 in 22.3s, range-proxy-wrapped card (the addon-hosted /range-proxy shape = the documented googleusercontent final) — the hub_extractor path with the policy-tagged resolutionCache + canonicalized isDeadHost resolved END-TO-END on real upstreams. AniSnatch-only via config segment: HTTP 200, count=0, bounded 7.5s, honest empty (the recorded CF-gated class — no crash, no hang, no guard errors; the probeStream argv-dedup path exercised live).
+- VERDICT: Task 341 VERIFIED ON PROD.
+
+Stage Summary:
+- Residual-clearing wave CLOSED on prod (v1.9.137): 3/3 named run-12 residuals fixed, 8/0 new fixtures + full battery green + prod-verify green. moviesdrive_v2 sibling (run-13) remains the recorded next scoped run.
