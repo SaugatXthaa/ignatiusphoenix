@@ -917,3 +917,18 @@ Work Log:
 
 Stage Summary:
 - FEBBOX: both rungs permanently registered; failure of either flips to the other within one resolve (+1 dial once, then the memo keeps it single-dial); users without a per-user token ride env unchanged. Server-storage option gone from prod surface. run-14 wave 1 closed in code: 3 highs + the /proxy 502 + R14-27, all fixture-verified. VERSION 1.9.142; prod verification next.
+
+---
+Task ID: 350+351+352-b (prod-verify + peckle ship-cookie hotfix, v1.9.142/143)
+Agent: Super Z (main)
+Task: Deploy verification of the wave on https://ignatiusphoenix-7u20.onrender.com/ + fix the one prod-caught defect.
+
+Work Log:
+- DEPLOY: b335d9a (1.9.142) landed poll 2 (~60s). The 25f170c hotfix build lagged ~40min (Render queue + a hibernate-wake misread as a deploy); verified LIVE by behavior (the hotfix did not bump VERSION — its message tag v1.9.143 is the record tag only, code VERSION stays 1.9.142).
+- PROD-CAUGHT DEFECT + HOTFIX (25f170c): /debug/source/peckle errored 'cookieHeader is not defined' — the wave left 2Peckle's ship site reading the pre-refactor binding; the crash fired exactly when the walk WON with a live per-user token (the owner-synced febbox config rung) and produced qualities — the dead-env path was clean, the failover-success path crashed. Hotfix: getVideoQualities returns { qualities, header } and the cards ride the WINNING rung's cookie. Sweep: no other stale bindings (Aether/cinecat.cjs/Cinecat.js clean).
+- LIVE MEASUREMENT (task318d chain probe): the deployment's ENV FEBBOX COOKIE IS DEAD UPSTREAM — video_quality_list answers {'code':-1,'msg':'Please login'} — the exact user scenario the failover was built for.
+- PROD VERIFIED (all on the live instance): ① /api/storage/maintenance → 404; served configure.js: Server-storage section/fmtDbBytes/state/callback all gone (supersession comments only), Task-346 mounted input + Task-347 search intact. ② R14-27: isProtectedConfigField + the honest note served. ③ R14-01: /stest123/debug/stream?sync_id=u<32hex> → 403, innocent-sid control → 200. ④ R14-03: 4000-deep 16k-char template through /api/formatter-preview → 200 in 470ms, no stall, no error. ⑤ FEBBOX FAILOVER LIVE: peckle 9 cards / 3 stream urls, NO error (env dead → per-user rung won); aether 5 cards + 16 subs with the log story 'module API: Please upgrade… on every rung → fem sources: 5 tiers → 5 cards' (the fem leg failed over to the working rung); cinecat 1 card clean. ⑥ No global break: full registry tt37287335 = 63 cards / 14 hosts (tt1253285 zero = the recorded pre-existing 0-card window class).
+- NOTE: a stray backtick in the hotfix commit message executed a shell substitution (cosmetic gap in the recorded message on GitHub; the worklog carries the full text).
+
+Stage Summary:
+- Task 350/351/352 CLOSED ON PROD. FEBBOX dual-rung failover is not theoretical: the env rung is measured dead and the per-user rung is serving right now, in both directions' presence, with zero errors. Server-storage option gone; run-14 wave 1 (3 highs + /proxy 502 + R14-27) verified live. NEXT: run-14 wave 2 (R14-05..12 transports) when the user directs.
