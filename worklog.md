@@ -805,3 +805,15 @@ Work Log:
 
 Stage Summary:
 - run-13 fix wave CLOSED in code (v1.9.139): all 8 findings patched in the REPORT.md queue order + 4 named riders; 66 new fixtures + full battery green on recorded baselines; local e2e round green. Render deploy + prod verify next (Task 343-b).
+---
+Task ID: 343-b (prod-verify)
+Agent: Super Z (main)
+Task: Render deploy poll + prod verification of Task 343 (run-13 fix wave) on https://ignatiusphoenix-7u20.onrender.com/.
+
+Work Log:
+- DEPLOY: manifest polled 1.9.138 → 1.9.139 landed on poll 3 (~135s; commit 1977ca8).
+- PROD CHECKS: manifest 200 on 1.9.139 + /configure 200. moviesdrivev2-only probe (Inception tmdb:27205): HTTP 200, count=2 in 32.0s — both cards through the hardened walks (pixeldrain.dev seekable mirrors, titled "Inception (2010) — [MoviesDrive 2160p/1080p …]", nuvioProvider=true, public https). Full-registry sanity (tt37287335): count=39 across 8 hosts (R2 direct, render relay, vixsrc, hakunaymatata CDN family, 3× workers.dev) — no global behavior break from the buildStreamResults boundary gate (all Nuvio-family wrappers still shipping).
+- VERDICT: Task 343 VERIFIED ON PROD.
+
+Stage Summary:
+- run-13 fix wave CLOSED on prod (v1.9.139, 1977ca8): 8/8 findings patched in the REPORT.md queue order (one guardedProbe wiring pattern closed the three dial faces, mirroring run-11/12) + 4 named riders; 66/0 new fixtures; full battery on recorded baselines; local round 2/2; prod round 2/2 + registry sanity green. Next: the tamtaro formatter wave (the 5 task99b baseline failures are the user-reported defect class — real template/token issues, now in scope per the user directive).
