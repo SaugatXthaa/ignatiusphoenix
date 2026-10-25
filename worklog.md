@@ -856,3 +856,14 @@ Work Log:
 
 Stage Summary:
 - The vidsrc wasm vendoring question is now CLOSED with a measured, re-verified-on-prod-today decision record committed to the repo: static pin = proven outage class (fixture V②), pin stays deliberately unarmed, integrity bar = Task-338 stack + Task-339 trace observability, re-arm gate defined. User copy: download/task345-vidsrc-wasm-vendoring-recommendation.md.
+---
+Task ID: 345-b (owner ratification)
+Agent: Super Z (main)
+Task: Record the user's acceptance of the vidsrc wasm vendoring recommendation.
+
+Work Log:
+- User directive: "leave the decision as-is (your recommendation)" — R1-R6 adopted verbatim; the offered periodic probe watcher explicitly declined.
+- No code change, no deploy, no probe. memory.md + worklog.md updated; decision-gate table remains the sole re-open path.
+
+Stage Summary:
+- vidsrc wasm vendoring FULLY CLOSED: measured verdict (Task 339) → formal recommendation (Task 345, 15e58bf) → owner-ratified (Task 345-b). The only future trigger is the R3 stability gate.
