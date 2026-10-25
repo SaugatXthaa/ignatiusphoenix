@@ -52,7 +52,15 @@ const PROVIDER_NAME = 'HDHub4u';
 // EMPTY (dead host) and new5.hdhub4u.cl 301s → new3.hdhub4u.free (verified
 // live: root 200 "HDHub4u Official"). Seed refreshed to new3; the ladder
 // keeps absorbing future hops.
-const ORIGIN = 'https://new3.hdhub4u.free';
+// Task 357 (2026-10-26): FIFTH rotation — new3.hdhub4u.free DNS is NXDOMAIN
+// (dead host) and the ladder moved to newN.hdhub4u.cl: new5.hdhub4u.cl 302s →
+// new9.hdhub4u.cl (measured live: root 200, post-sitemap.xml 200, sitemap
+// generated 2026-10-25). Seed refreshed to new9; the one-hop same-family
+// follower below keeps absorbing future hops, and a fallback ladder
+// (ORIGIN_CANDIDATES) re-seeds the origin if the pinned host ever dies with a
+// stale cached value (the exact zero-everything failure mode Task 254 fixed).
+const ORIGIN = 'https://new9.hdhub4u.cl';
+const ORIGIN_CANDIDATES = ['https://new9.hdhub4u.cl', 'https://new5.hdhub4u.cl'];
 const ORIGIN_FAMILY_RE = /^https:\/\/new\d*\.hdhub4u\.[a-z]{2,}$/;
 // <loc> host pattern — any family member (migration-proof, Task 207)
 const ORIGIN_URL_RE_SOURCE = '(https:\\/\\/(?:new\\d*\\.)?hdhub4u\\.[a-z.]+\\/([a-z0-9-]+)\\/?)';
@@ -68,18 +76,28 @@ async function resolveOrigin() {
   // concurrent callers share ONE probe (sitemap batches fire in parallel)
   if (_originProbe) return _originProbe;
   _originProbe = (async () => {
-    try {
-      const res = await fetch(ORIGIN + '/', { redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
-      const loc = res.headers.get('location') || '';
-      const dest = loc ? new URL(loc, ORIGIN).href.replace(/\/+$/, '') : '';
-      if (res.status >= 300 && res.status < 400 && ORIGIN_FAMILY_RE.test(dest)) {
-        console.log('[HDHub4u] origin redirect ' + ORIGIN + ' → ' + dest + ' (Task 207 follow)');
-        _origin = { at: Date.now(), value: dest };
-        return dest;
-      }
-      // 2xx → configured origin alive as-is
-      if (res.ok) { _origin = { at: Date.now(), value: ORIGIN }; return ORIGIN; }
-    } catch { /* probe failure — keep last known */ }
+    // Task 357: walk the candidate ladder — pinned host first, then family
+    // alternates — following ONE same-family redirect hop from each. A probe
+    // failure no longer re-pins a dead stale value: the next candidate gets a
+    // chance (Task 254's zero-everything class, now structurally absorbed).
+    for (const candidate of ORIGIN_CANDIDATES) {
+      try {
+        const res = await fetch(candidate + '/', { redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+        const loc = res.headers.get('location') || '';
+        const dest = loc ? new URL(loc, candidate).href.replace(/\/+$/, '') : '';
+        if (res.status >= 300 && res.status < 400 && ORIGIN_FAMILY_RE.test(dest)) {
+          console.log('[HDHub4u] origin redirect ' + candidate + ' → ' + dest + ' (Task 207 follow)');
+          _origin = { at: Date.now(), value: dest };
+          return dest;
+        }
+        // 2xx → this candidate is alive as-is
+        if (res.ok) {
+          if (candidate !== ORIGIN) console.log('[HDHub4u] pinned origin dead — ladder re-seeded to ' + candidate + ' (Task 357)');
+          _origin = { at: Date.now(), value: candidate };
+          return candidate;
+        }
+      } catch { /* probe failure — try the next candidate */ }
+    }
     if (!_origin.at) _origin = { at: Date.now(), value: ORIGIN };
     return _origin.value;
   })();
