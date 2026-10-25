@@ -106,9 +106,12 @@ try {
   const resetBtn = page.locator('button:has-text("Reset")').first();
   t(await resetBtn.count() === 1, 'anonymous user sees the Reset row (Reset is for EVERY user)');
 
-  // ── 2) Export with "Exclude API keys" ON (default) ──
+  // ── 2) Export with the DEFAULT switch (Task 270: keys INCLUDED unless excluded) ──
+  // Re-pinned to the Task-270 contract (the pre-270 pin asserted default ON;
+  // the user's Task-270 order flipped it: "export includes ALL kinds of API
+  // keys, and only when the Exclude-API-keys toggle is ON must no key ship").
   const toggleOn = await page.locator('button[role="switch"][aria-label="Exclude API keys from export"]').getAttribute('aria-checked');
-  t(toggleOn === 'true', 'the exclude-API-keys switch defaults ON');
+  t(toggleOn === 'false', 'the exclude-API-keys switch defaults OFF (Task 270: keys export unless excluded)');
   const [dl1] = await Promise.all([
     page.waitForEvent('download', { timeout: 15000 }),
     page.locator('button:has-text("Export configuration")').first().click(),
@@ -117,12 +120,11 @@ try {
   const fs = await import('node:fs');
   const ex1 = JSON.parse(fs.readFileSync(exportPath1, 'utf8'));
   t(ex1.version && ex1.exportedAt && ex1.config && ex1.metadata, 'export shape: { version, exportedAt, config, metadata }');
-  t(ex1.metadata.apiKeysExcluded === true, 'exclude ON → metadata.apiKeysExcluded = true');
-  t(ex1.config.tmdb_api_key === undefined, 'exclude ON → API-key fields are stripped');
+  t(ex1.metadata.apiKeysExcluded === false, 'default export → metadata.apiKeysExcluded = false (keys included)');
   t(ex1.config.sync_id === undefined, 'export strips sync_id');
   t(Array.isArray(ex1.config.local_versions), 'export carries the local_versions library');
 
-  // ── 3) Export with the switch OFF (include) ──
+  // ── 3) Export with the switch ON (exclude — the Task-270 strip contract) ──
   await page.locator('button[role="switch"][aria-label="Exclude API keys from export"]').click();
   await page.waitForTimeout(150);
   const [dl2] = await Promise.all([
@@ -130,16 +132,18 @@ try {
     page.locator('button:has-text("Export configuration")').first().click(),
   ]);
   const ex2 = JSON.parse(fs.readFileSync(await dl2.path(), 'utf8'));
-  t(ex2.metadata.apiKeysExcluded === false, 'exclude OFF → metadata.apiKeysExcluded = false');
+  t(ex2.metadata.apiKeysExcluded === true, 'exclude ON → metadata.apiKeysExcluded = true');
   // (the include-path key assertion runs after the file import below — the
   // draft holds no API keys until an import stashes some)
 
-  // ── 4) Import from FILE ──
-  const [chooser] = await Promise.all([
-    page.waitForEvent('filechooser', { timeout: 15000 }),
-    page.locator('button:has-text("Import from file")').first().click(),
-  ]);
-  await chooser.setFiles({
+  // ── 4) Import from FILE (Task 346: ref-mounted input, one pick applies) ──
+  // Re-pinned to the Task-346 shape: the opener is a styled button, the real
+  // <input type=file> is ref-mounted in the DOM (the old detached-input build
+  // dropped the first iOS pick). Drive the input directly — the filechooser
+  // event is a chooser-opening detail, not the contract; ONE pick applying is.
+  const impexFile = page.locator('section:has(.section-title:text-is("Import & Export")) input[type="file"]');
+  t(await impexFile.count() === 1, 'Task 346: the import file input is ref-mounted in the DOM (impex card)');
+  await impexFile.setInputFiles({
     name: 'phoenix-config-test.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(EXPORTED_CONFIG)),
   });

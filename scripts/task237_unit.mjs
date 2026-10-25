@@ -35,7 +35,16 @@ t(js.includes('importedApiKeysRef'), 'imported API-key fields are stashed for ro
 t(js.includes('function importConfigurationData'), 'importConfigurationData core exists');
 t(js.includes('function importConfigurationFile'), 'file import exists');
 t(js.includes('function importConfigurationFromUrl'), 'URL import exists');
-t(js.includes('`/api/proxy-config?url=${encodeURIComponent(url)}`'), 'URL import falls back to the server proxy');
+// r32 reshaped the URL-import flow (readJsonTarget ladder + stremio bridge);
+// re-pinned version-agnostically (r21 housekeeping rule) to the CURRENT
+// contract: both fallback faces ride readJsonTarget(`/api/proxy-config?url=…`)
+// after the direct fetch dies with TypeError (CORS) — the SSRF-guarded
+// server proxy stays the second rung on BOTH the stremio bridge and the
+// generic path.
+t((js.match(/readJsonTarget\(`\/api\/proxy-config\?url=\$\{encodeURIComponent\(/g) || []).length === 2,
+  'URL import falls back to the SSRF-guarded server proxy on BOTH faces (stremio bridge + generic)');
+t(/instanceof TypeError\)\) throw error;\s*\n\s*data = await readJsonTarget\(`\/api\/proxy-config/.test(js),
+  'the proxy rung is the TypeError-ladder fallback of the direct fetch (CORS-refused → server proxy)');
 t(js.includes('applyServerConfig(config, { libraries: true })'), 'import applies settings AND libraries');
 t(js.includes('setSavedBaseline(null); // nothing was saved'), 'import leaves the Sync card honestly dirty (no fake baseline)');
 t(js.includes('setVersionFollowArmed(false);'), 'import disarms the version-follow (Task 236 gate)');
