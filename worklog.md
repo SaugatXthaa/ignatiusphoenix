@@ -772,3 +772,16 @@ Work Log:
 
 Stage Summary:
 - Both remaining owner-visible run-12 residuals cleared (v1.9.138): the curl rung now reports the real HTTP status (fail-closed on anomaly) and the dead config knob is gone with the live knob documented. 24 new fixtures + full battery green on recorded baselines. Render deploy + prod verify next.
+
+---
+Task ID: 342-c (prod-verify)
+Agent: Super Z (main)
+Task: Render deploy poll + prod verification of Task 342-b (run-12 documented residuals cleared) on https://ignatiusphoenix-7u20.onrender.com/.
+
+Work Log:
+- DEPLOY: manifest polled 1.9.137 → 1.9.138 landed on poll 4 (~80s; commit c3552ad).
+- PROD CHECKS (scripts/task342_prod_verify.mjs, output archived at run-13/task342_prod_verify.json): manifest 200 on 1.9.138 + /configure 200. AniSnatch-only via config segment (source_anisnatch on, tt1375666): HTTP 200, count=13 in 42.8s, zero EGRESS tokens in the body — the fetchWithReferer real-status path exercised live on prod; this window the CF gate PASSED upstream (13 cards shipped through probeStream→cards), otherwise the recorded honest-empty class applies; either way bounded, clean, no crash/hang/guard errors. Full-registry sanity (tt37287335): count=47 across 9+ hosts (R2 direct, shegu, vixsrc, hakunaymatata CDN family, render relay) — no global behavior break from the anisnatch/VERSION changes.
+- VERDICT: Task 342-b VERIFIED ON PROD.
+
+Stage Summary:
+- Residual wave CLOSED on prod (v1.9.138, c3552ad): curl status-200 fake cleared (real status via the -w sentinel, fail-closed) + PROBE_CONCURRENCY dead config removed; 24/0 new fixtures, full battery on recorded baselines, prod-verify green. The only remaining owner-visible residual is the bar-side helper httpGet body cap (owner decision, untouched). Next: Task 343 = run-13 fix wave per REPORT.md priority order.
