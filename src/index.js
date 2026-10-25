@@ -2974,6 +2974,13 @@ app.get('/proxy', async (req, res) => {
       // salsa class). Order: got-scraping (CF bypass) → plain fetch → raw
       // stream passthrough (pre-Task-60 behavior; a working subtitle served
       // raw beats a 502).
+      // r14 wave-2 (R14-07): a body-cap refusal (EGRESS_PAYLOAD_TOO_LARGE) is a
+      // deterministic upstream property — no other rung can change it — so it
+      // must be TERMINAL instead of falling through and re-dialing the same
+      // oversized URL on the next rung (the run-13 'cap refusal routes into the
+      // uncapped rung' class; here the end of that chain was the unbounded raw
+      // passthrough).
+      let subTooLarge = false;
       let subText = null;
       try {
         // Task 253 run-2: bounded buffered read + post-redirect final-hop check
@@ -2986,7 +2993,10 @@ app.get('/proxy', async (req, res) => {
         });
         await assertEgressFinalHop(subRes);
         if (subRes.statusCode < 400) subText = subRes.body.toString('utf8');
-      } catch { /* fall through to plain fetch */ }
+      } catch (e) {
+        if (e?.code === 'EGRESS_PAYLOAD_TOO_LARGE') subTooLarge = true;
+        /* else fall through to plain fetch */
+      }
       if (subText === null) {
         try {
           // Task 335: connect-time-guarded rung (see guardedFetch above).
@@ -3009,7 +3019,17 @@ app.get('/proxy', async (req, res) => {
             if (over2) throw Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' });
             subText = Buffer.concat(c2).toString('utf8');
           }
-        } catch { /* fall through to raw passthrough */ }
+        } catch (e) {
+          if (e?.code === 'EGRESS_PAYLOAD_TOO_LARGE') subTooLarge = true;
+          /* else fall through to raw passthrough */
+        }
+      }
+      // R14-07: terminal too-large — refuse honestly instead of herding the
+      // oversized body onto the raw passthrough stream rung (which would relay
+      // it verbatim; a >12MB "subtitle" is not a subtitle).
+      if (subTooLarge) {
+        logger.error(`[${ADDON_NAME}] proxy subtitle upstream body exceeds the ${PROXY_BUFFER_CAP} cap — refusing ${targetUrl.hostname}`);
+        return res.status(502).send('Upstream payload too large for the subtitle path');
       }
       if (subText !== null) {
         try {

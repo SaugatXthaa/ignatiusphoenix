@@ -246,7 +246,18 @@ async function fetchClean(url, { referer, origin, fetcher, ctx } = {}) {
           bodyBuf = Buffer.from(resp.body);
           upstreamEnc = String(resp.headers?.['content-encoding'] || '');
         }
-      } catch { /* fall through to bare fetch */ }
+      } catch (e) {
+        // r14 wave-2 (R14-07): a body-cap refusal is a deterministic upstream
+        // property — terminal, not a fall-through. Re-dialing the SAME URL on
+        // the bare-fetch rung doubles the egress cost of every oversized body
+        // (the run-13 'cap refusal routes into the next rung' class). The 413
+        // shape below is the SAME honest answer the bare rung's own 8MB cap
+        // produces for the identical condition.
+        if (e?.code === 'EGRESS_PAYLOAD_TOO_LARGE') {
+          return { status: 413, ct, body: 'Upstream subtitle exceeds the 8MB decompressed limit' };
+        }
+        /* else fall through to bare fetch */
+      }
     }
     if (bodyBuf == null) {
       try {
