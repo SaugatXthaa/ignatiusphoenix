@@ -4189,6 +4189,12 @@ app.get('/debug/streamcache', (req, res) => {
 });
 
 app.get('/debug/configsync', (req, res) => {
+  // R14-19 (run-14 wave 4): sibling parity — /debug/userstore, /debug/monitor-history
+  // and /debug/streamcache all send no-store on their deployment-wide store
+  // telemetry; this handler was the one /debug face without a directive (its
+  // rows are cross-install, so a retaining intermediary could re-serve stale
+  // entries after a delete-user purge).
+  res.setHeader('Cache-Control', 'no-store');
   const stats = configSync.stats();
   const list = configSync.listEntries ? configSync.listEntries() : [];
   // Task 176: full=1 → include the saved formatter templates verbatim so a
@@ -6375,8 +6381,16 @@ app.get('/api/config/is-trusted/:uuid',
   mkTier(envNum(process.env.TRUSTED_TIER_RATE_LIMIT_PER_CLIENT, 60), xffClientKey, 'trusted-per-client'),
   async (req, res) => {
   try {
+    // R14-20 (run-14 wave 4): sibling parity — every identity GET sets no-store
+    // (/api/config/:sid, /api/manifest-config/:uuid, /api/install-hints/:uuid);
+    // the flag is time-varying (trustUUID after save, revoked on delete), so a
+    // retaining intermediary must never re-serve it. + the isUuid 400 shape
+    // gate the install-hints sibling applies (store layer already gates; this
+    // is the shape-parity rider).
+    res.setHeader('Cache-Control', 'no-store');
     const { uuid } = req.params;
     if (!uuid) return res.status(400).json({ error: 'UUID is required' });
+    if (!userStore.isUuid(uuid)) return res.status(400).json({ error: 'Invalid UUID format' });
     if (!userStore.enabled()) return accountStoreUnavailable(res);
     const trusted = await userStore.isUUIDTrusted(uuid);
     res.json({ trusted, requiresAddonPassword: ACCOUNT_ADDON_PASSWORD_SET });
