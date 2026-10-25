@@ -831,3 +831,15 @@ Work Log:
 
 Stage Summary:
 - The user-reported tamtaro breakage is fixed at the root (v1.9.140): the formatter parses ANY savable template in full with an O(n) bounded parser, the tamtaro preset is byte-identical with the official v2 template (modulo the documented {source.name} contract), every token in every preset is registered+wired+rendered, and the 5 "pre-existing" task99b failures are properly closed (not baselined away). Render deploy + prod verify next.
+---
+Task ID: 344-b (prod-verify)
+Agent: Super Z (main)
+Task: Render deploy poll + prod verification of Task 344 (tamtaro formatter wave) on https://ignatiusphoenix-7u20.onrender.com/.
+
+Work Log:
+- DEPLOY: manifest polled 1.9.139 → 1.9.140 landed on poll 3 (~135s; commit 73dc563).
+- PROD CHECKS: manifest 200 on 1.9.140 + /configure 200. /api/formatter-preview with the SYNCED tamtaro templates (829 + 5583 chars — the templates the editor now serves): HTTP 200 in 0.98s, 4/4 samples, ZERO raw token leaks in any rendered name/description; sample[0] desc renders the FULL template tail incl. the official-v2-only tokens (· RARBG indexer truncate(13), ⛿ sub gate) — the user-reported "{stream.seadex::…} raw fragment" is GONE from prod. Full-registry sanity (tt37287335): count=39 across 9 hosts — no global break from the parser change.
+- VERDICT: Task 344 VERIFIED ON PROD.
+
+Stage Summary:
+- tamtaro wave CLOSED on prod (v1.9.140, 73dc563): parse cap 4096→20000 with an O(n) probe (the root cause of BOTH the user-reported raw-token preview AND the 5 "pre-existing" task99b baseline failures), tamtaro preset byte-synced to the official AIOStreams v2 template ({source.name} contract kept), 148/0/21 matrix, prod preview clean. Both directives of the session are now shipped and prod-verified: Task 343 (run-13 fix wave, 1.9.139) + Task 344 (tamtaro wave, 1.9.140).
