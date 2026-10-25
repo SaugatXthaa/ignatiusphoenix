@@ -138,9 +138,16 @@ export class AniSnatch extends Source {
     // from BOTH the sandbox and Render. The Referer-less probe here zeroed
     // every card on prod ("dropped 17/17") while the scraper's own probe
     // (Referer sent) passed. Probe with the card's own Referer + browser UA.
+    // Task 340 (security audit run-12 ①): this ship-probe is the 6th
+    // unguarded rung — it dialed UPSTREAM-ADOPTED stream URLs with plain
+    // fetch + redirect:'follow' and zero policy. It now rides
+    // guardedProbeFetch (entry + DNS + per-hop connect dispatcher + final
+    // hop): an EGRESS_PRIVATE refusal throws, the catch maps it to false
+    // (card dropped) — refusals fail closed, never "keep".
+    const { guardedProbeFetch } = require_('../utils/guardedProbe.cjs');
     const validateCard = async (streamUrl, referer) => {
       try {
-        const res = await fetch(streamUrl, {
+        const res = await guardedProbeFetch(streamUrl, {
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
             Accept: '*/*',

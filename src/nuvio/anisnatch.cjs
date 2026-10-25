@@ -71,11 +71,86 @@ const { loadGotScraping } = require('./got_scraping_helper.cjs');
 // Task 210: centralized CF-challenge detection (current managed page has no
 // "Just a moment" marker — extend the gate regex to the shared detector).
 const { isChallengeBody } = require('../utils/cf-fetch.cjs');
+// Task 340 (security audit run-12, confirmed-medium
+// anisnatch-transport-adoption-bypasses-task338-egress-chain): this module
+// NEVER adopted the Task-338 guard — only loadGotScraping, zero policy
+// references in 824 lines. Every upstream-derived URL (player-page iframe,
+// source-blob src/srcs, subtitle files) was dialed unguarded (curl ×2 from
+// the argv duplication + raw gs fallback) and shipped; redirects auto-
+// followed (got maxRedirects 10). The run-12 loopback fixture measured
+// probeStream dialing a private URL 3x while assertPublicProbeEntry refuses
+// the identical URL. Every rung below now rides the shared guardedProbe
+// policy chain (entry name+public → per-hop name+DNS → guarded dispatcher /
+// manual walk → final-hop), and every ADOPTED URL is policy-checked before
+// it is dialed or shipped (fail-closed: refusals drop the URL/entry/card,
+// never "keep").
+const { assertPublicProbeEntry, assertPublicProbeUrl, assertPublicProbeHop } = require('../utils/guardedProbe.cjs');
 let _gs = null;
 async function gotFn() {
   if (_gs) return _gs;
   _gs = (await loadGotScraping()) || null;
   return _gs;
+}
+
+// Task 340 (run-12 ①): ONE shared guarded walk for every got-scraping rung
+// in this module. got-scraping cannot take the undici dispatcher (Task-335
+// no-playback-transport doctrine) and the Task-210 chain needs its JA3
+// fingerprint — so redirects are walked MANUALLY (followRedirect:false) with
+// assertPublicProbeHop (name policy + resolve-and-refuse DNS) BEFORE every
+// hop: the exact Task-338 IMDBPlay gotGet / got_scraping_helper.httpGet
+// parity shape. EGRESS_PRIVATE refusals throw with code EGRESS_PRIVATE;
+// callers map them to their own fail-closed verdict (probe dead / entry
+// skipped / card dropped), never to "keep".
+const ANISNATCH_MAX_HOPS = 10; // got's old followRedirect default — zero honest-path change
+async function guardedGsFetch(gs, url, opts = {}) {
+  let current = String(url);
+  let method = opts.method || 'GET';
+  let body = opts.body;
+  for (let hop = 0; hop < ANISNATCH_MAX_HOPS; hop++) {
+    let parsed;
+    try {
+      parsed = await assertPublicProbeHop(current); // name policy + resolve-and-refuse DNS
+      current = parsed.href;
+    } catch (e) {
+      const err = new Error(`EGRESS_PRIVATE: anisnatch hop refused (${String(e?.message || e).slice(0, 80)})`);
+      err.code = 'EGRESS_PRIVATE';
+      throw err;
+    }
+    const res = await gs({
+      url: current,
+      method,
+      body,
+      headers: opts.headers || {},
+      timeout: opts.timeout || { request: 12000 },
+      retry: { limit: 0 },
+      followRedirect: false, // the walk above owns redirect policy
+      throwHttpErrors: opts.throwHttpErrors !== undefined ? opts.throwHttpErrors : false,
+      ...(opts.headerGeneratorOptions ? { headerGeneratorOptions: opts.headerGeneratorOptions } : {}),
+    });
+    const loc = res && res.headers && (res.headers.location || res.headers.Location);
+    if (res.statusCode >= 300 && res.statusCode < 400 && loc) {
+      if (hop === ANISNATCH_MAX_HOPS - 1) {
+        const err = new Error('EGRESS_PRIVATE: anisnatch redirect budget exhausted');
+        err.code = 'EGRESS_PRIVATE';
+        throw err;
+      }
+      let next;
+      try { next = new URL(String(loc), current); } catch {
+        const err = new Error('EGRESS_PRIVATE: anisnatch unparseable redirect Location');
+        err.code = 'EGRESS_PRIVATE';
+        throw err;
+      }
+      // Browser semantics: 301/302/303 → GET with the body dropped;
+      // 307/308 keep both (postOnce's encrypted POST stays a POST).
+      if (!(res.statusCode === 307 || res.statusCode === 308)) { method = 'GET'; body = undefined; }
+      current = next.href;
+      continue;
+    }
+    return res;
+  }
+  const err = new Error('EGRESS_PRIVATE: anisnatch redirect budget exhausted');
+  err.code = 'EGRESS_PRIVATE';
+  throw err;
 }
 
 const BASE = process.env.ANISNATCH_BASE || 'https://anisnatch.top';
@@ -234,9 +309,15 @@ function mirrorCandidates(url) {
 }
 
 // raw-buffer curl (binary-safe; string transports corrupt encrypted bytes)
+// Task 340 (run-12 ②): maxBuffer 64MB → 16MB — the encrypted API reply and
+// every player/subtitle fetch here is KB-scale; a bigger "response" is the
+// bomb class (the run-12 fixture inflated 4MB/16MB attacker payloads into
+// +12/+22MB RSS). On maxBuffer overrun curl errors with partial stdout, so
+// the resolve-partial path below feeds decryptResponse, whose tail cap +
+// maxOutputLength now refuse it honestly (never a multi-minute inflate).
 function curlRaw(url, args) {
   return new Promise((resolve, reject) => {
-    execFile('curl', ['-s', '-m', '25', '--proto', '=http,https', '-A', UA, ...args, '--', url], { encoding: 'buffer', maxBuffer: 64 * 1024 * 1024 }, (err, stdout) => {
+    execFile('curl', ['-s', '-m', '25', '--proto', '=http,https', '-A', UA, ...args, '--', url], { encoding: 'buffer', maxBuffer: 16 * 1024 * 1024 }, (err, stdout) => {
       if (err && !stdout.length) return reject(err);
       resolve(stdout);
     });
@@ -380,16 +461,35 @@ function buildWireBody(jsonStr, session) {
   return JSON.stringify({ data, key, token, authenticator: checksum(token) });
 }
 
+// Task 340 (run-12 ② anisnatch-decryptresponse-unbounded-sync-inflate): the
+// marker position is attacker-choosable, so the tail fed to the inflators was
+// bounded only by the transport (was 64MB curl maxBuffer) — and the inflators
+// themselves had NO maxOutputLength: the run-12 fixture inflated 4MB/16MB
+// attacker payloads into 7.1/18.7ms sync event-loop blocks +12/+22MB RSS
+// (the authenticator rides the request wire, so an on-path attacker can
+// craft these; the apiCall retry doubles the spend). Bounds, fail-closed:
+//   1. TAIL cap — a tail beyond API_TAIL_CAP is refused before the XOR copy.
+//   2. maxOutputLength 8MB on BOTH inflators — a deflate bomb now fails fast
+//      with ERR_BUFFER_TOO_LARGE (run-12 measured: honored in 0.6ms).
+//   3. rules.md:238 doctrine (already implemented in 4 sibling modules —
+//      anisnatch was the outlier).
+const API_TAIL_CAP = 8 * 1024 * 1024;
+const API_INFLATE_CAP = 8 * 1024 * 1024;
 function decryptResponse(buf, authenticator, marker) {
   const mIdx = buf.indexOf(marker);
   if (mIdx < 0) return { __error: 'marker not found' };
   const tail = buf.slice(mIdx + marker.length);
+  if (tail.length > API_TAIL_CAP) return { __error: `decrypt refused: tail ${tail.length}B exceeds cap` };
   const xored = Buffer.alloc(tail.length);
   for (let i = 0; i < tail.length; i++) xored[i] = tail[i] ^ authenticator.charCodeAt(i % authenticator.length);
-  try { return JSON.parse(zlib.gunzipSync(xored).toString('utf8')); }
+  try { return JSON.parse(zlib.gunzipSync(xored, { maxOutputLength: API_INFLATE_CAP }).toString('utf8')); }
   catch (e) {
-    try { return JSON.parse(zlib.inflateSync(xored).toString('utf8')); }
-    catch (e2) { return { __error: 'decrypt failed: ' + e2.message }; }
+    if (e && e.code === 'ERR_BUFFER_TOO_LARGE') return { __error: 'decrypt refused: inflate output exceeds cap' };
+    try { return JSON.parse(zlib.inflateSync(xored, { maxOutputLength: API_INFLATE_CAP }).toString('utf8')); }
+    catch (e2) {
+      if (e2 && e2.code === 'ERR_BUFFER_TOO_LARGE') return { __error: 'decrypt refused: inflate output exceeds cap' };
+      return { __error: 'decrypt failed: ' + e2.message };
+    }
   }
 }
 
@@ -424,18 +524,39 @@ async function postOnce(url, body, headers, auth, session, timeoutMs) {
   const gs = await gotFn();
   if (gs) {
     try {
-      const res = await gs({
-        url, method: 'POST', body, headers,
-        timeout: { request: timeoutMs }, retry: { limit: 0 },
+      // Task 340 (run-12 ①): the API POST rides the guarded walk — the URL is
+      // module-constant BASE origin, but auto-follow let any redirect bounce
+      // the encrypted wire body (authenticator aboard) to an attacker-shaped
+      // host with zero policy. 307/308 keep method+body; lower codes become
+      // GET per browser semantics (the API never legitimately 3xx's).
+      const res = await guardedGsFetch(gs, url, {
+        method: 'POST', body, headers,
+        timeout: { request: timeoutMs },
         headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] },
       });
       buf = Buffer.from(res.rawBody);
       if (res.statusCode < 200 || res.statusCode >= 300) buf = null;
-    } catch (e) { log('api got fail:', e.message); }
+      // Task 340 (run-12 ②): bounded postOnce read — the got rung buffers the
+      // full body before the cap check; anything beyond API_BODY_CAP is
+      // refused (honest __error, fall-through NOT taken: a 16MB "API reply"
+      // is the bomb class, not a transport failure to retry on curl).
+      if (buf && buf.length > API_TAIL_CAP) {
+        warnOnce(`api reply ${buf.length}B exceeds cap — refused`);
+        return { __transport: 'fail', __error: 'response exceeds cap' };
+      }
+    } catch (e) {
+      if (e && e.code === 'EGRESS_PRIVATE') {
+        // Task 340: policy refusal is terminal — never retry the refused URL
+        // on the curl rung (the run-12 fixture's "dialed 3x" class).
+        return { __transport: 'fail', __error: e.message };
+      }
+      log('api got fail:', e.message);
+    }
   }
   if (!buf) {
     try {
       buf = await curlRaw(url, ['-X', 'POST', '-H', 'Content-Type: application/json', '-H', 'Referer: ' + BASE + '/home', '--data-binary', body]);
+      if (buf.length > API_TAIL_CAP) return { __transport: 'fail', __error: 'response exceeds cap' };
     } catch (e) { return { __transport: 'fail', __error: e.message }; }
   }
   return decryptResponse(buf, auth, session.marker);
@@ -506,18 +627,35 @@ function extractIframe(html) {
 }
 
 async function fetchWithReferer(url, referer) {
+  // Task 340 (run-12 ①): entry policy BEFORE any transport — this rung dials
+  // both the module-constant /video/ pages AND the upstream-derived player
+  // iframe, which previously dialed with zero policy and got auto-followed.
+  try { await assertPublicProbeHop(url); }
+  catch (e) {
+    const err = new Error(`EGRESS_PRIVATE: player page refused (${String(e?.message || e).slice(0, 80)})`);
+    err.code = 'EGRESS_PRIVATE';
+    throw err;
+  }
   const headers = { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.9' };
   if (referer) headers['Referer'] = referer;
   const gs = await gotFn();
   if (gs) {
     try {
-      const res = await gs({ url, headers, timeout: { request: 12000 }, retry: { limit: 0 }, headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] } });
+      // Task 340 (run-12 ①): guarded manual walk (followRedirect:false) —
+      // every hop is policy-checked before it dials.
+      const res = await guardedGsFetch(gs, url, { headers, timeout: { request: 12000 }, headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] } });
       return { status: res.statusCode, body: Buffer.from(res.rawBody) };
-    } catch (e) { /* fall through to curl */ }
+    } catch (e) {
+      if (e && e.code === 'EGRESS_PRIVATE') throw e; // policy refusal is terminal — curl rung must not dial it either
+      /* fall through to curl */
+    }
   }
   try {
     const args = ['-X', 'GET'];
     if (referer) args.push('-H', 'Referer: ' + referer);
+    // curl rung: NO -L anywhere in this module's curl invocations (documented
+    // residual "safe only while no -L" stays true) + the pre-dial DNS/name
+    // re-check above closes the run-6 DNS gap for this rung.
     const buf = await curlRaw(url, args);
     return { status: 200, body: buf };
   } catch (e) { return { status: 0, body: Buffer.alloc(0) }; }
@@ -548,6 +686,12 @@ async function resolveServerSourceFresh(sourcePath) {
   if (!blob) {
     const iframe = extractIframe(html);
     if (iframe) {
+      // Task 340 (run-12 ①): the iframe src is UPSTREAM-DERIVED — it was
+      // dialed with zero policy before. Entry policy first; a refusal skips
+      // the iframe path entirely (blob stays null → resolver returns null →
+      // the server ships no cards — fail-closed, never "keep").
+      try { await assertPublicProbeEntry(iframe); }
+      catch (e) { log('iframe refused by egress policy:', String(iframe).slice(0, 80)); return null; }
       const ihost = (() => { try { return new URL(iframe).origin + '/'; } catch (e) { return null; } })();
       const ipage = await fetchWithReferer(iframe, pageRef);
       if (ipage.status && ipage.body.length) {
@@ -561,12 +705,26 @@ async function resolveServerSourceFresh(sourcePath) {
   const sources = [];
   const push = (url, type, label) => {
     if (!url || typeof url !== 'string' || !/^https?:\/\//.test(url)) return;
+    // Task 340 (run-12 ①): the old prefix-only ^https?:\/\/ check adopted
+    // ANY shape (incl. private/loopback/metadata origins). Every adopted
+    // stream URL is now policy-checked; a refusal drops THAT source (the
+    // card still ships if another source survives — sources.length gate).
+    try { assertPublicProbeUrl(url); }
+    catch (e) { log('stream url refused by egress policy:', String(url).slice(0, 80)); return; }
     sources.push({ url, type: String(type || 'hls').toLowerCase(), label: label || '' });
   };
   if (blob.src && blob.src.url) push(blob.src.url, blob.src.type, '');
   if (Array.isArray(blob.srcs)) for (const s of blob.srcs) push(s && s.url, s && s.type, s && s.label);
   const subtitles = Array.isArray(blob.subtitles)
-    ? blob.subtitles.filter(x => x && x.file).map(x => ({ file: x.file, label: x.label || 'English', def: !!x.default }))
+    ? blob.subtitles.filter(x => {
+        if (!x || !x.file) return false;
+        // Task 340 (run-12 ①): subtitle files had ZERO checks (adopted AND
+        // shipped straight to the player). Name-policy each entry; a refusal
+        // drops the subtitle entry only — never the card.
+        try { assertPublicProbeUrl(x.file); return true; }
+        catch (e) { log('subtitle refused by egress policy:', String(x.file).slice(0, 80)); return false; }
+      })
+      .map(x => ({ file: x.file, label: x.label || 'English', def: !!x.default }))
     : [];
   const skips = Array.isArray(blob.skips) ? blob.skips : [];
   if (!sources.length) return null;
@@ -589,6 +747,19 @@ async function probeStream(url, referer, isHls) {
   const key = probeKey(url, referer);
   const hit = _probeCache.get(key);
   if (hit && Date.now() - hit.at < VALIDATE_TTL_MS) return hit;
+  // Task 340 (run-12 ①): the probe dials UPSTREAM-ADOPTED stream URLs — the
+  // run-12 loopback fixture measured this rung dialing a private URL 3x
+  // (curl ×2 via the argv duplication + the raw gs fallback) while
+  // assertPublicProbeEntry refuses the identical URL. Entry policy (name +
+  // resolve-and-refuse DNS) BEFORE any transport; a refusal caches the
+  // fail-closed dead verdict — refusals never map to "keep".
+  try { await assertPublicProbeHop(url); }
+  catch (e) {
+    const verdict = { ok: false, quality: '', at: Date.now() };
+    if (_probeCache.size >= 400) _probeCache.delete(_probeCache.keys().next().value);
+    _probeCache.set(key, verdict);
+    return verdict;
+  }
   const args = ['-s', '-m', '9', '-A', UA];
   if (referer) args.push('-H', 'Referer: ' + referer);
   if (isHls) {
@@ -627,8 +798,9 @@ async function probeStream(url, referer, isHls) {
     try {
       const gs = await gotFn();
       if (gs) {
-        const res = await gs({
-          url,
+        // Task 340 (run-12 ①): the fallback rides the guarded walk too —
+        // same policy as the curl rung, per-hop checked, followRedirect:false.
+        const res = await guardedGsFetch(gs, url, {
           headers: {
             'User-Agent': UA,
             ...(referer ? { Referer: referer } : {}),
@@ -637,8 +809,6 @@ async function probeStream(url, referer, isHls) {
             ...(!isHls ? { Range: 'bytes=0-262143' } : {}),
           },
           timeout: { request: 12000 },
-          retry: { limit: 0 },
-          throwHttpErrors: false,
           headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] },
         });
         const head = Buffer.from(res.rawBody || '').slice(0, 4096).toString('latin1');

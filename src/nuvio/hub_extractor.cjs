@@ -56,6 +56,20 @@ var { isChallengeBody } = require("../utils/cf-fetch.cjs");
 // (this file was missed by the Task-291 consumer migration) instead of the
 // pre-run-1 inline classifier + un-pinned -k curl rungs.
 var egressGuard = require("../utils/egress-guard.cjs");
+// Task 340 (security audit run-12, confirmed-medium hub_extractor.rung-egress-parity):
+// four file-local rungs still dialed INTERMEDIATE hops before any policy check
+// (the curl -I -L chain validated only locations[last]; the plain-fetch
+// fallback had no timeout and no DNS; fetchViaCurl checked its final hop
+// name-only; _postViaFetch had ZERO egress steps). The recorded bar is
+// assertPublicProbeHop per hop with a 10-hop budget — the shared guardedProbe
+// helpers below provide exactly that chain.
+var guardedProbe = require("../utils/guardedProbe.cjs");
+var MAX_HOPS = 10; // same walk budget the Task-338 guard uses everywhere
+function egressPrivateErr(msg) {
+  var e = new Error("EGRESS_PRIVATE: " + msg);
+  e.code = "EGRESS_PRIVATE";
+  return e;
+}
 
 var cheerio;
 try {
@@ -160,31 +174,10 @@ function assertDnsPublic(urlStr) {
   return egressGuard.assertPublicDns(hostname);
 }
 
-// run-6 fix: shared curl sentinel - the effective-URL tail is parsed and
-// policy-checked after every -L fetch (what was ACTUALLY fetched is what
-// must pass, the cf-fetch/mapple discipline this file never adopted).
-var CURL_EFF_RE = /\n__CURL_EFF__([^\n]*)__CURL_STATUS__(\d{3})\s*$/;
-function curlArgsWithPin(baseArgs, url) {
-  // proto pins BEFORE --; -- terminates flag parsing so an upstream-shaped
-  // URL can never become a curl OPTION (Task-265 class).
-  return baseArgs.concat([
-    "--proto", "=http,https", "--proto-redir", "=http,https",
-    "-w", "\n__CURL_EFF__%{url_effective}__CURL_STATUS__%{http_code}",
-    "--", url,
-  ]);
-}
-function parseCurlEff(stdout) {
-  var m = CURL_EFF_RE.exec(stdout || "");
-  if (!m) return { body: stdout || "", eff: "", status: 0 };
-  return { body: stdout.slice(0, m.index), eff: m[1], status: parseInt(m[2], 10) };
-}
-function assertEffPublic(eff, status) {
-  if (status > 0 && eff) {
-    if (!isSafeUrl(eff)) {
-      throw new Error("EGRESS_PRIVATE: curl final hop refused");
-    }
-  }
-}
+// run-6 fix: shared curl sentinel — superseded by the Task-340 manual walks
+// (fetchViaCurl / followRedirectChainInner now policy-check EVERY hop with
+// assertPublicProbeHop before its socket, which subsumes the effective-URL
+// tail check; curlArgsWithPin/parseCurlEff/assertEffPublic removed as dead).
 
 // ===== METADATA EXTRACTION (ported from src/extractor/HubExtractor.js) =====
 
@@ -424,34 +417,67 @@ function fetchViaCurl(url, headers) {
   // class Task 265 removed from filmu), proto pins + -- terminator, DNS
   // re-check BEFORE the socket, and the effective-URL final-hop policy on
   // what -L actually fetched (cf-fetch/mapple discipline).
-  return assertDnsPublic(url).then(function () {
-    return new Promise(function (resolve, reject) {
-      var cookieFile = require("os").tmpdir() + "/hubextractor_cookies_" + process.pid + "_" + Math.random().toString(36).slice(2, 8) + ".txt"; // Task 321: unpredictable per-process jar (shared /tmp path class)
-      var base = [
-        "-sS", "--max-time", "25", "-L", "--compressed",
-        "-c", cookieFile, "-b", cookieFile,
-        "-A", headers["User-Agent"],
-        "-H", "Accept: " + headers["Accept"],
-        "-H", "Accept-Language: " + headers["Accept-Language"]
-      ];
-      if (headers["Referer"]) base.push("-H", "Referer: " + headers["Referer"]);
-      if (headers["Origin"]) base.push("-H", "Origin: " + headers["Origin"]);
-      var args = curlArgsWithPin(base, url);
-
-      execFile("curl", args, {
-        encoding: "utf8",
-        maxBuffer: 30 * 1024 * 1024,
-        timeout: 30000,
-        windowsHide: true
-      }, function (err, stdout) {
-        if (err) { reject(new Error("curl failed for " + url + ": " + err.message)); return; }
-        try {
-          var parsed = parseCurlEff(stdout || "");
-          assertEffPublic(parsed.eff, parsed.status);
-          resolve(parsed.body);
-        } catch (e) { reject(e); }
-      });
-    });
+  // Task 340 (run-12 ③): the -L rung still dialed every INTERMEDIATE hop with
+  // zero policy (proto pins only) and checked the final hop NAME-only — the
+  // recorded bar is assertPublicProbeHop per hop, MAX_HOPS 10. The walk is now
+  // manual: each hop is policy-checked (name + resolve-and-refuse DNS) BEFORE
+  // curl dials it, the cookie jar carries across hops, and a private redirect
+  // target is refused before its socket. -D - dumps response headers ahead of
+  // the body so Location + status parse per hop; NO -L anywhere.
+  return new Promise(function (resolve, reject) {
+    var cookieFile = require("os").tmpdir() + "/hubextractor_cookies_" + process.pid + "_" + Math.random().toString(36).slice(2, 8) + ".txt"; // Task 321: unpredictable per-process jar (shared /tmp path class)
+    var base = [
+      "-sS", "--max-time", "25", "--compressed",
+      "-c", cookieFile, "-b", cookieFile,
+      "-A", headers["User-Agent"],
+      "-H", "Accept: " + headers["Accept"],
+      "-H", "Accept-Language: " + headers["Accept-Language"]
+    ];
+    if (headers["Referer"]) base.push("-H", "Referer: " + headers["Referer"]);
+    if (headers["Origin"]) base.push("-H", "Origin: " + headers["Origin"]);
+    // proto pins + -D - + -- BEFORE the URL operand (post-URL args would
+    // become URL operands — the argv-order class the old HEAD chain had).
+    var hopArgs = base.concat([
+      "-D", "-",
+      "--proto", "=http,https", "--proto-redir", "=http,https",
+      "--",
+    ]);
+    var current = url;
+    var hop = 0;
+    var step = function () {
+      guardedProbe.assertPublicProbeHop(current).then(function (parsed) {
+        current = parsed.href;
+        return new Promise(function (res2, rej2) {
+          execFile("curl", hopArgs.concat([current]), {
+            encoding: "utf8",
+            maxBuffer: 30 * 1024 * 1024,
+            timeout: 30000,
+            windowsHide: true
+          }, function (err, stdout) {
+            if (err) { rej2(new Error("curl failed for " + current + ": " + err.message)); return; }
+            res2(String(stdout || ""));
+          });
+        });
+      }).then(function (raw) {
+        var sep = raw.indexOf("\r\n\r\n");
+        var headBlock = sep === -1 ? raw : raw.slice(0, sep);
+        var body = sep === -1 ? "" : raw.slice(sep + 4);
+        var statusMatch = headBlock.match(/^HTTP\/[\d.]+\s+(\d{3})/m);
+        var status = statusMatch ? parseInt(statusMatch[1], 10) : 0;
+        var locMatch = headBlock.match(/^location:\s*(.*)$/mi);
+        var loc = locMatch ? locMatch[1].trim() : "";
+        if (status >= 300 && status < 400 && loc) {
+          if (++hop > MAX_HOPS) { reject(egressPrivateErr("redirect budget exhausted")); return; }
+          var next;
+          try { next = new URL(loc, current); } catch (e) { reject(egressPrivateErr("unparseable redirect Location")); return; }
+          current = next.href;
+          step(); // next hop is policy-checked at the top of step()
+          return;
+        }
+        resolve(body);
+      }).catch(reject);
+    };
+    step();
   });
 }
 
@@ -460,13 +486,17 @@ function fetchViaPlainFetch(url, headers) {
   // with NO timeout, so a stalled upstream pinned a resolver slot for undici's
   // full ~300s headers window instead of failing into the next chain hop.
   // run-6 fix: the fetch rung rides the same policy as the curl rung.
-  return assertDnsPublic(url).then(function () {
-    return fetch(url, { headers: headers, redirect: "follow", signal: AbortSignal.timeout(20000) });
+  // Task 340 (run-12 ③+④): the rung now rides guardedProbeFetch — full chain
+  // (entry + DNS + per-hop CONNECT-TIME dispatcher + final hop; plain fetch
+  // CAN take the undici dispatcher) — and the body read is bounded at the
+  // curl rung's 30MB parity instead of res.text()'s uncapped read.
+  return guardedProbe.guardedProbeFetch(url, {
+    headers: headers,
+    redirect: "follow",
+    signal: AbortSignal.timeout(20000),
   }).then(function (res) {
-    return egressGuard.assertPublicFinalHop(res).then(function () {
-      if (!res.ok) { try { res.body?.cancel().catch(function(){}); } catch (e2) {} throw new Error("HTTP " + res.status + " for " + url); }
-      return res.text();
-    });
+    if (!res.ok) { try { res.body?.cancel().catch(function(){}); } catch (e2) {} throw new Error("HTTP " + res.status + " for " + url); }
+    return guardedProbe.boundedProbeText(res, 30 * 1024 * 1024);
   });
 }
 
@@ -487,65 +517,72 @@ function followRedirectChainInner(url, extraHeaders) {
 
   var headers = Object.assign({}, FULL_HEADERS, extraHeaders || {});
 
-  // Try curl first (handles multi-hop redirects + cookies)
+  // Task 340 (run-12 ③): BOTH rungs below are now MANUAL guarded walks. The
+  // old curl rung (-I -L) dialed every intermediate hop with zero policy and
+  // validated only locations[last]; the old plain-fetch fallback had NO
+  // timeout, NO DNS step, and a hardcoded 2-hop ceiling that returned an
+  // unchecked deeper Location. The recorded bar is assertPublicProbeHop per
+  // hop, MAX_HOPS 10: every hop (entry AND each redirect target) is
+  // name+DNS-checked BEFORE its socket. Resolved value semantics preserved:
+  // the URL whose probe came back without a Location — exactly what
+  // locations[last] was in the -I -L output.
   if (curlAvailable()) {
-    return new Promise(function (resolve, reject) {
-      // run-6 fix: proto pins + -- + no -k on the HEAD chain (same doctrine
-      // as fetchViaCurl); DNS re-check rides the pre-call isSafeUrl + the
-      // assertDnsPublic the caller now awaits.
-      var args = [
-        "-sS", "--max-time", "15", "-I", "-L"
-      ].concat([
-        "--proto", "=http,https", "--proto-redir", "=http,https",
-        "--", url
-      ]);
-      args = ["-A", headers["User-Agent"]].concat(args);
-      if (headers["Referer"]) args.push("-H", "Referer: " + headers["Referer"]);
-
-      execFile("curl", args, {
-        encoding: "utf8",
-        maxBuffer: 1024 * 1024,
-        timeout: 20000,
-        windowsHide: true
-      }, function (err, stdout) {
-        if (err) { reject(new Error("curl redirect failed: " + err.message)); return; }
-        var locations = stdout.split("\n")
-          .filter(function (l) { return l.match(/^location:/i); })
-          .map(function (l) { return l.replace(/^location:\s*/i, "").trim(); });
-        if (locations.length) {
-          var finalUrl = locations[locations.length - 1];
-          // SECURITY: validate the final redirect URL
-          if (!isSafeUrl(finalUrl)) {
-            reject(new Error("Unsafe redirect blocked: " + finalUrl.slice(0, 80)));
-            return;
-          }
-          resolve(finalUrl);
-        } else {
-          reject(new Error("No redirect found"));
-        }
+    var headArgs = [
+      "-A", headers["User-Agent"],
+      "-sS", "--max-time", "15", "-I",
+      "--proto", "=http,https", "--proto-redir", "=http,https",
+      "--"
+    ];
+    if (headers["Referer"]) headArgs.push("-H", "Referer: " + headers["Referer"]); // BEFORE -- (post-URL args become URL operands — the argv-order class)
+    var headWalk = function (current, hop) {
+      return guardedProbe.assertPublicProbeHop(current).then(function (parsed) {
+        current = parsed.href;
+        return new Promise(function (resolve, reject) {
+          execFile("curl", headArgs.concat([current]), {
+            encoding: "utf8",
+            maxBuffer: 1024 * 1024,
+            timeout: 20000,
+            windowsHide: true
+          }, function (err, stdout) {
+            if (err) { reject(new Error("curl redirect failed: " + err.message)); return; }
+            var locMatch = String(stdout || "").match(/^location:\s*(.*)$/mi);
+            if (!locMatch) {
+              // no Location — this hop is where the chain landed
+              resolve(current);
+              return;
+            }
+            if (hop + 1 >= MAX_HOPS) { reject(egressPrivateErr("redirect budget exhausted")); return; }
+            var next;
+            try { next = new URL(locMatch[1].trim(), current); } catch (e) { reject(egressPrivateErr("unparseable redirect Location")); return; }
+            headWalk(next.href, hop + 1).then(resolve, reject); // next hop policy-checked inside headWalk
+          });
+        });
       });
-    });
+    };
+    return headWalk(url, 0);
   }
 
-  // Fallback: plain fetch with manual redirect
-  return fetch(url, {
-    headers: headers,
-    redirect: "manual"
-  }).then(function (res) {
-    var loc = res.headers.get("location");
-    if (!loc) throw new Error("No redirect (plain fetch)");
-    // SECURITY: validate redirect target
-    if (!isSafeUrl(loc)) throw new Error("Unsafe redirect blocked: " + loc.slice(0, 80));
-    // Follow second hop if needed
-    return fetch(loc, {
-      headers: headers,
-      redirect: "manual"
-    }).then(function (res2) {
-      var loc2 = res2.headers.get("location");
-      if (loc2 && !isSafeUrl(loc2)) throw new Error("Unsafe redirect blocked: " + loc2.slice(0, 80));
-      return loc2 || loc;
-    }).catch(function () { return loc; });
-  });
+  // Fallback: plain fetch with a guarded manual walk (undici CAN take the
+  // dispatcher — but redirect:'manual' gives us per-hop policy at the
+  // application layer here; the walk IS the policy).
+  var fetchWalk = function (current, hop) {
+    return guardedProbe.assertPublicProbeHop(current).then(function (parsed) {
+      return fetch(parsed.href, {
+        headers: headers,
+        redirect: "manual",
+        signal: AbortSignal.timeout(20000),
+      });
+    }).then(function (res) {
+      var loc = res.headers.get("location");
+      try { res.body?.cancel().catch(function(){}); } catch (e2) {}
+      if (!loc) return res.url || current; // landed — no Location
+      if (hop + 1 >= MAX_HOPS) throw egressPrivateErr("redirect budget exhausted");
+      var next;
+      try { next = new URL(String(loc), current); } catch (e) { throw egressPrivateErr("unparseable redirect Location"); }
+      return fetchWalk(next.href, hop + 1); // next hop policy-checked inside fetchWalk
+    });
+  };
+  return fetchWalk(url, 0);
 }
 
 // ===== HUBCLOUD RESOLUTION =====
@@ -745,7 +782,17 @@ function resolvePixeldrainUrl(pixeldrainUrl) {
 //
 // CACHING: results cached by canonical hubdrive URL.
 // SECURITY: URL validated, dead hosts skipped.
-function resolveHubDriveUrl(hubdriveUrl) {
+// Task 340 (run-12 ⑥ hub_extractor.hubdrive-ajax-unbounded-recursion): the
+// AJAX parser recursed into resolveHubDriveUrl for hubdrive-shaped file URLs
+// with NO depth/visited guard — the run-12 fixture drove a 300-deep cycle in
+// 12ms (bar 10), measured a V8 OOM (128MB ~2.0s) with heartbeat starvation,
+// and Promise.race abandonment cannot cancel the loop (POSTs continued
+// 223→1086). The guard: a shared visited-set (canonical cache key) + a depth
+// cap, threaded through the AJAX parse cycle; breach rejects fail-closed and
+// every caller already maps rejection → null (page-scrape fallback / honest
+// zero).
+var HUBDRIVE_MAX_DEPTH = 10;
+function resolveHubDriveUrl(hubdriveUrl, _ctx) {
   // SECURITY: validate URL
   if (!isSafeUrl(hubdriveUrl)) {
     return Promise.reject(new Error("Unsafe URL blocked: " + String(hubdriveUrl).slice(0, 80)));
@@ -756,12 +803,24 @@ function resolveHubDriveUrl(hubdriveUrl) {
     return Promise.reject(new Error("Not a hubdrive URL: " + String(hubdriveUrl).slice(0, 80)));
   }
 
-  // CACHING: check cache first
+  // CACHING: check cache first (a legit cached result still wins — the guard
+  // below only bounds the RECURSIVE cycle, which never produces cache hits:
+  // writes are success-only)
   var cacheKey = stripQueryParams(hubdriveUrl);
   var cached = getCached(cacheKey);
   if (cached) {
     return Promise.resolve(cached);
   }
+
+  // Task 340 (run-12 ⑥): recursion guard — depth cap + visited-set.
+  var ctx = _ctx || { depth: 0, visited: new Set() };
+  if (ctx.depth > HUBDRIVE_MAX_DEPTH) {
+    return Promise.reject(new Error("HubDrive recursion depth exceeded (" + ctx.depth + ")"));
+  }
+  if (ctx.visited.has(cacheKey)) {
+    return Promise.reject(new Error("HubDrive recursion cycle detected: " + cacheKey.slice(0, 80)));
+  }
+  ctx.visited.add(cacheKey);
 
   // Extract file ID from URL: /file/<id>
   var idMatch = hubdriveUrl.match(/\/file\/([a-zA-Z0-9_-]+)/);
@@ -771,7 +830,7 @@ function resolveHubDriveUrl(hubdriveUrl) {
   var fileId = idMatch[1];
 
   // Step 1: Try AJAX endpoint (the proper way — used by myDownload() in neodrive JS)
-  return _resolveHubDriveViaAjax(hubdriveUrl, fileId)
+  return _resolveHubDriveViaAjax(hubdriveUrl, fileId, ctx)
     .then(function (gdriveUrl) {
       if (gdriveUrl) {
         setCached(cacheKey, gdriveUrl);
@@ -790,7 +849,7 @@ function resolveHubDriveUrl(hubdriveUrl) {
 }
 
 // Internal: resolve via AJAX endpoint (POST /ajax.php?ajax=download)
-function _resolveHubDriveViaAjax(hubdriveUrl, fileId) {
+function _resolveHubDriveViaAjax(hubdriveUrl, fileId, ctx) {
   var { execFile } = require("child_process");
 
   // Try got-scraping first (Chrome TLS bypass for CF)
@@ -800,7 +859,7 @@ function _resolveHubDriveViaAjax(hubdriveUrl, fileId) {
     // gotScraping function via dynamic import. We use plain fetch as fallback.
     return _postViaFetch(HUBDRIVE_AJAX_URL, "id=" + fileId, hubdriveUrl)
       .then(function (body) {
-        return _parseHubDriveAjaxResponse(body);
+        return _parseHubDriveAjaxResponse(body, ctx);
       })
       .catch(function () { return null; });
   }
@@ -808,7 +867,7 @@ function _resolveHubDriveViaAjax(hubdriveUrl, fileId) {
   // Fallback: plain fetch POST
   return _postViaFetch(HUBDRIVE_AJAX_URL, "id=" + fileId, hubdriveUrl)
     .then(function (body) {
-      return _parseHubDriveAjaxResponse(body);
+      return _parseHubDriveAjaxResponse(body, ctx);
     })
     .catch(function () { return null; });
 }
@@ -822,7 +881,12 @@ function _postViaFetch(url, body, referer) {
   });
   if (referer) headers["Referer"] = referer;
 
-  return fetch(url, {
+  // Task 340 (run-12 ③): this rung had ZERO egress steps. guardedProbeFetch
+  // now owns the full chain (entry + DNS + per-hop connect dispatcher +
+  // final hop). redirect:'manual': a 3xx from the AJAX endpoint is not
+  // followed — its body fails JSON.parse → null → the verified-HOLDING
+  // page-scrape fallback.
+  return guardedProbe.guardedProbeFetch(url, {
     method: "POST",
     headers: headers,
     body: body,
@@ -834,7 +898,10 @@ function _postViaFetch(url, body, referer) {
     signal: AbortSignal.timeout(20000),
   }).then(function (res) {
     if (!res.ok) { try { res.body?.cancel().catch(function(){}); } catch (e2) {} }
-    return res.text();
+    // Task 340 (run-12 ④): bounded read (was res.text() uncapped) — the
+    // AJAX reply is a tiny JSON; 1MB is generous. boundedProbeText never
+    // throws for body reasons; '' parses to null downstream (honest).
+    return guardedProbe.boundedProbeText(res, 1024 * 1024);
   });
 }
 
@@ -842,8 +909,9 @@ function _postViaFetch(url, body, referer) {
 // Expected: { code: "200", file: "<url>" } where <url> may be:
 //   - https://hubcloud.*/drive/<id>  → delegate to resolveHubcloudUrl
 //   - https://video-downloads.googleusercontent.com/...  → return as-is
-function _parseHubDriveAjaxResponse(body) {
+function _parseHubDriveAjaxResponse(body, ctx) {
   if (!body) return null;
+  ctx = ctx || { depth: 0, visited: new Set() };
   try {
     var data = JSON.parse(body);
     if (String(data.code) !== "200" || !data.file) return null;
@@ -852,10 +920,20 @@ function _parseHubDriveAjaxResponse(body) {
     // SECURITY: validate the returned URL
     if (!isSafeUrl(fileUrl)) return null;
 
-    // If it's already a googleusercontent URL, return directly
-    if (fileUrl.indexOf("video-downloads.googleusercontent.com") !== -1) {
-      return fileUrl;
-    }
+    // Task 340 (run-12 ⑦): ANCHORED host pin. The old check was an
+    // UNANCHORED substring — `https://video-downloads.googleusercontent.com.evil.tld/a`
+    // and `https://public.tld/?u=video-downloads.googleusercontent.com/x`
+    // both matched and were adopted as-is (run-12 finding ⑦; zero live
+    // paths today — nxsha classify :354 pre-filters marker-bearing URLs —
+    // but the pin closes the latent class at the documented boundary).
+    // Hostname EQUALITY only; non-matching shapes fall through to the
+    // family branches below and fail closed at the unknown-family gate.
+    try {
+      var gu = new URL(fileUrl);
+      if (gu.hostname === "video-downloads.googleusercontent.com") {
+        return fileUrl;
+      }
+    } catch (e) { /* unparseable — fall through */ }
 
     // If it's a hubcloud.* URL, resolve through hubcloud chain
     if (fileUrl.match(/https:\/\/hubcloud\.[a-z]+\/drive\//)) {
@@ -869,13 +947,19 @@ function _parseHubDriveAjaxResponse(body) {
       return resolveHubcloudUrl(fileUrl).catch(function () { return null; });
     }
 
-    // If it's another hubdrive URL (rare), recurse
+    // If it's another hubdrive URL (rare), recurse — Task 340 (run-12 ⑥):
+    // depth+1 + the SHARED visited-set (resolveHubDriveUrl applies the
+    // guard; a cycle or >HUBDRIVE_MAX_DEPTH rejects → null, fail-closed).
     if (HUBDRIVE_HOST_PATTERN.test(fileUrl)) {
-      return resolveHubDriveUrl(fileUrl).catch(function () { return null; });
+      return resolveHubDriveUrl(fileUrl, { depth: ctx.depth + 1, visited: ctx.visited }).catch(function () { return null; });
     }
 
-    // Unknown URL type — return as-is (best effort)
-    return fileUrl;
+    // Task 340 (run-12 ⑤): unknown URL family now FAILS CLOSED to null —
+    // the old "return as-is (best effort)" adopted ANY public URL the AJAX
+    // reply named, cached it for 90s (+5min poison persistence via the
+    // consumer's own cache), and shipped it with no family re-pin. null
+    // falls back to the verified-HOLDING page-scrape branch instead.
+    return null;
   } catch (e) {
     return null;
   }
@@ -957,10 +1041,17 @@ function resolveDownloadUrl(url) {
     return resolvePixeldrainUrl(url).catch(function () { return null; });
   }
 
-  // Already a direct googleusercontent URL
-  if (url.indexOf("video-downloads.googleusercontent.com") !== -1) {
-    return Promise.resolve(url);
-  }
+  // Already a direct googleusercontent URL — Task 340 (run-12 ⑧): ANCHORED
+  // host pin at the master dispatch too (independent sink of the same
+  // substring family; zero live paths today, latent at the documented
+  // module boundary). Hostname equality; everything else falls to the
+  // unknown-URL null below.
+  try {
+    var du = new URL(url);
+    if (du.hostname === "video-downloads.googleusercontent.com") {
+      return Promise.resolve(url);
+    }
+  } catch (e) { /* fall through */ }
 
   // Unknown URL type
   return Promise.resolve(null);
@@ -1174,6 +1265,13 @@ module.exports = {
   isDeadHost: isDeadHost,
   isPrivateUrl: isPrivateUrl,
   isSafeUrl: isSafeUrl,
+
+  // Task 340 fixtures seam (additive — the scraper API above is preserved
+  // byte-for-byte): internal rungs for offline fixture verification only.
+  _internals: {
+    _parseHubDriveAjaxResponse: _parseHubDriveAjaxResponse,
+    HUBDRIVE_MAX_DEPTH: HUBDRIVE_MAX_DEPTH,
+  },
 
   // Constants
   USER_AGENT: USER_AGENT,
