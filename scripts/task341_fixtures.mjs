@@ -62,7 +62,10 @@ await t('R① source: probeStream no longer pushes the URL into args; curlRaw ow
   assert.match(asrc, /\.\.\.args, '--', url\]/, 'curlRaw appends the operand exactly once');
   // other curlRaw call sites never included the URL in args — spot-check they are untouched
   assert.match(asrc, /await curlRaw\(url, \['-X', 'POST'/, 'postOnce shape unchanged');
-  assert.match(asrc, /await curlRaw\(url, args\);\n    return \{ status: 200/, 'fetchWithReferer curl rung unchanged');
+  // Task 342 superseded the old fabricated-200 shape here (run-12 residual
+  // "curl fallback fakes status 200" cleared — the rung now rides
+  // curlRawWithStatus and reports the REAL status); pin the NEW shape.
+  assert.match(asrc, /return await curlRawWithStatus\(url, args\);/, 'fetchWithReferer curl rung = curlRawWithStatus (Task 342 real-status shape)');
 });
 
 // ─── R② isDeadHost canonicalization ─────────────────────────────────────────

@@ -158,8 +158,14 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 const PAGE_TTL_MS = 30 * 60 * 1000;       // config `e` field is 1h; refresh early
 const SESSION_TTL_MS = Number(process.env.ANISNATCH_SESSION_TTL_MS || PAGE_TTL_MS);
 const GLOBAL_DEADLINE_MS = Number(process.env.ANISNATCH_DEADLINE_MS || 28000);
-const RESOLVE_CONCURRENCY = 14;           // /video/ + player fetches in flight
-const PROBE_CONCURRENCY = 6;              // parallel stream validations
+// Task 342 (run-12 documented residual cleared): PROBE_CONCURRENCY was declared
+// but NEVER referenced — stream validations (probeStream) ride the resolve
+// worker pool below (each worker resolves a server then probes its sources
+// inline, cjs:918), so a second knob would have been dead config forever.
+// The live concurrency knob for both /video/+player fetches AND stream probes
+// is RESOLVE_CONCURRENCY. (Constant removed; behavior unchanged — probes ran
+// on this pool before the removal too.)
+const RESOLVE_CONCURRENCY = 14;           // /video/ + player fetches + stream probes in flight
 const SERVER_CAP = Number(process.env.ANISNATCH_SERVER_CAP || 8); // top-priority servers per category family
 const CARD_CAP = 40;
 // Task 124: SERVER PRIORITY TUNING. The site's loadSVs priority stays the
@@ -324,6 +330,38 @@ function curlRaw(url, args) {
   });
 }
 async function curlRawText(url, args) { return (await curlRaw(url, args || [])).toString('utf8'); }
+
+// Task 342 (run-12 documented residual cleared): the curl fallback in
+// fetchWithReferer used to return { status: 200, body: buf } — a FABRICATED
+// status. curlRaw resolves stdout even when curl exits non-zero, and the
+// body alone carries no status, so any upstream answer (403/404/5xx challenge
+// or error page) sailed through the caller's status gate
+// (resolveServerSourceFresh: page.status >= 400 → null) and got parsed as if
+// it were a live player page. Fix: curl's -w write-out appends a sentinel +
+// %{http_code} AFTER the body; we split it off (LAST occurrence, tail must be
+// exactly 3 digits) and return the REAL status with a byte-exact body.
+// Fail-closed: a missing/invalid sentinel (old curl, truncated transfer,
+// maxBuffer cut) returns status 0 — the caller's !page.status gate treats it
+// as dead, exactly like the pre-existing catch path. Adversarial-note: an
+// upstream body that itself ends with the sentinel + 3 digits could force an
+// early split — strictly no worse than the old unconditional 200, and the
+// module-specific sentinel makes accidental collisions implausible.
+const CURL_STATUS_MARK = '__ANISNATCH_HTTP__';
+function curlStatusFromBuf(buf) {
+  const mark = Buffer.from('\n' + CURL_STATUS_MARK);
+  const idx = buf.lastIndexOf(mark);
+  if (idx < 0) return null;
+  const tail = buf.slice(idx + mark.length).toString('latin1');
+  const m = tail.match(/^\d{3}\r?\n?$/);
+  return m ? Number(m[0].trim()) : null;
+}
+async function curlRawWithStatus(url, args) {
+  const buf = await curlRaw(url, [...(args || []), '-w', `\n${CURL_STATUS_MARK}%{http_code}`]);
+  const status = curlStatusFromBuf(buf);
+  if (status === null) return { status: 0, body: Buffer.alloc(0) };
+  const mark = Buffer.from('\n' + CURL_STATUS_MARK);
+  return { status, body: buf.slice(0, buf.lastIndexOf(mark)) };
+}
 
 async function refreshSession() {
   let html;
@@ -656,8 +694,9 @@ async function fetchWithReferer(url, referer) {
     // curl rung: NO -L anywhere in this module's curl invocations (documented
     // residual "safe only while no -L" stays true) + the pre-dial DNS/name
     // re-check above closes the run-6 DNS gap for this rung.
-    const buf = await curlRaw(url, args);
-    return { status: 200, body: buf };
+    // Task 342: REAL status via the -w sentinel (was: fabricated 200, so the
+    // caller's status >= 400 gate never saw a curl-fetched error page).
+    return await curlRawWithStatus(url, args);
   } catch (e) { return { status: 0, body: Buffer.alloc(0) }; }
 }
 
@@ -994,5 +1033,7 @@ module.exports = {
   getStreams,
   matchAnime,
   getSession,
-  _internals: { decryptResponse, encryptPayload, subst, buildWireBody, parseSourceBlob, probeStream, decodeConfig },
+  // Task 342: additive _internals seam (task340 hub_extractor pattern) —
+  // fixture battery needs fetchWithReferer + the status-split helpers.
+  _internals: { decryptResponse, encryptPayload, subst, buildWireBody, parseSourceBlob, probeStream, decodeConfig, fetchWithReferer, curlRawWithStatus, curlStatusFromBuf, CURL_STATUS_MARK },
 };
