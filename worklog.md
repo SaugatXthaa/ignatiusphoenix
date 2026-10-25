@@ -881,3 +881,19 @@ Work Log:
 
 Stage Summary:
 - All three user asks shipped and prod-verified on v1.9.141. The FEBBOX verdict for the user: credential IS registered + per-user synced + now genuinely reaches ALL THREE claimed consumers (2Peckle was the gap, fixed); export INCLUDES it when API keys are included, EXCLUDES it when they are excluded (client file export), and the shareable manifest-config link always strips it.
+---
+Task ID: 349 (run-14 — full-repo security audit, "all units")
+Agent: Super Z (main)
+Task: Open run-14 on ALL units per user directive; RUNBOOK flow ledger → hunters → critic → verification → findings.json → validators.
+
+Work Log:
+- LEDGER: 12 units (U1-U12) enumerated from the full repo surface (~80k lines, 80 sources, 43 extractors, client UI, vendor pins); 6 parallel hunters H-A..H-F with doctrine-bar output contracts; artifacts outside the repo (security-runs/run-14/).
+- HUNTERS: 6/6 returned (coverage: index.js 68/68 routes; 9/9 guard/transport files; 19/33 nuvio/resolve full + 14 targeted; 21/21 config/store/formatter/vendor; 123/123 extractors+sources swept; full 9f06d9e diff + client XSS sweep).
+- CRITIC: 41 raw → 28 deduped findings (0 critical / 3 high / 14 medium / 10 low / 1 info); top-4 verified by direct critic code-read (R14-01 branch-① no account-sid refusal, R14-02 sourceResultCache config-blind + Cookie in proxyHeaders, R14-03 parseTemplate group recursion depthless, R14-04 const-reassignment dead escape hatch).
+- LEADS: all three run-11 out-of-scope leads CONFIRMED — Fetcher CF-fallback cap (R14-05), streamGate probeVeevCdn (R14-08), nuvioHelpers s.headers (R14-16).
+- PINS: 18/18 checks holding across 6 hunters (one file-attribution drift noted: ship gate lives at nuvioHelpers.js:293, not StreamResolver — gate intact).
+- VALIDATORS on HEAD 1db8ea3 (no code changed by the audit): task346_347_348 17/0, task337 23/0, task338 24/0, task339 6/0, task340 20/0, task341 8/0, task342 24/0, task343 66/0; task237 56/1 + task318 11/1 pre-existing (stash-A/B'd).
+- User copy: download/run-14-findings/ (LEDGER + REPORT + findings.json).
+
+Stage Summary:
+- run-14 OPENED AND COMPLETE (records phase): fix queue in REPORT.md priority order — wave 1 = R14-01 (account-sid adoption) + R14-02 (cross-identity febbox cache) + R14-03 (formatter depth) + R14-04 (/proxy const); wave 2 = the run-11-lead transports (R14-05..12); wave 3 = extractor long tail (R14-13..17); wave 4 = parity/lows; wave 5 = owner-decision items (R14-27 design, R14-28 hardening). Fixes ship as separate commits + fixtures per RUNBOOK when the user directs.
