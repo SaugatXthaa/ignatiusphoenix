@@ -65,6 +65,17 @@ const NEW_LINE_SENTINEL = '\u0011';
 const REMOVE_LINE_SENTINEL = '\u0012';
 const SENTINEL_PATTERN = /[\u0011\u0012]/g;
 const MAX_RENDER_LENGTH = 8000;
+// R14-03 (run-14, HIGH: formatter-group-recursion-unbounded-depth): this cap
+// used to gate ONLY the render side (renderNodes bails beyond it — documented
+// "beyond 5 levels the branch emits nothing") while parseTemplate's {?…?}
+// recursion ran depthless — a nested-group template re-parsed its whole body
+// at every level (O(n²) parse+render, ~300ms @16k measured on ONE template),
+// and /stream parses 2 templates per card across 30-70 cards → tens of
+// seconds of event-loop stall from ONE seeded template. parseTemplate now
+// threads `depth` and consumes an over-depth group span WHOLESALE with no
+// output — parse cost is O(n) per level (≤5 levels), the recursion is
+// bounded, and the emitted-tree contract matches the render side exactly
+// (over-depth branches emit nothing). Real templates nest ≤3 levels.
 const MAX_TEMPLATE_DEPTH = 5;
 const MAX_EACH_RENDERS = 256;
 
@@ -745,7 +756,8 @@ function parseTool(src, pos) {
 }
 
 // text nodes: literal backslash-n becomes a real newline at render time
-function parseTemplate(src) {
+// R14-03: parseTemplate is depth-capped — see MAX_TEMPLATE_DEPTH above.
+function parseTemplate(src, depth = 0) {
   // r22 security-audit run-1 (confirmed high: formatter-template-quadratic-parse-dos):
   // the unmatched-'{' failure path below is Θ(n²) on '}'-free templates
   // (measured 121.7ms @20k chars; 16 parses ≈ 1.9s per max-shape anonymous
@@ -784,8 +796,16 @@ function parseTemplate(src) {
     if (src.startsWith('{?', i)) {
       const group = parseGroupBody(src, i);
       if (group !== undefined) {
+        if (depth >= MAX_TEMPLATE_DEPTH) {
+          // R14-03: over-depth — the span is consumed WHOLESALE with NO
+          // output (parseGroupBody is a linear scan; the recursion stops;
+          // the emit contract matches renderNodes' documented "beyond 5
+          // levels the branch emits nothing").
+          i = group.end;
+          continue;
+        }
         flush();
-        nodes.push({ kind: 'group', nodes: parseTemplate(group.body), start: i, end: group.end });
+        nodes.push({ kind: 'group', nodes: parseTemplate(group.body, depth + 1), start: i, end: group.end });
         i = group.end;
         continue;
       }

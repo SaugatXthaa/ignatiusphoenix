@@ -5,7 +5,11 @@
 //   F2 frame-allowlist-segment-configure-…   — frame headers on all dashboard spellings
 //   F3 proxy-html-ct-relay-exits-…           — neutralizer at both missed exits
 //   F4 library-put-durable-row-cap-missing   — 64KB 413 + setConfig honor
-//   F5 storage-maint-no-global-tier-…        — global tier on the maintenance lever
+//   F5 storage-maint-no-global-tier-…        — SUPERSEDED by Task 351: the
+//      /api/storage/maintenance lever was REMOVED with the Account tab's
+//      Server-storage card (the user ordered the option gone completely);
+//      the battery now pins the removal itself (endpoint absent, tier gone).
+//      Storage upkeep stays internal (boot + 30-min sweeps).
 //   F6 lastvacuumnote-unredacted-two-sinks   — scrubInfraText at the capture sites
 //   F7 proxy-config-body-read-no-deadline    — body-phase deadline (reader-loop check present)
 //   F8 subtitlecat-crawl-unpinned-hrefs      — href host pins (source-level unit check)
@@ -36,7 +40,8 @@ ok('F7 static: reader-loop deadline check present', idx.includes("Date.now() - r
 ok('F7 static: 504 timer armed for the body phase', idx.includes('bodyDeadline = setTimeout'));
 ok('F8 static: subtitlecat search-stage host pin', subs.includes("new URL(href).hostname.replace(/^www\\./, '') !== 'subtitlecat.com'") && (subs.split("hostname.replace(/^www\\./, '') !== 'subtitlecat.com'").length - 1) >= 2);
 ok('F6 static: scrubInfraText defined + applied at all 4 capture sites', (store.match(/lastVacuumNote = scrubInfraText/g) || []).length === 4);
-ok('F5 static: maintenance global tier mounted', idx.includes("mkTier(STORAGE_MAINT_LIMIT_GLOBAL, () => 'global', 'storage-maint-global')"));
+ok('F5 static (Task 351 supersession): maintenance endpoint + tier removed', !idx.includes("mkTier(STORAGE_MAINT_LIMIT_GLOBAL") && !idx.includes("'/api/storage/maintenance'") && !idx.includes('/api/storage/maintenance\''));
+ok('F5 static (Task 351): internal boot/sweep maintenance passes retained', idx.includes("userStore.storageMaintenance({ full: true })") && idx.includes("userStore.storageMaintenance({ full: false })"));
 ok('F2 static: allowlist covers segment configure + public html', idx.includes("/\\/configure\\/?$/.test(p)") && idx.includes("p.endsWith('.html')"));
 ok('F3 static: neutralizer at raw passthrough + plain-fetch pipe', (idx.match(/neutralizeHtmlRelay\(rawCt\)|neutralizeHtmlRelay\(alt\.headers\.get\(h\)\)/g) || []).length === 2);
 ok('F4 static: library 64KB check + setConfig honor', idx.includes("'Config too large (64KB limit) — reduce local version snapshots or stored fields.'") && (idx.match(/setOut\.ok === false/g) || []).length >= 2);
@@ -78,12 +83,13 @@ try {
   const mj = await j('/manifest.json');
   ok('F2 control: manifest carries no dashboard CSP', !(mj.headers.get('content-security-policy') || '').includes('frame-ancestors'));
 
-  // F5 live: maintenance route answers with the new tier mounted (single call, same-Origin)
+  // F5 live (Task 351 supersession): the maintenance route is GONE — the
+  // POST must 404 (route removed), never run the store lever on demand.
   const mResp = await j('/api/storage/maintenance', {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: BASE },
     body: JSON.stringify({}),
   });
-  ok('F5 live: maintenance happy path still works', mResp.status === 200 || mResp.status === 503, `status=${mResp.status}`);
+  ok('F5 live: maintenance endpoint removed (404)', mResp.status === 404, `status=${mResp.status}`);
 
   // F1 live: seeder with global budget — write a small file into the disk dir and GET it;
   // with an empty budget the seed must proceed (legit flow preserved).

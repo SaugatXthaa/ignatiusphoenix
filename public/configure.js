@@ -41,8 +41,12 @@ const Check = (p) => _ic(["M20 6 9 17l-5-5"], p);
 const ChevronDown = (p) => _ic(["M6 9l6 6 6-6"], p);
 const Clipboard = (p) => _ic(["M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2", "M9 2h6a1 1 0 0 1 1 1v1a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z"], p);
 const Gauge = (p) => _ic(["M12 12m-9 0a9 9 0 1 0 18 0 9 9 0 1 0-18 0", "M12 8v4", "M12 12l3.5 3.5"], p);
-// Task 326: Server-storage card icon (lucide "database").
-const DatabaseIcon = (p) => _ic(["M21 5c0 1.66-4.03 3-9 3S3 6.66 3 5s4.03-3 9-3 9 1.34 9 3z", "M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5", "M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3"], p);
+// Task 351 (user: "remove this server storage option completely from the
+// account section"): the Task-326 Server-storage card (db readout + Run
+// VACUUM), its DatabaseIcon and fmtDbBytes helpers, and the server's
+// /api/storage/maintenance endpoint + rate tier were removed together — the
+// boot/30-min sweep maintenance passes stay (they are internal, not a UI
+// option) and /api/status keeps its db block (read-only metadata).
 const MonitorPlay = (p) => _ic(["M2 3h20a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H2a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z", "M8 21h8", "M12 17v4", "M10 9l5 3-5 3V9z"], p);
 const Moon = (p) => _ic(["M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"], p);
 const Play = (p) => _ic(["M5 3l14 9-14 9V3z"], p);
@@ -417,16 +421,8 @@ const agoLabel = (ts) => {
   return d < 5 ? "just now" : d < 60 ? d + "s ago" : d < 3600 ? Math.floor(d / 60) + "m ago" : Math.floor(d / 3600) + "h ago";
 };
 
-// Task 326: Server-storage card byte formatting — B→KB→MB→GB, 2 significant
-// decimals below 100, "—" for any absent/zero reading (honest empty).
-const fmtDbBytes = (n) => {
-  const v = Number(n);
-  if (!Number.isFinite(v) || v <= 0) return "—";
-  const units = ["B", "KB", "MB", "GB"];
-  let i = 0; let x = v;
-  while (x >= 1024 && i < units.length - 1) { x /= 1024; i++; }
-  return `${x >= 100 ? Math.round(x) : x.toFixed(x >= 10 ? 1 : 2)} ${units[i]}`;
-};
+// Task 351: fmtDbBytes (the Server-storage card's byte formatter) removed
+// with the card.
 
 // Snapshot every loggable setting into a stable, comparable shape.
 function changeSnapshot(s) {
@@ -1957,12 +1953,35 @@ async function decodeInstallSegmentJson(seg) {
   return null;
 }
 
+// R14-27 (run-14, low — user ordered implementation): PROTECTED-shaped config
+// values must never ride the decodable install-URL segment. The signed-in
+// flow is already clean (the account URL carries no segment); the anonymous
+// embedded segment previously carried febbox_ui_token and every *_api_key /
+// *_token VALUE in plain (decodable) URL text — browser history, screenshots
+// and share chats leaked working credentials. Every segment emitter funnels
+// through manifestPath, so the strip here covers the anonymous install URL,
+// the version-row copy/install links and the follow-arm links in one place.
+// Vocabulary mirrors the server's PROTECTED_KEY_NAMES + PROTECTED_KEY_FIELD_RE
+// (isApiKeyField's export vocabulary + the bare key/password/secret/jwt/token
+// names). The addon resolves the missing keys honestly (sources honest-skip;
+// the FEBBOX_* env rung still powers the febbox family — Task 350) and the
+// dashboard note under the install box says so plainly.
+const PROTECTED_BARE_NAMES = new Set(['key', 'password', 'passphrase', 'secret', 'credential', 'jwt', 'token', 'authtoken', 'accesstoken', 'refreshtoken', 'febbox_ui_token']);
+function isProtectedConfigField(key) {
+  const k = String(key || '').toLowerCase();
+  if (PROTECTED_BARE_NAMES.has(k)) return true;
+  return /(_api_?key$)|(_token(_id)?$)|(^(auth|access|refresh)token$)/i.test(k);
+}
+
 async function manifestPath(config) {
   // Task 198: install URLs embed the config segment — strip the LIBRARY
   // fields first or a saved-versions list would balloon the URL past
   // browser/server limits. Libraries sync through /api/config/{save,update}
   // payloads only, never through URLs.
-  const json = JSON.stringify(stripLibraries(config));
+  // R14-27: PROTECTED-shaped credential fields are stripped from the segment
+  // too — a decodable install URL must never carry credential VALUES.
+  const base = stripLibraries(config);
+  const json = JSON.stringify(base, (key, value) => (key && isProtectedConfigField(key) ? undefined : value));
   const plain = encodeURIComponent(json);
   const compact = await compactConfigSegment(json);
   const segment = compact && compact.length < plain.length ? compact : plain;
@@ -2929,10 +2948,9 @@ function App() {
   const [securityEmailDraft, setSecurityEmailDraft] = useState("");
   const [securityEmailBusy, setSecurityEmailBusy] = useState(false);
   const [securityEmailMsg, setSecurityEmailMsg] = useState(null); // { ok, text }
-  // Task 326: Server-storage card (Account tab) — db readout + the RUN VACUUM
-  // action. Result is the endpoint body { ok, steps, note, db } | { ok:false }.
-  const [storageMaintBusy, setStorageMaintBusy] = useState(false);
-  const [storageMaintResult, setStorageMaintResult] = useState(null);
+  // Task 351: the Server-storage card state (storageMaintBusy/storageMaintResult)
+  // was removed with the card — the maintenance pass itself still runs at boot
+  // and on the 30-minute sweeps (internal, never a UI option).
   // Task 285 r14 — SESSION RESUME (user: "after i created uuid and password
   // and reloaded the page then it doesn't ask for password for that uuid. It
   // just start again fresh new configuration"): the create/login flow records
@@ -3252,28 +3270,8 @@ function App() {
     }
   }, []);
 
-  // Task 326: RUN VACUUM (user: "There is no run VACUUM in dashboard") — the
-  // Account tab's Server-storage card POSTs the maintenance endpoint (full
-  // rebuild attempt + effect-aware incremental drain + WAL checkpoint) and
-  // renders the returned step list with the fresh db sizes. The JSON
-  // content-type header is REQUIRED (sameOriginApiGuard 415s otherwise — the
-  // Task 285 lesson); the fresh db block from the response is merged into
-  // statusData so every size on the card updates without waiting for the
-  // 30s status poll.
-  const runStorageMaintenance = useCallback(async () => {
-    if (storageMaintBusy) return;
-    setStorageMaintBusy(true);
-    try {
-      const r = await fetch("/api/storage/maintenance", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      const body = await r.json().catch(() => null);
-      setStorageMaintResult(body && typeof body === "object" ? body : { ok: false, error: "Malformed server response" });
-      if (body && body.db) setStatusData((prev) => (prev ? { ...prev, db: body.db } : prev));
-    } catch {
-      setStorageMaintResult({ ok: false, error: "Network error — try again" });
-    } finally {
-      setStorageMaintBusy(false);
-    }
-  }, [storageMaintBusy]);
+  // Task 351: runStorageMaintenance (the card's Run VACUUM POST) removed with
+  // the Server-storage card — the endpoint is gone too.
 
   // Task 130: the refresh button must trigger a REAL live re-check of every
   // source — not just re-render cached telemetry. POSTs /api/status/refresh
@@ -6985,6 +6983,12 @@ function App() {
                       h("button", { className: "button", type: "button", onClick: () => copyPlain(overviewInstallUrl, "url"), "aria-label": "Copy install URL", style: { flex: "0 0 auto" } },
                         copiedField === "url" ? h(Check, { size: 15 }) : h(Clipboard, { size: 15 })),
                     ),
+                    // R14-27: the honest note — anonymous install links carry NO
+                    // credential values (they were stripped from the URL
+                    // segment; the addon rides the instance env token for the
+                    // febbox family until you sign in).
+                    !accountRef.current?.uuid ? h("p", { style: { margin: "6px 0 0", color: "var(--subtle)", fontSize: "0.74rem", lineHeight: 1.5 } },
+                      "Anonymous install links never carry credential values (API keys, febbox token) — those stay out of the URL on purpose. Sign in and press Save Configuration to bind them to your account.") : null,
                   ),
                   h("div", { style: { border: "1px solid rgba(96,145,250,0.45)", background: "rgba(96,145,250,0.08)", borderRadius: "10px", padding: "10px 12px", fontSize: "0.85rem", color: "var(--muted)" } },
                     h("strong", { style: { color: "var(--text)" } }, "Important: "), "Save your UUID and password. You'll need both to access your configuration later."),
@@ -8116,45 +8120,12 @@ function App() {
                 ? "Your edits stay on this page until you press Save Configuration — only then do they update the saved configuration on the server and reach every device using this UUID."
                 : "Nothing is saved while you configure — edits stay on this page. Press Save Configuration to store the configuration on the server under a fresh UUID; until then the browser keeps no copy."),
             ),
-            // Task 326 (user: "There is no run VACUUM in dashboard"): the
-            // DB readout /api/status already computes (the db block) is
-            // finally RENDERED here, with the missing maintenance action:
-            // a full storage pass (VACUUM rebuild attempt, effect-aware
-            // incremental free-page drain, WAL checkpoint) run on demand.
-            // The note line stays honest about the measured Turso behavior:
-            // the platform rejects a wire VACUUM, freed pages are REUSED by
-            // new writes so the file stops growing at its high-water mark,
-            // and the one-time file shrink is a Turso-console VACUUM / DB
-            // recreate. Sync tables (accounts, config versions, hints) are
-            // never touched by maintenance.
-            h("section", { className: "section" },
-              h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(DatabaseIcon, { size: 14 }), "Server storage")),
-              h("div", { style: { display: "grid", gap: "8px", fontSize: "0.88rem", color: "var(--muted)" } },
-                (() => {
-                  const db = statusData?.db;
-                  const rows = [
-                    ["Database size", db ? fmtDbBytes(db.bytes) : "—"],
-                    ["Reclaimable (free pages)", db && db.freeBytes ? fmtDbBytes(db.freeBytes) : "—"],
-                    ["Uploads stored", db && db.uploadsBytes ? fmtDbBytes(db.uploadsBytes) : "—"],
-                    ["Stream cache rows", db && Number.isFinite(db.streamCacheRows) ? `${db.streamCacheRows}${Number.isFinite(db.streamCacheMaxRows) ? ` / ${db.streamCacheMaxRows} max` : ""}` : "—"],
-                  ];
-                  return rows.map(([k, v]) => h("div", { style: { display: "flex", justifyContent: "space-between" } }, h("span", null, k), h("strong", { style: { color: "var(--text)" } }, v)));
-                })(),
-              ),
-              h("div", { style: { display: "flex", alignItems: "center", gap: "10px", marginTop: "10px", flexWrap: "wrap" } },
-                h("button", { className: "button", type: "button", disabled: storageMaintBusy, onClick: () => void runStorageMaintenance() }, storageMaintBusy ? "Running…" : "Run VACUUM"),
-                h("span", { style: { fontSize: "0.72rem", color: "var(--subtle)" } }, statusData?.db?.measuredAt ? `measured ${new Date(statusData.db.measuredAt).toLocaleTimeString()}` : "measuring…"),
-              ),
-              storageMaintResult ? h("p", { role: "status", style: { margin: "8px 0 0", fontSize: "0.78rem", lineHeight: 1.5, color: storageMaintResult.ok ? "var(--success)" : "var(--danger)" } },
-                storageMaintResult.ok
-                  ? `Done — ${storageMaintResult.steps || "maintenance finished"}${storageMaintResult.note ? ` · note: ${storageMaintResult.note}` : ""}`
-                  : `Failed — ${storageMaintResult.error || storageMaintResult.reason || "unknown error"}`,
-              ) : null,
-              storageMaintResult?.ok && /platform-denied|not allowed/i.test(String(storageMaintResult.steps || "") + String(storageMaintResult.note || ""))
-                ? h("p", { style: { margin: "6px 0 0", color: "var(--subtle)", fontSize: "0.74rem", lineHeight: 1.5 } }, "Turso rejects a wire VACUUM — freed pages are reused by new writes, so the file stops growing; a one-time file shrink needs a Turso-console VACUUM or a database recreate.")
-                : null,
-              h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.74rem", lineHeight: 1.5 } }, "Runs the same maintenance pass as boot and the 30-minute sweeps. Accounts, config versions and settings sync are untouched — only expired cache rows and free pages are reclaimed."),
-            ),
+            // Task 351 (user: "remove this server storage option completely from
+            // the account section"): the Task-326 Server-storage card (db readout
+            // + Run VACUUM) is GONE — the readout lived on /api/status's db block
+            // and the on-demand maintenance pass ran /api/storage/maintenance;
+            // both client card and server endpoint are removed. Storage upkeep
+            // continues automatically at boot and on the 30-minute sweeps.
           ),
         ) : null,
 

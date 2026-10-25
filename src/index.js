@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.141';
+const VERSION = '1.9.142';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -760,7 +760,10 @@ async function segmentConfigMiddleware(req, res, next) {
   // run-7 audit fix: key the gate on the RESOLVED identity, not on which arm
   // happened to set uuidSegment — an account-shaped sid from ANY arm (uuid
   // install, attacker-aliased s-form, embedded raw sync_id) is account identity.
-  if (m[2] === '/debug/stream' && (uuidSegment || accountAliased || (syncId && isAccountSegmentSid(syncId)))) {
+  // R14-01 (run-14, high): the QUERY arm too — ?sync_id=u<32hex> must not
+  // reach the expensive sweep under the account's identity (branch ① refuses
+  // the adoption; this gate refuses the sweep itself).
+  if (m[2] === '/debug/stream' && (uuidSegment || accountAliased || (syncId && isAccountSegmentSid(syncId)) || (typeof req.query?.sync_id === 'string' && isAccountSegmentSid(req.query.sync_id.trim())))) {
     return res.status(403).json({ error: 'debug/stream is not served through the credential-free account URL — use the dashboard Diagnose' });
   }
   // Task 232: an account-URL hit on a real resource (manifest / stream /
@@ -1462,24 +1465,13 @@ const FORMATTER_PREVIEW_LIMIT_GLOBAL = envNum(process.env.FORMATTER_PREVIEW_RATE
 const formatterPreviewTier = [mkTier(FORMATTER_PREVIEW_LIMIT_GLOBAL, () => 'global', 'formatter-preview-global'), mkTier(FORMATTER_PREVIEW_LIMIT_PER_CLIENT, xffClientKey, 'formatter-preview-per-client')];
 const STATUS_REFRESH_LIMIT_PER_CLIENT = envNum(process.env.STATUS_REFRESH_RATE_LIMIT_PER_CLIENT, 6);
 const statusRefreshTier = mkTier(STATUS_REFRESH_LIMIT_PER_CLIENT, xffClientKey, 'status-refresh-per-client');
-// Task 326 (user: "There is no run VACUUM in dashboard"): the dashboard's
-// Server-storage card runs the same storageMaintenance the boot/sweep paths
-// use — an operator action, strictly rate-limited (a full VACUUM rebuild is
-// the heaviest single statement the store can run; four presses/min is
-// already far beyond any sane use, and env-tunable like every tier).
-const STORAGE_MAINT_LIMIT_PER_CLIENT = envNum(process.env.STORAGE_MAINT_RATE_LIMIT_PER_CLIENT, 4);
-// run-8 security-audit fix (confirmed low storage-maint-no-global-tier-duty-cycle):
-// the heaviest store lever (~19-21 sequential DB round trips per accepted
-// call, VACUUM-per-request on file:// deployments) carried only a per-client
-// tier — aggregate invocations scaled with source-IP diversity, contra the
-// global+per-client doctrine every other heavy surface follows (stream,
-// debug, account, config-sid, subtitles) and /api/status/refresh's duty
-// cycle. Global tier added, ENV-tunable, 0 disables.
-const STORAGE_MAINT_LIMIT_GLOBAL = envNum(process.env.STORAGE_MAINT_RATE_LIMIT_GLOBAL, 20);
-const storageMaintTier = [
-  mkTier(STORAGE_MAINT_LIMIT_GLOBAL, () => 'global', 'storage-maint-global'),
-  mkTier(STORAGE_MAINT_LIMIT_PER_CLIENT, xffClientKey, 'storage-maint-per-client'),
-];
+// Task 351 (user: "remove this server storage option completely from the
+// account section"): the /api/storage/maintenance endpoint and its
+// storageMaintTier rate limits were removed together with the Account tab's
+// Server-storage card (the endpoint existed solely for that card's Run
+// VACUUM button). Storage upkeep itself stays internal: the boot full pass
+// and the 30-minute sweep pair (userStore.storageMaintenance) are unchanged,
+// and /api/status keeps its read-only db block.
 const SUBSURF_LIMIT_PER_CLIENT = envNum(process.env.SUBSURF_RATE_LIMIT_PER_CLIENT, 60);
 const SUBSURF_LIMIT_GLOBAL = envNum(process.env.SUBSURF_RATE_LIMIT_GLOBAL, 300);
 const UPLOADS_SERVE_LIMIT_PER_CLIENT = envNum(process.env.UPLOADS_SERVE_RATE_LIMIT_PER_CLIENT, 120);
@@ -1738,16 +1730,28 @@ function resolveSubtitleConfigFallback(req, rawAddonConfig) {
   //    identity; the store snapshot is its home; Task 133 semantics). This is
   //    the first half of "settings sync": a dashboard save to that sid reaches
   //    the install on its very next request instead of never.
+  //    R14-01 (run-14, HIGH): the ACCOUNT segment (u<32hex>) is REFUSED here —
+  //    it rides the PUBLIC install URL, so a query-borne account sid let any
+  //    holder adopt the victim's ACCOUNT store config (provider API keys'
+  //    quotas + source selection) on /stream, /subtitles, /debug/source —
+  //    every other account door refuses isAccountSegmentSid; this branch was
+  //    the one door without the refusal. Account-shaped sids resolve NOTHING
+  //    through this path (the account's own installs keep riding the PATH
+  //    segment middleware, which is the canonical install door by design).
   if (!req.configSyncHit && !req.configSyncId
     && typeof req.query.sync_id === 'string' && req.query.sync_id.trim()) {
     try {
       const sid = configSync.normaliseSid(req.query.sync_id.trim());
-      const stored = sid ? configSync.getConfig(sid) : null;
-      if (stored && typeof stored === 'object') {
-        cfg = { ...stored };
-        req.configSyncId = sid;
-        req.configSyncHit = true;
-        src = 'query-sync-store';
+      if (sid && isAccountSegmentSid(sid)) {
+        src = 'account-sid-refused'; // R14-01: fail-closed, config-less
+      } else {
+        const stored = sid ? configSync.getConfig(sid) : null;
+        if (stored && typeof stored === 'object') {
+          cfg = { ...stored };
+          req.configSyncId = sid;
+          req.configSyncHit = true;
+          src = 'query-sync-store';
+        }
       }
     } catch { /* store-less → keep the query config */ }
   }
@@ -2381,8 +2385,15 @@ app.get('/proxy', async (req, res) => {
                       pathLower.includes('/m3u8/') ||
                       pathLower.includes('/m3u8?') ||  // AniChan /api/watch/m3u8?sh=...
                       pathLower.includes('/playlist');  // goated cdn.reallyfast.xyz/playlist/, DesiFlix vixsrc.to/playlist/
-    const urlIsStream = pathLower.includes('/stream/');  // AniKage: could be HLS or MP4
-    const urlIsAniPriv8 = pathLower.includes('/api/secure/pipeline/');
+    // R14-04 (run-14, medium: proxy-const-reassignment-dead-escape-hatch): both
+    // flags were `const` while the HEAD probes below REASSIGN them to fall
+    // through to streaming mode — in strict ESM that threw TypeError
+    // (Assignment to constant variable), the surrounding catch swallowed it,
+    // and the escape hatch was dead: every /stream/ + AniPriv8 shape
+    // buffer-capped at 12MB → >12MB MP4s (and aniPriv8 segments) answered 502
+    // at the buffered cap. `let` restores the skip-buffering path.
+    let urlIsStream = pathLower.includes('/stream/');  // AniKage: could be HLS or MP4
+    let urlIsAniPriv8 = pathLower.includes('/api/secure/pipeline/');
 
     if (forceHls || urlIsM3u8 || urlIsStream || urlIsAniPriv8 || req.query.subsan === '1') {
       // Buffer content to check if it's HLS and rewrite URLs.
@@ -5134,51 +5145,6 @@ async function refreshDbBlockCache() {
 }
 refreshDbBlockCache().catch(() => {});
 setInterval(() => { refreshDbBlockCache().catch(() => {}); }, 5 * 60 * 1000).unref();
-
-// Task 326 (user: "There is no run VACUUM in dashboard"): the dashboard's
-// Server-storage card shows the SAME db block /api/status serves (bytes,
-// reclaimable free pages, uploads, stream-cache rows) and carries the
-// missing RUN VACUUM action — an on-demand storageMaintenance({full:true})
-// (auto_vacuum arm → VACUUM with the warm retry → effect-aware
-// incremental_vacuum drain → wal_checkpoint), then a forced-fresh db block
-// readout. Honesty contract: when the platform rejects the wire VACUUM
-// (measured Turso behavior: "SQL not allowed statement"), the response
-// carries the note and the card explains it — freed pages are REUSED by
-// new writes either way, so the file stops growing; the one-time shrink
-// stays a Turso-console VACUUM / DB recreate. Auth surface: same as every
-// /api POST — sameOriginApiGuard (same-origin + JSON content-type) plus a
-// strict per-client rate tier; the endpoint is metadata-only (no user
-// content in or out).
-app.post('/api/storage/maintenance', storageMaintTier, async (req, res) => {
-  // run-7 audit fix (api-csrf-guard-double-slash-heal-order-bypass defense-in-depth):
-  // mirror /api/status/refresh's in-handler re-check — a bodyless state-changing
-  // route must not rely on middleware ordering alone.
-  const mOrigin = String(req.headers.origin || '');
-  const mHost = String(req.headers.host || '');
-  const mOriginOk = mOrigin && /^https?:\/\//i.test(mOrigin) && (() => { try { return new URL(mOrigin).host === mHost; } catch { return false; } })();
-  const mTokenOk = ACCOUNT_ADDON_PASSWORD_SET && addonPasswordMatches(req.headers['x-phoenix-token']);
-  if (!mOriginOk && !mTokenOk) {
-    return res.status(403).json({ ok: false, error: 'Maintenance requires a same-origin browser request or the operator token.' });
-  }
-  try {
-    const r = await userStore.storageMaintenance({ full: true }).catch((e) => ({ ok: false, reason: String(e?.message || e).slice(0, 200) }));
-    dbBlockCache.at = 0; // the 5-minute cache must not serve stale sizes after a vacuum
-    const db = await refreshDbBlockCache().catch(() => dbBlockCache.value);
-    const st = await userStore.storageStatus().catch(() => null);
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({
-      ok: !!(r && r.ok),
-      steps: r?.steps ?? null,
-      reason: r?.reason ?? null,
-      note: st?.lastVacuumNote ?? null,
-      bytes: st?.bytes ?? null,
-      free: st?.free ?? null,
-      db: db || null,
-    });
-  } catch (e) {
-    res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 200) });
-  }
-});
 
 // Source registry for the configure UI — ids, labels, content types and the
 // curated display tags. The page's provider order + provider cards read this.

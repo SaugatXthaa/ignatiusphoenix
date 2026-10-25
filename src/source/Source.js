@@ -2,6 +2,38 @@
 
 import { CountryCode } from '../types.js';
 import { NotFoundError } from '../error/index.js';
+import { createHash } from 'node:crypto';
+
+// R14-02 (run-14, HIGH: source-result-cache-config-blind-cross-user-credentials):
+// the memory-tier sourceResultCache keyed on source+title ONLY, so a per-user
+// credential-bearing resolve (the Task-348 febbox_ui_token Cookie that Aether /
+// Cinecat / 2Peckle ride into requestHeaders → behaviorHints.proxyHeaders) was
+// served to a DIFFERENT user's /stream within the TTL — user B's cards carried
+// user A's `Cookie: ui=<jwt>`. (The durable Turso tier was identity-scoped by
+// run-5; this memory tier never was.) The cache key now carries the request's
+// CONFIG IDENTITY — ctx.configIdentity (`sync:<sid>` on store-scoped routes,
+// else a stable sha1 of the normalized config values), the same scoping
+// StreamResolver's dedup already rides — so distinct configs never share rows.
+// Anonymous config-less requests still share the `cfg:unknown` bucket (nothing
+// credential-bearing can differ between them). Same identity = same credentials
+// = same row: cross-user leakage is structurally impossible, and identical
+// configs still dedupe/hit exactly as before.
+function cacheIdentityOf(ctx) {
+  const ident = String(ctx?.configIdentity || '').trim();
+  if (ident) return ident.replace(/[^a-zA-Z0-9:_-]/g, '').slice(0, 80);
+  // routes that never set configIdentity (defensive): hash the addonConfig
+  // values the same way configIdentityFor does, so two different per-user
+  // configs still never share a row.
+  const cfg = ctx?.addonConfig;
+  if (cfg && typeof cfg === 'object') {
+    try {
+      const keys = Object.keys(cfg).sort();
+      const stable = keys.map((k) => `${k}\u0000${String(cfg[k])}`).join('\u0001');
+      return `cfg:${createHash('sha1').update(stable).digest('hex').slice(0, 20)}`;
+    } catch { /* fall through */ }
+  }
+  return 'cfg:unknown';
+}
 
 const DOMAINS_JSON_URL = 'https://raw.githubusercontent.com/Anshu78780/json/main/providers.json';
 const DOMAINS_JSON_TTL = 4 * 60 * 60 * 1000;
@@ -79,7 +111,9 @@ export class Source {
 
   async handle(ctx, type, id) {
     // Cache key must include season + episode so S1E1 and S2E1 don't collide
-    const cacheKey = `${this.id}_${id.id || id}${id.season ? `_S${id.season}_E${id.episode || 1}` : ''}`;
+    // R14-02: …and the CONFIG IDENTITY, so user A's credential-bearing cards
+    // (febbox Cookie in proxyHeaders) can never be served to user B.
+    const cacheKey = `${cacheIdentityOf(ctx)}_${this.id}_${id.id || id}${id.season ? `_S${id.season}_E${id.episode || 1}` : ''}`;
     const cached = sourceResultCache.get(cacheKey);
     if (cached && Date.now() - cached.ts < cached.ttl) {
       return cached.data;

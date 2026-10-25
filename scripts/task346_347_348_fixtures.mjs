@@ -93,24 +93,30 @@ t('347: filter is a pure client predicate — behaves on a synthetic registry sl
 });
 
 // ── Task 348: per-user febbox token everywhere + export coupling ──
-t('348: Peckle getCookie(ctx) reads the per-user config rung FIRST, env ladder second', () => {
-  const fn = peckle.slice(peckle.indexOf('function getCookie(ctx)'), peckle.indexOf('function getCookie(ctx)') + 700);
-  const cfgAt = fn.indexOf('ctx?.addonConfig?.febboxUiToken');
-  const envAt = fn.indexOf('process.env.FEBBOX_COOKIES');
-  assert.ok(cfgAt >= 0, 'config rung missing');
-  assert.ok(envAt > cfgAt, 'env fallback must come AFTER the config rung');
-  assert.match(fn, /if \(cfgTok\) return/, 'config hit must return immediately');
+// Task 350 supersession: the per-consumer ladders the original pins asserted
+// became ONE shared dual-rung resolver (src/utils/febboxToken.cjs) with
+// content-walked failover — the config rung still reads FIRST (ladder order),
+// the env ladder still backs it, and the consumers now walk BOTH rungs. The
+// pins below assert the superseded shape.
+t('348 (Task 350 superseded): Peckle rides the shared resolver — config rung still the ladder head', () => {
+  assert.match(peckle, /import \{ febboxTokenCandidates, markFebboxTokenGood, markFebboxTokenEmpty \} from '\.\.\/utils\/febboxToken\.cjs';/);
+  assert.match(peckle, /function getCookieCandidates\(ctx\)/);
+  const helper = readFileSync(new URL('../src/utils/febboxToken.cjs', import.meta.url), 'utf8');
+  const cfgAt = helper.indexOf('addonConfig?.febboxUiToken');
+  const envAt = helper.indexOf('process.env.FEBBOX_COOKIES');
+  assert.ok(cfgAt >= 0, 'config rung missing from the shared resolver');
+  assert.ok(envAt > cfgAt, 'env rung must be declared after the config rung (ladder order)');
 });
-t('348: Peckle call site passes ctx + guidance log names the per-user setting', () => {
-  assert.match(peckle, /const cookieHeader = getCookie\(ctx\);/);
+t('348 (Task 350 superseded): Peckle call site walks the candidates + guidance log names the per-user setting', () => {
+  assert.match(peckle, /const cookieCands = getCookieCandidates\(ctx\);/);
   assert.match(peckle, /no febbox token \(set per-user febbox_ui_token/);
-  assert.equal(peckle.match(/getCookie\(/g).length, 2, 'exactly one definition + one call site');
+  assert.equal(peckle.match(/getCookieCandidates\(/g).length, 2, 'exactly one definition + one call site');
 });
-t('348: Aether + Cinecat keep their config-first rungs (unchanged by this wave)', () => {
-  assert.match(aether, /ctx\?\.addonConfig\?\.febboxUiToken/);
-  const aFn = aether.slice(aether.indexOf('function resolveToken(ctx)'), aether.indexOf('function resolveToken(ctx)') + 500);
-  assert.ok(aFn.indexOf('ctx?.addonConfig?.febboxUiToken') < aFn.indexOf('process.env.FEBBOX_COOKIES'));
-  assert.match(cinecat, /ctx\?\.addonConfig\?\.febboxUiToken/);
+t('348 (Task 350 superseded): Aether + Cinecat ride the shared resolver — config rung still first', () => {
+  assert.match(aether, /from '\.\.\/utils\/febboxToken\.cjs'/);
+  assert.match(cinecat, /from '\.\.\/utils\/febboxToken\.cjs'/);
+  const helper = readFileSync(new URL('../src/utils/febboxToken.cjs', import.meta.url), 'utf8');
+  assert.match(helper, /if \(cfg\) ladder\.push\(\{ rung: 'config', token: cfg \}\);/);
 });
 tA('348: addonConfig admits febbox_ui_token → febboxUiToken (behavioral, task318 parity)', async () => {
   const { normalizeConfig } = await import('/home/z/my-project/phoenix-analysis/src/utils/addonConfig.cjs');

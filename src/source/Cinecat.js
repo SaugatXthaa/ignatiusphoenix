@@ -48,16 +48,18 @@ function getScraperModule() {
 
 // febbox ui token ladder — SAME config key as Aether (fem gateway): one token
 // serves both the fem SuperStream engine and cinecat's public febbox proxy.
-// Task 318: full four-name env ladder mirrored (2Peckle/Aether parity — the
-// fix1 lesson; the partial two-name ladder silently starved this source when
+// Task 318: full four-name env ladder mirrored (2Peckle/Aether parity —
+// the fix1 lesson; the partial two-name ladder silently starved this source when
 // the operator armed FEBBOX_API_KEY/FEBBOX_JWT).
+// Task 350: the ladder became the SHARED dual-rung resolver
+// (utils/febboxToken.cjs) — BOTH rungs (per-user config + FEBBOX_* env) are
+// passed to the provider as memo-ordered candidates and every token-consuming
+// leg walks them until one produces content (a dead token answers a silent
+// empty — content is the only honest discriminator). uiToken stays the
+// ladder-first token for anything still reading it.
+import { febboxTokenCandidates } from '../utils/febboxToken.cjs';
 function resolveFebboxToken(ctx) {
-  const cfgTok = typeof ctx?.addonConfig?.febboxUiToken === 'string' ? ctx.addonConfig.febboxUiToken.trim() : '';
-  if (cfgTok) return cfgTok.replace(/^ui=/, '');
-  const raw = process.env.FEBBOX_COOKIES || process.env.FEBBOX_COOKIE ||
-              process.env.FEBBOX_API_KEY || process.env.FEBBOX_JWT || '';
-  const envTok = raw.split(',').map((c) => c.trim()).filter(Boolean)[0];
-  return envTok ? envTok.replace(/^ui=/, '') : '';
+  return febboxTokenCandidates(ctx)[0]?.token || '';
 }
 
 export class Cinecat extends Source {
@@ -117,6 +119,7 @@ export class Cinecat extends Source {
 
     const mediaType = tmdbId.season ? 'tv' : 'movie';
     const uiToken = resolveFebboxToken(ctx);
+    const febboxCands = febboxTokenCandidates(ctx);
     const logs = [];
     const log = (m) => { logs.push(m); };
 
@@ -131,6 +134,7 @@ export class Cinecat extends Source {
         isAnimePromise, // Task 314: detection races the wave, awaited inside the tokyo gate
         year,
         uiToken,
+        febboxCands, // Task 350: dual-rung failover (config + env, memo-ordered)
         log,
       });
       const dt = Date.now() - t0;
@@ -144,7 +148,7 @@ export class Cinecat extends Source {
       if (Array.isArray(cards) && cards.length === 0 && dt < 8000) {
         await new Promise((r) => setTimeout(r, 1200));
         cards = await mod.getStreams(String(tmdbId.id), mediaType, tmdbId.season || null, tmdbId.episode || null, {
-          imdbId, title, name, isAnime: false, isAnimePromise, year, uiToken, log,
+          imdbId, title, name, isAnime: false, isAnimePromise, year, uiToken, febboxCands, log,
         });
       }
     } catch (e) {

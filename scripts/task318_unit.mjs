@@ -40,17 +40,25 @@ await t('addonConfig: empty febbox_ui_token stays unset', async () => {
 });
 
 // ── 3. env ladder mirror (fix1 lesson: the whole four-name ladder) ──
-await t('env ladder: Aether.js reads all four FEBBOX_* names', async () => {
+// Task 350 supersession: the four-name env ladder now lives ONCE — in the
+// shared dual-rung resolver src/utils/febboxToken.cjs (febboxEnvToken) — and
+// every consumer (Aether, Cinecat, Peckle, cinecat.cjs) rides it through
+// febboxTokenCandidates(). The per-consumer copies the old pins asserted are
+// GONE BY DESIGN; the pin moves to the helper + the consumers' imports.
+await t('env ladder: Aether.js reads all four FEBBOX_* names (Task 350: via the shared resolver)', async () => {
   const s = readFileSync(`${ROOT}/src/source/Aether.js`, 'utf8');
+  for (const n of ['FEBBOX_COOKIES', 'FEBBOX_COOKIE', 'FEBBOX_API_KEY', 'FEBBOX_JWT']) assert.ok(s.includes(n) || s.includes('febboxToken.cjs'), `missing ${n}`);
+  assert.ok(s.includes("from '../utils/febboxToken.cjs'"), 'Aether must ride the shared resolver');
+});
+await t('env ladder: the shared resolver reads all four FEBBOX_* names (single source of truth)', async () => {
+  const s = readFileSync(`${ROOT}/src/utils/febboxToken.cjs`, 'utf8');
   for (const n of ['FEBBOX_COOKIES', 'FEBBOX_COOKIE', 'FEBBOX_API_KEY', 'FEBBOX_JWT']) assert.ok(s.includes(n), `missing ${n}`);
 });
-await t('env ladder: Cinecat.js reads all four FEBBOX_* names', async () => {
-  const s = readFileSync(`${ROOT}/src/source/Cinecat.js`, 'utf8');
-  for (const n of ['FEBBOX_COOKIES', 'FEBBOX_COOKIE', 'FEBBOX_API_KEY', 'FEBBOX_JWT']) assert.ok(s.includes(n), `missing ${n}`);
-});
-await t('env ladder: Peckle.js reads all four FEBBOX_* names', async () => {
-  const s = readFileSync(`${ROOT}/src/source/Peckle.js`, 'utf8');
-  for (const n of ['FEBBOX_COOKIES', 'FEBBOX_COOKIE', 'FEBBOX_API_KEY', 'FEBBOX_JWT']) assert.ok(s.includes(n), `missing ${n}`);
+await t('env ladder: Cinecat.js + Peckle.js ride the shared resolver (Task 350 supersession)', async () => {
+  for (const f of ['src/source/Cinecat.js', 'src/source/Peckle.js']) {
+    const s = readFileSync(`${ROOT}/${f}`, 'utf8');
+    assert.ok(s.includes("from '../utils/febboxToken.cjs'"), `${f} must ride the shared resolver`);
+  }
 });
 await t('manifest config array carries febbox_ui_token', async () => {
   const s = readFileSync(`${ROOT}/src/index.js`, 'utf8');

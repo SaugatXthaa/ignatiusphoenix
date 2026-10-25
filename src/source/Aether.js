@@ -36,6 +36,15 @@
 // FEBBOX_COOKIE / FEBBOX_API_KEY / FEBBOX_JWT (the same four names 2Peckle's
 // getCookie() reads — prod carries the singular). Without any token: honest
 // zero + guidance log.
+// Task 350: DUAL-RUNG FAILOVER — both rungs stay registered and every
+// token-consuming leg walks the candidate list until one PRODUCES CONTENT
+// (measured live: a dead token answers a SILENT empty on both upstreams —
+// fem 200 {sources:[],subtitles:[]}, module code=0 "upgrade the app" — so
+// content is the only honest auth discriminator). The shared memo
+// (utils/febboxToken.cjs) reorders candidates good-first, so the steady state
+// stays at exactly one dial per leg; a dead front rung costs one extra dial,
+// once, then the memo flips (env expired → config serves; config expired or
+// absent → env serves; symmetric, no conflicts).
 //
 // Cards (transport split, fix6 measured): v4 HLS tiers ship RAW — the
 // cookie-authenticated resolve issues KEY8-filled URLs whose master/variant/
@@ -60,6 +69,10 @@ import { Source } from './Source.js';
 // connect-time validation on every followed hop and a final-hop re-check;
 // the catch below already drops refused probes (card dropped, no leak).
 import { guardedProbeFetch } from '../utils/guardedProbe.cjs';
+// Task 350: the shared dual-rung febbox token resolver (config + env rungs,
+// content-walked failover, good/empty memo). One source of truth for
+// Aether/2Peckle/Cinecat/cinecat.cjs.
+import { febboxTokenCandidates, markFebboxTokenGood, markFebboxTokenEmpty } from '../utils/febboxToken.cjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -137,17 +150,28 @@ async function femJson(path, token, log) {
   return null;
 }
 
-// Token ladder: per-user config first, instance env second (2Peckle parity —
-// the same four env names Peckle's getCookie() reads; prod carries the
-// singular FEBBOX_COOKIE).
-function resolveToken(ctx) {
-  const cfgTok = typeof ctx?.addonConfig?.febboxUiToken === 'string' ? ctx.addonConfig.febboxUiToken.trim() : '';
-  if (cfgTok) return { token: cfgTok.replace(/^ui=/, ''), rung: 'config' };
-  const raw = process.env.FEBBOX_COOKIES || process.env.FEBBOX_COOKIE ||
-              process.env.FEBBOX_API_KEY || process.env.FEBBOX_JWT || '';
-  const envTok = raw.split(',').map((c) => c.trim()).filter(Boolean)[0];
-  if (envTok) return { token: envTok.replace(/^ui=/, ''), rung: 'env' };
-  return null;
+// Task 350: the static config>env ladder became the shared candidate walker —
+// febboxTokenCandidates(ctx) (memo-ordered config + env rungs) plus this
+// content-walked failover wrapper for the fem legs. `want` decides what counts
+// as content for the calling leg (streams leg wants sources, subs leg accepts
+// either list — a response with sources but zero subs proves the TOKEN, not
+// the title's subtitles). A rung that produced content gets the good mark and
+// wins; every walked rung that answered empty gets the empty mark (a live
+// good mark is never downgraded — see the memo).
+async function femJsonWalk(path, cands, log, want) {
+  let lastData = null;
+  let lastTok = null;
+  for (const cand of cands) {
+    const data = await femJson(path, cand.token, log);
+    if (data) lastData = data;
+    if (data && (!want || want(data))) {
+      markFebboxTokenGood(cand.token);
+      return { data, tok: cand };
+    }
+    markFebboxTokenEmpty(cand.token);
+    lastTok = cand;
+  }
+  return lastData ? { data: lastData, tok: lastTok } : null;
 }
 
 // Task 319: title verification for the fem mapping (word-exact ≥2 chars, or
@@ -557,13 +581,16 @@ export class Aether extends Source {
     } catch { /* mapping is best-effort enrichment */ }
 
     // 2) Token ladder (cookie powers video_quality_list; ui token powers the
-    //    fem subtitle leg).
-    const tok = resolveToken(ctx);
-    if (!tok) {
+    //    fem subtitle leg). Task 350: BOTH rungs ride — candidates are
+    //    memo-ordered (good-first); every consuming leg walks them and the
+    //    rung that produced the stream cards also supplies the ship cookie.
+    const cands = febboxTokenCandidates(ctx);
+    if (!cands.length) {
       log('no febbox token (set per-user febbox_ui_token config or FEBBOX_COOKIES env) — the Fem API (fembox.aether.cx) needs the febbox ui token aether.ist/cinecat onboarding asks for');
       return [];
     }
-    const cookieHeader = `ui=${tok.token}`;
+    let activeTok = cands[0];
+    let cookieHeader = `ui=${activeTok.token}`;
 
     const titleBase = isTv ? `S${String(tmdbId.season).padStart(2, '0')}E${String(tmdbId.episode || 1).padStart(2, '0')}` : '';
     const results = [];
@@ -599,19 +626,35 @@ export class Aether extends Source {
     //    how the febbox/ShowBox apps themselves play. downloadurl_v3 issues
     //    session-signed CDN paths + real sizes; srt lists ride the same API.
     if (ssid) {
-      const mod = isTv
-        ? await ssSend({ module: 'TV_downloadurl_v3', tid: ssid, season: tmdbId.season, episode: tmdbId.episode || 1, oss: '1', group: '' }, tok.token)
-        : await ssSend({ module: 'Movie_downloadurl_v3', mid: ssid, oss: '1', group: '' }, tok.token);
-      if (mod?.code === 1 && Array.isArray(mod.data?.list) && mod.data.list.length) {
-        for (const q of mod.data.list) {
-          if (!q?.path) continue;
-          const card = buildCard(q.path, /\.m3u8(\?|$)/i.test(String(q.path)) ? Format.hls : Format.mp4,
-            q.real_quality, q.size_str ?? q.size, q.file_name ?? '', q.lang ?? '');
-          if (card) results.push(card);
+      // Task 350: walk the rungs — first token whose module list comes back
+      // non-empty wins (and supplies the ship cookie); the measured dead-uid
+      // shape (code=0) is indistinguishable from an empty title, so the walk
+      // is the failover, and the memo keeps repeat resolves single-dial.
+      let modWon = false;
+      let lastMod = null;
+      for (const cand of cands) {
+        const mod = isTv
+          ? await ssSend({ module: 'TV_downloadurl_v3', tid: ssid, season: tmdbId.season, episode: tmdbId.episode || 1, oss: '1', group: '' }, cand.token)
+          : await ssSend({ module: 'Movie_downloadurl_v3', mid: ssid, oss: '1', group: '' }, cand.token);
+        lastMod = mod;
+        if (mod?.code === 1 && Array.isArray(mod.data?.list) && mod.data.list.length) {
+          markFebboxTokenGood(cand.token);
+          activeTok = cand;
+          cookieHeader = `ui=${cand.token}`;
+          for (const q of mod.data.list) {
+            if (!q?.path) continue;
+            const card = buildCard(q.path, /\.m3u8(\?|$)/i.test(String(q.path)) ? Format.hls : Format.mp4,
+              q.real_quality, q.size_str ?? q.size, q.file_name ?? '', q.lang ?? '');
+            if (card) results.push(card);
+          }
+          log(`module API: ${mod.data.list.length} qualities → ${results.length} cards (rung ${cand.rung})`);
+          modWon = true;
+          break;
         }
-        log(`module API: ${mod.data.list.length} qualities → ${results.length} cards`);
-      } else {
-        log(`module API: ${mod?.code === 0 ? JSON.stringify(mod.msg) : `code=${mod?.code} status=${mod?.status}`}${mod?.parseError ? ' (non-JSON)' : ''} — falling to the share chain`);
+        markFebboxTokenEmpty(cand.token);
+      }
+      if (!modWon) {
+        log(`module API: ${lastMod?.code === 0 ? JSON.stringify(lastMod?.msg) : `code=${lastMod?.code} status=${lastMod?.status}`}${lastMod?.parseError ? ' (non-JSON)' : ''} on every rung — falling to the share chain`);
       }
     }
 
@@ -630,7 +673,19 @@ export class Aether extends Source {
         }
         if (target) {
           log(`share file: "${target.file_name}" (fid ${target.fid})`);
-          const rows = await getQualityRows(sc.code, target.fid, cookieHeader, log);
+          // Task 350: quality rows walk the rungs too — the winning rung
+          // becomes the ship cookie for these cards.
+          let rows = [];
+          for (const cand of cands) {
+            rows = await getQualityRows(sc.code, target.fid, `ui=${cand.token}`, log);
+            if (rows.length) {
+              markFebboxTokenGood(cand.token);
+              activeTok = cand;
+              cookieHeader = `ui=${cand.token}`;
+              break;
+            }
+            markFebboxTokenEmpty(cand.token);
+          }
           for (const row of rows) {
             if (!row.url) continue;
             const card = buildCard(row.url, /\.m3u8(\?|$)/i.test(String(row.url)) ? Format.hls : Format.mp4,
@@ -659,7 +714,13 @@ export class Aether extends Source {
     //    no-op, never a fake card.
     if (results.length === 0 && femTitleOk) {
       const femSrcPath = isTv ? `/tv/${tmdbId.id}/${tmdbId.season}/${tmdbId.episode || 1}` : `/movie/${tmdbId.id}`;
-      const femSrc = await femJson(femSrcPath, tok.token, log);
+      const walked = await femJsonWalk(femSrcPath, cands, log,
+        (d) => Array.isArray(d?.data?.sources) && d.data.sources.length > 0);
+      const femSrc = walked?.data ?? null;
+      if (walked?.tok && Array.isArray(femSrc?.data?.sources) && femSrc.data.sources.length) {
+        activeTok = walked.tok;
+        cookieHeader = `ui=${walked.tok.token}`;
+      }
       const srcList = femSrc?.data?.sources;
       if (Array.isArray(srcList) && srcList.length) {
         for (const s of srcList) {
@@ -703,8 +764,13 @@ export class Aether extends Source {
     let fem = null;
     if (femTitleOk) {
       for (const fp of femPaths) {
-        fem = await femJson(fp, tok.token, log);
-        if (fem) break;
+        // Task 350: the subs walk accepts EITHER list as content — a response
+        // carrying sources but zero subs proves the token healthy (no re-dial
+        // of the second rung for a genuinely sub-less title).
+        const walked = await femJsonWalk(fp, cands, log,
+          (d) => (Array.isArray(d?.data?.subtitles) && d.data.subtitles.length > 0)
+              || (Array.isArray(d?.data?.sources) && d.data.sources.length > 0));
+        if (walked) { fem = walked.data; break; }
       }
     }
     const subList = fem?.data?.subtitles;

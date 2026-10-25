@@ -110,6 +110,10 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 
 // ─── Task 311: vendored engine runner (lazy ES import from a CJS file) ──────
 const path = require('path');
+// Task 350: the shared dual-rung febbox token memo (markGood/markEmpty) —
+// legFebbox/legFem walk the candidate list and credit the rung that produced
+// content, keeping repeat resolves single-dial.
+const { markFebboxTokenGood, markFebboxTokenEmpty } = require('../utils/febboxToken.cjs');
 const ENGINE_RUNNER = path.join(__dirname, 'cinecat-engine', 'runner.mjs');
 let _engineModPromise = null;
 function getEngineModule() {
@@ -404,27 +408,38 @@ function febboxQualityCards(streams) {
   return cards;
 }
 
-async function legFebbox(imdbId, mediaType, season, episode, uiToken, log) {
+async function legFebbox(imdbId, mediaType, season, episode, febboxCands, log) {
   if (!imdbId) return [];
   const path = mediaType === 'tv'
     ? `/tv/${imdbId}/season/${season || 1}/episode/${episode || 1}`
     : `/m/${imdbId}`;
-  const headers = {};
-  if (uiToken) headers['ui-token'] = uiToken;
-  const r = await jfetch(`${FEB_BASE}${path}`, { headers });
-  if (!r.ok || !r.json) {
-    log(`febbox ${path.split('?')[0]} → HTTP ${r.status}`);
-    return [];
+  // Task 350: dual-rung failover — walk the candidates (per-user config rung
+  // + FEBBOX_* env rung, memo-ordered) until one PRODUCES cards; the measured
+  // dead-token shape here is a silent empty, so content is the discriminator.
+  for (const cand of febboxCands || []) {
+    const headers = {};
+    if (cand.token) headers['ui-token'] = cand.token;
+    const r = await jfetch(`${FEB_BASE}${path}`, { headers });
+    if (!r.ok || !r.json) {
+      log(`febbox ${path.split('?')[0]} → HTTP ${r.status} (rung ${cand.rung})`);
+      continue;
+    }
+    if (r.json.error) {
+      log(`febbox error (rung ${cand.rung}): ${String(r.json.error).slice(0, 80)}`);
+      continue;
+    }
+    if (!r.json.streams || typeof r.json.streams !== 'object') {
+      log('febbox: no streams map');
+      continue;
+    }
+    const cards = febboxQualityCards(r.json.streams);
+    if (cards.length) {
+      markFebboxTokenGood(cand.token);
+      return cards;
+    }
+    markFebboxTokenEmpty(cand.token);
   }
-  if (r.json.error) {
-    log(`febbox error: ${String(r.json.error).slice(0, 80)}`);
-    return [];
-  }
-  if (!r.json.streams || typeof r.json.streams !== 'object') {
-    log('febbox: no streams map');
-    return [];
-  }
-  return febboxQualityCards(r.json.streams);
+  return [];
 }
 
 // ─── leg 2b: FEM — the SuperStream module API (Task 316) ─────────────────
@@ -497,8 +512,8 @@ async function ssSend(data, uid, apiIdx = 0) {
   return last;
 }
 
-async function legFem(tmdbId, mediaType, season, episode, uiToken, log, reqTitle) {
-  if (!uiToken) {
+async function legFem(tmdbId, mediaType, season, episode, febboxCands, log, reqTitle) {
+  if (!febboxCands || !febboxCands.length) {
     log('fem: no febbox token (per-user febbox_ui_token / FEBBOX_COOKIES) — honest skip');
     return [];
   }
@@ -556,56 +571,83 @@ async function legFem(tmdbId, mediaType, season, episode, uiToken, log, reqTitle
     // — Aether's transport contract applies: the session cookie rides EVERY
     // shegu card (requestHeaders → behaviorHints.proxyHeaders) so the player's
     // request always carries the session; harmless when the gate is open.
+    // Task 350: the cookie is the WINNING rung's token (the rung whose fem
+    // answer produced these cards), not a fixed ladder pick.
     return {
       url: String(url),
       quality,
       server: 'FEB',
-      headers: { 'User-Agent': UA, ...(uiToken ? { Cookie: `ui=${uiToken}` } : {}) },
+      headers: { 'User-Agent': UA, ...(winnerTok ? { Cookie: `ui=${winnerTok}` } : {}) },
       subtitles: [],
     };
   };
+  // Task 350: the rung whose gateway answer produced the cards supplies the
+  // ship cookie; the module rung below can flip it when the gateway answers
+  // empty on every rung and the module API wins with the other token.
+  let winnerTok = febboxCands[0]?.token || '';
   const gwPath = mediaType === 'tv' ? `/tv/${tmdbId}/${season || 1}/${episode || 1}` : `/movie/${tmdbId}`;
+  // Task 350: gateway rung walks the candidates — the first token whose
+  // /sources list comes back non-empty wins (and supplies the ship cookie);
+  // a dead token answers 200 {sources:[],subtitles:[]} silently (measured),
+  // so content is the only honest discriminator. The memo keeps repeat
+  // resolves single-dial (the working rung leads).
   try {
-    const gw = await jfetch(`${FEM_BASE}${gwPath}?ui=${encodeURIComponent(uiToken)}`);
-    if (gw.ok && gw.json && Array.isArray(gw.json.sources) && gw.json.sources.length) {
-      const cards = [];
-      for (const s of gw.json.sources) {
-        if (!s?.url || !String(s.url).startsWith('http')) continue;
-        cards.push(femCard(s.url, String(s.quality || '')));
-      }
-      // gateway subtitles ride the FEB server group ({lang,url} merged with
-      // vdrk at ship — same tolerant key chain Aether reads: lang|language|lang_code)
-      let subs = [];
-      if (Array.isArray(gw.json.subtitles) && gw.json.subtitles.length) {
-        const seen = new Set();
-        for (const s of gw.json.subtitles) {
-          const rawUrl = s?.url || s?.file_path || s?.link;
-          const rawLang = s?.lang || s?.language || s?.lang_code || s?.label;
-          if (!rawUrl || !rawLang) continue;
-          const lang = vdrkLang(String(rawLang));
-          if (!lang || seen.has(lang)) continue;
-          seen.add(lang);
-          subs.push({ lang, url: String(rawUrl) });
-          if (subs.length >= 16) break;
+    for (const cand of febboxCands) {
+      const gw = await jfetch(`${FEM_BASE}${gwPath}?ui=${encodeURIComponent(cand.token)}`);
+      if (gw.ok && gw.json && Array.isArray(gw.json.sources) && gw.json.sources.length) {
+        markFebboxTokenGood(cand.token);
+        winnerTok = cand.token;
+        const cards = [];
+        for (const s of gw.json.sources) {
+          if (!s?.url || !String(s.url).startsWith('http')) continue;
+          cards.push(femCard(s.url, String(s.quality || '')));
         }
+        // gateway subtitles ride the FEB server group ({lang,url} merged with
+        // vdrk at ship — same tolerant key chain Aether reads: lang|language|lang_code)
+        let subs = [];
+        if (Array.isArray(gw.json.subtitles) && gw.json.subtitles.length) {
+          const seen = new Set();
+          for (const s of gw.json.subtitles) {
+            const rawUrl = s?.url || s?.file_path || s?.link;
+            const rawLang = s?.lang || s?.language || s?.lang_code || s?.label;
+            if (!rawUrl || !rawLang) continue;
+            const lang = vdrkLang(String(rawLang));
+            if (!lang || seen.has(lang)) continue;
+            seen.add(lang);
+            subs.push({ lang, url: String(rawUrl) });
+            if (subs.length >= 16) break;
+          }
+        }
+        for (const c of cards) c.subtitles = subs;
+        log(`fem gateway: ${gw.json.sources.length} tiers → ${cards.length} cards${subs.length ? ` + ${subs.length} subs` : ''} (rung ${cand.rung})`);
+        if (cards.length) return cards;
+        break; // sources listed but every URL failed the http check — don't re-dial the other rung for the same body
       }
-      for (const c of cards) c.subtitles = subs;
-      log(`fem gateway: ${gw.json.sources.length} tiers → ${cards.length} cards${subs.length ? ` + ${subs.length} subs` : ''}`);
-      if (cards.length) return cards;
-    } else if (gw.ok) {
-      log(`fem gateway: window closed (${gw.json ? `${(gw.json.sources || []).length} tiers` : 'shape'}) — module rung`);
-    } else {
-      log(`fem gateway → HTTP ${gw.status} — module rung`);
+      markFebboxTokenEmpty(cand.token);
+      if (gw.ok) log(`fem gateway: window closed on rung ${cand.rung} (${gw.json ? `${(gw.json.sources || []).length} tiers` : 'shape'}) — next rung/module`);
+      else log(`fem gateway → HTTP ${gw.status} (rung ${cand.rung}) — next rung/module`);
     }
   } catch (e) {
     log(`fem gateway failed: ${e?.message || e} — module rung`);
   }
-  // module rung anchor = the same verified mapping fetched above
-  const mod = mediaType === 'tv'
-    ? await ssSend({ module: 'TV_downloadurl_v3', tid: ssid, season: season || 1, episode: episode || 1, oss: '1', group: '' }, uiToken)
-    : await ssSend({ module: 'Movie_downloadurl_v3', mid: ssid, oss: '1', group: '' }, uiToken);
+  // module rung anchor = the same verified mapping fetched above; Task 350:
+  // the module rung walks the candidates too — the first token whose
+  // downloadurl_v3 list comes back non-empty wins (and flips the ship cookie
+  // to ITS token for these cards).
+  let mod = null;
+  for (const cand of febboxCands) {
+    mod = mediaType === 'tv'
+      ? await ssSend({ module: 'TV_downloadurl_v3', tid: ssid, season: season || 1, episode: episode || 1, oss: '1', group: '' }, cand.token)
+      : await ssSend({ module: 'Movie_downloadurl_v3', mid: ssid, oss: '1', group: '' }, cand.token);
+    if (mod?.code === 1 && Array.isArray(mod.data?.list) && mod.data.list.length) {
+      markFebboxTokenGood(cand.token);
+      winnerTok = cand.token;
+      break;
+    }
+    markFebboxTokenEmpty(cand.token);
+  }
   if (mod?.code !== 1 || !Array.isArray(mod.data?.list)) {
-    log(`fem module API: ${mod?.code === 0 ? String(mod.msg || '').slice(0, 60) : `code=${mod?.code}`}${mod?.parseError ? ' (non-JSON)' : ''}`);
+    log(`fem module API: ${mod?.code === 0 ? String(mod.msg || '').slice(0, 60) : `code=${mod?.code}`}${mod?.parseError ? ' (non-JSON)' : ''} on every rung`);
     return [];
   }
   const cards = [];
@@ -763,6 +805,13 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
   const log = extra.log || (() => {});
   const imdbId = extra.imdbId || '';
   const uiToken = extra.uiToken || '';
+  // Task 350: dual-rung failover candidates — the caller (Cinecat.js) passes
+  // the shared resolver's list (per-user config rung + FEBBOX_* env rung,
+  // memo-ordered); the legacy extra.uiToken string stays supported as the
+  // single-candidate fallback so older callers keep their exact behavior.
+  const febboxCands = Array.isArray(extra.febboxCands) && extra.febboxCands.length
+    ? extra.febboxCands
+    : (uiToken ? [{ rung: 'legacy', token: String(uiToken).replace(/^ui=/, '') }] : []);
   const type = mediaType === 'tv' || mediaType === 'series' ? 'tv' : 'movie';
 
   const jobs = [];
@@ -774,9 +823,9 @@ async function getStreams(tmdbId, mediaType, season, episode, extra = {}) {
   jobs.push(legZcdn(tmdbId, type, season, episode, log).catch((e) => { log(`zcdn threw: ${e?.message || e}`); return []; }));
   jobs.push(legLumen(tmdbId, type, season, episode, log).catch((e) => { log(`lumen threw: ${e?.message || e}`); return []; }));
   jobs.push((async () => {
-    const feb = await legFebbox(imdbId, type, season, episode, uiToken, log).catch((e) => { log(`febbox threw: ${e?.message || e}`); return []; });
+    const feb = await legFebbox(imdbId, type, season, episode, febboxCands, log).catch((e) => { log(`febbox threw: ${e?.message || e}`); return []; });
     if (feb.length) return feb;
-    return legFem(tmdbId, type, season, episode, uiToken, log, extra.name || extra.title || '').catch((e) => { log(`fem threw: ${e?.message || e}`); return []; });
+    return legFem(tmdbId, type, season, episode, febboxCands, log, extra.name || extra.title || '').catch((e) => { log(`fem threw: ${e?.message || e}`); return []; });
   })());
   jobs.push(legEngine({ tmdbId, mediaType: type, season, episode, imdbId, log }));
   // Task 312: Tokyo kyoto relay — anime only (AniList-keyed); mint works from

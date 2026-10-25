@@ -27,6 +27,10 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { gotScraping } from 'got-scraping';
 import { HeaderGenerator } from 'header-generator';
+// Task 350: the shared dual-rung febbox token resolver (per-user config rung
+// + FEBBOX_* env rung, content-walked failover, good/empty memo) — one source
+// of truth for Aether/2Peckle/Cinecat/cinecat.cjs.
+import { febboxTokenCandidates, markFebboxTokenGood, markFebboxTokenEmpty } from '../utils/febboxToken.cjs';
 
 const SHOWBOX_BASE = 'https://showbox.media';
 const FEBBOX_BASE = 'https://www.febbox.com';
@@ -39,13 +43,15 @@ const hg = new HeaderGenerator({ browsers: ['chrome'], devices: ['desktop'], ope
 // config is the FIRST rung (the same ladder Aether.js resolveToken() rides:
 // config > env), the four-name FEBBOX_* env ladder the instance fallback.
 // Returns the header-ready `ui=<jwt>` string, or null (→ honest zero).
-function getCookie(ctx) {
-  const cfgTok = typeof ctx?.addonConfig?.febboxUiToken === 'string' ? ctx.addonConfig.febboxUiToken.trim() : '';
-  if (cfgTok) return cfgTok.startsWith('ui=') ? cfgTok : `ui=${cfgTok}`;
-  const raw = process.env.FEBBOX_COOKIES || process.env.FEBBOX_COOKIE ||
-              process.env.FEBBOX_API_KEY || process.env.FEBBOX_JWT || '';
-  const jwt = raw.split(',').map(c => c.trim()).filter(Boolean)[0];
-  return jwt ? (jwt.startsWith('ui=') ? jwt : `ui=${jwt}`) : null;
+// Task 350: the ladder became the SHARED dual-rung resolver
+// (utils/febboxToken.cjs) — both rungs stay registered and the quality-list
+// call walks them until one PRODUCES qualities (a dead token answers
+// code!==1/[] silently — content is the only honest auth discriminator); the
+// shared memo keeps the steady state single-dial (the working rung leads
+// after its first success). Symmetric: config expired/absent → env serves,
+// env expired → config serves.
+function getCookieCandidates(ctx) {
+  return febboxTokenCandidates(ctx).map((c) => ({ ...c, header: `ui=${c.token}` }));
 }
 
 // Parse size string to bytes
@@ -167,8 +173,13 @@ async function walkShare(shareCode) {
   return files;
 }
 
-// Fetch video qualities (HLS URLs) using cookie
-async function getVideoQualities(shareCode, fid, cookieHeader) {
+// Fetch video qualities (HLS URLs) using cookie — Task 350: walks the cookie
+// candidates (per-user config rung first by ladder order, env rung second,
+// memo-ordered) and stops at the first rung that returns qualities. The
+// measured auth-failure shape of video_quality_list is a SILENT empty
+// (non-200 or code!==1), indistinguishable from a no-quality file — the walk
+// IS the failover; the shared memo keeps repeat resolves single-dial.
+async function getVideoQualitiesOnce(shareCode, fid, cookieHeader) {
   try {
     const url = new URL(`${FEBBOX_BASE}/console/video_quality_list`);
     url.searchParams.set('fid', fid);
@@ -192,6 +203,17 @@ async function getVideoQualities(shareCode, fid, cookieHeader) {
     return qualities;
   } catch { return []; }
 }
+async function getVideoQualities(shareCode, fid, cands) {
+  for (const cand of cands || []) {
+    const qualities = await getVideoQualitiesOnce(shareCode, fid, cand.header);
+    if (qualities.length) {
+      markFebboxTokenGood(cand.token);
+      return qualities;
+    }
+    markFebboxTokenEmpty(cand.token);
+  }
+  return [];
+}
 
 export class Peckle extends Source {
   constructor(fetcher) {
@@ -206,8 +228,8 @@ export class Peckle extends Source {
   }
 
   async handleInternal(ctx, _type, id) {
-    const cookieHeader = getCookie(ctx);
-    if (!cookieHeader) {
+    const cookieCands = getCookieCandidates(ctx);
+    if (!cookieCands.length) {
       console.error('[peckle] no febbox token (set per-user febbox_ui_token in Sources → Source credentials, or FEBBOX_COOKIES env)');
       return [];
     }
@@ -258,7 +280,7 @@ export class Peckle extends Source {
     // Limiting to 2 keeps total time under 15s on Render's free tier
     const filesToProcess = targetFiles.slice(0, 2);
     const fileQualities = await Promise.all(
-      filesToProcess.map(f => getVideoQualities(sc.code, f.fid, cookieHeader))
+      filesToProcess.map(f => getVideoQualities(sc.code, f.fid, cookieCands))
     );
 
     const results = [];
