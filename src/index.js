@@ -6779,6 +6779,23 @@ app.post('/api/config/:sid', ...configSidWriteTier, async (req, res) => {
   payload.sync_id = payloadSid; // hoisted above the auth block (run-5 TDZ fix)
   // r22: the verified write is STAMPED with the verifying uuid — the heal
   // (versionInstallMiddleware) only trusts owner-matching verified entries.
+  // R14-22 (run-14 wave 4): the durable-owner refusal above is auth-gated —
+  // an UNVERIFIED write used to land under ANY version sid with no owner
+  // consult at all, while version ids are enumerated to any uuid holder by
+  // /api/install-hints and uuids ride public install URLs; the s-form /
+  // sync_id store-HIT serve faces re-align nothing (the Task-242 heal only
+  // covers canonical-form hits, account-save bridges and the s-form MISS
+  // arm), so a poisoned entry served byte-for-byte until the next canonical
+  // hit. Ownerless sids stay writable (Task-242 anonymous seeding); the
+  // store-outage .catch(()=>null) matches the verified arm's house pattern;
+  // device (h/s) sids are untouched; the gear-activation chain writes
+  // VERIFIED with auth fields and never reaches this arm.
+  if (!verified && isVersionSid(payloadSid)) {
+    const durableOwner = await userStore.getVersionSidOwner(payloadSid).catch(() => null);
+    if (durableOwner) {
+      return res.status(403).json({ ok: false, error: 'This configuration version belongs to another account.' });
+    }
+  }
   const out = configSync.setConfig(sid, payload, { verified, owner: verifiedOwner });
   if (!out.ok) return res.status(400).json(out);
   res.setHeader('Cache-Control', 'no-store');
