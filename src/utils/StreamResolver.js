@@ -18,6 +18,10 @@ import playbackGate from './playbackGate.cjs';
 // Runs BETWEEN enrichMeta's title parse and the display-height fallback so
 // REAL metadata wins over guesses; strictly fill-if-missing, fail-open.
 import { probeMissingMeta } from './metaProbe.js';
+// r14 wave-2 (R14-12): ship-boundary name policy for subtitle tracks — pure
+// sync (zero added latency), same primitive the Task-343 stream-URL ship gate
+// and the nuvioHelpers scraper→wrapper pass-through use.
+import { isPublicHttpUrl } from './egress-guard.cjs';
 // Task 90: passive per-source outcome recorder for the /status live page —
 // synchronous Map write of primitives, no I/O (see utils/SourceStatus.js).
 // Task 225: + productiveSourceIds — the learned wave-0 read side.
@@ -218,6 +222,18 @@ function mergeCardSubs(ownSubs, providerTracks, ctx) {
     if (!isTrackObj(t)) return;
     const rawUrl = typeof t.url === 'string' ? t.url : String(t.url ?? '');
     if (!rawUrl || rawUrl === 'undefined' || rawUrl === 'null') return;
+    // r14 wave-2 (R14-12, confirmed: subtitle URLs ship unasserted): this is
+    // the LAST merge before the tracks ship on the player-facing stream —
+    // every upstream-influenced path (scraper s.subtitles via the wrapper,
+    // source-provided meta.subtitles) converges here with no policy on the
+    // track URL. Name-policy assert (pure sync, no DNS = zero latency): only
+    // public http(s) absolute URLs ship to the player; anything else drops
+    // THAT track (fail-closed, same shape as the malformed-entry filter
+    // above) and never the card. The player fetching a track is a real
+    // boundary: the URL rides the user's device at play time.
+    try {
+      if (!isPublicHttpUrl(new URL(rawUrl))) return;
+    } catch { return; }
     const track = { ...t, url: rawUrl };
     const langKey = String(track.lang || track.langName || '').toLowerCase().split(/[^a-z]+/)[0] || '';
     const key = `${langKey}|${rawUrl}`;

@@ -28,7 +28,7 @@ import { findCountryCodes } from '../utils/index.js';
 // (run-10 loopback fixture T1-T8 fetched private targets here). Every probe
 // fetch rides the shared guarded-probe helper; an EGRESS_PRIVATE refusal is a
 // VERDICT (drop the card) — never the keep-on-network-error path.
-import { guardedProbeFetch, assertPublicProbeUrl } from '../utils/guardedProbe.cjs';
+import { guardedProbeFetch, assertPublicProbeUrl, isPublicHttpUrl } from '../utils/guardedProbe.cjs';
 
 export function parseHeight(q) {
   if (!q) return undefined;
@@ -401,10 +401,21 @@ export function buildStreamResults({ streams, title, sourceId, sourceLabel, coun
       // was previously dropped. StreamResolver reads meta.subtitles and
       // attaches them to the final Stremio stream output.
       // Format: [{ id, url, lang }] — Stremio standard.
+      // r14 wave-2 (R14-12, confirmed: subtitle URLs ship unasserted): the
+      // scraper→wrapper boundary adopted every s.subtitles[].url VERBATIM —
+      // an upstream-shaped track URL (relative, non-http, private/loopback
+      // host) rode straight onto the player-facing card with no policy, the
+      // same adoption-time class the Task-343 ship gate closed for stream
+      // URLs. Name-policy assert (pure sync — zero added latency): only
+      // public http(s) absolute URLs ship; anything else drops THAT track
+      // (fail-closed) and never the card.
       ...((Array.isArray(s.subtitles) && s.subtitles.length > 0) && {
         subtitles: s.subtitles
           .map(sub => {
             if (!sub || !sub.url) return null;
+            try {
+              if (!isPublicHttpUrl(new URL(String(sub.url)))) return null;
+            } catch { return null; }
             const subId = sub.id || sub.srclang || sub.language || sub.lang || 'en';
             const subLang = sub.lang || sub.language || sub.srclang || sub.label || 'en';
             return {
