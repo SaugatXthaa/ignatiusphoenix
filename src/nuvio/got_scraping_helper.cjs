@@ -26,6 +26,15 @@
 // Refusals throw err.code = 'EGRESS_PRIVATE'; consumers already map rejections
 // to their own fail-closed verdicts (hub_extractor's fetchText falls to its
 // guarded curl rung, which refuses the identical URL again — terminal).
+// r14 wave-2 (R14-06, confirmed lead: got_scraping_helper caps): the guard
+// chain above bounded the DIALS but not the BODIES — the got branch resolved
+// got's BUFFERED response.body and the plain-fetch fallback res.text()ed the
+// whole body, both with no byte cap (the run-10 'uncapped-got' class alive in
+// the shared helper every consumer inherits). Both rungs now read through the
+// shared bounded readers (boundedGotBuffer / boundedProbeText) at the 12MB
+// FETCHER_BODY_CAP parity bar — over-cap reads are destroyed in-flight and
+// throw EGRESS_PAYLOAD_TOO_LARGE (fail-closed; consumers already map generic
+// rejections to their own honest verdicts).
 
 var _cached = null;
 var _loading = null;
@@ -77,8 +86,12 @@ function httpGet(url, options) {
       function walk(hop) {
         return g.assertPublicProbeHop(current).then(function (parsed) {
           current = parsed.href;
-          return gs({
-            url: current,
+          // R14-06: bounded hop dial — got.stream counting-destroyer (12MB
+          // parity), got-response-shaped {statusCode, headers, body, url} so
+          // the walk logic below is unchanged. Redirect hops read a tiny 3xx
+          // body; the FINAL hop's body is destroyed in-flight past the cap.
+          var br = require("../utils/bounded-read.cjs");
+          return br.boundedGotBuffer(current, {
             headers: headers,
             body: body,
             method: method,
@@ -116,7 +129,8 @@ function httpGet(url, options) {
             // with the manual walk this is the hop the caller's onResponse
             // final-hop check already validated by construction.
             if (typeof options.onResponse === "function") options.onResponse(response && response.url);
-            return response.body || "";
+            var rb = response && response.body;
+            return rb == null ? "" : (Buffer.isBuffer(rb) ? rb.toString("utf8") : String(rb));
           });
         });
       }
@@ -135,7 +149,15 @@ function httpGet(url, options) {
     }).then(function (res) {
       if (typeof options.onResponse === "function") options.onResponse(res && res.url); // run-6 fix
       if (!res.ok) { try { res.body?.cancel().catch(function(){}); } catch (e2) {} throw new Error("HTTP " + res.status + " for " + url); }
-      return res.text();
+      // R14-06: bounded read at the 12MB parity bar (was uncapped res.text()).
+      return g.boundedProbeText(res, 12 * 1024 * 1024).then(function (t) {
+        if (t === null) {
+          var tooBig = new Error("EGRESS_PAYLOAD_TOO_LARGE: fallback body exceeded the 12MB cap for " + url);
+          tooBig.code = "EGRESS_PAYLOAD_TOO_LARGE";
+          throw tooBig;
+        }
+        return t;
+      });
     });
   });
 }
