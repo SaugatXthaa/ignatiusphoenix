@@ -1034,3 +1034,17 @@ Work Log:
 Stage Summary:
 - 4 sources removed completely (product + battery sync, 73-source registry); 3 sources fixed with domain/protocol RE (hdhub4uv2, movieshuntv2, cineby); 2 sources confirmed never-broken (cinejoyaio, framextv — status page honest); 3 terminal-class verdicts recorded with conclusive evidence (stellar dead-by-operator, nxsha egress-blocked, mapple CF-attestation) awaiting the user's removal decision.
 - Prod = 1.9.148; all records committed to the repo (this worklog + scripts/task357_*).
+
+---
+Task ID: 358 (run-14 wave 5)
+Agent: Super Z (main)
+Task: User: "After that proceed with wave 5 (owner-decision items) — the proxy-Host edge-cache question and the vendor sha384 pin + esm.sh byte-compare."
+
+Work Log:
+- Item B (R14-25, 834c056): esm.sh byte-compare DONE (canonical-equal react.mjs/scheduler.mjs; import-normalized-equal react-dom.mjs/react-dom-client.mjs — only the BUSTER.md relative rewrites differ) → sha384 pins committed (src/vendor/react-dashboard/react.sha384s) → fail-closed serve gate (vendorPins.cjs + index.js /public/vendor pre-static gate, 500 on mismatch, vidsrcWasm parity) → task358_wave5_fixtures 10/0 incl. HTTP tamper→500→restore→200.
+- Item A (R14-26, 253c449): all three raw Host/proto minting faces wired through hostUrlFromReq (rewriteM3u8Urls proxyBase, atlantic re-resolve ctx, accountInstallUrl request path). Owner edge-cache question ANSWERED by production measurement: /proxy m3u8 face + ar=1 face both serve cf-cache-status: DYNAMIC — the edge retains nothing; the host pin closes the residual anyway. Spoofed (javascript proto + evil.example Host) fixtures mint pinned-origin children.
+- Battery: task356 22/0, task353 39/0, task352 13/0, task350 19/0, task346-348 17/0, task333_run8 23/0, task337-343 all 0-fail, task100 104/0, task124_unit 52/0, task141 22/0, task237_unit 58/0, task237_browser_e2e 39/0 (7161), task285r21 17/0, task285r22 24/0, task318 11/1 (pre-existing), task124_e2e_sync 21/0, task140_e2e 29-33/5-8 (documented live-upstream egress variance class), task99b 148/0/21, task355 15/0, task110_config_sync 43/0.
+- VERSION 1.9.149 + busters (css 254 / js 255). Artifacts at security-runs/phoenix-analysis/run-14/wave5/ (outside repo per RUNBOOK).
+
+Stage Summary:
+- Wave 5 CLOSED: both owner-decision items executed with measured evidence; 2 commits (834c056, 253c449) + records; dashboard-authority vendor bytes now fail-closed pinned; no Host-controlled URL minting face remains below the Task-321 bar.
