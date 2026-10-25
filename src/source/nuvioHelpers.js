@@ -539,6 +539,38 @@ function isUrlMemoDead(url) {
   return true;
 }
 
+// ──────────── Task 355 (run-14 wave 3, R14-16): transport-safe probe headers ────────────
+// The probe faces below used to spread the scraper's s.headers VERBATIM onto
+// server-dialed probes — any credential-shaped header (the febbox ui= Cookie
+// class, Authorization) or connection-steering header (Host/Connection/
+// Transfer-Encoding) rode the dial, and the HLS walk's variant/segment hops
+// are upstream-BODY-driven (hlsFirstSegmentUrl resolves playlist content),
+// so a credential keyed for the playlist host could ride to ANY cross-host
+// the playlist names (the R14-09 cinecat probe-exfil class, generalized).
+// Probes now send ONLY a transport-safe allowlist (the R14-09 pattern,
+// third repeat of the one-pattern-wins doctrine): User-Agent/Referer/Origin/
+// Accept pass through (the measured CDN gates — stellar Origin, pixeldrain
+// no-referer routing is a CARD-level decision, not a probe one), everything
+// else — every credential and connection header — is dropped; values capped.
+// Verdict honesty holds: the HLS faces already keep on ip-class 401/403/429,
+// filterDeadStreams callers declare ipClassStatuses where their CDNs gate
+// probes, and none of the six liveness callers attach credentials today
+// (measured 2026-10-25). Aether's shegu gate-1 cookie probe (Aether.js
+// validateShegu) is its own documented contract face and does NOT route
+// through here — it stays exactly as shipped.
+const PROBE_HEADER_ALLOW = /^(user-agent|referer|origin|accept)$/i;
+const PROBE_HEADER_VALUE_CAP = 512;
+function transportSafeProbeHeaders(headers) {
+  const out = {};
+  for (const [k, v] of Object.entries(headers || {})) {
+    if (!PROBE_HEADER_ALLOW.test(k)) continue;
+    const val = Array.isArray(v) ? String(v[0] ?? '') : String(v ?? '');
+    if (!val || val.length > PROBE_HEADER_VALUE_CAP) continue;
+    out[k] = val;
+  }
+  return out;
+}
+
 /**
  * Liveness gate for streams whose playback is server-proxied (/proxy).
  * Probes each raw upstream URL with the stream's own headers and drops
@@ -582,7 +614,7 @@ export async function filterDeadStreams(streams, { timeoutMs = 8000, dropOnNetwo
     try { host = new URL(s.url).hostname; } catch { return null; }
     try {
       const res = await guardedProbeFetch(s.url, {
-        headers: { 'User-Agent': UA, Range: 'bytes=0-1023', ...(s.headers || {}) },
+        headers: { 'User-Agent': UA, Range: 'bytes=0-1023', ...transportSafeProbeHeaders(s.headers) }, // Task 355 R14-16: was ...(s.headers || {}) verbatim
         redirect: 'follow',
         signal: AbortSignal.timeout(timeoutMs),
       });
@@ -712,7 +744,7 @@ async function hlsProbePlaylist(url, headers, timeoutMs) {
   let res;
   try {
     res = await guardedProbeFetch(url, {
-      headers: { 'User-Agent': HLS_LIVENESS_UA, Accept: '*/*', ...(headers || {}) },
+      headers: { 'User-Agent': HLS_LIVENESS_UA, Accept: '*/*', ...transportSafeProbeHeaders(headers) }, // Task 355 R14-16: was ...(headers || {}) verbatim
       redirect: 'follow',
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -824,7 +856,7 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
   // wall-clock as 12; only bandwidth grows, by a few KB.
   const uniqueUrls = [...new Set(memoSurvivors.map(s => s.url))].slice(0, maxProbes);
   const verdicts = await Promise.all(uniqueUrls.map(async (url) => {
-    const headers = (list.find(s => s.url === url)?.headers) || {};
+    const headers = transportSafeProbeHeaders(list.find(s => s.url === url)?.headers); // Task 355 R14-16: was verbatim s.headers
     let host = '(bad-url)', path = '';
     try { const u = new URL(url); host = u.hostname; path = u.pathname.slice(0, 40); } catch { return [url, { dead: true, why: 'bad url' }]; }
     // 1) playlist fetch — network errors / IP-class gates KEEP (unproven ≠ dead)
@@ -871,7 +903,7 @@ export async function filterDeadHlsStreams(streams, { timeoutMs = 3000, budgetMs
       let seg;
       try {
         seg = await guardedProbeFetch(segUrl, {
-          headers: { 'User-Agent': HLS_LIVENESS_UA, Range: 'bytes=0-2047', ...(headers || {}) },
+          headers: { 'User-Agent': HLS_LIVENESS_UA, Range: 'bytes=0-2047', ...transportSafeProbeHeaders(headers) }, // Task 355 R14-16: was ...(headers || {}) verbatim — this hop is upstream-body-driven
           redirect: 'follow',
           signal: AbortSignal.timeout(timeoutMs),
         });
