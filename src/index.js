@@ -2201,15 +2201,19 @@ app.get('/dl/:payload', async (req, res) => {
     let locUrl = null;
     try { locUrl = new URL(location); } catch { }
     if (!locUrl || !isPublicHttpUrl(locUrl)) {
-      logger.log(`[${ADDON_NAME}] dl: refusing non-public redirect target (${parsed.r})`);
+      // R14-18 (run-14 wave 4): request-derived values pass the Task-321
+      // logSafe C0 sanitizer — the payload's r is caller-minted and unsigned,
+      // so a raw LF could split/forge operator log lines (the /stream sites
+      // have had this bar since Task 321).
+      logger.log(`[${ADDON_NAME}] dl: refusing non-public redirect target (${logSafe(parsed.r)})`);
       return res.status(502).send('Bad target');
     }
-    logger.log(`[dl] ${parsed.r} resolved in ${Date.now() - t0}ms`);
+    logger.log(`[dl] ${logSafe(parsed.r)} resolved in ${Date.now() - t0}ms`);
     res.set('Cache-Control', 'no-store');
     res.set('Access-Control-Allow-Origin', '*');
     return res.redirect(302, location);
   } catch (err) {
-    logger.error(`[dl] ${parsed.r} resolve failed in ${Date.now() - t0}ms: ${err.message}`);
+    logger.error(`[dl] ${logSafe(parsed.r)} resolve failed in ${Date.now() - t0}ms: ${logSafe(err.message)}`);
     // run-6 fix (confirmed low, reflected-XSS class): the 502 body is FIXED
     // text/plain — no attacker-controlled string (the old body interpolated
     // err.message, and "unknown resolver <r>" carried the payload's r
