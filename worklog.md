@@ -692,3 +692,16 @@ Work Log:
 
 Stage Summary:
 - All 8 run-12 confirmed findings patched in the REPORT.md priority order via 7 queue items; the guardedProbe adoption pattern closed anisnatch's complete adoption→dial→ship chain (incl. the 6th wrapper rung), the per-hop walk bar closed all 4 flagged hub_extractor rungs, and the DoS/latency classes (inflate bombs, recursion OOM, uncapped bodies) are bounded with honest fail-closed refusals. 20 new fixtures + 4 prior fixture suites green; baselines proven identical. v1.9.136 committed on run12-fix-sweep → origin/main; Render deploy + prod-verify next.
+
+---
+Task ID: 340-b (prod-verify)
+Agent: Super Z (main)
+Task: Task 340 follow-up — Render deploy poll + prod verification of the run-12 fix sweep on https://ignatiusphoenix-7u20.onrender.com/.
+
+Work Log:
+- DEPLOY: manifest polled 1.9.135 → 1.9.136 landed at 00:17:44 (commit 55b9e88).
+- PROD CHECKS: uhdmovies (hub_extractor consumer riding the REWRITTEN fetchViaCurl walk + followRedirectChain manual HEAD walk + anchored pins): count=4 in 6296ms, sample stream URL = video-downloads.googleusercontent.com/... — the full hub→chain-walk→anchored-adoption path resolved end-to-end on real upstreams. anisnatch: count=0, bounded 1814ms, honest "empty resolve, retrying" (the CF-gated family behaves as recorded — no crash, no hang, no guard error). nxsha: count=0 bounded 31.4s (upstream 403/429-gated — unchanged class). hdhub4uv2: count=0 bounded 13.8s (upstream content "No results" — honest). vegamovies: count=1. manifest.json + /configure both 200 on 1.9.136.
+- VERDICT: Task 340 VERIFIED ON PROD. The sweep's biggest behavior risk (the manual curl/HEAD walks replacing -L auto-follow) is proven live by uhdmovies' 4 googleusercontent cards. moviesdrive_v2 sibling stays with its recorded future scoped run.
+
+Stage Summary:
+- run-12 fix wave CLOSED on prod (v1.9.136, commit 55b9e88): 8/8 findings patched, fixtures 20/0 + regression battery green + prod-verify green.
