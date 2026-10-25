@@ -1,3 +1,4 @@
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // src/nuvio/vidy.cjs
 // vidy.st — Multi-Server Stream Extractor (direct playable HLS up to 4K)
 //
@@ -256,7 +257,7 @@ async function fetchText(path, { query, timeout = REQUEST_TIMEOUT_MS } = {}) {
     return { status: res.statusCode, body: res.body };
   }
   const r = await fetch(url.href, { headers, signal: AbortSignal.timeout(timeout) });
-  return { status: r.status, body: await r.text() };
+  return { status: r.status, body: await boundedFetchText(r) };
 }
 
 const seedInflight = new Map();
@@ -421,7 +422,7 @@ async function postJson(url, body, timeout = 10000) {
     method: 'POST', headers, body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
   });
-  return { status: r.status, body: await r.text() };
+  return { status: r.status, body: await boundedFetchText(r) };
 }
 
 const anilistCache = new Map(); // key → { media, ts }

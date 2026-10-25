@@ -1,3 +1,4 @@
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // Task 22 (2026-09-14) — hindmoviez domain-migration bridge (shim, self-installing).
 // The upstream link network migrated domains, breaking the scraper's legacy
 // regexes/endpoints which still target the old ones:
@@ -52,7 +53,7 @@ if (!globalThis.__hindmoviezDomainShim) {
       // from hshare.lol via a hshare.ink URL still get bridged)
       const ct = res.headers && res.headers.get ? res.headers.get('content-type') || '' : '';
       if (/text\/html|text\/plain/i.test(ct)) {
-        const text = await res.text();   // body consumed from here on — always rebuild
+        const text = await boundedFetchText(res);   // body consumed from here on — always rebuild
         let out = text;
         if (/mvlink\.blog/i.test(fetchUrl)) out = text.replace(/hshare\.lol/gi, 'hshare.ink');
         else if (/hshare\.lol/i.test(fetchUrl)) out = text.replace(/hcloud\.shop/gi, 'hcloud.ink');

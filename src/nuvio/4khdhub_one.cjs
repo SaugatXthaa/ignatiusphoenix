@@ -24,6 +24,7 @@
 'use strict';
 
 const cheerio = require('cheerio');
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 const TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
 const BASE_URL = 'https://4khdhub.one';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -69,7 +70,7 @@ async function fetchText(url, options = {}) {
         signal: controller.signal,
         headers: { 'User-Agent': UA, 'Accept': 'text/html,*/*', ...options.headers },
       });
-      return { ok: r.ok, status: r.status, text: r.ok ? await r.text() : '' };
+      return { ok: r.ok, status: r.status, text: r.ok ? await boundedFetchText(r) : '' };
     };
     let r;
     for (let attempt = 0; attempt < 2; attempt++) {

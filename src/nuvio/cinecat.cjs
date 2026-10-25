@@ -1,4 +1,5 @@
 'use strict';
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // src/nuvio/cinecat.cjs
 // ─── Cinecat (beta.cinecat.eu) all-in-one provider ──────────────────────────
 //
@@ -156,7 +157,7 @@ async function jfetch(url, { headers = {}, timeoutMs = QUERY_TIMEOUT_MS } = {}) 
       signal: ctrl.signal,
     });
     // drain-safe: read text then parse — small JSON payloads only
-    const text = await res.text();
+    const text = await boundedFetchText(res)
     let json = null;
     try { json = JSON.parse(text); } catch { /* non-JSON body */ }
     return { status: res.status, ok: res.ok, json, text };
@@ -191,7 +192,7 @@ async function anilistSearch(query, timeoutMs) {
       body: JSON.stringify({ query: gql, variables: { search: query } }),
       signal: ctrl.signal,
     });
-    const text = await res.text();
+    const text = await boundedFetchText(res)
     if (res.status !== 200) return [];
     const json = JSON.parse(text);
     return json?.data?.Page?.media || [];
@@ -502,7 +503,7 @@ async function ssSend(data, uid, apiIdx = 0) {
         body: form.toString(),
         signal: AbortSignal.timeout(9000),
       });
-      const text = await res.text();
+      const text = await boundedFetchText(res)
       try { const j = JSON.parse(text); return { status: res.status, ...j }; } catch { last = { status: res.status, parseError: String(text || '').slice(0, 100) }; }
     } catch (e) {
       last = { status: 0, error: e?.message || String(e) };

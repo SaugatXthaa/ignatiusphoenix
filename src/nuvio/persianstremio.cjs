@@ -1,3 +1,4 @@
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // src/nuvio/persianstremio.cjs
 // PersianStremio — Stremio-style addon backend with Persian-dual-audio movies
 // and series (up to 4K, direct MKV/MP4 file links).
@@ -56,7 +57,7 @@ async function fetchJson(url, timeout = FETCH_TIMEOUT, retries = 0) {
         signal: AbortSignal.timeout(timeout),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return await res.json();
+      return await boundedFetchJson(res)
     } catch (e) {
       lastErr = e;
       err(`fetch failed: ${url} -> ${e?.message || e}`);

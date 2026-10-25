@@ -56,6 +56,7 @@
 
 const https = require('https');
 const http = require('http');
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const PROVIDER_NAME = 'DesiFlix';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
@@ -194,7 +195,7 @@ async function getTMDBInfo(tmdbId, type) {
       signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const j = await res.json();
+    const j = await boundedFetchJson(res)
     return {
       title: (isTV ? j.name : j.title) || 'Unknown',
       year: ((isTV ? j.first_air_date : j.release_date) || '').slice(0, 4),

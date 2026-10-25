@@ -1,3 +1,4 @@
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // BollyFlix Scraper for Nuvio Local Scrapers
 // Rewritten 2026-08-16 to target the then-live domain (bollyflix.free)
 // and the new post structure (<h5> + <a class="dl">).
@@ -82,7 +83,7 @@ function getBaseUrl() {
       return fetch(DOMAINS_URL, { headers: DEFAULT_HEADERS })
         .then(function (r) {
           if (!r.ok) throw new Error("HTTP " + r.status);
-          return r.json();
+          return boundedFetchJson(r)
         });
     })
     .then(function (data) {
@@ -147,7 +148,7 @@ function fetchText(url, extraHeaders) {
       // Fallback: plain fetch (will likely get CF-challenged, but try)
       return fetch(url, { headers: headers, redirect: "follow" }).then(function (res) {
         if (!res.ok) throw new Error("HTTP " + res.status + " for " + url);
-        return res.text();
+        return boundedFetchText(res)
       });
     }
 
@@ -179,7 +180,7 @@ function getTMDBInfo(tmdbId, mediaType) {
   return fetchViaFetcher(url, DEFAULT_HEADERS, 10000)
     .then(function (fRes) {
       if (fRes && fRes.kind === "text") return JSON.parse(fRes.text);
-      return fetch(url, { headers: DEFAULT_HEADERS }).then(function (r) { return r.json(); });
+      return fetch(url, { headers: DEFAULT_HEADERS }).then(function (r) { return boundedFetchJson(r); });
     })
     .then(function (data) {
       if (!data || (data.success === false)) {

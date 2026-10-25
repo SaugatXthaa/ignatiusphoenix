@@ -1,3 +1,4 @@
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 /**
  * AnimesDigital - Nuvio Provider (Fixed Build)
  *
@@ -86,7 +87,7 @@ function fetchText(url, opts) {
           opts.headers || {}
         ),
       });
-      return { status: r.status, text: yield r.text() };
+      return { status: r.status, text: yield boundedFetchText(r) };
     } catch (e) {
       return { status: -1, text: "" };
     }
@@ -109,7 +110,7 @@ function fetchJson(url, opts) {
           opts.headers || {}
         ),
       });
-      var t = yield r.text();
+      var t = yield boundedFetchText(r)
       try { return { status: r.status, data: JSON.parse(t) }; }
       catch (e) { return { status: r.status, data: null, raw: t }; }
     } catch (e) {

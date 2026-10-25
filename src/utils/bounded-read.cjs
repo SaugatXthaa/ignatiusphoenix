@@ -52,4 +52,55 @@ async function boundedGotText(href, opts = {}, cap = PROXY_BUFFER_CAP) {
   return { ...r, body: Buffer.isBuffer(r.body) ? r.body.toString('utf8') : String(r.body ?? '') };
 }
 
-module.exports = { boundedGotBuffer, boundedGotText, PROXY_BUFFER_CAP };
+// ──────────── Task 355 (run-14 wave 3, R14-13/14/15): fetch-Response readers ────────────
+// The long-tail sweep found 74 fetch-Response call sites (.text()/.json()/
+// .arrayBuffer()) reading WHOLE upstream bodies with no byte cap — the same
+// library-buffers-everything-first class boundedGotBuffer documents (65KB
+// gzip → 67MB in-memory, measured). These three mirror the got-side family
+// for the plain-fetch side with THROW semantics: over-cap bodies are
+// destroyed in-flight and reject with terminal EGRESS_PAYLOAD_TOO_LARGE, so
+// every caller's existing catch treats the refusal exactly like any other
+// fetch failure (the R14-11 doctrine). Under-cap reads are byte-identical to
+// the methods they replace. A missing/null body resolves empty (a 204/HEAD
+// has no body — that is success, not failure).
+async function boundedReadResponse(res, cap) {
+  if (!res || !res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.length;
+      if (total > cap) {
+        try { await reader.cancel(); } catch { }
+        throw Object.assign(new Error('EGRESS_PAYLOAD_TOO_LARGE'), { code: 'EGRESS_PAYLOAD_TOO_LARGE' });
+      }
+      chunks.push(value);
+    }
+  } catch (e) {
+    if (e && e.code === 'EGRESS_PAYLOAD_TOO_LARGE') throw e;
+    // Body-level failures (premature close, decode) propagate — the caller's
+    // catch is the honest failure path, same as the unbounded methods threw.
+    try { await reader.cancel(); } catch { }
+    throw e;
+  }
+  return Buffer.concat(chunks);
+}
+
+async function boundedFetchBytes(res, cap = PROXY_BUFFER_CAP) {
+  return boundedReadResponse(res, cap);
+}
+
+async function boundedFetchText(res, cap = PROXY_BUFFER_CAP) {
+  const buf = await boundedReadResponse(res, cap);
+  return buf.toString('utf8');
+}
+
+async function boundedFetchJson(res, cap = PROXY_BUFFER_CAP) {
+  const buf = await boundedReadResponse(res, cap);
+  return JSON.parse(buf.toString('utf8'));
+}
+
+module.exports = { boundedGotBuffer, boundedGotText, boundedFetchBytes, boundedFetchText, boundedFetchJson, PROXY_BUFFER_CAP };

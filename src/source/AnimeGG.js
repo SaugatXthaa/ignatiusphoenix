@@ -16,6 +16,7 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { gotScraping } from 'got-scraping';
 import { HeaderGenerator } from 'header-generator';
+import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const ANIMEGG_BASE = 'https://www.animegg.org';
 const ANILIST_GQL = 'https://graphql.anilist.co';
@@ -63,7 +64,7 @@ async function resolveAniList(name) {
       signal: AbortSignal.timeout(10000),
     });
     if (res.ok) {
-      const jikanData = await res.json();
+      const jikanData = await boundedFetchJson(res)
       const results = jikanData?.data || [];
       if (results.length > 0) {
         // Convert Jikan results to AniList-like shape (id: null — will use MAL ID)
@@ -86,7 +87,7 @@ async function resolveAniList(name) {
       signal: AbortSignal.timeout(10000),
     });
     if (res.ok) {
-      const kitsuData = await res.json();
+      const kitsuData = await boundedFetchJson(res)
       const results = kitsuData?.data || [];
       if (results.length > 0) {
         return results.map(r => ({

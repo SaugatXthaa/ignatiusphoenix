@@ -1,3 +1,4 @@
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // src/nuvio/anisnatch.cjs — AniSnatch (anisnatch.top) anime aggregator (Task 120)
 // =========================================================================
 // anisnatch.top is an anime-only streaming hub (sub + dub + soft-sub,
@@ -250,7 +251,7 @@ async function fetchPageHtml() {
         const res = await fetch(mu, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
         if (res.status === 429) { _mirror429Until.set(mu, Date.now() + 15 * 60 * 1000); continue; }
         if (!res.ok) continue;
-        const html = await res.text();
+        const html = await boundedFetchText(res)
         if (want(html)) { noteTransport('mirror'); mirrorMode = true; _mirrorPage = html; return true; }
       } catch (e) { /* next relay */ }
     }

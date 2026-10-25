@@ -58,6 +58,7 @@
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
+import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 import { buildStreamResults } from './nuvioHelpers.js';
 import { DoodStream } from '../extractor/DoodStream.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
@@ -652,7 +653,7 @@ export class Gogo extends Source {
       try {
         const url = `https://api.themoviedb.org/3/tv/${tmdbId.id}?api_key=${TMDB_PRIMARY}&language=en-US`;
         const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
-        if (r.ok) meta = await r.json();
+        if (r.ok) meta = await boundedFetchJson(r)
       } catch { /* best effort */ }
     }
     if (meta && !(meta.original_language === 'ja' && (meta.genres || []).some((g) => g.id === 16))) {
@@ -706,7 +707,7 @@ export class Gogo extends Source {
         const url = `https://api.themoviedb.org/3/tv/${tmdbId.id}/alternative_titles?api_key=${TMDB_PRIMARY}`;
         const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
         if (r.ok) {
-          const j = await r.json();
+          const j = await boundedFetchJson(r)
           const aliases = [];
           for (const row of j.results || []) {
             const t = String(row.title || '').trim();

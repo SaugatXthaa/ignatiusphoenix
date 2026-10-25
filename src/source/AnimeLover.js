@@ -36,6 +36,7 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
+import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const BASE = 'https://animelover.site';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -149,7 +150,7 @@ export class AnimeLover extends Source {
     try {
       const url = `https://api.themoviedb.org/3/tv/${tmdbId.id}?api_key=${TMDB_PRIMARY}&language=en-US`;
       const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
-      if (r.ok) meta = await r.json();
+      if (r.ok) meta = await boundedFetchJson(r)
     } catch { /* best effort */ }
     const isAnime = Boolean(meta) && meta.original_language === 'ja' &&
       (meta.genres || []).some((g) => g.id === 16);

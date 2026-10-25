@@ -26,6 +26,7 @@ import * as cheerio from 'cheerio';
 import { CountryCode } from '../types.js';
 import { getImdbId, getTmdbId, getTmdbNameAndYear } from '../utils/index.js';
 import { Source } from './Source.js';
+import { boundedFetchText } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const PAGE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 
@@ -187,7 +188,7 @@ export class VerHdLink extends Source {
           redirect: 'follow',
           signal: AbortSignal.timeout(8000),
         });
-        const head = (await res.text()).slice(0, 400);
+        const head = (await boundedFetchText(res)).slice(0, 400);
         if (head.includes('#EXTM3U')) return r;
         console.log(`[verhdlink] mirror dropped (HTML gate, ${res.status}): ${r.url.host}${r.url.pathname.slice(0, 40)}`);
         return null;

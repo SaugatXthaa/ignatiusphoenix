@@ -50,6 +50,7 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
+import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const ITACHI_BASE = 'https://itachi.tv';
 const VIDHAWK_BASE = 'https://vidhawk.buzz';
@@ -152,7 +153,7 @@ async function resolveAniList(name) {
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return [];
-    const jikanData = await res.json();
+    const jikanData = await boundedFetchJson(res)
     const results = jikanData?.data || [];
     // Convert Jikan results to AniList-like shape
     return results.map(r => ({

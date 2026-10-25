@@ -32,6 +32,7 @@ const { fetchWithCurlGuarded, isChallengeBody } = require('../utils/cf-fetch.cjs
 // the final-hop policy on their effective URL (mapple pattern).
 const { assertPublicFinalHopUrl } = require('../utils/egress-guard.cjs');
 const { TMDB_PRIMARY } = require('../utils/site-secrets.cjs');
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // Task 209b: got-scraping middle step (repo's proven Render CF bypass —
 // measured passing animecube.live where undici 403s; cf-fetch §4.4 order).
 let _gsHelper;
@@ -57,7 +58,7 @@ async function fetchText(url, referer, timeoutMs = 12000) {
     const res = await fetch(url, { headers, signal: ctl.signal });
     clearTimeout(t);
     assertPublicFinalHopUrl(res && res.url); // run-6 fix
-    if (res.ok) return await res.text();
+    if (res.ok) return await boundedFetchText(res)
   } catch { }
   // got-scraping — Chrome-TLS CF bypass (animecube.live is JA3-gated)
   const gs = getGsHelper();

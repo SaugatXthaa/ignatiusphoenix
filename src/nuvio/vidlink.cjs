@@ -1,3 +1,4 @@
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // VidLink Scraper for Nuvio Local Scrapers
 // React Native compatible version
 
@@ -86,7 +87,7 @@ function getTmdbInfo(tmdbId, mediaType) {
     const endpoint = mediaType === "tv" ? "tv" : "movie";
     const url = `https://api.themoviedb.org/3/${endpoint}/${tmdbId}?api_key=${TMDB_API_KEY}`;
     const response = yield makeRequest(url);
-    const data = yield response.json();
+    const data = yield boundedFetchJson(response)
     const title = mediaType === "tv" ? data.name : data.title;
     const year = mediaType === "tv" ? (_a = data.first_air_date) == null ? void 0 : _a.substring(0, 4) : (_b = data.release_date) == null ? void 0 : _b.substring(0, 4);
     if (!title) {
@@ -100,7 +101,7 @@ function encryptTmdbId(tmdbId) {
   return __async(this, null, function* () {
     console.log(`[Vidlink] Encrypting TMDB ID: ${tmdbId}`);
     const response = yield makeRequest(`${ENC_DEC_API}/enc-vidlink?text=${tmdbId}`);
-    const data = yield response.json();
+    const data = yield boundedFetchJson(response)
     if (data && data.result) {
       console.log(`[Vidlink] Successfully encrypted TMDB ID`);
       return data.result;
@@ -168,7 +169,7 @@ function fetchAndParseM3U8(playlistUrl, mediaInfo) {
     console.log(`[Vidlink] Fetching M3U8 playlist: ${playlistUrl.substring(0, 80)}...`);
     try {
       const response = yield makeRequest(playlistUrl, { headers: VIDLINK_HEADERS });
-      const m3u8Content = yield response.text();
+      const m3u8Content = yield boundedFetchText(response)
       console.log(`[Vidlink] Parsing M3U8 content`);
       const parsedStreams = parseM3U8(m3u8Content, playlistUrl);
       if (parsedStreams.length === 0) {
@@ -395,7 +396,7 @@ function getStreams(tmdbId, mediaType = "movie", seasonNum = null, episodeNum = 
       }
       console.log(`[Vidlink] Requesting: ${vidlinkUrl}`);
       const response = yield makeRequest(vidlinkUrl, { headers: VIDLINK_HEADERS });
-      const data = yield response.json();
+      const data = yield boundedFetchJson(response)
       console.log(`[Vidlink] Received response from Vidlink API`);
       const mediaInfo = {
         title,

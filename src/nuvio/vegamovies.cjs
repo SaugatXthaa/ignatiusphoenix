@@ -1,3 +1,4 @@
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 /**
  * VegaMovies Provider for Nuvio Plugins (Task 24)
  * Scrapes vegamovies.gallery — movies / TV / anime with DIRECT
@@ -57,7 +58,7 @@ async function getMainUrl() {
   try {
     const r = await fetch(DOMAINS_URL, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(12000) });
     if (r.ok) {
-      const j = await r.json();
+      const j = await boundedFetchJson(r)
       // Task 321: tracker values are untrusted upstream data — https + public
       // egress policy before the candidate enters the fetch chain.
       if (j && j.vegamovies && /^https:\/\//.test(j.vegamovies)) {

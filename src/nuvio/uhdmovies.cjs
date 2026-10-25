@@ -36,6 +36,7 @@
 // No captcha is solved and no ad is interacted with anywhere in this chain.
 
 const SITE_SECRETS = require('../utils/site-secrets.cjs');
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const PROVIDER_NAME = 'UHDMovies';
 const DOMAIN_LIST_URL = 'https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json';
@@ -79,7 +80,7 @@ function createSession() {
     if (opts.body) { init.body = opts.body; }
     const res = await fetch(url, init);
     absorb(res);
-    const body = res.status >= 300 && res.status < 400 ? '' : await res.text();
+    const body = res.status >= 300 && res.status < 400 ? '' : await boundedFetchText(res)
     return { status: res.status, location: res.headers.get('location'), body, finalUrl: res.url };
   }
   return { jar, fetchDoc };
@@ -109,7 +110,7 @@ async function tmdbGet(path) {
         headers: { 'User-Agent': UA, Accept: 'application/json' },
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
-      if (res.ok) return await res.json();
+      if (res.ok) return await boundedFetchJson(res)
       lastErr = new Error(`TMDB HTTP ${res.status}`);
     } catch (e) { lastErr = e; }
     await new Promise(r => setTimeout(r, 250 * (i + 1)));
@@ -134,7 +135,7 @@ async function domainCandidates() {
   try {
     const res = await fetch(DOMAIN_LIST_URL, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
     if (res.ok) {
-      const j = await res.json();
+      const j = await boundedFetchJson(res)
       // Task 321 (security audit run-1, tracker-domains-json-unguarded-fetch-chain):
       // the tracker value used to be prepended with NO URL check at all — an
       // untrusted upstream string became the base of the whole fetchDoc chain.
@@ -325,16 +326,16 @@ async function resolveInstant(instantUrl) {
         body: `keys=${encodeURIComponent(token)}`,
         signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
-      const data = await apiRes.json().catch(() => null);
+      const data = await boundedFetchJson(apiRes).catch(() => null);
       if (data && data.url) return String(data.url).replace(/\\\//g, '/');
       // token page fallback: follow the browser flow for a ?url=http redirect
       const r = await fetch(instantUrl, { headers: { ...BROWSER_HEADERS, Referer: 'https://driveseed.org/' }, redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-      await r.text();
+try { r.body?.cancel().catch(() => {}); } catch {} // Task 355 R14-15: body never needed — cancel instead of buffering
       const idx = r.url.indexOf('url=http');
       return idx >= 0 ? decodeURIComponent(r.url.slice(idx + 4)) : null;
     }
     const r = await fetch(instantUrl, { headers: { ...BROWSER_HEADERS, Referer: 'https://driveseed.org/' }, redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-    await r.text();
+try { r.body?.cancel().catch(() => {}); } catch {} // Task 355 R14-15: body never needed — cancel instead of buffering
     const idx = r.url.indexOf('url=http');
     if (idx >= 0) {
       const real = decodeURIComponent(r.url.slice(idx + 4));

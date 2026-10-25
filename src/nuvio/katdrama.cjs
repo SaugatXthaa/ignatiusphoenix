@@ -45,6 +45,7 @@ const { fetchWithCurlGuarded, isChallengeBody } = require('../utils/cf-fetch.cjs
 // the final-hop policy on their effective URL (mapple pattern).
 const { assertPublicFinalHopUrl } = require('../utils/egress-guard.cjs');
 const { TMDB_PRIMARY } = require('../utils/site-secrets.cjs');
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // Task 209b: got-scraping middle step — the repo's proven CF bypass on Render
 // (cf-fetch.cjs decision order §4.4: got-scraping first for CF hosts). Measured
 // from sandbox: got-scraping passes BOTH katmoviehd + katdrama NDJSON endpoints
@@ -97,7 +98,7 @@ async function fetchText(url, extraHeaders) {
     const res = await fetch(url, { headers, signal: ctl.signal });
     clearTimeout(t);
     assertPublicFinalHopUrl(res && res.url); // run-6 fix: post-redirect effective URL
-    if (res.ok) return await res.text();
+    if (res.ok) return await boundedFetchText(res)
     logTransport(`${truncUrl(url)} → HTTP ${res.status} (plain)`);
   } catch (e) {
     logTransport(`${truncUrl(url)} → ${String(e?.cause?.code || e?.name || e.message).slice(0, 40)} (plain)`);
@@ -428,7 +429,7 @@ async function resolveTouchmeLink(fileId, code) {
     try {
       const r = await fetch(url, { method: 'POST', headers, signal: AbortSignal.timeout(12000) });
       assertPublicFinalHopUrl(r && r.url); // run-6 fix
-      res = await r.json().catch(() => null);
+      res = await boundedFetchJson(r).catch(() => null);
       logTransport(`${truncUrl(url)} → POST ${r.status}`);
     } catch { }
     if (!res) {
@@ -612,7 +613,7 @@ async function gofileFetch(url, opts = {}, maxTimeSec = 8) {
       signal: AbortSignal.timeout(maxTimeSec * 1000),
     });
     assertPublicFinalHopUrl(r && r.url); // run-6 fix: post-redirect effective URL
-    const text = await r.text();
+    const text = await boundedFetchText(r)
     _gofileHangUntil = 0;
     return text;
   } catch (e) {
@@ -711,7 +712,7 @@ async function getGofileWtGenerator() {
         signal: AbortSignal.timeout(12000),
       });
       assertPublicFinalHopUrl(r && r.url); // run-6 fix
-      const bundle = r.ok ? await r.text() : null;
+      const bundle = r.ok ? await boundedFetchText(r) : null;
       const generate = buildGofileWtGenerator(bundle);
       if (generate) {
         const probe = await generate('0'.repeat(32)).catch(() => '');

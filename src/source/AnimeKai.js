@@ -20,6 +20,7 @@ import { gotScraping } from 'got-scraping';
 import { HeaderGenerator } from 'header-generator';
 import * as cheerio from 'cheerio';
 import { OTAKU_XOR_KEY } from '../utils/site-secrets.cjs';
+import { boundedFetchJson, boundedFetchText } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 // 2026-10-12 Task 254: animekai.at 301s → animekai.li (same site, verified:
 // root 200 + /browse works). zokoanime.video direct path unchanged.
@@ -48,7 +49,7 @@ async function anilistSearchMalIds(search) {
       signal: AbortSignal.timeout(12000),
     });
     if (!res.ok) return [];
-    const j = await res.json();
+    const j = await boundedFetchJson(res)
     const media = j?.data?.Page?.media || [];
     return media.filter(m => m.idMal).map(m => ({
       malId: m.idMal,
@@ -120,7 +121,7 @@ async function zokoStream(malId, episode, category) {
       redirect: 'follow',
       signal: AbortSignal.timeout(12000),
     });
-    if (res.ok) return extract(await res.text());
+    if (res.ok) return extract(await boundedFetchText(res));
   } catch { /* fallthrough */ }
   return null;
 }

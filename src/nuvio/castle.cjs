@@ -43,6 +43,7 @@
 
 const crypto = require('crypto');
 const { env, CASTLE_APK_SIGN_KEY } = require('../utils/site-secrets.cjs');
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const CASTLE_BASE = env('CASTLE_API_BASE', 'https://api.hlowb.com');
 const CASTLE_CHANNEL = env('CASTLE_CHANNEL', 'IndiaA');
@@ -103,7 +104,7 @@ async function apiCall(path, { method = 'GET', body, json } = {}) {
     try { res.body?.cancel().catch(() => {}); } catch {}
     throw new Error(`HTTP ${res.status} ${res.statusText} for ${path.split('?')[0]}`);
   }
-  const text = (await res.text()).trim();
+  const text = (await boundedFetchText(res)).trim();
   if (!text) throw new Error(`empty response for ${path.split('?')[0]}`);
   // data-as-string = encrypted payload; caller decrypts with the session key
   try {
@@ -429,7 +430,7 @@ async function getStreams(tmdbId, type = 'movie', season = null, episode = null)
       const res = await fetch(url, { headers: { 'User-Agent': 'okhttp/4.9.3' }, signal: ctrl.signal });
       clearTimeout(timer);
       if (!res.ok) return false;
-      const body = await res.text();
+      const body = await boundedFetchText(res)
       if (!body.includes('#EXTM3U')) return false;
       let total = 0;
       for (const m of body.matchAll(/#EXTINF:([\d.]+)/g)) total += parseFloat(m[1]);

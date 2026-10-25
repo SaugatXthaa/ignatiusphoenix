@@ -24,6 +24,7 @@
 const { execFileSync } = require('child_process');
 const path = require('path');
 const { HINDMOVIE_TOKEN, TMDB_SECONDARY } = require('../utils/site-secrets.cjs');
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const PROVIDER_NAME = 'HindMovie';
 const TMDB_API_KEY = TMDB_SECONDARY;
@@ -60,7 +61,7 @@ async function getTMDBInfo(tmdbId, type) {
   try {
     const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const j = await res.json();
+    const j = await boundedFetchJson(res)
     return {
       title: (isTV ? j.name : j.title) || 'Unknown',
       year: ((isTV ? j.first_air_date : j.release_date) || '').slice(0, 4),

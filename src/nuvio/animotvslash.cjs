@@ -41,6 +41,7 @@ const PROVIDER_NAME = 'AniMoTVSlash';
 
 // megaplay decrypt helper (same AES-256-CBC scheme as animesuge's backend)
 const { decryptMegaplayEnc } = require('./megaplay_decrypt.cjs');
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 // ─── HTTP helpers ────────────────────────────────────────────────────────────
 
@@ -55,7 +56,7 @@ async function fetchText(url, headers = {}, timeoutMs = 12000) {
       console.log(`[${PROVIDER_NAME}] HTTP ${res.status} ${url.slice(0, 100)}`);
       return '';
     }
-    return await res.text();
+    return await boundedFetchText(res)
   } catch (e) {
     console.log(`[${PROVIDER_NAME}] fetch err ${url.slice(0, 80)}: ${e?.message || e}`);
     return '';
@@ -277,7 +278,7 @@ async function resolveVidaraPost(embedUrl) {
       signal: AbortSignal.timeout(12000),
     });
     if (!res.ok) { console.log(`[${PROVIDER_NAME}] vidara HTTP ${res.status}`); return null; }
-    const d = await res.json();
+    const d = await boundedFetchJson(res)
     if (!d || !d.streaming_url) return null;
     const subtitles = Array.isArray(d.subtitles)
       ? d.subtitles.filter(s => s && s.file_path).map(s => ({ url: s.file_path, lang: s.language || 'en' }))
@@ -312,7 +313,7 @@ async function resolveVidHide(embedUrl) {
     });
     if (!res.ok) { console.log(`[${PROVIDER_NAME}] vidhide HTTP ${res.status}`); return null; }
     const finalUrl = res.url || embedUrl;
-    const html = await res.text();
+    const html = await boundedFetchText(res)
     const unpacked = unpackPackerJs(html);
     if (!unpacked) { console.log(`[${PROVIDER_NAME}] vidhide: no packed JS`); return null; }
     const urls = unpacked.match(/https?:\/\/[^\s"'\\]+master\.[a-z0-9]{2,4}[^\s"'\\]*/g) || [];
@@ -344,7 +345,7 @@ async function probeHls(url, referer) {
       signal: AbortSignal.timeout(6000),
     });
     if (!res.ok) return false;
-    const head = (await res.text()).slice(0, 200);
+    const head = (await boundedFetchText(res)).slice(0, 200);
     return head.includes('#EXTM3U');
   } catch { return false; }
 }

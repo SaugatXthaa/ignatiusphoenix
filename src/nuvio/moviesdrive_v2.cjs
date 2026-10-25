@@ -54,6 +54,7 @@
 // guardedProbeFetch (rangeOk), and the bounded-read body cap (finding ⑥) ride
 // in with the same require.
 const { assertPublicProbeHop, assertPublicProbeUrl, assertPublicProbeEntry, guardedProbeFetch, boundedProbeText } = require('../utils/guardedProbe.cjs');
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // Task 343 (run-13 finding ⑥): boundedGotBuffer — got-scraping stream with a
 // counting destroyer at the FETCHER_BODY_CAP parity (12MB); the non-Fetcher
 // rung families keep their browser-TLS class while their bodies stop being
@@ -446,7 +447,7 @@ async function getTMDBInfo(tmdbId, type) {
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const j = await res.json();
+    const j = await boundedFetchJson(res)
     const info = {
       title: (isTV ? j.name : j.title) || 'Unknown',
       year: ((isTV ? j.first_air_date : j.release_date) || '').slice(0, 4),

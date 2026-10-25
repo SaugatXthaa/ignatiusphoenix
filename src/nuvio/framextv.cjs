@@ -1,3 +1,4 @@
+const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // src/nuvio/framextv.cjs
 // FrameX TV — Multi-Provider Stream Extractor (direct playable HLS up to 4K)
 //
@@ -151,7 +152,7 @@ async function fetchJson(url, timeout = REQUEST_TIMEOUT_MS, retries = REQUEST_RE
       try {
         const r = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return await r.json();
+        return await boundedFetchJson(r)
       } catch (e) {
         lastErr = e;
         if (attempt < retries) await sleep(1500 * (attempt + 1));

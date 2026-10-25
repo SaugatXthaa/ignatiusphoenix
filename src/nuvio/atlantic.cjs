@@ -1,3 +1,4 @@
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // src/nuvio/atlantic.cjs — Atlantic (atlantic.st) provider (Task 48 rewrite; Task 55 budget fix)
 //
 // Task 86 (2026-09-24) — Artemis is DEAD, long live Helios:
@@ -239,7 +240,7 @@ async function ftext(url, { headers = {}, timeoutMs = MASTER_TIMEOUT_MS, fetcher
     }
     try {
       const res = await fetch(url, { headers, signal: AbortSignal.timeout(timeoutMs) });
-      const data = await res.text();
+      const data = await boundedFetchText(res)
       return { ok: res.ok, status: res.status, data };
     } catch (e) {
       console.log(`[Atlantic] fetch fail${tag ? ` (${tag})` : ''} attempt ${i + 1}/${attempts}: ${e?.message || e} (${url.slice(0, 70)})`);
@@ -330,10 +331,10 @@ async function gateBootstrap(g) {
     // Task 87: read the app-level error code — "ts" = Turnstile enforced.
     // Throw the code so gateGet can log WHY and fast-fail (no session churn).
     let code = '';
-    try { code = (await res.json())?.code || ''; } catch { /* non-JSON body */ }
+    try { code = (await boundedFetchJson(res))?.code || ''; } catch { /* non-JSON body */ }
     throw new Error(`gate bootstrap HTTP ${res.status}${code ? ` code=${code}` : ''}`);
   }
-  const j = await res.json();
+  const j = await boundedFetchJson(res)
   if (!j || !j.d) throw new Error('gate bootstrap missing payload');
   const blob = Buffer.from(j.d, 'hex');
   if (blob.length < 28) throw new Error('gate payload too short');

@@ -51,6 +51,7 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { withRetryOnEmpty } from './nuvioHelpers.js';
 import { TooManyRequestsError } from '../error/index.js';
+import { boundedFetchText } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const API_BASE = 'https://api2.acermovies.fun';
 const ORIGIN = 'https://acermovies.fun';
@@ -243,7 +244,7 @@ export class AcerMovies extends Source {
         }
         throw new Error(`relay HTTP ${resp.status}`);
       }
-      return await resp.text();
+      return await boundedFetchText(resp)
     } catch (e) {
       console.log(`[acermovies] relay ${path} failed: ${e?.message || e}`);
       throw e;

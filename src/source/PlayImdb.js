@@ -16,6 +16,7 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults, callNuvioProvider } from './nuvioHelpers.js';
+import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'playimdb.cjs');
@@ -57,7 +58,7 @@ async function mineApiPayload(tmdb, mediaType, season, episode) {
     // combined latency still fits the 35s per-source budget.
     const r = await fetch(url, { headers: API_HEADERS, signal: AbortSignal.timeout(14000) });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    const j = await r.json();
+    const j = await boundedFetchJson(r)
     // Same acceptance contract the provider uses — NOTE status_code arrives
     // as a STRING ("200", measured); the obfuscated original compared loosely.
     const data = j && (String(j.status_code || '') === '200' || j.status === 'success') && j.data ? j.data : null;

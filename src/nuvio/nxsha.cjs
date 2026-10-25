@@ -1,3 +1,4 @@
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // src/nuvio/nxsha.cjs — NxSHA (nxsha.space) multi-server aggregator (Task 112)
 // =========================================================================
 // nxsha.space is a TMDB-keyed streaming hub whose embed API exposes 34
@@ -208,7 +209,7 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
         if (r.status === 429) { _mirror429Until.set(murl, Date.now() + MIRROR_429_COOLDOWN_MS); warnOnce(`mirror 429 on ${path} — cooldown ${MIRROR_429_COOLDOWN_MS / 60000}min`); continue; }
         assertPublicFinalHopUrl(r && r.url); // run-6 fix
         if (r.ok) {
-          const body = await r.text();
+          const body = await boundedFetchText(r)
           if (body && body.trim().startsWith('{')) return body;
           warnOnce(`mirror non-JSON on ${path}`);
         } else warnOnce(`mirror ${r.status} on ${path}`);
@@ -249,7 +250,7 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
   try {
     const r = await fetch(url, { headers: hh, signal: AbortSignal.timeout(timeoutMs) });
     assertPublicFinalHopUrl(r && r.url);
-    if (r.ok) return r.text();
+    if (r.ok) return boundedFetchText(r)
     warnOnce(`fetch ${r.status} on ${path}`);
   } catch (e) { warnOnce(`fetch error on ${path}: ${String(e.message).slice(0, 110)}`); }
   // 4) mirrors — raw-body third-party proxies (their egress is not IP-gated)
@@ -259,7 +260,7 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
         const r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
         if (r.status === 429) { _mirror429Until.set(murl, Date.now() + MIRROR_429_COOLDOWN_MS); warnOnce(`mirror 429 on ${path} — cooldown ${MIRROR_429_COOLDOWN_MS / 60000}min`); continue; }
         if (r.ok) {
-          const body = await r.text();
+          const body = await boundedFetchText(r)
           if (body && body.trim().startsWith('{')) {
             if (!mirrorMode) { mirrorMode = true; warnOnce(`direct egress blocked for ${BASE} — latched to mirror transports`); }
             return body;
@@ -285,7 +286,7 @@ async function apiGet(path, queryObj) {
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
       if (r.ok) {
-        const j = JSON.parse(await r.text());
+        const j = JSON.parse(await boundedFetchText(r));
         const dec = decodeData(j?._hash);
         if (dec) return dec;
       } else warnOnce(`POST ${r.status} on ${path}`);

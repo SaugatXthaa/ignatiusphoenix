@@ -1,3 +1,4 @@
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 /**
  * AnimeSuge Scraper — animesuge.at
  * ==================================
@@ -32,7 +33,7 @@ async function fetchText(url, headers = {}) {
     // undici's full headers window while only the wrapper race moved on.
     const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) });
     if (!res.ok) { try { res.body?.cancel().catch(() => {}); } catch {} return ''; }
-    return await res.text();
+    return await boundedFetchText(res)
   } catch (e) { return ''; }
 }
 
@@ -40,7 +41,7 @@ async function fetchJson(url, headers = {}) {
   try {
     const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(20000) });
     if (!res.ok) { try { res.body?.cancel().catch(() => {}); } catch {} return null; }
-    return await res.json();
+    return await boundedFetchJson(res)
   } catch (e) { return null; }
 }
 

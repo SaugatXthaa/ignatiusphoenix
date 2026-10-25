@@ -28,6 +28,7 @@
 import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
+import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const BASE_URL = 'https://anidoor.me';
 const SOURCES_JSON_URL = 'https://anidoor.me/assets/sources.json';
@@ -104,7 +105,7 @@ async function resolveAniList(name) {
       signal: AbortSignal.timeout(10000),
     });
     if (res.ok) {
-      const jikanData = await res.json();
+      const jikanData = await boundedFetchJson(res)
       const results = jikanData?.data || [];
       if (results.length > 0) {
         // Convert Jikan results to AniList-like shape (id: null — will use MAL ID)
@@ -128,7 +129,7 @@ async function resolveAniList(name) {
       signal: AbortSignal.timeout(10000),
     });
     if (res.ok) {
-      const kitsuData = await res.json();
+      const kitsuData = await boundedFetchJson(res)
       const results = kitsuData?.data || [];
       if (results.length > 0) {
         return results.map(r => ({

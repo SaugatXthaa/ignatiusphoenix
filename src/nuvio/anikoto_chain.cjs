@@ -34,6 +34,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const BASE = 'https://anikototv.com';
 const PLAY = 'https://play.anikototv.com';
@@ -70,7 +71,7 @@ async function getText(url, { referer, accept, timeout = 15000 } = {}) {
     return { status: res.statusCode, body: String(res.body || '') };
   }
   const r = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
-  return { status: r.status, body: await r.text() };
+  return { status: r.status, body: await boundedFetchText(r) };
 }
 
 // ── AES-GCM unscramble (play page's own `unscramble`, ported 1:1) ────────────

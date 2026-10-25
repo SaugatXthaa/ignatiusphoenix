@@ -39,6 +39,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const { boundedFetchBytes, boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 
 const PROVIDER_NAME = 'CineJoy';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
@@ -73,7 +74,7 @@ async function getServers() {
       signal: AbortSignal.timeout(8000),
     });
     if (res.ok) {
-      const data = await res.json();
+      const data = await boundedFetchJson(res)
       const names = (data.servers || []).filter(function (s) { return s && s.name && s.status === 'ok'; }).map(function (s) { return s.name; });
       if (names.length > 0) {
         _serversCache = names;
@@ -106,7 +107,7 @@ async function downloadFreshWasm() {
     signal: AbortSignal.timeout(12000),
   });
   if (!res.ok) throw new Error('HTTP ' + res.status);
-  const buf = Buffer.from(await res.arrayBuffer());
+  const buf = await boundedFetchBytes(res);
   // Task 321 (security audit run-1, scraper-layer.remote-wasm-exec-unpinned):
   // full sha384 vendoring is IMPOSSIBLE for this protocol — measured fact (in-
   // file comment above + audit re-verification): the server ROTATES the wasm
@@ -266,7 +267,7 @@ async function getTMDBInfo(tmdbId, type) {
   try {
     const res = await fetch(url, { headers: { 'User-Agent': UA } });
     if (!res.ok) return null;
-    const d = await res.json();
+    const d = await boundedFetchJson(res)
     return {
       title: type === 'tv' ? d.name : d.title,
       tmdbId: tmdbId,
@@ -318,7 +319,7 @@ async function sealedPost(req) {
   if (!res.ok) {
     return { httpStatus: res.status };
   }
-  const responseBuf = Buffer.from(await res.arrayBuffer());
+  const responseBuf = await boundedFetchBytes(res);
   const decrypted = await decryptResponse(responseBuf, sealed);
   return { data: decrypted.data, status: decrypted.status };
 }
@@ -360,7 +361,7 @@ async function validateStreamUrl(url, headers) {
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return false;
-    const body = await res.text();
+    const body = await boundedFetchText(res)
     // HLS playlists start with #EXTM3U
     return body.trimStart().startsWith('#EXTM3U') || body.length > 0;
   } catch (e) {

@@ -1,3 +1,4 @@
+const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 // HDHub4u (new1.hdhub4u.free) — Standalone Scraper (Task 39 rewrite)
 // =========================================================================
 // Returns direct playable links (GDrive/pixeldrain/HLS) up to 4K with REAL
@@ -154,7 +155,7 @@ async function fetchText(url, referer, timeout) {
     try {
       const res = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeout || 15000) });
       if (!res.ok) throw new Error('HTTP ' + res.status);
-      return await res.text();
+      return await boundedFetchText(res)
     } catch (e) {
       lastErr = e;
       if (/^HTTP /.test(String(e?.message || ''))) throw e; // real answer — no retry
@@ -173,7 +174,7 @@ async function getTMDBInfo(tmdbId, type) {
   }
   const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error('TMDB HTTP ' + res.status);
-  const j = await res.json();
+  const j = await boundedFetchJson(res)
   return { title: j.name || j.title || 'Unknown', year: (j.first_air_date || j.release_date || '').slice(0, 4), type, tmdbId: String(tmdbId) };
 }
 
