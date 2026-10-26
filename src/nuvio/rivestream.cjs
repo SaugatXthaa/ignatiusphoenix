@@ -331,21 +331,42 @@ async function getStreams(tmdbId, type, season, episode) {
 
   const allStreams = [];
   const seenUrls = new Set();
-  for (const provider of ALL_PROVIDERS) {
-    console.log(`[RiveStream] >>> ${provider.toUpperCase()} <<<`);
-    const sources = await fetchProviderSources(provider, tmdbId, isTV, season, episode);
-    if (sources.length === 0) {
-      console.log(`[RiveStream]   no sources`);
-      continue;
-    }
-    console.log(`[RiveStream]   got ${sources.length} source(s)`);
-    for (const src of sources) {
-      const resolved = await resolveSource(src, provider, info);
-      for (const s of resolved) {
-        if (!seenUrls.has(s.url)) { seenUrls.add(s.url); allStreams.push(s); }
+  // Task 360 (user order: sources that time out must be fixed — rivestream's
+  // serial 11-provider walk measured ≥34.7s wall per title (each provider's
+  // sources + per-source validation run one after another), so EVERY monitor
+  // basket probe and every resolver round timed out at the 35s cap with zero
+  // cards — 51/51 down sweeps while citadel/primevids upstreams were alive
+  // and validating. Bounded 4-way parallelism (different upstream hosts per
+  // provider — no shared-host contention) cuts the wall to the slowest
+  // worker chain, measured well under the cap; per-provider source walking
+  // stays serial to preserve each provider's own priority order + dedup.
+  const WALK_PARALLELISM = 4;
+  const walkState = { i: 0 };
+  const walkWorker = async () => {
+    while (true) {
+      const i = walkState.i++;
+      if (i >= ALL_PROVIDERS.length) return;
+      const provider = ALL_PROVIDERS[i];
+      try {
+        console.log(`[RiveStream] >>> ${provider.toUpperCase()} <<<`);
+        const sources = await fetchProviderSources(provider, tmdbId, isTV, season, episode);
+        if (sources.length === 0) {
+          console.log(`[RiveStream]   no sources`);
+          continue;
+        }
+        console.log(`[RiveStream]   got ${sources.length} source(s)`);
+        for (const src of sources) {
+          const resolved = await resolveSource(src, provider, info);
+          for (const s of resolved) {
+            if (!seenUrls.has(s.url)) { seenUrls.add(s.url); allStreams.push(s); }
+          }
+        }
+      } catch (e) {
+        console.log(`[RiveStream]   ${provider} walk error: ${e && e.message ? e.message : e}`);
       }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(WALK_PARALLELISM, ALL_PROVIDERS.length) }, walkWorker));
 
   const qOrder = { '4K': 0, '2160p': 0, '1440p': 1, '1080p': 2, '720p': 3, '480p': 4, '360p': 5, 'HLS': 6 };
   allStreams.sort((a, b) => (qOrder[a.quality] || 99) - (qOrder[b.quality] || 99));
