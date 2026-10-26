@@ -169,25 +169,46 @@ function gotScrapingFn() {
 // block (the API host IP-gates Render's ranges specifically; measured 403
 // CF-block page via /debug/rawfetch on the Task 112 prod deploy).
 // Task 116 re-probe (fresh Render IP 74.220.48.71, same gate): allorigins/
-// codetabs/corsproxy still relay the block page (their own datacenter egress
-// is gated too) and r.jina.ai now needs auth + blocks Render as well. The
-// ONLY live relay found: api.cors.lol delivered the real nxsha.space
-// homepage + API JSON — but with a tight per-IP quota (429 after a handful
-// of calls). So cors-lol leads the mirror list under a 15-min 429 cooldown;
-// the laggards stay behind it (they cost one fast 403 each).
+// codetabs/corsproxy still relayed the block page then and r.jina.ai needs
+// auth. Task 359 re-probe (2026-10-26, fresh evidence): the gate map FLIPPED
+// for two rungs — api.allorigins.win now DELIVERS the real nxsha API JSON
+// (verified /api/servers payloads from BOTH the sandbox and the Render
+// vantage via /debug/rawfetch) while api.cors.lol is now PERSISTENTLY
+// rate-limited (429 on every call from Render's shared ranges — its per-IP
+// quota is exhausted by other tenants). ORDER MATTERS more than ever:
+// allorigins first, cors.lol demoted last; a failed rung now takes a SHORT
+// cooldown (not just 429s) so one dead relay stops burning every call in a
+// sweep, and mirror calls are paced + concurrency-capped so the fan-out
+// cannot burst the free relay's per-IP limit (the Task-357 zero was 17
+// parallel /api/sources calls 429ing the relay for the whole sweep).
 const MIRROR_429_COOLDOWN_MS = 15 * 60 * 1000;
+const MIRROR_FAIL_COOLDOWN_MS = 90 * 1000;   // non-429 failure (403-page/5xx/non-JSON relay)
+const MIRROR_GAP_MS = 300;                   // min gap between two mirror calls (pacing)
+const MIRROR_MAX_PARALLEL = 2;               // cap concurrent mirror calls (burst guard)
 const _mirror429Until = new Map();
+let _mirrorLastCallAt = 0;
+let _mirrorInflight = 0;
+async function mirrorGate() { // simple async pacing + concurrency gate
+  while (_mirrorInflight >= MIRROR_MAX_PARALLEL) await new Promise(r => setTimeout(r, 120));
+  const wait = _mirrorLastCallAt + MIRROR_GAP_MS - Date.now();
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  _mirrorInflight++;
+}
+function mirrorRelease() { _mirrorInflight--; _mirrorLastCallAt = Date.now(); }
+function mirrorCooldown(url, status429) {
+  _mirror429Until.set(url, Date.now() + (status429 ? MIRROR_429_COOLDOWN_MS : MIRROR_FAIL_COOLDOWN_MS));
+}
 function apiMirrors(url) {
   if (process.env.NXSHA_MIRRORS === 'off') return [];
   const e = encodeURIComponent(url);
   const now = Date.now();
   const candidates = [
-    `https://api.cors.lol/?url=${e}`,
     `https://api.allorigins.win/raw?url=${e}`,
     `https://api.codetabs.com/v1/proxy?quest=${e}`,
     `https://api.corsproxy.io/?url=${e}`,
+    `https://api.cors.lol/?url=${e}`,
   ];
-  // skip relays that just rate-limited us (their quota window is minutes+)
+  // skip relays inside any cooldown (429 quota window minutes+; failure window short)
   return candidates.filter((u) => (_mirror429Until.get(u) || 0) <= now);
 }
 
@@ -205,14 +226,19 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
   if (mirrorMode && allowMirrors) {
     for (const murl of apiMirrors(url)) {
       try {
-        const r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
-        if (r.status === 429) { _mirror429Until.set(murl, Date.now() + MIRROR_429_COOLDOWN_MS); warnOnce(`mirror 429 on ${path} — cooldown ${MIRROR_429_COOLDOWN_MS / 60000}min`); continue; }
-        assertPublicFinalHopUrl(r && r.url); // run-6 fix
-        if (r.ok) {
-          const body = await boundedFetchText(r)
-          if (body && body.trim().startsWith('{')) return body;
-          warnOnce(`mirror non-JSON on ${path}`);
-        } else warnOnce(`mirror ${r.status} on ${path}`);
+        await mirrorGate();
+        let r, body;
+        try {
+          r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
+          if (r.status === 429) { mirrorCooldown(murl, true); warnOnce(`mirror 429 on ${path} — cooldown ${MIRROR_429_COOLDOWN_MS / 60000}min`); continue; }
+          assertPublicFinalHopUrl(r && r.url); // run-6 fix
+          if (r.ok) {
+            body = await boundedFetchText(r);
+            if (body && body.trim().startsWith('{')) return body;
+            warnOnce(`mirror non-JSON on ${path}`);
+            mirrorCooldown(murl, false);
+          } else { warnOnce(`mirror ${r.status} on ${path}`); mirrorCooldown(murl, false); }
+        } finally { mirrorRelease(); }
       } catch (e) { warnOnce(`mirror error on ${path}: ${String(e.message).slice(0, 100)}`); }
     }
   }
@@ -257,16 +283,21 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
   if (allowMirrors) {
     for (const murl of apiMirrors(url)) {
       try {
-        const r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
-        if (r.status === 429) { _mirror429Until.set(murl, Date.now() + MIRROR_429_COOLDOWN_MS); warnOnce(`mirror 429 on ${path} — cooldown ${MIRROR_429_COOLDOWN_MS / 60000}min`); continue; }
-        if (r.ok) {
-          const body = await boundedFetchText(r)
-          if (body && body.trim().startsWith('{')) {
-            if (!mirrorMode) { mirrorMode = true; warnOnce(`direct egress blocked for ${BASE} — latched to mirror transports`); }
-            return body;
-          }
-          warnOnce(`mirror non-JSON on ${path}`);
-        } else warnOnce(`mirror ${r.status} on ${path}`);
+        await mirrorGate();
+        let r, body;
+        try {
+          r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
+          if (r.status === 429) { mirrorCooldown(murl, true); warnOnce(`mirror 429 on ${path} — cooldown ${MIRROR_429_COOLDOWN_MS / 60000}min`); continue; }
+          if (r.ok) {
+            body = await boundedFetchText(r);
+            if (body && body.trim().startsWith('{')) {
+              if (!mirrorMode) { mirrorMode = true; warnOnce(`direct egress blocked for ${BASE} — latched to mirror transports`); }
+              return body;
+            }
+            warnOnce(`mirror non-JSON on ${path}`);
+            mirrorCooldown(murl, false);
+          } else { warnOnce(`mirror ${r.status} on ${path}`); mirrorCooldown(murl, false); }
+        } finally { mirrorRelease(); }
       } catch (e) { warnOnce(`mirror error on ${path}: ${String(e.message).slice(0, 100)}`); }
     }
   }
@@ -277,7 +308,10 @@ async function apiGet(path, queryObj) {
   // Task 114: /api/sources — the site's own player POSTs { q } (user's
   // reference file). Plain-fetch POST first (proven 200 live), then the GET
   // ladder (also accepted by the API — both verified live).
-  if (path === '/api/sources') {
+  // Task 359: when the mirror latch is ON the direct POST is a GUARANTEED
+  // 403 on IP-gated egress (measured ×17 on the prod debug probe) — skip it
+  // and let the GET ladder (with its mirror rungs) carry the call.
+  if (path === '/api/sources' && !mirrorMode) {
     try {
       const r = await fetch(`${BASE}${path}`, {
         method: 'POST',
@@ -675,8 +709,15 @@ async function getStreams(descriptor, type = 'movie', season = null, episode = n
   const perServer = new Map();
   const validations = [];
   let cursor = 0;
+  // Task 359: mirror-aware worker cap — once the mirror latch flips, extra
+  // workers only burn their deadline waiting at the pacing gate (max 2
+  // concurrent mirror calls); they exit and let the two gate slots walk the
+  // priority-ordered list.
+  let workerSeq = 0;
   async function worker() {
+    const wid = workerSeq++;
     while (cursor < order.length && Date.now() < deadline - 6000) {
+      if (mirrorMode && wid >= 2) return;
       const mine = cursor++;
       const s = order[mine].s;
       const scraper = s?.scraper;
