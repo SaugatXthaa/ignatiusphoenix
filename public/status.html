@@ -891,8 +891,11 @@ function providerCard(p, sweepActive) {
     rt.append(h("b", { text: "0 streams" }));
   }
   const line = h("span");
-  if (p.probeZero && p.statusNote) {
-    line.append(h("em", { class: "st-note", title: p.statusNote, text: "probe empty · real ok" }));
+  if (p.statusNote) {
+    // Task 360: any monitor row note (probeZero real-request upgrades AND the
+    // forced-cap retained-evidence class) gets a visible explainer — the
+    // tooltip carries the full sentence.
+    line.append(h("em", { class: "st-note", title: p.statusNote, text: p.probeZero ? "probe empty · real ok" : "quick-check note" }));
     line.append(document.createTextNode(" · "));
   }
   if (p.responseTimeMs) {
