@@ -53,6 +53,26 @@ const PROBE_TIMEOUT_MS = 35_000;   // same per-probe cap as /debug/source (Task 
 const GAP_BETWEEN_PROBES_MS = 25_000; // per-worker gap — avg load stays ~one scrape/8s at the default pool
 const MAX_ERROR_LEN = 160;
 
+// Task 360 (user order: "fix status page to show real and correct reports for
+// all sources without making any mistakes"): the probe ctx used a fake
+// `https://source-monitor.local` hostUrl — PRIVATE under the Task-253 host
+// policy — so every source that wraps cards into THIS ADDON's own origin
+// (atlantic's /proxy wrapArtemis, videasy's /dl cards, imdbplay's /proxy wrap,
+// the katdrama/moviesmod/rogmovies gofile finals, gogo's sec-class wraps) had
+// EVERY card silently dropped at the Task-343 ship boundary (non-public URL
+// refused). Production evidence: atlantic read 0/51 sweeps for 13h while the
+// same titles delivered 3/3 through /debug/source (real origin) from the SAME
+// egress. The probe now uses the deployment's REAL public origin — identical
+// to what a real /stream request carries — so wrapped cards survive the same
+// boundary they pass for real users. Local/dev fallback is a public-SHAPED
+// placeholder (.invalid is not in the private-host list; only ever counted,
+// never fetched).
+function probeHostUrl() {
+  const env = String(process.env.RENDER_EXTERNAL_URL || '').trim();
+  if (env) { try { return new URL(env); } catch { /* fall through */ } }
+  return new URL('https://status-probe.phoenix.invalid');
+}
+
 // User 2026-10-15: the live re-check sweep took 7-8 minutes on Render and
 // that rhythm is too slow to be useful. Probes are I/O-bound scrapes — a
 // small worker pool cuts the wall time proportionally without stacking
@@ -255,16 +275,28 @@ function finalizeBasket(rec, testedList, kind) {
   const wallMs = Date.now() - t0;
   const now = Date.now();
   const statusBefore = rec.status;
+  // Task 360: true ONLY for the forced-cap retained-evidence class below —
+  // the one zero-basket shape where the verdict (and the ring row) is up
+  // because the empty window is a measurement artifact, not a real outcome.
+  let retainedEvidence = false;
 
-  rec.totalStreamsFound = successes.reduce((s, t) => s + (t.streamCount | 0), 0);
+  // Task 360: the evidence this basket is about to overwrite — the last FULL
+  // check's delivery data. Retained for the forced-cap blind-spot class below.
+  const prevEvidence = {
+    streams: rec.totalStreamsFound | 0,
+    working: Array.isArray(rec.workingMovies) ? rec.workingMovies : [],
+    tested: Array.isArray(rec.testedMovies) ? rec.testedMovies : [],
+    lastCheck: rec.lastCheck,
+  };
+  // The source's last BACKGROUND (fuller-cap) verdict — the authoritative
+  // fullness signal for the forced-cap class. kind 'f' rows are marked, so the
+  // last non-'f' entry is the most recent background basket.
+  const lastBackground = [...(rec.history || [])].reverse().find((h) => h && h.k !== 'f') || null;
+
   rec.responseTimeMs = wallMs;
   rec.lastCheck = new Date(now).toISOString();
   rec.sweep = sweepCount;
   rec.monitorError = null;
-  rec.testedMovies = testedList.slice(0, 12);
-  rec.workingMovies = successes.slice(0, 6).map((t) => ({
-    id: t.id, label: t.label, type: t.type, streams: t.streamCount, lastWorking: rec.lastCheck,
-  }));
 
   if (successes.length > 0) {
     // Any delivery wins (catalog-gap zeros on the rest must not bury it).
@@ -276,37 +308,75 @@ function finalizeBasket(rec, testedList, kind) {
     rec.error = anyCollision ? 'One title returned the same content as another — filtered' : null;
     rec.status = 'up';
     rec.upStreak++; rec.downStreak = 0;
+    rec.totalStreamsFound = successes.reduce((s, t) => s + (t.streamCount | 0), 0);
+    rec.testedMovies = testedList.slice(0, 12);
+    rec.workingMovies = successes.slice(0, 6).map((t) => ({
+      id: t.id, label: t.label, type: t.type, streams: t.streamCount, lastWorking: rec.lastCheck,
+    }));
+    rec.statusNote = null;
+    retainedEvidence = false;
   } else {
-    rec.downStreak++; rec.upStreak = 0;
     const allTimeout = testedList.length > 0 && testedList.every((t) => t.error === 'timeout');
-    if (anyCollision) {
-      rec.staticContent = true;
-      rec.status = 'down';
-      rec.error = 'Same content returned for different titles — results filtered';
-    } else if (rec.status === 'up' && rec.downStreak < 2) {
-      // Task 174 grace, basket-scaled: a whole empty basket on a working
-      // source gets ONE grace sweep before the down verdict — transient
-      // upstream contention must not repaint a working source.
-      rec.status = 'up';
-      rec.error = `No results across ${testedList.length} titles — re-checking next sweep`;
+    // Task 360: FORCED-CAP BLIND SPOT. The forced live re-check races every
+    // probe at 15s (the 2026-10-15 "minutes-short" contract) while slow
+    // multi-hop sources answer in 17-30s at the scheduled max(35s, configured)
+    // cap — cineby's scheduled probes measured 17-30s delivering 3-35 streams
+    // and can NEVER pass a forced sweep. A forced all-timeout on a source
+    // whose last BACKGROUND verdict was up is a measurement-window artifact,
+    // not an outage signal: keep the last full check's evidence (streams +
+    // workingMovies + its timestamp), hold status up, and carry an honest
+    // cap-note. The very next background sweep re-verifies at the full cap.
+    if (
+      kind === 'f' && allTimeout && rec.status === 'up' &&
+      lastBackground && lastBackground.v === 'up' && prevEvidence.streams > 0
+    ) {
+      rec.totalStreamsFound = prevEvidence.streams;
+      rec.workingMovies = prevEvidence.working;
+      rec.testedMovies = prevEvidence.tested;
+      rec.lastCheck = prevEvidence.lastCheck || rec.lastCheck;
+      rec.error = `Live re-check hit the ${Math.round(FORCED_PROBE_TIMEOUT_MS / 1000)}s cap — last full check delivered ${prevEvidence.streams} streams`;
+      rec.statusNote = `The quick live check timed out before this source's servers answered (they need up to ~30s). The last full check delivered ${prevEvidence.streams} streams — the next full check re-verifies.`;
+      rec.upStreak++; rec.downStreak = 0;
+      retainedEvidence = true;
     } else {
-      rec.status = 'down';
-      rec.error = allTimeout
-        ? `Probe timed out (${testedList.length} titles)`
-        : `No results across ${testedList.length} titles`;
+      rec.totalStreamsFound = 0;
+      rec.workingMovies = [];
+      rec.testedMovies = testedList.slice(0, 12);
+      rec.statusNote = null;
+      rec.downStreak++; rec.upStreak = 0;
+      if (anyCollision) {
+        rec.staticContent = true;
+        rec.status = 'down';
+        rec.error = 'Same content returned for different titles — results filtered';
+      } else if (rec.status === 'up' && rec.downStreak < 2) {
+        // Task 174 grace, basket-scaled: a whole empty basket on a working
+        // source gets ONE grace sweep before the down verdict — transient
+        // upstream contention must not repaint a working source.
+        rec.status = 'up';
+        rec.error = `No results across ${testedList.length} titles — re-checking next sweep`;
+      } else {
+        rec.status = 'down';
+        rec.error = allTimeout
+          ? `Probe timed out (${testedList.length} titles)`
+          : `No results across ${testedList.length} titles`;
+      }
     }
   }
 
   // Task 188 ring: ONE aggregate entry per sweep (basket wall time, summed
   // streams) — per-probe rows would burn the ring 5-8× faster and the
-  // fluctuation signal lives at the sweep level anyway.
+  // fluctuation signal lives at the sweep level anyway. Task 360: the ring
+  // rides the VERDICT (like every basket row) — the forced-cap retained-
+  // evidence class holds status up, so its row is up with the retained
+  // count (a cap artifact must not paint a red stripe on a healthy strip).
+  const verdictUp = successes.length > 0 || retainedEvidence;
   rec.history.push({
-    s: sweepCount, v: successes.length > 0 ? 'up' : 'down',
+    s: sweepCount, v: verdictUp ? 'up' : 'down',
     n: rec.totalStreamsFound | 0, ms: wallMs | 0, at: rec.lastCheck, k: kind,
   });
   if (rec.history.length > HISTORY_MAX) rec.history.shift();
   emitSourceEvents(rec, statusBefore, {
-    success: successes.length > 0,
+    success: verdictUp,
     streamCount: rec.totalStreamsFound,
     responseTimeMs: wallMs,
     label: successes[0]?.label || testedList[0]?.label || '',
@@ -340,6 +410,7 @@ function record(id, name) {
       upStreak: 0,
       downStreak: 0,
       sweep: 0,
+      statusNote: null,        // Task 360: human note for cap-artifact classes
       history: [],             // Task 188: [{s,v,n,ms,at,k}] — bounded ring
     };
     state.set(id, r);
@@ -441,12 +512,23 @@ async function probeSource(source, probe, { timeoutMs = PROBE_TIMEOUT_MS, silent
   try {
     let parsedId;
     if (probe.tmdb) {
-      parsedId = { id: probe.tmdb, season: probe.type === 'movie' ? undefined : 1, episode: probe.type === 'movie' ? undefined : 1 };
+      // Task 360: honor the raw id's season/episode when present — the
+      // ANIME_PROBES raws carry 'tmdb:<id>:<s>:<e>' (Sword S2E2 probed S1E1
+      // since Task 316 — the wrong episode zeroes catalog-gap-prone anime
+      // sources and mislabels the testedMovies chips).
+      const rawParts = String(probe.raw || '').split(':');
+      const sFromRaw = rawParts.length > 2 ? parseInt(rawParts[2], 10) : NaN;
+      const eFromRaw = rawParts.length > 3 ? parseInt(rawParts[3], 10) : NaN;
+      parsedId = {
+        id: probe.tmdb,
+        season: probe.type === 'movie' ? undefined : (Number.isFinite(sFromRaw) ? sFromRaw : 1),
+        episode: probe.type === 'movie' ? undefined : (Number.isFinite(eFromRaw) ? eFromRaw : 1),
+      };
     } else {
       parsedId = ImdbId.fromString(probe.raw); // tt ids parse directly; anime probe uses tmdb
     }
     const ctx = {
-      hostUrl: new URL('https://source-monitor.local'),
+      hostUrl: probeHostUrl(),
       id: 'monitor',
       ip: '',
       config: { multi: 'on', en: 'on' },
@@ -820,6 +902,7 @@ function snapshotMonitor() {
       us: r.upStreak | 0,
       ds: r.downStreak | 0,
       sc: r.staticContent ? 1 : 0,
+      sn: r.statusNote || null,
       h: Array.isArray(r.history) ? r.history.slice(-24) : [],
       lma: r.lastMonitorAttempt || null,
     });
@@ -853,6 +936,7 @@ export function restoreMonitorSnapshot(data) {
     rec.upStreak = row.us | 0;
     rec.downStreak = row.ds | 0;
     rec.staticContent = row.sc === 1;
+    rec.statusNote = typeof row.sn === 'string' ? row.sn.slice(0, 300) : null;
     rec.lastMonitorAttempt = typeof row.lma === 'string' ? row.lma : null;
     if (Array.isArray(row.h) && row.h.length) rec.history = row.h.slice(-HISTORY_MAX);
     restored++;
@@ -902,6 +986,9 @@ export function getMonitorStatus() {
       // r24: static-content flag (same result set across different titles) —
       // surfaced to /api/status + the resolver gate.
       staticContent: !!r.staticContent,
+      // Task 360: cap-artifact note (forced live-check blind spot class) —
+      // rides the row so the status page can explain a retained-evidence row.
+      statusNote: r.statusNote || null,
       stability: summarizeHistory(r.history),
     };
   }

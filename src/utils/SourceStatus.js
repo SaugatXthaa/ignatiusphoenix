@@ -196,7 +196,11 @@ export function mergedProviderRow({ id, label }, m, t, w) {
       : null,
     realTotals: t?.totals || null,
     probeZero,
-    statusNote,
+    // Task 360: the monitor's own row note (forced-cap retained-evidence
+    // class) rides through — the probeZero upgrade note below takes
+    // precedence when both exist (a real-request upgrade is the stronger
+    // evidence channel).
+    statusNote: statusNote || m?.statusNote || null,
   };
 }
 
