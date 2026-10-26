@@ -184,6 +184,10 @@ function gotScrapingFn() {
 const MIRROR_429_COOLDOWN_MS = 15 * 60 * 1000;
 const MIRROR_FAIL_COOLDOWN_MS = 90 * 1000;   // non-429 failure (403-page/5xx/non-JSON relay)
 const MIRROR_GAP_MS = 300;                   // min gap between two mirror calls (pacing)
+// Task 359 prod evidence: the free relays answer in 2-5s from a healthy
+// vantage but the Render sweep saw 12s aborts — mirrors get their OWN
+// patience window (the caller's deadline still bounds the chain).
+const MIRROR_TIMEOUT_MS = Number(process.env.NXSHA_MIRROR_TIMEOUT_MS || 15000);
 const MIRROR_MAX_PARALLEL = 2;               // cap concurrent mirror calls (burst guard)
 const _mirror429Until = new Map();
 let _mirrorLastCallAt = 0;
@@ -229,7 +233,7 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
         await mirrorGate();
         let r, body;
         try {
-          r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
+          r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS) });
           if (r.status === 429) { mirrorCooldown(murl, true); warnOnce(`mirror 429 on ${path} — cooldown ${MIRROR_429_COOLDOWN_MS / 60000}min`); continue; }
           assertPublicFinalHopUrl(r && r.url); // run-6 fix
           if (r.ok) {
@@ -286,7 +290,7 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
         await mirrorGate();
         let r, body;
         try {
-          r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(timeoutMs + 3000) });
+          r = await fetch(murl, { headers: { 'User-Agent': UA, Accept: '*/*' }, signal: AbortSignal.timeout(MIRROR_TIMEOUT_MS) });
           if (r.status === 429) { mirrorCooldown(murl, true); warnOnce(`mirror 429 on ${path} — cooldown ${MIRROR_429_COOLDOWN_MS / 60000}min`); continue; }
           if (r.ok) {
             body = await boundedFetchText(r);
