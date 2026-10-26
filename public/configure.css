@@ -2212,7 +2212,19 @@
          the body carrying only the SOLID colour — the gradient is always
          viewport-sized and the angle reads instantly. Byte-to-byte now. */
       html[data-look] body { background: var(--lk-bgc); }
-      .look-bg { position: fixed; inset: 0; z-index: -3; background: var(--lk-bgimg, var(--lk-bgc)); transition: opacity .6s; pointer-events: none; }
+      /* r35 (user img_5265…5273: theme texts/options invisible on applied
+         themes + custom gradients): the canvas layer now paints the r35
+         readability veil ON TOP of the gradient — same geometry (angle +
+         stop positions), only present when a gradient stop would wash the
+         chosen ink (contrast under ~3:1). The scrim var is "none" at every
+         stock/solid state, so the layer renders byte-identically there. */
+      .look-bg { position: fixed; inset: 0; z-index: -3; background: var(--lk-bgscrim, none), var(--lk-bgimg, var(--lk-bgc)); transition: opacity .6s; pointer-events: none; }
+      /* r35: while the veil is active, text carries a soft ink-contrast halo
+         (the over-image technique) so body copy and muted labels keep ≥4.5:1
+         effective contrast at the gradient's hot end. No chosen theme,
+         surface or colour is altered — only legibility is added. */
+      html[data-look-scrim="on"] body { text-shadow: 0 1px 3px rgba(8, 12, 20, 0.35), 0 0 2px rgba(8, 12, 20, 0.22); }
+      html[data-look-scrim="on"][data-theme="light"] body { text-shadow: 0 1px 3px rgba(255, 255, 255, 0.42), 0 0 2px rgba(255, 255, 255, 0.28); }
 
       /* aurora glow (three drifting radial blobs behind the app) — z-index -2:
          ABOVE the fixed gradient layer (-3), BELOW the content, exactly the

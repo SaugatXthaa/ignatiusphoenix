@@ -597,9 +597,14 @@ const mix = (hex, toWhite, amt) => {
   const ch = [n >> 16 & 255, n >> 8 & 255, n & 255].map((c) => Math.round(c + (toWhite ? 255 - c : -c) * amt));
   return "#" + ch.map((c) => c.toString(16).padStart(2, "0")).join("");
 };
-function lookPaletteFor(look, baseTheme) {
+function lookPaletteFor(look, baseTheme, forceTone) {
   if (!look.theme) {
-    const p = PHOENIX_PALETTE[baseTheme === "light" ? "light" : "dark"];
+    // r35: the ink tone follows the EFFECTIVE canvas (forceTone) — a bg
+    // override that repaints the canvas light must carry light ink even when
+    // the dashboard base is dark (img_5271…5273: white text on Ice). At the
+    // stock defaults forceTone === baseTheme, so look-at-defaults is
+    // byte-identical to the pre-r35 design.
+    const p = PHOENIX_PALETTE[(forceTone || baseTheme) === "light" ? "light" : "dark"];
     // Byte-parity at the stock accent: when the HSL sliders sit at our
     // defaults the STOCK accent hex wins (hsl2rgb rounding would drift
     // #a9c2ff → #a8c7ff). Touch any slider and the computed accent takes
@@ -613,7 +618,10 @@ function lookPaletteFor(look, baseTheme) {
     };
   }
   const th = LOOK_THEMES[look.theme] || LOOK_THEMES.oled;
-  const dark = th.tone === "dark";
+  // r35: forceTone (the effective canvas tone) wins over the preset's own
+  // tone — e.g. OLED + the Ice bg override must read as light ink. Without
+  // an override forceTone carries th.tone anyway, so presets are unchanged.
+  const dark = forceTone ? forceTone === "dark" : th.tone === "dark";
   const bg = th.bg;
   const accent = lookRgb2hex(lookHsl2rgb(look.hue, look.sat, look.lit));
   const accent2 = lookRgb2hex(lookHsl2rgb((look.hue + look.shift) % 360, look.sat, look.lit));
@@ -678,6 +686,69 @@ function parseLookConfig(raw) {
 }
 const lookIsDefault = (l) => JSON.stringify(l) === JSON.stringify(LOOK_DEFAULTS);
 
+// ── r35 effective-canvas ink (user, img_5265…5273 batch: "after applying
+// themes and all styles options the titles and options are not properly
+// visible … fix for all themes and custom gradients colors setting options
+// to show texts, options, settings and boxes") ──
+// The ink used to key on the THEME/dashboard tone only, so a background
+// override repainting the canvas (Ice / Solid white → light; a custom
+// gradient with a light end) left every label, pill, description and card
+// title in the previous ink — white-on-white on Ice, washed-out over the
+// light end of a viewport-fixed gradient. Three pieces:
+//   1. the effective canvas stops + their luminance (lookBgStops),
+//   2. ink + surfaces follow that canvas (applyLookToDom),
+//   3. a same-geometry readability veil for gradients whose light end
+//      washes the ink, plus a soft text halo while it is active
+//      (lookReadabilityScrim + [data-look-scrim] CSS).
+function lookHex2rgb(hex) {
+  let h = String(hex || "").replace(/^#/, "");
+  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  h = h.slice(0, 6);
+  if (!/^[0-9a-fA-F]{6}$/.test(h)) return [0, 0, 0];
+  const n = parseInt(h, 16);
+  return [n >> 16 & 255, n >> 8 & 255, n & 255];
+}
+// The effective canvas stops for a bg override (null when bg = "theme"):
+// custom → [bgA, bgB]; preset → the literal gradient stops with their
+// percent hints so the veil can reuse the exact geometry.
+function lookBgStops(look) {
+  if (look.bg === "custom") return [{ hex: look.bgA }, { hex: look.bgB }];
+  if (look.bg === "theme" || !LOOK_BGS[look.bg]) return null;
+  const img = String(LOOK_BGS[look.bg].img || "");
+  const out = [];
+  // alternation binds the % hint to the LAST branch — wrap the hex options
+  const re = /(#[0-9a-fA-F]{8}|#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})(?:\s+([\d.]+)%)?/g;
+  let m;
+  while ((m = re.exec(img))) {
+    out.push(m[2] !== undefined ? { hex: m[1], pct: parseFloat(m[2]) } : { hex: m[1] });
+  }
+  return out.length ? out : [{ hex: LOOK_BGS[look.bg].c }];
+}
+// The same-geometry veil: dark ink washes where a stop's luminance rises
+// past ~0.22 (white text contrast drops under ~3:1); light ink washes where
+// a stop falls under ~0.44 — keyed on the MUTED shade (#566a87), the weakest
+// text the canvas must carry, not just the primary ink. Each offending stop
+// is nudged back toward the readable band by an rgba overlay at the SAME
+// angle/stop positions as the canvas gradient — the canvas keeps its hues,
+// only the offending luminance range is compressed. Cap 0.62 (dark) / 0.5
+// (light) so a gradient never turns into a flat slab.
+function lookReadabilityScrim(look, stops, lums, tone) {
+  if (!stops || stops.length < 2) return null;
+  const dark = tone !== "light";
+  const alphaFor = (L) => {
+    if (dark) return L <= 0.22 ? 0 : Math.min(0.62, (L - 0.22) / Math.max(0.05, L - 0.05));
+    return L >= 0.44 ? 0 : Math.min(0.5, (0.44 - L) / 0.44);
+  };
+  const alphas = lums.map(alphaFor);
+  if (!alphas.some((a) => a > 0.04)) return null;
+  const img = look.bg === "custom" ? `linear-gradient(${look.bgAng}deg,${look.bgA},${look.bgB})` : String(LOOK_BGS[look.bg]?.img || "");
+  const ang = (img.match(/(-?[\d.]+)deg/) || [])[1];
+  if (ang === undefined) return null;
+  const col = dark ? "8,12,20" : "255,255,255";
+  const segs = stops.map((s, i) => `rgba(${col},${Math.max(0, alphas[i]).toFixed(3)})${Number.isFinite(s.pct) ? ` ${s.pct}%` : ""}`);
+  return `linear-gradient(${ang}deg,${segs.join(",")})`;
+}
+
 // ── the DOM applier — mirrors the reference applyLook() ──
 // Sets the --lk-* custom properties + data attributes the look CSS layer
 // keys on. At OUR defaults every var equals the stock palette, so the page
@@ -689,11 +760,19 @@ function applyLookToDom(look, baseTheme) {
   let themeKey = look.theme;
   if (themeKey === "auto") themeKey = window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "glacier" : "oled";
   const th = themeKey ? LOOK_THEMES[themeKey] : null;
+  // r35: the effective canvas decides the ink. A bg override (Ice, Solid
+  // white, custom gradient) repaints what the user actually SEES — its
+  // average luminance picks the tone; presets (bg = "theme") keep theirs.
+  const bgStops = lookBgStops(look);
+  const stopLums = bgStops ? bgStops.map((s) => lookLum(lookHex2rgb(s.hex))) : null;
+  const avgLum = stopLums ? stopLums.reduce((a, b) => a + b, 0) / stopLums.length : null;
+  const bgTone = stopLums ? (avgLum > 0.45 ? "light" : "dark") : null;
+  const effTone = bgTone || (th ? th.tone : baseTheme);
   // The dashboard's own theme engine still drives data-theme (native inputs,
-  // color-scheme, the status embed). A look preset implies its tone.
-  const wantedTheme = th ? th.tone : baseTheme;
-  if (R.dataset.theme !== wantedTheme) R.dataset.theme = wantedTheme;
-  const pal = lookPaletteFor({ ...look, theme: themeKey }, baseTheme);
+  // color-scheme, the status embed). A look preset implies its tone — and a
+  // bg override implies the canvas tone (r35).
+  if (R.dataset.theme !== effTone) R.dataset.theme = effTone;
+  let pal = lookPaletteFor({ ...look, theme: themeKey }, baseTheme, effTone);
   R.dataset.look = "on";
   R.dataset.lookSurf = look.surf;
   R.dataset.lookFont = look.font;
@@ -726,10 +805,32 @@ function applyLookToDom(look, baseTheme) {
   S.setProperty("--lk-accent-hue", String(look.hue));
   S.setProperty("--lk-anim-spd", String(100 / look.animSpd));
   S.setProperty("--lk-aur", look.aur === 0 ? "0" : String(Math.min(0.7, (look.aur / 100) * 0.34 * (th ? th.k : 1))));
-  // body-level background (theme default / preset gradient / custom)
+  // body-level background (theme default / preset gradient / custom).
+  // r35: computed BEFORE the palette publish — with a bg override the
+  // surfaces follow the painted canvas too (mixed off the stops' average
+  // colour with the reference's own dark/light formulas), so an Ice canvas
+  // no longer carries dark-slate chips/islands tuned for a black bg.
   let bgImg = pal.bg, bgc = pal.bg;
   if (look.bg === "custom") { bgc = look.bgA; bgImg = `linear-gradient(${look.bgAng}deg,${look.bgA},${look.bgB})`; }
   else if (look.bg !== "theme" && LOOK_BGS[look.bg]) { bgc = LOOK_BGS[look.bg].c; bgImg = LOOK_BGS[look.bg].img; }
+  if (stopLums) {
+    const avgHex = lookRgb2hex([0, 1, 2].map((i) => Math.round(bgStops.reduce((a, s) => a + lookHex2rgb(s.hex)[i], 0) / bgStops.length)));
+    const light = effTone === "light";
+    pal = { ...pal,
+      bg: bgc,
+      surface: light ? mix(avgHex, true, 0.5) : mix(avgHex, true, 0.055),
+      surface2: light ? mix(avgHex, true, 0.25) : mix(avgHex, true, 0.10),
+      surface3: light ? mix(avgHex, false, 0.06) : mix(avgHex, true, 0.16),
+    };
+  }
+  // r35: readability veil — a viewport-FIXED gradient puts its light end
+  // behind the text at EVERY scroll position; when any stop washes the
+  // chosen ink, a same-geometry overlay compresses the offending luminance
+  // back into the readable band (canvas hues preserved), and the
+  // [data-look-scrim] CSS adds a soft ink-contrast text halo while on.
+  const scrim = lookReadabilityScrim(look, bgStops, stopLums, effTone);
+  S.setProperty("--lk-bgscrim", scrim || "none");
+  R.dataset.lookScrim = scrim ? "on" : "off";
   S.setProperty("--lk-bgimg", bgImg);
   S.setProperty("--lk-bgc", bgc);
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", bgc);
