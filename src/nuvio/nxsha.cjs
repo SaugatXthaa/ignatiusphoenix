@@ -155,14 +155,13 @@ function decodeData(hash) {
 }
 
 // ─── Transport ladder: curl → got-scraping → plain fetch ────────────────────
-let _gotScraping = null;
-function gotScrapingFn() {
-  if (_gotScraping !== null) return _gotScraping;
-  try {
-    const m = require('got-scraping');
-    _gotScraping = m.gotScraping || (m.default && m.default.gotScraping) || null;
-  } catch { _gotScraping = null; }
-  return _gotScraping;
+// Task 359: require('got-scraping') throws ERR_PACKAGE_PATH_NOT_EXPORTED
+// (ESM-only package) — this rung was SILENTLY DEAD with the require pattern.
+// The shared loader dynamic-imports it (same fix as stellarrip.cjs).
+const { loadGotScraping } = require('./got_scraping_helper.cjs');
+async function gotScrapingFn() {
+  const m = await loadGotScraping();
+  return m || null;
 }
 
 // Mirror rungs — third-party fetchers whose egress nxsha.space does not
@@ -267,7 +266,7 @@ async function ladderText(url, { headers = {}, timeoutMs = TIMEOUT_MS, allowMirr
     warnOnce(`curl ${r.status} on ${path}${proxyArgs.length ? ' (via proxy)' : ''}`);
   } catch (e) { warnOnce(`curl error on ${path}: ${String(e.message).slice(0, 110)}`); }
   // 2) got-scraping — Chrome TLS impersonation
-  const gs = gotScrapingFn();
+  const gs = await gotScrapingFn();
   if (gs) {
     try {
       const r = await gs({

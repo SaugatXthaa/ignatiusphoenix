@@ -150,14 +150,13 @@ async function upstreamFetch(url, { method = 'GET', body = null, headers = {}, t
 // got-scraping on challenge bodies; this provider owns its rungs so the
 // same ladder covers every call). The MOBILE UA stays on both rungs — it is
 // the measured winning shape on the CDN.
-let _gotScraping = null;
-function gotScrapingFn() {
-  if (_gotScraping !== null) return _gotScraping;
-  try {
-    const m = require('got-scraping');
-    _gotScraping = m.gotScraping || (m.default && m.default.gotScraping) || null;
-  } catch { _gotScraping = null; }
-  return _gotScraping;
+// got-scraping is ESM-only — require() throws ERR_PACKAGE_PATH_NOT_EXPORTED
+// (the rung was SILENTLY dead with the require pattern; the prod 'no rung'
+// symptom). The shared loader (got_scraping_helper.cjs) dynamic-imports it.
+const { loadGotScraping } = require('./got_scraping_helper.cjs');
+async function gotScrapingFn() {
+  const m = await loadGotScraping();
+  return m || null;
 }
 function looksChallenged(status, text) {
   if (status === 403 || status === 503 || status === 429) return true;
@@ -183,8 +182,8 @@ async function resilientFetch(url, { method = 'GET', body = null, headers = {}, 
   } catch (e) {
     log(`plain fetch error on ${new URL(url).pathname}: ${String(e.message).slice(0, 80)}`);
   }
-  // rung 2: got-scraping (Chrome TLS impersonation, mobile device class)
-  const gs = gotScrapingFn();
+  // rung 2: got-scraping (Chrome TLS impersonation, desktop class)
+  const gs = await gotScrapingFn();
   if (gs) {
     try {
       const r = await gs({
