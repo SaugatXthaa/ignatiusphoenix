@@ -7897,7 +7897,7 @@ function App() {
           // scrolls. ?v= busts the framed document itself, so a returning
           // browser never re-renders a pre-297 embed from cache.
           h("div", { className: "status-embed-box", style: { overflow: "hidden", background: "var(--surface)" } },
-            h("iframe", { src: `/status?embed=1&theme=${theme === "light" ? "light" : "dark"}&v=247`, title: "PhoeniX status", style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
+            h("iframe", { src: `/status?embed=1&theme=${theme === "light" ? "light" : "dark"}&v=248`, title: "PhoeniX status", style: { width: "100%", height: "100%", border: "none", display: "block", background: "var(--surface)" }, loading: "lazy" }),
           ),
         ) : null,
 
