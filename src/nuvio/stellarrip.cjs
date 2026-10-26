@@ -184,6 +184,7 @@ async function resilientFetch(url, { method = 'GET', body = null, headers = {}, 
   }
   // rung 2: got-scraping (Chrome TLS impersonation, desktop class)
   const gs = await gotScrapingFn();
+  let gsOut = null;
   if (gs) {
     try {
       const r = await gs({
@@ -211,20 +212,56 @@ async function resilientFetch(url, { method = 'GET', body = null, headers = {}, 
       // as bufferedBody so resilientJson parses WITHOUT any Response-shaped
       // read (task355 V2a sweep-clean; no second materialization).
       const bufferedBody = typeof r.body === 'string' ? r.body : String(r.body || '');
-      return {
+      gsOut = {
         status: r.statusCode,
         ok: r.statusCode >= 200 && r.statusCode < 300,
         headers: r.headers || {},
         url: r.url,
         bufferedBody,
         body: null,
+        // Response-shim (Task 360): probeMaster's fallback path calls
+        // r.text() when the bounded reader path fails — serve the buffer.
+        text: async () => bufferedBody,
       };
     } catch (e) {
       console.log(`[stellarrip] got-scraping error on ${new URL(url).pathname}: ${String(e.message).slice(0, 100)}`);
-      return null;
+      gsOut = null;
     }
+    if (gsOut && gsOut.ok) return gsOut;
   }
-  return null;
+  // rung 3: curl (cf-fetch guarded path — Task 360). Render-egress evidence
+  // 2026-10-26: the embed page answers 403 to BOTH the plain and the
+  // got-scraping rungs from prod while the sandbox passes — the CF class
+  // curl's TLS stack passes for the sibling consumers (filmu/katdrama/nxsha,
+  // Task 209b/210 measurements). GET rides the helper directly; POSTs go
+  // through extraArgs. Cookie absorption is not available on this rung —
+  // only reached when the earlier rungs were refused anyway (no jar to lose).
+  try {
+    const { fetchWithCurlGuarded } = require('../utils/cf-fetch.cjs');
+    const isPost = method !== 'GET';
+    const bodyStr = body != null ? (typeof body === 'string' ? body : JSON.stringify(body)) : null;
+    const extraArgs = isPost ? ['-X', 'POST', '--data', bodyStr || '', '-H', 'Content-Type: application/json'] : [];
+    const cr = await fetchWithCurlGuarded(url, {
+      headers: base,
+      maxTimeSec: Math.max(8, Math.min(30, Math.ceil(timeoutMs / 1000))),
+      ...(isPost ? { extraArgs } : {}),
+    });
+    const ok2 = cr.status >= 200 && cr.status < 300;
+    log(`curl rung ${cr.status} on ${new URL(url).pathname}`);
+    if (ok2) {
+      const body2 = cr.text;
+      return {
+        status: cr.status, ok: true, headers: {}, url: cr.effectiveUrl || url,
+        bufferedBody: body2, body: null,
+        text: async () => body2,
+      };
+    }
+    if (gsOut) return gsOut;
+    return { status: cr.status, ok: false, headers: {}, url, bufferedBody: cr.text, body: null, text: async () => cr.text };
+  } catch (e) {
+    log(`curl rung error on ${new URL(url).pathname}: ${String(e.message || e).slice(0, 80)}`);
+    return gsOut;
+  }
 }
 
 // bounded JSON read that tolerates BOTH fetch Responses (bounded reader) and
