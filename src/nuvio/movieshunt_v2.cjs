@@ -28,7 +28,14 @@ const PROVIDER_NAME = 'MoviesHunt';
 // live member: root 200, /lookup.php?q=&page=1 serves the SAME JSON contract
 // ({ok, hits:[{id, post_title, permalink…}]}, permalink values now RELATIVE
 // paths — handled below). Seed refreshed to new2.
-const ORIGIN = 'https://new2.movieshunt.website';
+// Task 360 (2026-10-26): SEVENTH hop measured live — new1/new2.movieshunt.website
+// now 302 to google.com/search?q=movieshunt.ws (domain-parking redirector);
+// movieshunt.ws is a landing page that points BACK to new3.movieshunt.website
+// as the official site. Measured live: new3 root 200 (real catalog),
+// /lookup.php?q=inception&page=1 → {ok:true, hits:[Inception 2010 …]} — the
+// SAME JSON contract, permalinks still RELATIVE (handled below). Seed
+// refreshed to new3.
+const ORIGIN = 'https://new3.movieshunt.website';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // Task 42: pixeldrain hosts ANY file type — a status-only HEAD ships 7GB

@@ -60,6 +60,7 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
 import { buildStreamResults } from './nuvioHelpers.js';
+import { encodeDl } from '../utils/playtimeResolve.js'; // Task 360: blogger cards /dl-wrap (session-bound googlevideo tokens)
 import { DoodStream } from '../extractor/DoodStream.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
 
@@ -503,11 +504,87 @@ async function resolveEpisode(episodeUrl, ctx, doodExtractor, { capPlayerFetches
 
   const out = { primary: null, secondaries: [] };
 
+  // Task 360: blogger rows must be caught BEFORE the generic iframe walk —
+  // the /player/?source=blogger JW payload has NO static <iframe> (jwplayer()
+  // setup in script), so resolvePlayerIframe returns null and the old loop
+  // skipped the row entirely. Same-host player URLs route here first.
+  const isSameHostPlayerRow = (u) => {
+    try { return new URL(u).host === new URL(BASE).host && /\/player\//.test(u); }
+    catch { return false; }
+  };
+
   // Prefer rows already labeled mega for the primary; resolve remaining rows
   // for secondaries. Bounded by capPlayerFetches overall.
   const ordered = [...rows.filter(([l]) => /mega/i.test(l)), ...rows.filter(([l]) => !/mega/i.test(l))];
   for (const [label, playerUrl] of ordered) {
     if (playerFetches >= capPlayerFetches) break;
+
+    // (e-pre) same-host /player/ rows — JW payload with direct googlevideo
+    // MP4s (Task 360: the site's ONLY live row class — megavid/megaplay/wish/
+    // dood rows are gone from gogoanime.by; Frieren ep-25 carries a single
+    // "SD" blogger row). Payload: `var sources = [{file,label,type},…]` with
+    // `var fileUrl` fallback. Range-verified live: 206/302→206 video/mp4 from
+    // the sandbox AND 200 from Render's egress; the redirect chain carries
+    // ipbypass=yes (the `ip=` param is informational — no ip-lock). Ship-time
+    // validation per doctrine: bounded range probe, definitive 4xx/5xx drops
+    // the row, network-error KEEPS (Task 38). Ships direct (directPreferred)
+    // — no proxy hop, no Referer (NO_REFERER_HOSTS covers the host).
+    if (isSameHostPlayerRow(playerUrl)) {
+      if (out.primary) continue;
+      playerFetches++;
+      const page = await fetchTextFollow(playerUrl, { Referer: episodeUrl }).then((r) => (r ? r.body : null));
+      if (!page) { console.log('[gogoanime] blogger player fetch-fail/redirect'); continue; }
+      let files = [];
+      try {
+        const arr = page.match(/var\s+sources\s*=\s*(\[[\s\S]*?\]);/)?.[1];
+        if (arr) {
+          files = JSON.parse(arr)
+            .filter((x) => x && typeof x.file === 'string' && /^https?:\/\//.test(x.file))
+            .map((x) => ({ file: x.file, label: x.label || null }));
+        }
+      } catch { /* fall through to fileUrl */ }
+      if (!files.length) {
+        const fu = page.match(/var\s+fileUrl\s*=\s*"([^"]+)"/)?.[1];
+        if (fu && /^https?:\/\//.test(fu)) files = [{ file: fu, label: null }];
+      }
+      const seenF = new Set();
+      files = files.filter((f) => (seenF.has(f.file) ? false : (seenF.add(f.file), true)));
+      if (!files.length) {
+        console.log(`[gogoanime] blogger player no sources (payload ${page.length}b, jw=${page.includes('jwplayer')})`);
+        continue;
+      }
+      const probeOk = async (u) => {
+        try {
+          const r = await fetch(u, { headers: { Range: 'bytes=0-1023' }, signal: AbortSignal.timeout(6000), redirect: 'follow' });
+          try { await r.body?.cancel(); } catch { /* already closed */ }
+          if (r.ok || r.status === 206) return true;
+          // 401/403/429 = ip-class gate (googlevideo flags datacenter probes;
+          // the player's residential IP decides — site-parity, Task 38).
+          if (r.status === 404 || r.status === 410) return false; // definitive death
+          return true; // 3xx / 4xx-ip-class / odd — unproven ≠ dead
+        } catch { return true; } // network error ≠ player verdict
+      };
+      const primary = files.find((f) => f.label) || files[0];
+      if (await probeOk(primary.file)) {
+        out.primary = {
+          kind: 'blogger',
+          master: primary.file,
+          height: primary.label ? (parseInt(primary.label, 10) || null) : null,
+          tracks: [],
+          provider: 'Blogger',
+          siteLabel: label,
+        };
+        for (const f of files) {
+          if (f.file === primary.file) continue;
+          out.secondaries.push({ label: 'Blogger', siteLabel: label, url: f.file, format: 'mp4', direct: true });
+        }
+        console.log(`[gogoanime] blogger primary ${primary.label || 'unlabeled'} + ${out.secondaries.length} extra (payload ${page.length}b)`);
+      } else {
+        console.log('[gogoanime] blogger primary probe dead (HTTP 4xx/5xx) — honest row skip');
+      }
+      continue;
+    }
+
     const iframe = await resolvePlayerIframe(playerUrl, episodeUrl);
     if (!iframe) continue;
     console.log(`[gogoanime] row "${label}" iframe ${iframe.slice(0, 80)}`);
@@ -611,7 +688,9 @@ async function resolveEpisode(episodeUrl, ctx, doodExtractor, { capPlayerFetches
       }
       continue;
     }
-    // Other rows (SD blogger / Vidhide alions.pro) — no integrable extractor.
+    // Other rows (Vidhide alions.pro …) — no integrable extractor. Blogger
+    // rows are handled pre-iframe (Task 360 e-pre); same-host /player/ URLs
+    // never reach the iframe walk.
   }
   return out;
 }
@@ -732,6 +811,27 @@ export class Gogo extends Source {
     }
 
     const hostUrl = ctx?.hostUrl ? new URL(ctx.hostUrl) : null;
+    // Task 360: /dl play-time wrap eligible only behind a PUBLIC https host —
+    // private/dev hosts would fail the Task-343 public-URL ship boundary and
+    // silently zero the source in local diagnostics.
+    const canWrapDl = !!(hostUrl && hostUrl.protocol === 'https:' &&
+      !/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)$/.test(hostUrl.hostname));
+    // Per-height index counter for /dl payloads (VidEasy Task-150 contract):
+    // {r:'gogo', id, s, e, q: height|'', i: per-height index} re-resolves at
+    // play time — googlevideo blogger tokens are session-bound (measured:
+    // 206 at mint, 403 at play within the hour) so a direct card dies in the
+    // player's list cache.
+    const dlHCount = new Map();
+    const gogoDlUrl = (master, height) => {
+      if (!canWrapDl) return master;
+      const key = height || '';
+      const i = dlHCount.get(key) || 0;
+      dlHCount.set(key, i + 1);
+      return new URL(
+        `/dl/${encodeDl({ r: 'gogo', id: Number(tmdbId.id), s: season || 0, e: episode || 0, q: key, i })}`,
+        hostUrl,
+      ).href;
+    };
     const results = [];
     let mapped = null;
 
@@ -811,26 +911,43 @@ export class Gogo extends Source {
         if (ep.primary) {
           const providerTag = ep.primary.provider ? ` · ${ep.primary.provider}` : '';
           const quality = ep.primary.height ? `${ep.primary.height}p` : 'HD';
+          const isBlogger = ep.primary.kind === 'blogger';
           results.push({
-            url: ep.primary.master,
+            url: isBlogger ? gogoDlUrl(ep.primary.master, ep.primary.height) : ep.primary.master,
             quality,
-            title: `[GogoAnime ${ep.primary.kind}] HLS${langTag}${providerTag}${subs.length ? ` · ${subs.length} subs` : ''}`,
-            name: 'GogoAnime - megavid',
+            title: `[GogoAnime ${ep.primary.kind}] ${isBlogger ? 'Direct' : 'HLS'}${langTag}${providerTag}${subs.length ? ` · ${subs.length} subs` : ''}`,
+            name: isBlogger ? 'GogoAnime - Blogger' : 'GogoAnime - megavid',
             // megavid leg: the master path has no .m3u8 extension, so the card
             // carries its real (measured-passing) Referer — buildStreamResults
             // then marks the ambiguous URL nuvioForceHls and NuvioExtractor routes
             // it through /proxy?forceHls=1 where the content check + tree rewrite
             // happen. megaplay.su leg: .m3u8 URL, gate-free → ships direct.
             headers: ep.primary.kind === 'megavid' ? { Referer: 'https://megavid.buzz/' } : {},
+            // Task 360 blogger leg: DIRECT googlevideo MP4 (Range-verified both
+            // egresses, ip param unenforced — ipbypass=yes in the redirect
+            // chain) → directPreferred ships the raw URL, no proxy hop.
+            ...(isBlogger ? { directPreferred: true } : {}),
             ...(subs.length ? { subtitles: subs } : {}),
-            _serverName: `GogoAnime Mega${langTag}`,
+            _serverName: isBlogger ? `GogoAnime Blogger${langTag}` : `GogoAnime Mega${langTag}`,
             _lang: audio,
           });
         }
 
-        // Secondary servers (Task 224): wish/dood rows as extra cards.
+        // Secondary servers (Task 224): wish/dood/blogger rows as extra cards.
         for (const sec of ep.secondaries || []) {
-          if (sec.proxied) {
+          if (sec.direct) {
+            // Task 360 blogger HQ: /dl-wrapped googlevideo MP4 — fresh mint at
+            // play (session-bound tokens), no Referer (NO_REFERER_HOSTS).
+            results.push({
+              url: gogoDlUrl(sec.url, null),
+              quality: 'HD',
+              title: `[GogoAnime ${sec.label}] Direct${langTag}`,
+              name: `GogoAnime - ${sec.label.toLowerCase()}`,
+              directPreferred: true,
+              _serverName: `GogoAnime ${sec.label} HQ${langTag}`,
+              _lang: audio,
+            });
+          } else if (sec.proxied) {
             // DoodStream extractor already wrapped the URL through self-host
             // /range-proxy — ship unchanged, no extra headers needed.
             results.push({

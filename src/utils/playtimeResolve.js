@@ -386,6 +386,71 @@ export async function resolveVideasy(p) {
   throw new Error('videasy fresh URL failed both header variants');
 }
 
+// Task 360: gogo /dl arm — googlevideo blogger tokens are SESSION-BOUND
+// (measured live: a freshly minted URL plays 206 at resolve time but the SAME
+// URL 403s at play ~1h later; the expire param is informational, the real
+// window is far shorter and per-mint). Stremio caches stream lists client-
+// side without a bound, so a direct blogger card is a guaranteed dead play
+// button — the Task-150 videasy class exactly. The card carries
+// {r:'gogo', id, s, e, q, i}; play time re-runs the REAL gogo chain (fresh
+// mint), picks the card by meta.height (q) + per-height index (i),
+// range-validates the fresh URL and redirects. Definitive 4xx/5xx on the
+// chosen candidate falls through to a sibling candidate before failing.
+export async function resolveGogo(p) {
+  const id = parseInt(p.id, 10);
+  if (!Number.isFinite(id) || id <= 0) throw new Error('bad tmdb id');
+  const season = p.s ? parseInt(p.s, 10) : 0;
+  const episode = p.e ? parseInt(p.e, 10) : 0;
+
+  const [{ Gogo }, { Fetcher }, { TmdbId }] = await Promise.all([
+    import('../source/Gogo.js'),
+    import('./Fetcher.js'),
+    import('./id.js'),
+  ]);
+  const src = new Gogo(new Fetcher());
+  // Routes pass a PARSED TmdbId (the chain's alternative-titles rung reads
+  // tmdbId.id directly) — a raw string zeroed that path (measured: "tmdb
+  // undefined meta unavailable" → honest zero → /dl 502).
+  const parsed = season && episode ? TmdbId.fromString(`${id}:${season}:${episode}`) : TmdbId.fromString(String(id));
+  const ctx = { config: {} };
+  let cards = [];
+  try {
+    cards = await Promise.race([
+      src.handleInternal(ctx, 'series', parsed),
+      new Promise((r) => setTimeout(() => r([]), 28000)),
+    ]);
+  } catch { cards = []; }
+  if (!Array.isArray(cards) || cards.length === 0) throw new Error('gogo re-resolve returned nothing');
+
+  const wantH = p.q ? parseInt(p.q, 10) : null;
+  const sameQ = wantH ? cards.filter((c) => c?.meta?.height === wantH) : cards.filter((c) => !c?.meta?.height);
+  const pool = sameQ.length > 0 ? sameQ : cards;
+  const start = Math.min(Math.max(parseInt(p.i, 10) || 0, 0), pool.length - 1);
+  // Fresh-validation: probe the chosen candidate; on a definitive death walk
+  // the remaining pool once (the play session needs ONE live URL, not the
+  // exact requested quality — an honest neighbor beats a 502).
+  for (let k = 0; k < pool.length; k++) {
+    const cand = pool[(start + k) % pool.length];
+    const href = cand?.url?.href;
+    if (!href || !/^https?:\/\//.test(href)) continue;
+    const live = await (async () => {
+      try {
+        const r = await fetch(href, { headers: { Range: 'bytes=0-1023' }, signal: AbortSignal.timeout(8000), redirect: 'follow' });
+        try { await r.body?.cancel(); } catch { /* already closed */ }
+        if (r.ok || r.status === 206) return true;
+        // 401/403/429 = ip-class gate (googlevideo flags datacenter probes
+        // while the PLAYER's residential IP plays — the site's own embed
+        // hands the same URL to browsers). Not proof of death (Task 38
+        // ipClassStatuses doctrine). Definitive death = 404/410 class only.
+        if (r.status === 404 || r.status === 410) return false;
+        return true; // 3xx / 4xx-ip-class / odd — unproven ≠ dead
+      } catch { return true; } // network error ≠ player verdict
+    })();
+    if (live) return { location: href };
+  }
+  throw new Error('gogo fresh URLs all dead');
+}
+
 // (resolveStellar + the stellar play-time PoW re-sweep REMOVED 2026-10 —
 // source removed by user request; Task 357 terminal verdict: operator
 // "Service Discontinued". Stellar.js encoded the only r='stellar' /dl
@@ -397,6 +462,7 @@ export async function resolveDl(payload, { hostUrl }) {
   const parsed = typeof payload === 'string' ? decodeDl(payload) : payload;
   const out = await (parsed.r === 'hub' ? resolveHubDrive(parsed.u)
     : parsed.r === 'videasy' ? resolveVideasy(parsed)
+    : parsed.r === 'gogo' ? resolveGogo(parsed)
     : Promise.reject(new Error('unknown resolver')));// run-6 fix: no attacker-controlled string in the /dl 502 body (reflected-XSS class)
   if (!out || !out.location) throw new Error('resolver produced nothing');
   const location = out.abs ? new URL(out.location, hostUrl.origin).href : out.location;

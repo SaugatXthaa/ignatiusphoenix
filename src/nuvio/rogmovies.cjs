@@ -1,6 +1,7 @@
 // RogMovies Scraper (Task 254 — ported from the user-uploaded draft, 2026-10 chain)
 // ================================================================================
-// Site: rogmovies.one (verified live: root 200, ts-search.php Typesense JSON)
+// Site: rogmovies.im (verified live: root 200, ts-search.php Typesense JSON;
+// was rogmovies.one — 301-rotated to .im, Task 360)
 //
 // VERIFIED CHAIN (2026-10-12, sandbox probes):
 //   1. Search:  GET /ts-search.php?q={title}  (q — NOT query; query returns all)
@@ -40,7 +41,10 @@
 const cheerio = require('cheerio');
 
 const PROVIDER_NAME = 'RogMovies';
-const ROGMOVIES_BASE = 'https://rogmovies.one';
+// Task 360 (2026-10-26): .one 301s every path → rogmovies.im (measured:
+// ts-search.php serves the SAME Typesense JSON contract there; .com is a
+// JS lander). Seed refreshed to .im.
+const ROGMOVIES_BASE = 'https://rogmovies.im';
 const TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
            '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';

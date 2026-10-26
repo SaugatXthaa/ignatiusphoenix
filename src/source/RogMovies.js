@@ -1,5 +1,6 @@
 // src/source/RogMovies.js
-// rogmovies.one — movies & TV with multi-quality direct links (up to 4K)
+// rogmovies.im — movies & TV with multi-quality direct links (up to 4K)
+// (domain rotated .one → .im, Task 360)
 //
 // Uses the RogMovies scraper (src/nuvio/rogmovies.cjs, Task 254 port of the
 // user-uploaded draft) which:
@@ -48,7 +49,7 @@ export class RogMovies extends Source {
     this.label = 'RogMovies';
     this.contentTypes = ['movie', 'series'];
     this.countryCodes = [CountryCode.multi, CountryCode.hi, CountryCode.en];
-    this.baseUrl = 'https://rogmovies.one';
+    this.baseUrl = 'https://rogmovies.im';
     this.fetcher = fetcher;
     this.ttl = 10 * 60 * 1000; // 10min
   }
