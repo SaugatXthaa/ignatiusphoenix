@@ -7082,7 +7082,10 @@ function App() {
             // provider grid. The actions touch ONLY the cards the filter
             // currently shows, each guarded so it flips just the cards that
             // still need flipping (idempotent per card).
-            h("div", { style: { display: "flex", gap: "8px", margin: "10px 0 2px", flexWrap: "wrap", alignItems: "center" } },
+            // Task 360 (img 5265): the search row sat 2px above the provider
+            // grid — raised to 12px for a small breathing gap (user ask: "a
+            // little bit of space… not too much").
+            h("div", { style: { display: "flex", gap: "8px", margin: "10px 0 12px", flexWrap: "wrap", alignItems: "center" } },
               h("input", { type: "search", value: providerSearch, onChange: (e) => setProviderSearch(e.target.value), placeholder: "Search providers (name or tag)…", "aria-label": "Search providers", style: { flex: "1 1 170px", minWidth: "130px" } }),
               providerSearchQ ? h(React.Fragment, null,
                 h("button", { className: "clear-button", type: "button", title: "Select every provider matching the search", onClick: () => filteredProviders.forEach((p) => { if (!selectedSources[p.key]) toggleSource(p.key); }) }, `Select ${filteredProviders.length} shown`),
