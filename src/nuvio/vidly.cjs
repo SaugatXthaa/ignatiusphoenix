@@ -41,6 +41,12 @@ const EMBED_BASE = process.env.VIDLY_EMBED_BASE || 'https://vidly.pro';
 const CHROME_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 const REFERER = `${EMBED_BASE}/`;
 const CALL_TIMEOUT_MS = Number(process.env.VIDLY_TIMEOUT_MS || 7000);
+// Task 363: the EMBED page fetch gets its own cap — measured windows where
+// vidly.pro answers Render in 815ms but 8-15s in slow weather (2026-10-27:
+// BOTH egresses timed out at 7s while the page still returned 200 eventually
+// — a whole-run zero purely from the cap, not from an upstream refusal). 12s
+// rides the slow class; the walk's remaining budget still adapts via left().
+const EMBED_TIMEOUT_MS = Number(process.env.VIDLY_EMBED_TIMEOUT_MS || 12000);
 // per-server /api/sources — SEQUENTIAL with a small gap: measured (Task 357
 // merged-round RE) that vidly's edge fails concurrent /api/sources calls from
 // one IP (10-parallel AND 4-parallel waves returned empty bodies for every
@@ -63,7 +69,10 @@ const ENOUGH_STREAMS = Number(process.env.VIDLY_ENOUGH || 14);
 // across chain runs (the caller's empty-retry re-roll must mint a fresh
 // token — no cache).
 const MAX_EMPTY_SERVERS = Number(process.env.VIDLY_MAX_EMPTY || 4);
-const MAX_EMBED_MINTS = Number(process.env.VIDLY_MINTS || 4);
+// Task 363: 6 mints = full pool coverage. The measured sealed list carries
+// 7 servers (singularity/prism/flux/pulse/volt/nimbus/citadel); the old 4
+// mint budget capped the walk at ~5 distinct servers even in perfect weather.
+const MAX_EMBED_MINTS = Number(process.env.VIDLY_MINTS || 6);
 // whole-chain deadline: return whatever landed before the caller's race cap
 const CHAIN_DEADLINE_MS = Number(process.env.VIDLY_DEADLINE_MS || 27000);
 
@@ -112,6 +121,25 @@ function decodeSealed(sealed) {
 }
 
 // ─── flight-payload extraction ──────────────────────────────────────────────
+// Task 363: the embed page migrated to RSC flight REFERENCES — measured live
+// 2026-10-27 the props now read "sealed":"$15" (a pointer) instead of the
+// inline v1. payload; the real payload sits on its own flight TEXT row
+// `15:T<hexlen>,v1.<payload>` on a line boundary of the joined stream. The
+// inline regex found nothing → "no player props" → whole-run zero. Resolve
+// $N references by locating that row; the token gets the same treatment
+// defensively (it is still inline today, but it is the same props object).
+function flightRowValue(blob, n) {
+  // RSC text row: `N:T<hexlen>,<payload>` — the declared length IS the payload
+  // length (measured: 15:T16403 → 91139 chars decrypts clean; a greedy
+  // capture over-runs into the next row `12:[...]` and corrupts the cipher
+  // tail). Slice exactly; rows sit on \n boundaries in the joined stream.
+  const rowRe = new RegExp(`(?:^|\\n)${n}:T([0-9a-f]+),`);
+  const rowM = rowRe.exec(blob);
+  if (!rowM) return null;
+  const len = parseInt(rowM[1], 16);
+  if (!Number.isFinite(len) || len <= 0) return null;
+  return blob.substr(rowM.index + rowM[0].length, len);
+}
 function extractPlayerProps(html) {
   // Join the SSR flight fragments (JSON-string literals inside
   // self.__next_f.push([1,"…"])) then regex the joined blob — the verified
@@ -123,14 +151,25 @@ function extractPlayerProps(html) {
     try { frags.push(JSON.parse(m[1])); } catch { /* skip malformed fragment */ }
   }
   const blob = frags.join('');
-  const sealed = blob.match(/"sealed":"(v1\.[A-Za-z0-9_-]+)"/);
-  const token = blob.match(/"token":"([^"]+)"/);
+  let sealed = blob.match(/"sealed":"(v1\.[A-Za-z0-9_-]+)"/);
+  if (!sealed) {
+    const refM = blob.match(/"sealed":"\$(\d+)"/);
+    const val = refM ? flightRowValue(blob, refM[1]) : null;
+    if (val && val.startsWith('v1.')) sealed = [val, val];
+  }
+  let token = blob.match(/"token":"([^"]+)"/);
+  if (!token) {
+    const refM = blob.match(/"token":"\$(\d+)"/);
+    const val = refM ? flightRowValue(blob, refM[1]) : null;
+    if (val) token = [val, val];
+  }
   if (!sealed || !token) return null;
   return { sealed: sealed[1], token: token[1] };
 }
 
 // ─── guarded upstream calls ─────────────────────────────────────────────────
-async function fetchText(url, { plainFirst = false } = {}) {
+async function fetchText(url, { plainFirst = false, timeoutMs } = {}) {
+  const cap = timeoutMs || CALL_TIMEOUT_MS;
   // Task 359 measured A/B on the /api/sources route (same URL, same minute):
   // got-scraping → 404 {"error":"Not found"} while plain fetch AND curl →
   // 200 sealed payload. The API route rejects got-scraping's generated
@@ -141,7 +180,7 @@ async function fetchText(url, { plainFirst = false } = {}) {
     try {
       const r = await fetch(url, {
         headers: { 'User-Agent': CHROME_UA, Referer: REFERER, Accept: 'application/json,text/html,*/*' },
-        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+        signal: AbortSignal.timeout(cap),
       });
       const body = r.ok ? await BOUNDED.boundedFetchText(r) : '';
       if (r.ok && body) return body;
@@ -151,7 +190,7 @@ async function fetchText(url, { plainFirst = false } = {}) {
   // got-scraping primary (Chrome TLS — the embed is CF-fronted), bounded read
   const { statusCode, body } = await boundedGotText(url, {
     headers: { 'User-Agent': CHROME_UA, Referer: REFERER, Accept: 'text/html,application/json,*/*' },
-    timeout: { request: CALL_TIMEOUT_MS },
+    timeout: { request: cap },
     throwHttpErrors: false, http2: false,
   });
   if (statusCode && statusCode >= 400) { log(`fetch ${url.split('?')[0]} → ${statusCode}`); return ''; }
@@ -200,18 +239,18 @@ async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) 
       : `${EMBED_BASE}/embed/movie/${tmdbId}`;
     // FRESH token every run — token budget is ~1-2 calls (header note); a
     // reused token 404s everything after its budget.
-    const html = await fetchText(embedUrl);
+    const html = await fetchText(embedUrl, { timeoutMs: EMBED_TIMEOUT_MS });
     if (!html) { console.log('[vidly] embed page empty for', tmdbId); return []; }
     const props = extractPlayerProps(html);
     if (!props) { console.log('[vidly] no player props in flight payload for', tmdbId); return []; }
-    let servers;
+    let sealedData;
     try {
-      servers = decodeSealed(props.sealed).servers || [];
+      sealedData = decodeSealed(props.sealed);
     } catch (e) {
       console.log('[vidly] sealed decode failed:', e?.message || e);
       return [];
     }
-    const ids = servers.map(s => s.id).filter(Boolean);
+    const ids = (sealedData.servers || []).map(s => s.id).filter(Boolean);
     if (!ids.length) return [];
     log(`tmdb=${tmdbId} kind=${kind} servers=[${ids.join(',')}] left=${left()}ms`);
 
@@ -225,7 +264,7 @@ async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) 
     // coverage spans mint generations. Empty-but-sealed servers still
     // respect MAX_EMPTY_SERVERS.
     const mintToken = async () => {
-      const html2 = await fetchText(embedUrl);
+      const html2 = await fetchText(embedUrl, { timeoutMs: EMBED_TIMEOUT_MS });
       if (!html2) return null;
       const props2 = extractPlayerProps(html2);
       if (!props2 || !props2.token) return null;
@@ -234,12 +273,31 @@ async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) 
     const lists = [];
     let collected = 0;
     let empties = 0;
-    const walkStats = { called: 0, tokenDead: 0, mints: 0, empty: 0 };
+    const walkStats = { called: 0, tokenDead: 0, mints: 0, empty: 0, sealed: 0 };
+    // Task 363: the sealed envelope ITSELF carries the default provider's
+    // streams (measured: 6 rows — 1080p/720p/480p across the signed edge
+    // relays, full url/quality/label shape). The old walk discarded them and
+    // spent token calls re-fetching the same server's list via /api/sources.
+    // Ship them FIRST — zero calls, zero token spend, instant depth; the `seen`
+    // dedup below merges any overlap with the later per-server probes.
+    const sealedStreams = (Array.isArray(sealedData.streams) ? sealedData.streams : [])
+      .filter(s => s && typeof s.url === 'string' && /^https?:\/\//.test(s.url));
+    if (sealedStreams.length) {
+      lists.push(sealedStreams);
+      collected += sealedStreams.length;
+      walkStats.sealed = sealedStreams.length;
+      log(`sealed row ships ${sealedStreams.length} stream(s) free`);
+    }
     let mintBudget = MAX_EMBED_MINTS - 1; // the first embed load above was mint #1
     let idx = 0;
+    // Task 363: the sealed row's streams belong to the default provider —
+    // probing that same server via /api/sources would spend a token call
+    // re-fetching the list we already shipped for free. Skip it.
+    const freeServer = sealedStreams.length ? sealedData.provider?.id : null;
     while (idx < ids.length) {
       if (left() < 3000 || collected >= ENOUGH_STREAMS || empties >= MAX_EMPTY_SERVERS) break;
       const id = ids[idx];
+      if (id && id === freeServer) { idx++; continue; }
       const r = await fetchSourcesForServer(id, kind, tmdbId, season, episode, props.token);
       walkStats.called++;
       if (r.tokenDead) {
@@ -283,7 +341,7 @@ async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) 
     // Task 359 observability: ONE always-on summary line per chain run — the
     // walk detail stays DEBUG-gated, but the prod log must answer "why thin"
     // without a redeploy (walked vs token-dead vs mint-budget shapes).
-    console.log(`[vidly] ${streams.length} stream(s) for tmdb=${tmdbId} ${kind} @${Date.now() - t0}ms — walk: servers=${ids.length} called=${walkStats.called} tokenDead=${walkStats.tokenDead} mints=${walkStats.mints} empty=${walkStats.empty} deadline=${left() < 1000}`);
+    console.log(`[vidly] ${streams.length} stream(s) for tmdb=${tmdbId} ${kind} @${Date.now() - t0}ms — walk: servers=${ids.length} sealed=${walkStats.sealed} called=${walkStats.called} tokenDead=${walkStats.tokenDead} mints=${walkStats.mints} empty=${walkStats.empty} deadline=${left() < 1000}`);
     return streams;
   } catch (e) {
     console.error(`[vidly] getStreams error: ${e?.message || e}`);
