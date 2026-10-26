@@ -64,13 +64,10 @@ const SOURCE_TAGS = {
   'framextv':       ['HLS', '4K', '1080p', 'Anime', 'Subtitles'],
   'cinejoyaio':     ['HLS', '4K', '1080p', 'Subtitles', 'Series', 'Anime'],
   'atlantic':       ['HLS', '4K', '1080p', 'Multi-Audio', 'Anime'],
-  // Task 288 — mapple.fun (4 servers, PoW-gated, in-source subs + multi-audio)
-  'mapple':         ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'],
-  // (stellar tags REMOVED 2026-10 — source removed by user request; Task 357
-  //  terminal verdict: operator discontinued, api NXDOMAIN.)
-  // Task 359 — stellar.rip REVIVED (new ui/session + PoW + ui/envelope protocol,
-  //  mobile-UA-gated CDN; 4K-confirmed top-5 servers, multi-audio, HLS-native subs)
-  'stellarrip':     ['HLS', '4K', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime'],
+  // (mapple tags REMOVED 2026-10-26 — source removed by user request, Task 360:
+  //  Render-egress CF-gate + Turnstile attestation, browser-attestation class.)
+  // (stellar + stellarrip tags REMOVED 2026-10/2026-10-26 — sources removed by
+  //  user request; Task 357 terminal verdict + Task 360 CF-gate removal.)
   'anikoto':        ['Anime', 'HLS', 'Subtitles', 'Dub'],
   'anikototv':      ['Anime', 'HLS', 'Series'],
   'anikage':        ['Anime', 'HLS', 'Dub', 'Series', 'Subtitles'],
@@ -81,7 +78,7 @@ const SOURCE_TAGS = {
   'animeflix':      ['Anime', 'HLS', 'Dub', 'Series'],
   '2dhive':         ['Anime', 'HLS', 'Movies Only'],
   'anidoor':        ['Anime', 'HLS', 'Dub'],
-  'pantyflix':      ['Anime', '1080p', 'Series'],
+  // (pantyflix tags REMOVED 2026-10-26 — source removed by user request, Task 360.)
   'animegg':        ['Anime', 'HLS', 'Dub'],
   'peckle':         ['4K', '1080p', 'Mainstream', 'Series'],
   'hianime':        ['Anime', 'HLS', 'Dub', 'Subtitles'],

@@ -45,9 +45,9 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   'uhdmovies', 'framextv', 'cinejoyaio',
   'nikastream', 'animesuge', 'streamxtv', 'atlantic',
   // (stellar REMOVED 2026-10 — source removed by user request.)
-  // Task 288: mapple — Referer/Origin-gated HLS masters ride /proxy
-  // (whole-tree header injection; the registration-trap class, Task 167)
-  'mapple',
+  // (mapple REMOVED 2026-10-26 — user request, Task 360; its Referer/Origin
+  // /proxy routing note is retained for the pattern: whole-tree header
+  // injection, the registration-trap class, Task 167.)
   // ('raflix' family REMOVED Task 148 — Vercel DEPLOYMENT_DISABLED)
   'desiflix',
   // Task 167: dexter (Task 166) — was MISSING from this set, the exact
@@ -76,7 +76,8 @@ const NUVIO_ROUTED_SOURCE_IDS = new Set([
   // the Referer/UA routing AND the dropped legs. (movieblast died in the
   // Task-19 deletion and was re-added Task 66 without its registry line.)
   'movieblast', 'moviesmod', 'rogmovies', 'vegamovies2',
-  // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip removed)
+  // ('cinejoy' v1 deleted; antarctica/kmmovies/dahmermovies/stellarrip/mapple
+  //  /nxsha/pantyflix/stellar.rip removed — Task 360 owner decision 2026-10-26)
   // r19 dead-seed sweep: 'movies4u', 'animesalt', 'zinkmovies', 'oneembed',
   // 'moviesdrive' matched NO registered source (grep: zero this.id hits) —
   // harmless but defeated the registry's audit purpose. Pruned.

@@ -1165,12 +1165,9 @@ const WAVE1_SOURCE_ORDER = [
   // prod-verified zero-delivery via egress IP-class gates: purstream API 403s,
   // dahmer double-gated). castle stays (playable on prod).
   'castle',
-  // Task 112: nxsha RE-ADDED as a multi-server aggregator (34 servers / 16
-  // web_support; curl+got-scraping transport ladder, per-server sniff
-  // validation) — rides wave-0 with castle: its API+sniff chain measures
-  // ~15-22s cold, so an early start is required for the results to land
-  // in-budget (same pattern as desiflix/hindmoviez).
-  'nxsha',
+  // Task 112: nxsha was RE-ADDED as a multi-server aggregator riding wave-0
+  // (curl+got-scraping ladder, ~15-22s cold) — REMOVED 2026-10-26 (Task 360,
+  // user request): datacenter-egress CF wall on every transport; slot freed.
   // Task 120: anisnatch — same slow-aggregator class as nxsha (encrypted API
   // session + per-server /video/ + player resolution + probes ≈ 12-21s warm,
   // more cold): wave-0 slot required for in-budget landing; wave-1 start
@@ -1202,7 +1199,9 @@ const WAVE2_SOURCE_IDS = new Set([
   // Task 70: 'vixsrc' and 'peckle' promoted to wave-0 (user-named class).
   // kmmovies REMOVED Task 96 (magiclinks CF-gates Render egress — zero prod
   //   deliveries since Task 86; source + provider deleted).
-  'vidzee', 'pantyflix',
+  'vidzee',
+  // (pantyflix wave-2 entry REMOVED 2026-10-26 — source removed by user
+  // request, Task 360: datacenter-egress CF/timeout gates.)
   // netlio REMOVED Task 126 (Watchout2025/api GitHub data provider wiped)
   'rivestream', 'cinehdplus',
   // Task 61: persianstremio promoted BACKGROUND_ONLY → wave 2 — same
@@ -1222,10 +1221,9 @@ const WAVE2_SOURCE_IDS = new Set([
 const BACKGROUND_ONLY_SOURCE_IDS = new Set([
   // never land within the 15s budget (measured) or known-dead upstreams;
   // run last so their slots don't starve the race — results still cache
-  // stellarrip REVIVED 2026-10 (Task 359): the PoW chain sweeps up to 9
-  // servers at the site's own ≤6/min envelope pace — background tier, same
-  // slot the pre-Task-85 StellarRip occupied.
-  'stellarrip',
+  // (stellarrip REMOVED 2026-10-26 — user request, Task 360: CF-gated entry
+  // from Render's datacenter egress on every transport; the PoW chain and
+  // its background slot are gone.)
   // cinejoyaio REMOVED Task 47: fixed upstream migration (api.wing.st),
   // measured ~2s cold with 2160p — promoted to wave-0 (WAVE1_SOURCE_ORDER)
   // desiflix REMOVED Task 59: promoted to wave-2 (measured 23-32s, lands

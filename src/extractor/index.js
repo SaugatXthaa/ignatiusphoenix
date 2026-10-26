@@ -29,8 +29,8 @@ import { Megaplay } from './Megaplay.js';
 // VidHawk — vidhawk.buzz embed pages (Itachi source) — REST API → HLS + subs
 import { VidHawk } from './VidHawk.js';
 // (ReAnime extractor REMOVED Task 264 with the source — /reanime-proxy URLs no longer exist.)
-// Pantyflix — passthrough for direct MP4/MKV URLs
-import { Pantyflix as PantyflixExtractor } from './Pantyflix.js';
+// Pantyflix extractor REMOVED 2026-10-26 (Task 360, user request) — the
+// source (and its direct-MP4 passthrough extractor) is deleted.
 // AnimeGG — routes animegg.org MP4 through /proxy with Referer
 import { AnimeGG as AnimeGGExtractor } from './AnimeGG.js';
 // 2Peckle — passthrough for shegu.net direct MKV/HLS URLs
@@ -88,8 +88,6 @@ export const createExtractors = (fetcher, logger) => {
   const hubExtractor = new HubExtractor(fetcher, logger);
 
   return [
-    // Pantyflix — passthrough for direct MP4/MKV URLs
-    new PantyflixExtractor(fetcher, logger),
     // AnimeGG — routes animegg.org MP4 through /proxy with Referer
     new AnimeGGExtractor(fetcher, logger),
     // 2Peckle — passthrough for shegu.net direct MKV/HLS URLs

@@ -20,11 +20,10 @@ import { Vidy } from './Vidy.js';
 // atlantic.st — movies/TV/anime via Aphrodite (signed CDN) + Artemis (Orbit 4K
 //   / Nova anime) with granite+natsuki subtitles (Task 48 reverse engineering)
 import { Atlantic } from './Atlantic.js';
-// mapple.fun — movies/TV/anime via request-token → playback-init (SHA-256 PoW)
-//   → encrypted stream endpoints; 4 servers (Zeus/Prometheus/Persephone/
-//   Poseidon), direct HLS up to 4K, in-source webvtt subtitles + demuxed
-//   audio groups (Task 288, user-uploaded site-bundle port)
-import { Mapple } from './Mapple.js';
+// mapple.fun REMOVED 2026-10-26 (Task 360, user request) — Render-egress
+//   CF-gated at entry (403 "Just a moment" on every transport, Tasks 357/359
+//   verified with the full TLS ladder) + Turnstile-class request-token
+//   attestation. Browser-attestation terminal class; files + engine deleted.
 // beta.cinecat.eu — P-Stream-family aggregator onboarded server-side (Task
 //   310): cinecat's own ZCDN resolver + febbox.andresdev.org public
 //   SuperStream proxy (4k_hdr HLS + ORG mp4) + 13-server xprime fan-out +
@@ -34,13 +33,10 @@ import { Cinecat } from './Cinecat.js';
 // (stellar REMOVED 2026-10, user request — Task 357 terminal verdict: operator
 //  "Service Discontinued — permanently terminated"; api.stellar.gdn NXDOMAIN;
 //  stellargdn.com = parking page. File + engine + playtime resolver deleted.)
-// stellarrip REVIVED 2026-10 (user request) — the 2026-09 removal reason
-// (Task 82/83: egress-IP-class gate on the OLD stream step) is stale: the
-// site shipped a NEW protocol (/api/ui/session + /api/ui/playback PoW +
-// /api/ui/envelope) and a NEW CDN family (*.jordanblackwell.bid) whose gate
-// is USER-AGENT based (mobile UA passes, desktop 403s — Task 359 measured
-// A/B). Full protocol trail in src/nuvio/stellarrip.cjs.
-import { StellarRip } from './StellarRip.js';
+// stellar.rip REMOVED 2026-10-26 (Task 360, user request) — Render-egress
+//   CF-gated at the ENTRY page (403 on plain fetch AND got-scraping desktop
+//   TLS, Task 359 measured with the full ladder). Browser-attestation class;
+//   files + engine deleted with the Task-359 protocol trail.
 // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
 import { HDHub4uV2 } from './HDHub4uV2.js';
 // MoviesHunt v2 — movies/TV via movieshunt.casa (up to 4K)
@@ -106,7 +102,9 @@ import { TwoDhive } from './TwoDhive.js';
 import { AniDoor } from './AniDoor.js';
 // nowhdtime REMOVED 2026-09 (Task 96) — nhdapi.com 401s Render's egress at the
 //   resolve step (server-held key class); zero deliveries from prod ever.
-import { Pantyflix } from './Pantyflix.js';
+// pantyflix REMOVED 2026-10-26 (Task 360, user request) — pantyflix.org
+//   ETIMEDOUT / .com CF-challenged ("Just a moment" 403) from Render's
+//   datacenter egress; browser-attestation terminal class. Files deleted.
 import { AnimeGG } from './AnimeGG.js';
 import { Peckle } from './Peckle.js';
 // aether.ist / beta.cinecat.eu family — Fem API gateway (fembox.aether.cx)
@@ -205,9 +203,11 @@ import { AllWish } from './AllWish.js';
 // castle — api.hlowb.com AES-CBC API: multi-language AUDIO tracks + external
 //   multi-language VTT subtitle files, direct HLS (ceiling FHD 1080p)
 import { Castle } from './Castle.js';
-// nxsha — nxsha.space multi-server aggregator (curl+got-scraping ladder,
-//   validated direct HLS/files up to 4K, OpenSubtitles multi-language subs)
-import { Nxsha } from './Nxsha.js';
+// nxsha REMOVED 2026-10-26 (Task 360, user request) — direct egress CF-403
+//   on every transport (Tasks 357/359 measured; free CORS relays gated too).
+//   The NXSHA_PROXY owner option was the structural fix; user chose removal.
+//   VidSrcSbs's separate web.nxsha.app EMBED row is unaffected (different
+//   surface, its own provider list).
 // anisnatch — anisnatch.top anime hub (Task 120): encrypted-API RE (clean
 //   cipher byte-verified against the site's own bundle), ~20 servers per
 //   episode across sub/dub/soft-sub, direct HLS/TS with per-family Referer,
@@ -295,8 +295,8 @@ export const createSources = (fetcher) => {
     // anidoor.me — public sources.json templates + AniList GraphQL (sub/dub)
     new AniDoor(fetcher),
     // nowhdtime REMOVED 2026-09 (Task 96) — nhdapi.com gates Render egress.
-    // pantyflix.org — movies/series/anime via /api/streamrip/download (direct MP4/MKV)
-    new Pantyflix(fetcher),
+    // pantyflix REMOVED 2026-10-26 (Task 360, user request) — CF/timeout
+    // datacenter-egress gates; registration + files deleted.
     // animegg.org — anime sub+dub direct MP4 (720p/1080p)
     new AnimeGG(fetcher),
     // 2peckle / ShowBox — movies/series via FebBox (requires FEBBOX_COOKIE)
@@ -392,9 +392,8 @@ export const createSources = (fetcher) => {
     // /api/ui/envelope) and a NEW CDN family (*.jordanblackwell.bid) whose
     // gate is USER-AGENT based (mobile UA passes, desktop 403s — Task 359
     // measured A/B). Full protocol trail in src/nuvio/stellarrip.cjs.
-    // stellar.rip — movies/TV/anime via ui/session + PoW + ui/envelope API
-    //   (direct HLS, up to 4K, multi-audio + HLS-native subs; mobile-UA gate)
-    new StellarRip(fetcher),
+    // stellar.rip REMOVED 2026-10-26 (Task 360, user request) — CF-gated
+    // entry from Render's datacenter egress; registration + files deleted.
     // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
     new HDHub4uV2(fetcher),
     // MoviesHunt v2 — movies/TV via movieshunt.casa (up to 4K)
@@ -439,9 +438,8 @@ export const createSources = (fetcher) => {
     // (Orbit 4K multi-audio / Nova muxed), granite+natsuki subtitles, all
     // cards live-validated before shipping (Task 48)
     new Atlantic(fetcher),
-    // mapple.fun — movies/TV/anime, 4 servers, PoW-gated encrypted endpoints,
-    // direct HLS up to 4K, in-source subs + multi-audio masters (Task 288)
-    new Mapple(fetcher),
+    // mapple.fun REMOVED 2026-10-26 (Task 360, user request) — CF-gated
+    // entry + Turnstile attestation; registration + files deleted.
     // beta.cinecat.eu — ZCDN + febbox (public SuperStream proxy) + 13 xprime
     // servers + Lumen + vdrk multi-language subs, up to 4K HDR (Task 310)
     new Cinecat(fetcher),
@@ -451,11 +449,8 @@ export const createSources = (fetcher) => {
     // castle — multi-language audio + multi-language subtitle FILES,
     //   direct HLS; anime rides the TV path (TMDB)
     new Castle(fetcher),
-    // nxsha — multi-server aggregator (34 servers / 16 web_support): direct
-    //   HLS + direct-file cards up to 4K, per-server curl-sniff validation,
-    //   OpenSubtitles multi-language subtitle files on every card,
-    //   anime [SUB]/[DUB] (Task 112 re-add with curl+got-scraping ladder)
-    new Nxsha(fetcher),
+    // nxsha REMOVED 2026-10-26 (Task 360, user request) — datacenter-egress
+    // CF wall on every transport; registration + files deleted.
     // anisnatch — anime hub (Task 120): [SUB]/[DUB]/[SOFT-SUB] server cards,
     //   direct HLS/TS up to the server's ceiling, multi-language VTT subs,
     //   AniList-id exact matching (anime movies via the movie path)

@@ -85,8 +85,7 @@ t('V2a sweep: no unbounded fetch-Response body reads remain in the swept surface
       const s = src[it.line - 1].trim();
       const isComment = s.startsWith('//') || s.startsWith('*') || s.startsWith('/*');
       const isCheerio = /\$\w+\s*\.\s*(text|json|attr|find|closest)\s*\(|\$\(/.test(s); // $var.text() = cheerio DOM read, never an HTTP body
-      const isNxshaStdout = f === 'src/nuvio/nxsha.cjs' && s.includes('wout');
-      if (!isComment && !isCheerio && !isNxshaStdout) real.push(`${f}:${it.line} ${s.slice(0, 80)}`);
+      if (!isComment && !isCheerio) real.push(`${f}:${it.line} ${s.slice(0, 80)}`);
     }
   }
   assert.deepEqual(real, []);
@@ -103,7 +102,7 @@ t('V2b every swept file imports the bounded readers (wiring)', () => {
     'src/nuvio/bollyflix.cjs', 'src/nuvio/castle.cjs', 'src/nuvio/cinecat.cjs', 'src/nuvio/cinejoy_all_in_one.cjs',
     'src/nuvio/desiflix.cjs', 'src/nuvio/framextv.cjs', 'src/nuvio/hdhub4u_v2.cjs', 'src/nuvio/hindmovie.cjs',
     'src/nuvio/hindmoviez.cjs', 'src/nuvio/katdrama.cjs', 'src/nuvio/megaplay_decrypt.cjs', 'src/nuvio/moviesdrive_v2.cjs',
-    'src/nuvio/nxsha.cjs', 'src/nuvio/persianstremio.cjs', 'src/nuvio/streamxtv.cjs', 'src/nuvio/uhdmovies.cjs',
+    'src/nuvio/persianstremio.cjs', 'src/nuvio/streamxtv.cjs', 'src/nuvio/uhdmovies.cjs',
     'src/nuvio/vegamovies.cjs', 'src/nuvio/vidlink.cjs', 'src/nuvio/vidy.cjs',
   ];
   for (const f of files) {

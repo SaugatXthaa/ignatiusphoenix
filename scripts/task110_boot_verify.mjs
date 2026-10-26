@@ -26,11 +26,12 @@ for (const id of ['purstream', 'dahmermovies4k']) {
   console.log(`${id}: ${gone ? 'REMOVED ✓' : 'STILL PRESENT ✗'}`);
   if (!gone) bad++;
 }
-// nxsha: removed in Task 111, re-added in Task 112 (curl+got-scraping ladder) — must be present
+// nxsha REMOVED 2026-10-26 (Task 360, user request) — was re-added Task 112
+// after its Task 111 removal; now deleted permanently with the CF-wall class.
 {
-  const back = ids.has('nxsha');
-  console.log(`nxsha: ${back ? 'RE-ADDED ✓' : 'MISSING ✗'}`);
-  if (!back) bad++;
+  const gone = !ids.has('nxsha');
+  console.log(`nxsha: ${gone ? 'REMOVED ✓' : 'STILL PRESENT ✗'}`);
+  if (!gone) bad++;
 }
 
 // 1. Registry sync assertions
@@ -39,7 +40,7 @@ console.log('\n── auto-sync flags ──');
 console.log('castle usesNuvioExtractor:', castle.usesNuvioExtractor, '→ routed:', registry.isNuvioRouted('castle'));
 console.log('instance tags castle:', registry.instanceTagsFor('castle'));
 if (registry.isNuvioRouted('purstream') || registry.isNuvioRouted('dahmermovies4k')) bad++;
-if (!registry.isNuvioRouted('nxsha')) { console.log('nxsha nuvio-routing MISSING ✗'); bad++; }
+if (registry.isNuvioRouted('nxsha')) { console.log('nxsha nuvio-routing STILL PRESENT ✗'); bad++; }
 
 // 2. Seed integrity: NUVIO routed set size + spot checks
 console.log('\n── seed integrity ──');
@@ -75,12 +76,12 @@ const ani = src.find(s => s.id === 'anisnatch');
 console.log('castle:', JSON.stringify(c));
 console.log('purstream (expect undefined):', JSON.stringify(p));
 console.log('dahmer (expect undefined):', JSON.stringify(d));
-console.log('nxsha (re-added Task 112 — expect a row):', JSON.stringify(n));
+console.log('nxsha (removed Task 360 — expect undefined):', JSON.stringify(n));
 console.log('anisnatch (Task 120 — expect a row):', JSON.stringify(ani));
 // Task 150: assert boot-registry ↔ server consistency instead of a stale
 // hardcoded roster size (hardcoded counts drifted at Task 148 and again at
 // Tasks 166/173).
-if (src.length !== sources.length || p || d || !n || !ani) bad++;
+if (src.length !== sources.length || p || d || n || !ani) bad++;
 const man = await (await fetch('http://127.0.0.1:7155/manifest.json')).json();
 console.log('manifest:', man.name, '| resources:', (man.resources || []).map(r => r.name).join(','));
 
