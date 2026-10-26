@@ -1,0 +1,316 @@
+// src/nuvio/stellarrip.cjs — stellar.rip provider (Task 359 revival, 2026-10-26).
+//
+// REVIVAL CONTEXT: StellarRip shipped 2026-09 (Task 64) and was removed by
+// user request in Task 85 after the OLD protocol's stream-encrypted step
+// gated Render's egress IP class (Task 82/83 A/B: relay PoW-session-bound to
+// issuing IP). The site has since shipped a NEW protocol + NEW CDN family —
+// reverse-engineered 2026-10-26 from the live embed bundle
+// (embed page inline bootstrap + chunk 3a9tseqat_h5i.js player module):
+//
+//   1. GET  /en/watch/embed/movie/{tmdbId}
+//         (tv: /en/watch/embed/tv/{tmdbId}-{s}-{e} — verified 200)
+//      → session cookies (stellar-language, _stellar_site)
+//   2. POST /api/ui/session {path: watchPath (NO /en prefix), embedPlayback: true}
+//      → { token }  (requestToken; the OLD /api/request-token endpoint still
+//        answers 200 but mints tokens the new playback layer rejects)
+//   3. POST /api/ui/playback {mediaId, mediaType, tv_slug, requestToken}
+//      → { success, requiresPow: true, pow: {challengeId, challenge, difficulty} }
+//        (difficulty 18 measured; 429 → Retry-After ≤11s then retry once)
+//      → solve SHA-256(challenge + nonce) leading-zero-bits PoW (midstate
+//        solver ported from mapple.cjs — proven on Render's throttled CPU)
+//   4. POST /api/ui/playback {..., pow: {challengeId, nonce}}
+//      → { success, token }  (streamToken; a reused/failed context answers
+//        {"success":false,"error":"Challenge context mismatch"})
+//   5. POST /api/ui/envelope {data:{mediaId, mediaType, tv_slug, source},
+//        endpoint:'stream-encrypted', requestToken}
+//      → { url: "/api/stream-encrypted?data=…" }  (replaces the old
+//        /api/encrypt; the site's own client paces ≤6 calls/min and retries
+//        a 429 once after Retry-After — mirrored here)
+//   6. GET  url + &requestToken=…&token=… (mobile UA + Referer embedPath)
+//      → { success, data: { stream_url } }  ("playback-unavailable" marker
+//        = gated window — skip honestly; the windows flap on minutes scale)
+//   7. GET stream_url with the MOBILE UA + Referer + Origin
+//      → HLS master (#EXT-X-STREAM-INF up to 24Mbps = 4K class)
+//
+// ─── CDN GATE (Task 359 measured A/B, same URL same minute) ────────────────
+// The NEW CDN family (*.jordanblackwell.bid — proxy2./source. hosts; the old
+// proxy2.heistotron.uk is gone) is USER-AGENT gated: desktop Chrome UA →
+// 403, MOBILE (iPhone) UA → 200 #EXTM3U. Referer/Origin ride along. ALL
+// upstream calls here use the mobile UA and the cards ship it via
+// proxyHeaders so the player (and /proxy) fetches with the winning shape.
+//
+// ─── Server catalog (from the live bundle, priority order) ──────────────────
+// s25 Vega (4K) · s10 Bellatrix (4K+multiAudio) · s0 Sirius (core, 4K) ·
+// s2 Rigel (4K+multiAudio) · s19 Betelgeuse (4K+multiAudio) ·
+// s13 Arcturus (possible 4K) · s6 Deneb · s7 Antares · s8 Regulus
+//
+// Task 355 V2a/R14 discipline: every body read is BOUNDED (bounded-read.cjs).
+
+'use strict';
+
+const crypto = require('crypto');
+const { boundedFetchText, boundedFetchJson } = require('../utils/bounded-read.cjs');
+const { isPublicHttpUrl, assertPublicDns } = require('../utils/egress-guard.cjs');
+
+const STELLAR_RIP = process.env.STELLAR_RIP_BASE || 'https://stellar.rip';
+// Task 359 measured: the CDN (and the site's own mobile-first flow) answers
+// the MOBILE UA — the desktop Chrome UA 403s the same playlist URL.
+const MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1';
+const CALL_TIMEOUT_MS = Number(process.env.STELLAR_RIP_TIMEOUT_MS || 12000);
+// The resolver races every source at the ORIGINAL-PARITY 35s floor (Task 56
+// doctrine — the same bar every other chain here is shaped against). Budget:
+// 30s chain = token mint (~4s) + 3 paced envelope calls. Depth across runs
+// comes from a ROTATING SWEEP CURSOR: each run starts where the last one
+// stopped (round-robin over the priority catalog), so repeated cached rounds
+// cover all 9 servers instead of re-sweeping the top 3 every time.
+const CHAIN_DEADLINE_MS = Number(process.env.STELLAR_RIP_DEADLINE_MS || 30000);
+// the site's own client paces the envelope layer at ≤6/min — 8s/call keeps
+// us under it while the 60s budget still covers all 9 servers
+const ENVELOPE_GAP_MS = Number(process.env.STELLAR_RIP_GAP_MS || 8000);
+const ENOUGH_STREAMS = Number(process.env.STELLAR_RIP_ENOUGH || 4);
+const POW_BUDGET_MS = 4000; // difficulty 18 ≈ 262k compressions ≈ <1s in V8
+
+const SERVERS = [
+  { id: 's25', name: 'Vega', fourK: true, multiAudio: false },
+  { id: 's10', name: 'Bellatrix', fourK: true, multiAudio: true },
+  { id: 's0', name: 'Sirius', fourK: true, multiAudio: false },
+  { id: 's2', name: 'Rigel', fourK: true, multiAudio: true },
+  { id: 's19', name: 'Betelgeuse', fourK: true, multiAudio: true },
+  { id: 's13', name: 'Arcturus', fourK: false, multiAudio: false },
+  { id: 's6', name: 'Deneb', fourK: false, multiAudio: false },
+  { id: 's7', name: 'Antares', fourK: false, multiAudio: false },
+  { id: 's8', name: 'Regulus', fourK: false, multiAudio: false },
+];
+const SERVER_NAMES = Object.fromEntries(SERVERS.map(s => [s.id, s.name]));
+
+function log(...a) { if (process.env.DEBUG_SCRAPERS) console.log('[stellarrip]', ...a); }
+
+// rotating sweep cursor — round-robin start offset across runs (module state,
+// best-effort: a restart just resets the rotation)
+let _sweepCursor = 0;
+
+// ─── cookie jar (dedupe by name, newest wins) ───────────────────────────────
+function createJar() {
+  const m = new Map();
+  return {
+    absorb(resp) {
+      try {
+        for (const line of (resp.headers.getSetCookie ? resp.headers.getSetCookie() : [])) {
+          const first = String(line).split(';')[0];
+          const i = first.indexOf('=');
+          if (i > 0) m.set(first.slice(0, i).trim(), first.slice(i + 1).trim());
+        }
+      } catch { /* telemetry-grade */ }
+    },
+    serialize() { return [...m.entries()].map(([k, v]) => `${k}=${v}`).join('; '); },
+  };
+}
+
+// ─── SHA-256 PoW solver ──────────────────────────────────────────────────────
+// SHA-256(challenge + nonce) with `difficulty` leading zero bits — the exact
+// contract of the site's own pow-worker.js (downloaded + verified). The sync
+// createHash loop measured 180-1000ms for difficulty 18 in V8; mapple.cjs's
+// midstate variant exists as the Render-CPU fallback if this ever throttles.
+function solveBitPoW(challenge, difficulty, budgetMs = POW_BUDGET_MS) {
+  const t0 = Date.now();
+  for (let nonce = 0; nonce < 100_000_000; nonce++) {
+    if ((nonce & 0xffff) === 0 && Date.now() - t0 > budgetMs) return null;
+    const h = crypto.createHash('sha256').update(challenge + nonce).digest();
+    let bits = 0;
+    for (let i = 0; i < 32; i++) {
+      const b = h[i];
+      if (b === 0) { bits += 8; continue; }
+      bits += Math.clz32(b) - 24;
+      break;
+    }
+    if (bits >= difficulty) return String(nonce);
+  }
+  return null;
+}
+
+// ─── session (embed cookies → ui/session → ui/playback PoW) ─────────────────
+async function upstreamFetch(url, { method = 'GET', body = null, headers = {}, timeoutMs = CALL_TIMEOUT_MS, jar = null } = {}) {
+  const u = new URL(url);
+  if (!/^https?:$/.test(u.protocol) || !isPublicHttpUrl(u)) throw new Error(`EGRESS_PRIVATE: ${u.hostname}`);
+  await assertPublicDns(u.hostname);
+  const hh = { 'User-Agent': MOBILE_UA, Accept: 'application/json,text/html,*/*', ...headers };
+  if (jar && jar.serialize()) hh.Cookie = jar.serialize();
+  const r = await fetch(url, {
+    method, ...(body != null ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {}),
+    headers: hh, signal: AbortSignal.timeout(timeoutMs), redirect: 'follow',
+  });
+  if (jar) jar.absorb(r);
+  return r;
+}
+
+async function getSession(tmdbId, mediaType, season, episode) {
+  const watchPath = mediaType === 'tv'
+    ? `/watch/embed/tv/${tmdbId}-${season || 1}-${episode || 1}`
+    : `/watch/embed/movie/${tmdbId}`;
+  const embedPath = `/en${watchPath}`;
+  const jar = createJar();
+  const t0 = Date.now();
+
+  const home = await upstreamFetch(`${STELLAR_RIP}${embedPath}`, { headers: { Referer: `${STELLAR_RIP}/` }, jar });
+  if (!home.ok) throw new Error(`embed page ${home.status}`);
+  try { await home.body?.cancel(); } catch { /* headers-only — cancel the body */ }
+
+  const sess = await upstreamFetch(`${STELLAR_RIP}/api/ui/session`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: STELLAR_RIP, Referer: STELLAR_RIP + embedPath },
+    body: { path: watchPath, embedPlayback: true }, jar,
+  });
+  if (!sess.ok) throw new Error(`ui/session ${sess.status}`);
+  const sessData = await boundedFetchJson(sess).catch(() => null);
+  const requestToken = sessData && sessData.token;
+  if (!requestToken) throw new Error('ui/session: no token');
+  log(`session ok @${Date.now() - t0}ms`);
+  return { requestToken, embedPath, jar };
+}
+
+async function getStreamToken(mediaId, mediaType, tvSlug, requestToken, embedPath, jar) {
+  const playback = async (body) => upstreamFetch(`${STELLAR_RIP}/api/ui/playback`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: STELLAR_RIP, Referer: STELLAR_RIP + embedPath },
+    body, jar,
+  });
+  // Mirror the site's own client loop (chunk 3a9tseqat_h5i.js function p):
+  // 2 attempts — a solve rejection ("Challenge context mismatch" class) is an
+  // EXPECTED transient the player handles by RE-INITIALIZING (a fresh
+  // playback-init mints a fresh challenge). Throwing on it was measured
+  // killing whole chains in otherwise-good windows.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    let init = null;
+    try {
+      const initResp = await playback({ mediaId, mediaType, tv_slug: tvSlug || '', requestToken });
+      init = await boundedFetchJson(initResp).catch(() => null);
+    } catch { /* transient — retry */ }
+    if (!init || !init.success) {
+      if (attempt === 1) throw new Error(`playback-init ${init ? JSON.stringify(init).slice(0, 120) : 'no json'}`);
+      log('init rejected — re-initializing challenge');
+      continue;
+    }
+    if (!init.requiresPow || !init.pow) {
+      if (init.token) return init.token;
+      if (attempt === 1) throw new Error('playback-init: no PoW and no token');
+      continue;
+    }
+    const { challengeId, challenge, difficulty } = init.pow;
+    const nonce = solveBitPoW(challenge, difficulty || 18);
+    if (nonce == null) throw new Error(`PoW unsolved (difficulty ${difficulty})`);
+    let solved = null;
+    try {
+      const solvedResp = await playback({ mediaId, mediaType, tv_slug: tvSlug || '', requestToken, pow: { challengeId, nonce } });
+      solved = await boundedFetchJson(solvedResp).catch(() => null);
+    } catch { /* transient — re-init */ }
+    if (solved && solved.success && solved.token) return solved.token;
+    log(`solve rejected (attempt ${attempt + 1}) — re-initializing challenge`);
+  }
+  throw new Error('playback-init: 2 attempts exhausted');
+}
+
+// ─── per-server resolve (envelope → stream-encrypted → stream_url) ──────────
+async function resolveSource(mediaId, mediaType, tvSlug, source, requestToken, streamToken, embedPath, jar) {
+  const env = await upstreamFetch(`${STELLAR_RIP}/api/ui/envelope`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Origin: STELLAR_RIP, Referer: STELLAR_RIP + embedPath },
+    body: { data: { mediaId, mediaType, tv_slug: tvSlug || '', source }, endpoint: 'stream-encrypted', requestToken }, jar,
+  });
+  if (env.status === 429) {
+    const ra = parseInt(env.headers.get('retry-after') || '0', 10);
+    return { retryAfter: Number.isFinite(ra) && ra > 0 ? ra : 2 };
+  }
+  if (!env.ok) return null;
+  const envData = await boundedFetchJson(env).catch(() => null);
+  if (!envData || typeof envData.url !== 'string' || !envData.url.startsWith('/api/')) return null;
+  let opaque = envData.url;
+  opaque += (opaque.includes('?') ? '&' : '?') + 'requestToken=' + encodeURIComponent(requestToken) + '&token=' + encodeURIComponent(streamToken);
+  const sr = await upstreamFetch(`${STELLAR_RIP}${opaque}`, { headers: { Referer: STELLAR_RIP + embedPath, Origin: STELLAR_RIP }, jar });
+  if (!sr.ok) return null;
+  const sd = await boundedFetchJson(sr).catch(() => null);
+  const su = sd && sd.success && sd.data && sd.data.stream_url;
+  if (!su || String(su).includes('playback-unavailable')) return null;
+  const abs = /^https?:\/\//.test(su) ? su : STELLAR_RIP + su;
+  try { if (!isPublicHttpUrl(new URL(abs))) return null; await assertPublicDns(new URL(abs).hostname); } catch { return null; }
+  return { streamUrl: abs };
+}
+
+// ─── master probe (variants + audio/sub groups) — MOBILE UA is the gate ─────
+async function probeMaster(url, embedPath) {
+  try {
+    const r = await upstreamFetch(url, { headers: { Referer: STELLAR_RIP + embedPath, Origin: STELLAR_RIP }, timeoutMs: 10000 });
+    if (!r.ok) return null;
+    const text = await boundedFetchText(r, 512 * 1024).catch(() => '');
+    if (!text.startsWith('#EXTM3U')) return null;
+    let bestH = 0, bw = 0;
+    for (const line of text.split('\n')) {
+      if (!line.startsWith('#EXT-X-STREAM-INF')) continue;
+      const m = line.match(/RESOLUTION=\d+x(\d+)/);
+      const b = line.match(/BANDWIDTH=(\d+)/);
+      const h = m ? parseInt(m[1], 10) : 0;
+      if (h > bestH || (h === bestH && b && parseInt(b[1], 10) > bw)) { bestH = h; if (b) bw = parseInt(b[1], 10); }
+    }
+    const hasSubs = /TYPE=SUBTITLES/.test(text);
+    const hasMultiAudio = (text.match(/TYPE=AUDIO/g) || []).length > 1;
+    const quality = bestH >= 3800 ? '2160p' : bestH >= 1900 ? '1080p' : bestH >= 1200 ? '720p' : bestH >= 640 ? '480p' : 'SD';
+    return { quality, height: bestH, hasSubs, hasMultiAudio, isMaster: true };
+  } catch { return null; }
+}
+
+// ─── main ────────────────────────────────────────────────────────────────────
+async function getStreams(tmdbId, type, season, episode) {
+  const t0 = Date.now();
+  const left = () => CHAIN_DEADLINE_MS - (Date.now() - t0);
+  const isTv = String(type) === 'tv';
+  const mediaType = isTv ? 'tv' : 'movie';
+  const mediaId = Number(tmdbId);
+  const tvSlug = isTv ? `${season || 1}-${episode || 1}` : '';
+  if (isTv && (season == null || episode == null)) return [];
+  try {
+    const { requestToken, embedPath, jar } = await getSession(mediaId, mediaType, season, episode);
+    const streamToken = await getStreamToken(mediaId, mediaType, tvSlug, requestToken, embedPath, jar);
+    log(`tokens ok @${Date.now() - t0}ms`);
+
+    const out = [];
+    let collected = 0;
+    let tried = 0;
+    const start = _sweepCursor % SERVERS.length;
+    for (let i = 0; i < SERVERS.length; i++) {
+      const srv = SERVERS[(start + i) % SERVERS.length];
+      tried++;
+      if (left() < 6000 || collected >= ENOUGH_STREAMS) break;
+      const r = await resolveSource(mediaId, mediaType, tvSlug, srv.id, requestToken, streamToken, embedPath, jar);
+      if (r && r.retryAfter) {
+        await new Promise(res => setTimeout(res, Math.min(r.retryAfter, 11) * 1000));
+        continue;
+      }
+      if (r && r.streamUrl) {
+        const probe = await probeMaster(r.streamUrl, embedPath);
+        if (probe) {
+          out.push({
+            url: r.streamUrl,
+            quality: probe.height >= 3800 ? '2160p' : probe.quality,
+            type: 'm3u8',
+            headers: { 'User-Agent': MOBILE_UA, Referer: STELLAR_RIP + embedPath, Origin: STELLAR_RIP },
+            title: `${srv.name}${probe.height >= 3800 ? ' 4K' : ''}${srv.multiAudio || probe.hasMultiAudio ? ' multi-audio' : ''}${probe.hasSubs ? ' subs' : ''}`,
+            server: srv.name,
+            fourK: probe.height >= 3800,
+          });
+          collected++;
+          log(`+ ${srv.name} ${probe.quality}${probe.height >= 3800 ? ' 4K' : ''} @${Date.now() - t0}ms`);
+        } else {
+          log(`master probe failed for ${srv.name} (gated window)`);
+        }
+      }
+      if (collected < ENOUGH_STREAMS && left() >= 6000) {
+        await new Promise(res => setTimeout(res, Math.min(ENVELOPE_GAP_MS, Math.max(0, left() - 5000))));
+      }
+    }
+    // advance the round-robin cursor by the servers this run actually walked
+    _sweepCursor = (_sweepCursor + tried) % SERVERS.length;
+    console.log(`[stellarrip] ${out.length} stream(s) for tmdb=${tmdbId} ${mediaType} @${Date.now() - t0}ms (cursor now ${_sweepCursor})`);
+    return out;
+  } catch (e) {
+    console.log(`[stellarrip] chain error: ${e?.message || e}`);
+    return [];
+  }
+}
+
+module.exports = { getStreams, getSession, getStreamToken, resolveSource, probeMaster, solveBitPoW, SERVERS, SERVER_NAMES, MOBILE_UA };

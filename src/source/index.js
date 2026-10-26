@@ -34,6 +34,13 @@ import { Cinecat } from './Cinecat.js';
 // (stellar REMOVED 2026-10, user request — Task 357 terminal verdict: operator
 //  "Service Discontinued — permanently terminated"; api.stellar.gdn NXDOMAIN;
 //  stellargdn.com = parking page. File + engine + playtime resolver deleted.)
+// stellarrip REVIVED 2026-10 (user request) — the 2026-09 removal reason
+// (Task 82/83: egress-IP-class gate on the OLD stream step) is stale: the
+// site shipped a NEW protocol (/api/ui/session + /api/ui/playback PoW +
+// /api/ui/envelope) and a NEW CDN family (*.jordanblackwell.bid) whose gate
+// is USER-AGENT based (mobile UA passes, desktop 403s — Task 359 measured
+// A/B). Full protocol trail in src/nuvio/stellarrip.cjs.
+import { StellarRip } from './StellarRip.js';
 // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
 import { HDHub4uV2 } from './HDHub4uV2.js';
 // MoviesHunt v2 — movies/TV via movieshunt.casa (up to 4K)
@@ -379,12 +386,15 @@ export const createSources = (fetcher) => {
     // with ffprobe; austin multi-audio; language dubs; anikoto sub+dub leg
     // wired — upstream honest-zero as of 2026-10-11, self-heals)
     new Vidy(fetcher),
-    // stellarrip REMOVED 2026-09 (user request): stellar.rip gates the
-    // stream-encrypted step by egress-IP class incl. every prod-reachable exit
-    // (Task 82/83 A/B evidence: relay PoW-session-bound to issuing IP).
-    // stellar.gdn REMOVED 2026-10 (user request, Task 359) — Task 357 terminal
-    // verdict: operator "Service Discontinued — permanently terminated";
-    // api.stellar.gdn NXDOMAIN; stellargdn.com = parking page.
+    // stellarrip REVIVED 2026-10 (user request) — the 2026-09 removal reason
+    // (Task 82/83: egress-IP-class gate on the OLD stream step) is stale: the
+    // site shipped a NEW protocol (/api/ui/session + /api/ui/playback PoW +
+    // /api/ui/envelope) and a NEW CDN family (*.jordanblackwell.bid) whose
+    // gate is USER-AGENT based (mobile UA passes, desktop 403s — Task 359
+    // measured A/B). Full protocol trail in src/nuvio/stellarrip.cjs.
+    // stellar.rip — movies/TV/anime via ui/session + PoW + ui/envelope API
+    //   (direct HLS, up to 4K, multi-audio + HLS-native subs; mobile-UA gate)
+    new StellarRip(fetcher),
     // HDHub4u v2 — movies/TV via new5.hdhub4u.cl sitemap search (up to 4K)
     new HDHub4uV2(fetcher),
     // MoviesHunt v2 — movies/TV via movieshunt.casa (up to 4K)

@@ -68,6 +68,9 @@ const SOURCE_TAGS = {
   'mapple':         ['HLS', '4K', '1080p', 'Multi-Server', 'Subtitles', 'Anime'],
   // (stellar tags REMOVED 2026-10 — source removed by user request; Task 357
   //  terminal verdict: operator discontinued, api NXDOMAIN.)
+  // Task 359 — stellar.rip REVIVED (new ui/session + PoW + ui/envelope protocol,
+  //  mobile-UA-gated CDN; 4K-confirmed top-5 servers, multi-audio, HLS-native subs)
+  'stellarrip':     ['HLS', '4K', '1080p', 'Multi-Server', 'Multi-Audio', 'Subtitles', 'Anime'],
   'anikoto':        ['Anime', 'HLS', 'Subtitles', 'Dub'],
   'anikototv':      ['Anime', 'HLS', 'Series'],
   'anikage':        ['Anime', 'HLS', 'Dub', 'Series', 'Subtitles'],

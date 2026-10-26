@@ -1222,7 +1222,10 @@ const WAVE2_SOURCE_IDS = new Set([
 const BACKGROUND_ONLY_SOURCE_IDS = new Set([
   // never land within the 15s budget (measured) or known-dead upstreams;
   // run last so their slots don't starve the race — results still cache
-  // (stellarrip was here — REMOVED 2026-09, dead upstream, user request)
+  // stellarrip REVIVED 2026-10 (Task 359): the PoW chain sweeps up to 9
+  // servers at the site's own ≤6/min envelope pace — background tier, same
+  // slot the pre-Task-85 StellarRip occupied.
+  'stellarrip',
   // cinejoyaio REMOVED Task 47: fixed upstream migration (api.wing.st),
   // measured ~2s cold with 2160p — promoted to wave-0 (WAVE1_SOURCE_ORDER)
   // desiflix REMOVED Task 59: promoted to wave-2 (measured 23-32s, lands

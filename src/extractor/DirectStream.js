@@ -71,8 +71,6 @@ const DIRECT_CDN_HOSTS = [
   'co.animeheaven.me',  // AniVault API returns co.animeheaven.me for some sources
   // Cinejoy — direct HLS from info.movieboxnoob.cc (no Referer needed)
   'info.movieboxnoob.cc',
-  // Stellar.rip — direct HLS from proxy2.heistotron.uk (needs browser UA via proxyHeaders)
-  'proxy2.heistotron.uk',
   // NowHDTime — direct HLS API (nhdapi.com/api/hls?t=...)
   'nhdapi.com',
   // AnimeSuge/NikaStream — direct HLS from cdn.kryntal.top (needs Referer via proxyHeaders)
@@ -122,6 +120,11 @@ const DIRECT_CDN_SUFFIXES = [
   '.r2.dev',
   '.r2.cloudflarestorage.com',
   '.hakunaymatata.com',
+  // Stellar.rip — Task 359: the CDN family ROTATED (proxy2.heistotron.uk is
+  // gone; the live finals ride *.jordanblackwell.bid — proxy2./source. hosts)
+  // and the gate is USER-AGENT based (desktop UA 403s, the MOBILE UA the
+  // cards ship passes — measured A/B). Suffix row covers every subdomain.
+  '.jordanblackwell.bid',
   // Task 150: multishows — Earnvids serves per-item subdomains
   // (e.g. yjrny6vwd3y1oxuh.acek-cdn.com) → suffix match required.
   '.acek-cdn.com',

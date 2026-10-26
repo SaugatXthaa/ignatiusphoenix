@@ -22,6 +22,8 @@
 //   4. nhdapi.com/anime/<id>/<ep> (raflix): returns 200 text/html — an API
 //      HTML PAGE shipped as a stream URL. Never a media stream.
 //   5. moon|sun.peakstorm.top + scraper.vidbolt.xyz (playeng.animeapps.top row out — anibd removed 2026-10)
+//   6. *.jordanblackwell.bid — stellar.rip's Task-359 CDN family (mobile-UA gate;
+//      desktop-UA 403s must not hard-kill the cards — gate-aware verdict path)
 //      (the vidking/speedracelight family behind cinewave/videasy/cineby/
 //      videasyto/vidsrcsbs/watchseries/vidking/streamxtv/anibd): these trees
 //      DIE TRANSIENTLY — 2026-09-16 sweep caught peakstorm r2/cdn1 trees
@@ -154,7 +156,7 @@ const MAX_PD_QUEUE = 64;
 // family (all framextv "Lit" server subdomains) — the deep probe + init
 // check below then drops the tree while the origin is down and self-heals
 // when it recovers (the peakstorm doctrine, #5 in the header note).
-const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)hakunaymatata\.com$|(^|\.)lh3\.googleusercontent\.com$|(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$|(^|\.)acek-cdn\.com$|(^|\.)dramiyos-cdn\.com$|(^|\.)veevcdn\.co$|(^|\.)cheaptruckrepairs\.cc$/i;
+const GATED_HOST_RE = /(^|\.)pixeldrain\.(com|dev)$|(^|\.)vimeos\.(zip|net)$|(^|\.)peakstorm\.top$|(^|\.)vidbolt\.xyz$|(^|\.)nexabloom\.top$|(^|\.)nhdapi\.com$|(^|\.)urbansolardiyprojectshub\.site$|(^|\.)anicore\.tv$|(^|\.)hakunaymatata\.com$|(^|\.)lh3\.googleusercontent\.com$|(^|\.)r2\.cloudflarestorage\.com$|(^|\.)r2\.dev$|(^|\.)acek-cdn\.com$|(^|\.)dramiyos-cdn\.com$|(^|\.)veevcdn\.co$|(^|\.)cheaptruckrepairs\.cc$|(^|\.)jordanblackwell\.bid$/i;
 // Task 110: sources can declare extra gated hosts via `this.gatedHosts`
 // (sourceRegistry) — e.g. dahmermovies4k's a/p.111477.xyz CF-challenge class.
 // Suffix semantics: a source declaring '111477.xyz' gates every subdomain.
