@@ -190,7 +190,12 @@ async function resilientFetch(url, { method = 'GET', body = null, headers = {}, 
       const r = await gs({
         url, method, ...(body != null ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {}),
         headers: { ...base, ...(jar && jar.serialize() ? { Cookie: jar.serialize() } : {}) },
-        headerGeneratorOptions: { browsers: [{ name: 'chrome' }], devices: ['mobile'], locales: ['en-US'] },
+        // desktop device class = the repo's PROVEN got-scraping shape (nxsha
+        // ladder / mapple rungs): a CONSISTENT Chrome TLS+UA pair scores
+        // better at CF than a mobile-UA-over-node-TLS mismatch. The MOBILE
+        // UA stays where it is measured to matter: the CDN master fetch
+        // (probeMaster + the shipped card headers) — that gate is UA-based.
+        headerGeneratorOptions: { browsers: [{ name: 'chrome' }], devices: ['desktop'], locales: ['en-US'] },
         timeout: { request: timeoutMs }, retry: { limit: 0 }, throwHttpErrors: false, http2: false, followRedirect: true,
       });
       // final-hop policy (run-6 parity): what got ACTUALLY fetched must be public
@@ -215,7 +220,7 @@ async function resilientFetch(url, { method = 'GET', body = null, headers = {}, 
         body: null,
       };
     } catch (e) {
-      log(`got-scraping error on ${new URL(url).pathname}: ${String(e.message).slice(0, 80)}`);
+      console.log(`[stellarrip] got-scraping error on ${new URL(url).pathname}: ${String(e.message).slice(0, 100)}`);
       return null;
     }
   }
