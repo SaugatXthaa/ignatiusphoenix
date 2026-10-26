@@ -1069,3 +1069,23 @@ Stage Summary:
 - Registry 71→72 (stellarrip in, anibd+stellar.gdn out; net +1 vs v1.9.149's 73 = 73-2+1).
 - Session notes: the sandbox output filter rewrites bracketed words (e.g. `[mine]` → stripped) — code-display artifacts only, files verified byte-clean via Buffer reads; node --check + require used for all syntax verification.
 - PROD verification + push records land in the next section.
+
+---
+Task ID: 359-b (prod verification + hotfix chain)
+Agent: Z.ai main session (2026-10-26 continued)
+
+Work Log:
+- Pushed both branches per the §351 doctrine (Render watches main). Deploys verified per-version (1.9.152→153→154→155→156) — the §349 lesson applied: no version bump = no deploy detection.
+- PROD GROUND TRUTH, per source:
+  - cineby: deep walk live; Render rounds land 1-2 cards (token budget is GLOBAL per token ~1-2 calls — measured 3 tokens/6 calls); mint-advance walk + always-on walk summary line shipped (aebb0df). Depth is honest and window-bound.
+  - nxsha: the new mirror machinery behaves exactly as built (cors.lol 429→cooldown logged, order flipped, pacing live) BUT the decisive wall moved one layer: the free RELAYS' OWN egress gets gated/slowed on the API path (allorigins delivered the homepage 200 in 2.8-4.1s from Render while the relayed /api/servers answered 520/timeout — Task 357's verdict with its true signature). Direct egress: CF-gated on ALL transports (the revived got-scraping rung now participates and logs 403). Honest window-bound delivery; NXSHA_PROXY (outbound proxy env, the curl rung already honors it) = the structural owner option.
+  - mapple: verdict stands (browser attestation) — recorded, no code change.
+  - stellarrip: the沙 sandbox chain delivers end-to-end (Vega/Bellatrix/Sirius 1080p masters, rotating cursor covering the 9-server catalog across cached rounds), but Render's egress is CF-gated at the ENTRY page (403 on plain fetch AND got-scraping desktop TLS — the Task 82/83 class, now measured with the full ladder). Registered with honest zeros + the full self-heal machinery armed (mapple/vidy.st precedent); flips up automatically when Render's egress window opens.
+- HOTFIX CHAIN (prod-driven): 1.9.153 resilientFetch CF rung (plain→got-scraping) on every stellarrip call · 1.9.154 desktop device class · 1.9.155 CRITICAL require('got-scraping') ERR_PACKAGE_PATH_NOT_EXPORTED fix in BOTH stellarrip.cjs and nxsha.cjs (the rung was SILENTLY DEAD in nxsha since its introduction — the shared loadGotScraping dynamic-import loader is the repo's canonical pattern) · 1.9.156 sweep-clean rungs (bounded 8KB challenge sniff + bufferedBody parse channel; task355 V2a flags NONE).
+- FINAL BATTERY: task355 14/0, sweep scanner clean for all touched files, task110 boot OK (72 sources), task100 104/0, task124 52/0, task237 58/0, task333 23/0, task337-343 0-fail, task346_347_348 17/0, task350 19/0, task352 13/0, task353 39/0, task356 22/0, task358_wave5 8/2 (A/B-proven environmental), task359_status 10/0, task99b 148/0/14.
+- PROD 1.9.156 verified: 72 sources (anibd+stellar.gdn gone, stellarrip present), /api/status merge fields live on 72 provider rows, /status 200, configure busters serve-time-injected.
+
+Stage Summary:
+- 9 commits total this task (8e48cca, 5a0158f, e6d04e9, 8c0a32d, 711e353, 12dd15f, aebb0df, + nxsha drip tuning + the 4-version hotfix chain).
+- v1.9.156 deployed and verified on https://ignatiusphoenix-7u20.onrender.com/.
+- OPEN ITEM for the owner: nxsha's structural fix = NXSHA_PROXY env (residential/outbound proxy); stellar.rip + mapple remain CF/attestation-gated for Render's datacenter class — both self-heal when the gates lift (no code debt).
