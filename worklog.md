@@ -1129,3 +1129,31 @@ Work Log:
 Stage Summary:
 - v1.9.157 live: the status section now reports real per-window truth with real stream counts + honest cap notes; the false-zero classes (ship-boundary + forced-cap wipe) are structurally fixed and prod-proven (rivestream 49/5-5, cineby 20, imdbplay 5/5 locally).
 - Remaining down rows are measured genuine (videasy/desiflix upstream death, stellarrip/imdbplay Render-egress blocks, atlantic/bollyflix upstream flaps) — each documented with its evidence.
+
+---
+Task ID: 360-b (prod verification, 1.9.158)
+Agent: Super Z (main session, 2026-10-26 continued)
+
+Work Log:
+- Render deployed 23d2ed1 as 1.9.158 (poll 2). PROD VERIFIED end-to-end:
+  - registry: 68 sources; mapple/nxsha/pantyflix/stellarrip ABSENT ✓
+  - UI gap: /public/configure.js?v=de3ccdedea43 serves the 10px 0 12px
+    provider-search breathing gap (buster = served-byte sha1, content-derived) ✓
+  - gogoanime (FIXED): Frieren S1E25 count=2 — [GogoAnime blogger] Direct
+    cards, /dl-wrapped; prod /dl 302 → fresh googlevideo mint (expire/mt/
+    sig minted at request time by Render's chain) ✓
+  - movieshuntv2 (FIXED): Inception count=3 pixeldrain cards (window
+    variance 3 vs local 5; same new3 origin) ✓
+  - rogmovies (FIXED): RRR count=2 — prod-minted googleusercontent URL
+    range-probed from Render's own egress: 200 video/mkv ✓
+  - moviesmod (never broken): count=2 on re-probe (the single 0 was a probe
+    window; Task-359 status doctrine already upgrades real-traffic rows) ✓
+- Honest-zero classes recorded with fresh evidence (no code change):
+  desiflix (heroku deleted "No such app"), videasy (filmu extractor removed
+  + backend NXDOMAIN), bollyflix (gdflix Turnstile token required) — all
+  self-heal if their upstreams revive.
+
+Stage Summary:
+- Prod = 23d2ed1 @ 1.9.158, 68 sources. User's 3 asks closed: 7-source
+  verification (3 fixed, 1 never-broken, 3 upstream-dead recorded), 4-source
+  removal live, search-to-grid gap live.
