@@ -1284,7 +1284,18 @@ const animeOnMoviesMode = () => {
 // validate ~0.2, all live-measured), 1080p + 8-10 subs + dub per title,
 // productive on anime movies AND series. Same structural rationale as
 // animo: at wave 100 it queued behind ~39 settled sources on cold rounds.
-const PROMOTED_ANIME_SOURCES = new Set(['animo', 'anikage', 'anipm']);
+// Task 363: gogoanime joins the tier — the exact Task-144 class, proven
+// fresh on prod 1.9.159: /debug/source/gogoanime delivers 2 cards (sub+dub
+// blogger/googleusercontent rungs) @5.5s isolated while a cold /stream round
+// shipped 0 gogo cards in 43.6s (28 cards from other sources) — at wave 100
+// (anime-only, unclassified in every static table) it queues behind ~39
+// settled sources and misses the response budget. The Task-225 learned tier
+// can never rescue it either: the monitor calls handleInternal DIRECTLY
+// (SourceMonitor.js:537), so its deliveries never recordSourceOutcome —
+// never ships → never recorded productive → never boosted (chicken-and-egg).
+// Measured 5.5s cold fits the first freed slot; /dl-wrapped cards carry
+// session-minted googlevideo URLs re-resolved at play time.
+const PROMOTED_ANIME_SOURCES = new Set(['animo', 'anikage', 'anipm', 'gogoanime']);
 
 // Task 144: anime-movie verdict cache (tmdb numeric id → {verdict, ts}).
 const ANIME_MOVIE_VERDICT_TTL = 24 * 60 * 60 * 1000;
