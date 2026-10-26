@@ -1215,3 +1215,23 @@ Work Log:
 Stage Summary:
 - 7-code-class queue: gogoanime FIXED + prod-verified (wave-50 promotion — the extractor was never broken); moviesmod VERIFIED-working with the prod-zero class reclassified as CF IP-reputation on the locker host (evidence-complete, no fix possible addon-side, self-healing); cineby FIXED + prod-verified (flight-reference extraction + sealed-row free streams + full-pool mint budget). The desiflix/videasy/bollyflix arms of the queue were closed in Task 360/361 (armed self-heal + honest zeros); rogmovies closed Task 360-b (200 video/mkv); movieshuntv2 closed Task 357.
 - Artifacts: scripts/task363_fixtures.mjs (battery), task363_moviesmod_stage.cjs (stage diagnosis), task363_vidly_pool_measure.cjs (walk measurement). Prod = 66ee6ef @ 1.9.160, 68 sources.
+
+---
+Task ID: 364
+Agent: Super Z (main)
+Task: Config-UI Themes visibility fix (user img_5265..5273 batch: "after applying themes and all styles options the titles and options are not properly visible ... fix for all styles surface and all themes and custom gradients colors setting options to show texts, options, settings and boxes"), then prod E2E recheck + status-page check + remaining owner items.
+
+Work Log:
+- Session restore: sandbox had reset again (HEAD back at 7ac2217, .secrets gone, node_modules corrupted) — PAT restored+verified (HTTP 200 SaugatXthaa), stash→fetch→ff-merge 7ac2217→e9584c0 (Task 363 records)→pop (same task149_mlb_watch.json upstream-deletion conflict resolved via git rm, stash kept), npm ci.
+- Key discovery: remote already carried Task 363 — the whole 7-code-class queue (gogoanime wave-50, moviesmod verified-working) + cineby sealed-row deepening (1.9.160) landed via the parallel session.
+- Reproduced the user bug locally (agent-browser, mobile viewport): Ice bg → --lk-bgc #ffffff with --lk-text #f4f7fb (white-on-white, data-theme stuck dark); custom gradient #06202e→#e8a07a → glass sections' pills/descriptions washed at the light end for EVERY scroll position (canvas is viewport-fixed).
+- Root cause: lookPaletteFor()/applyLookToDom keyed ink on look.theme/baseTheme only; LOOK_BGS[*].tone existed with NO consumer; no luminance analysis of custom gradients; data-theme ignored the painted canvas.
+- Fix (r35): lookHex2rgb + lookBgStops (literal gradient stops with percent hints) + lookReadabilityScrim (same-geometry veil: dark ink veils stops lum>0.22 cap .62; light ink veils <0.44 keyed on the MUTED shade cap .5); applyLookToDom: effTone = bg-override average luminance (threshold .45) → drives ink (forceTone param), data-theme, and surfaces (mixed off canvas average with the reference dark/light formulas); --lk-bgscrim painted as the FIRST layer inside .look-bg (under aurora, above gradient); [data-look-scrim="on"] text halo (dark-ink: rgba(8,12,20,.35); light-ink: white halo). Scrim is derived-only — never persisted; parseLookConfig untouched; schema unchanged.
+- Fixture bug found by the battery itself: regex alternation precedence bound the % hint to the 3-digit hex branch only → percent hints were dropped for 6-digit stops; fixed by wrapping the alternation.
+- Tests: scripts/task364_look_ink_fixtures.mjs 29/0 (stops parser, forceTone matrix incl. accent byte-parity, veil geometry for owner custom/sunset/ice/black-white/arctic, applier wiring, css layering, derived-only guard); task111 config-sync 40/0; task107 save-flow 60/9 — the 9 are PRE-EXISTING (baseline re-run with changes stashed: same 60/9; stale script expects v=113 assets, page serves v=260/261).
+- Browser E2E matrix: Ice / Solid white / Arctic / Sunset / Deep sea / custom #06202e→#e8a07a (dark ink + 0.62 veil) / custom #0d4a63→#e8a07a (light ink + 0.44 white veil) × surfaces glass/solid/outline/liquid + Filtering + Sources pages — all text/pills/descriptions/rows readable; stock defaults byte-identical (text/muted/surface/surface2/accent/bgc/bgimg all match stock palette, no shadow, lookScrim off); preset apply + Reset themes behave; zero-drift doctrine held.
+- Deploy: 0fef59d pushed task143-integration + main (ancestry gate passed), VERSION 1.9.161.
+
+Stage Summary:
+- Files: public/configure.js (look engine r35), public/configure.css (scrim layer + halo), src/index.js (VERSION 1.9.161), scripts/task364_look_ink_fixtures.mjs (new).
+- Prod verification + status-page sweep: see next entry.
