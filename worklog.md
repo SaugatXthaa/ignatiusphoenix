@@ -1179,3 +1179,22 @@ Stage Summary:
 - videasy: triple upstream death measured (filmu pool 0/18, backend NXDOMAIN, speedracelight routes gone — official player broken upstream); honest-zero + self-heal.
 - desiflix: heroku backend still deleted (fresh fyvio105 subdomain, "No such app"); flixsix alive but not server-extractable; honest-zero + Task-322 auto-revive gate.
 - Prod = ed133ba @ 1.9.159, 68 sources. Artifacts: scripts/task361_*.js (10 probe/hunt scripts) + scripts/session-assets/task361_* evidence.
+
+---
+Task ID: 362
+Agent: Super Z (main)
+Task: User: "return to the standing wave-5 items (proxy-Host edge-cache, vendor sha384 pin" — re-verify the closed run-14 wave-5 owner items still hold on current prod (1.9.159, four deploys after their Task-358 closure).
+
+Work Log:
+- Session recovery first: sandbox reset (Sep snapshot) — PAT re-persisted to .secrets (600) + verified 200/login SaugatXthaa; dirty task149_mlb_watch.json stashed pre-ff; task143-integration ff-merged 7ac2217→1070c6a (Task 361); stash pop conflicted against upstream's intentional deletion of the watch artifact → resolution = accept upstream deletion (stash entry retained; content preserved in stash).
+- VERDICT FIRST (records, verify-don't-guess): wave 5 = owner items were CLOSED in Task 358 (834c056 + 253c449, v1.9.149): R14-25 vendor sha384 pins + R14-26 proxy-Host faces/edge-cache; R14-27 closed in wave 1 (Task 352); R14-28's defense-in-depth half closed as the Task-350 febboxToken sanitize rider. So this task = RE-VERIFICATION on prod 1.9.159, not re-implementation.
+- Dep repair (npm ci) — the sandbox-reset node_modules rot class again; fixtures then 5/10→10/10.
+- LOCAL (HEAD 1070c6a): task358_wave5_fixtures 10/0 against a live local boot (PORT=7163, RENDER_EXTERNAL_URL armed): pin file covers all 4 dashboard-authority files; bytes-on-disk match pins; checkVendorPin allow + tamper-REFUSE (fail-closed); HTTP serve gate 200→(tamper)→500→(restore)→200; /proxy m3u8 rewrite face mints pinned-origin children under spoofed x-forwarded-proto+Host; honest-Host face arms pinned origin; install-hints face pins origin under spoofed Host.
+- PROD R14-25 (1.9.159): fetched all 4 vendored React builds from prod — HTTP 200 ×4 and sha384 of SERVED bytes == committed pins exactly (react 96255a07…, react-dom 4ac9e56f…, react-dom-client 09732890…, scheduler ec5e9a8f…). The gate is live and pins are IN SYNC — a drifted pin would have 500'd the file pre-static (outage); none did. (Tamper-on-prod not testable by design; behavioral proof sufficient.)
+- PROD R14-26 (1.9.159): real /proxy m3u8 card face pulled from /stream/movie/tt1375666.json (26 cards / 3 proxy) — cf-cache-status DYNAMIC ×2 on the plain m3u8 face, ×2 on the route-level &ar=1 face, ×2 on the embedded-%26 variant: the CF edge retains NOTHING on the self-URL minting faces regardless of upstream status — the Task-358 prod answer re-confirmed on the current deploy. Static control: query-less vendor file = cache-control: public, max-age=0 + DYNAMIC (the R23 documented ETag-revalidation policy, unchanged).
+- Deployed-vs-HEAD identity: git diff ed133ba..1070c6a = memory.md + worklog.md records ONLY (0 src/public files) — local fixture results against HEAD are results against deployed code. Prod /health = 1.9.159, bootAt 2026-10-26T15:34Z.
+- Rider drift checks on prod: R14-27 surface present (isProtectedConfigField + honest note, 5 refs in served configure.js); Server-storage removal contract holds (6 refs ALL supersession comments, 0 live code).
+
+Stage Summary:
+- Wave-5 owner items RE-VERIFIED LIVE on prod 1.9.159, zero drift through the four deploys since closure: vendor sha384 fail-closed gate serving pinned-good bytes (4/4 MATCH), proxy-Host faces ride hostUrlFromReq (fixture-proven), CF edge retains nothing on /proxy m3u8 + ar=1 faces (DYNAMIC ×2 each). No code change needed; no commit required beyond this record. run-14 wave 5 remains CLOSED.
+- Artifacts: /tmp probe outputs only (no new repo scripts needed — task358_wave5_fixtures.mjs re-used as the local battery).
