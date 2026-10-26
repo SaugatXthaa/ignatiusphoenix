@@ -65,7 +65,7 @@ const ENOUGH_STREAMS = Number(process.env.VIDLY_ENOUGH || 14);
 const MAX_EMPTY_SERVERS = Number(process.env.VIDLY_MAX_EMPTY || 4);
 const MAX_EMBED_MINTS = Number(process.env.VIDLY_MINTS || 4);
 // whole-chain deadline: return whatever landed before the caller's race cap
-const CHAIN_DEADLINE_MS = Number(process.env.VIDLY_DEADLINE_MS || 24000);
+const CHAIN_DEADLINE_MS = Number(process.env.VIDLY_DEADLINE_MS || 27000);
 
 function log(...a) { if (process.env.DEBUG_SCRAPERS) console.log('[vidly]', ...a); }
 
@@ -217,11 +217,13 @@ async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) 
 
     // SEQUENTIAL (the player's own one-server-per-click pattern). Task 359
     // deep walk: when a call comes back token-dead (the measured ~1-2 call
-    // budget), MINT A FRESH EMBED TOKEN and retry that server once, then keep
-    // walking the sealed list — the pool coverage now spans mint generations
-    // instead of stopping at the first token's budget. A token-dead retry on
-    // a fresh token means the SERVER endpoint is the problem — skip it.
-    // Empty-but-sealed servers still respect MAX_EMPTY_SERVERS.
+    // GLOBAL budget per token — measured again 2026-10-26: 3 tokens died in
+    // 6 calls), MINT A FRESH EMBED TOKEN and ADVANCE to the next server —
+    // the token budget is global, not per-server, so retrying the SAME
+    // server on a fresh token just spends the new token's calls without
+    // adding a new server's streams. Each mint buys one fresh server probe;
+    // coverage spans mint generations. Empty-but-sealed servers still
+    // respect MAX_EMPTY_SERVERS.
     const mintToken = async () => {
       const html2 = await fetchText(embedUrl);
       if (!html2) return null;
@@ -232,29 +234,28 @@ async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) 
     const lists = [];
     let collected = 0;
     let empties = 0;
+    const walkStats = { called: 0, tokenDead: 0, mints: 0, empty: 0 };
     let mintBudget = MAX_EMBED_MINTS - 1; // the first embed load above was mint #1
-    let retryWithFresh = false;           // set when a fresh token should re-try the same server
     let idx = 0;
     while (idx < ids.length) {
       if (left() < 3000 || collected >= ENOUGH_STREAMS || empties >= MAX_EMPTY_SERVERS) break;
       const id = ids[idx];
       const r = await fetchSourcesForServer(id, kind, tmdbId, season, episode, props.token);
+      walkStats.called++;
       if (r.tokenDead) {
-        if (retryWithFresh) { retryWithFresh = false; idx++; continue; } // fresh token died too — server problem, move on
+        walkStats.tokenDead++;
         if (mintBudget <= 0) { log(`mint budget spent after ${MAX_EMBED_MINTS} tokens`); break; }
         const fresh = await mintToken();
         if (!fresh) { log('embed re-mint returned nothing'); break; }
-        mintBudget--;
+        mintBudget--; walkStats.mints++;
         props.token = fresh;
-        retryWithFresh = true;
-        log(`token dead — minted fresh (mint ${MAX_EMBED_MINTS - mintBudget}/${MAX_EMBED_MINTS}), retrying ${id}`);
-        continue; // re-try the SAME server with the fresh token
+        log(`token dead — minted fresh (mint ${MAX_EMBED_MINTS - mintBudget}/${MAX_EMBED_MINTS}), advancing to next server`);
+        idx++; continue; // the budget is global per token — spend the fresh one on a NEW server
       }
-      retryWithFresh = false;
       idx++;
       lists.push(r.streams);
       if (r.streams.length) { collected += r.streams.length; empties = 0; }
-      else empties++;
+      else { empties++; walkStats.empty++; }
       if (collected < ENOUGH_STREAMS && left() >= 3000) {
         await new Promise(r => setTimeout(r, SERVER_GAP_MS));
       }
@@ -279,7 +280,10 @@ async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) 
       }
     }
     streams.sort((a, b) => qualityRank(b.quality) - qualityRank(a.quality));
-    console.log(`[vidly] ${streams.length} stream(s) for tmdb=${tmdbId} ${kind} @${Date.now() - t0}ms`);
+    // Task 359 observability: ONE always-on summary line per chain run — the
+    // walk detail stays DEBUG-gated, but the prod log must answer "why thin"
+    // without a redeploy (walked vs token-dead vs mint-budget shapes).
+    console.log(`[vidly] ${streams.length} stream(s) for tmdb=${tmdbId} ${kind} @${Date.now() - t0}ms — walk: servers=${ids.length} called=${walkStats.called} tokenDead=${walkStats.tokenDead} mints=${walkStats.mints} empty=${walkStats.empty} deadline=${left() < 1000}`);
     return streams;
   } catch (e) {
     console.error(`[vidly] getStreams error: ${e?.message || e}`);
