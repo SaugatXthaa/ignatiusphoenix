@@ -197,8 +197,12 @@ const FIELD_REGISTRY = {
     'audioTags', 'audioChannels', 'encodes', 'streamTypes', 'releaseGroups',
     'keywords',
   ],
+  // Task 369: real-engine parity — the reference FIELD_REGISTRY also declares
+  // `tags` ("Audio format, then Atmos or DTS:X if present", string[]; `tag` is
+  // its deprecated first-element form). Ours was the only track field missing,
+  // so community templates using {track.tags} stayed literal in ::each.
   track: [
-    'lang', 'codec', 'tag', 'channels', 'title', 'default', 'forced',
+    'lang', 'codec', 'tag', 'tags', 'channels', 'title', 'default', 'forced',
     'commentary', 'dub', 'original', 'hearingImpaired', 'visualImpaired',
   ],
   service: ['id', 'shortName', 'name', 'cached'],
@@ -841,9 +845,17 @@ function parseTemplate(src, depth = 0) {
     }
     const inner = src.slice(i + 1, closing);
     const bracesClosed = true;
-    const propWellFormed = /^\s*(?:stream|addon|service|metadata|user|config|debug|tools)\.[A-Za-z_]/i.test(inner);
-    const parensBalanced = (inner.match(/\(/g) || []).length === (inner.match(/\)/g) || []).length;
-    if (bracesClosed && parensBalanced && !inner.includes('{') && propWellFormed) {
+    // Task 369: reference parity for the failure-substitution gate. The real
+    // engine substitutes {invalid_expression(...)} for ANY closed span whose
+    // inner text "looks like an expression" (any `ident.ident` head — its
+    // LOOKS_LIKE_EXPRESSION) with no nested `{`; it has NO known-section
+    // allow-list and NO paren-balance requirement. The old narrow gate left
+    // {meta.subSource}-class spans (sections the reference engine doesn't
+    // know) as raw literal text on cards. Our 2048-char closing-probe window
+    // (Task 343 DoS bound) is deliberately kept — spans beyond it are prose
+    // by the established security contract.
+    const looksLikeExpression = /^\s*[A-Za-z_][A-Za-z0-9_]*\s*\.\s*[A-Za-z_][A-Za-z0-9_]*/.test(inner);
+    if (bracesClosed && !inner.includes('{') && looksLikeExpression) {
       flush();
       nodes.push({ kind: 'text', text: `{invalid_expression(${inner.trim()})}` });
       i = closing === -1 ? src.length : closing + 1;
@@ -884,6 +896,9 @@ const isReplaceable = (value) => typeof value === 'string' || (Array.isArray(val
 // kept (a real meta.subtitles item carries a URL — never leaks), strings are
 // capped, booleans strict. null when nothing usable → renders absent.
 const TRACK_STRING_FIELDS = ['lang', 'title', 'codec', 'tag', 'channels'];
+// Task 369: `tags` is a string[] (real engine: "[Audio format, Atmos]") —
+// carried as its own list class so {track.tags::join(' ')} renders docs-exact.
+const TRACK_LIST_FIELDS = ['tags'];
 const TRACK_BOOL_FIELDS = ['default', 'forced', 'hearingImpaired', 'commentary', 'dub', 'original', 'visualImpaired'];
 // Task 217: inside ::each an item may LACK a track field (pvTrack drops false
 // booleans; sources omit optional keys) — a raw {track.x} then threw
@@ -892,15 +907,30 @@ const TRACK_BOOL_FIELDS = ['default', 'forced', 'hearingImpaired', 'commentary',
 // when the template used the docs' 3-branch form built exactly for the absent
 // case. Null-filling every track key per item gives the documented semantics:
 // absent renders '' (or the absent branch), never aborts the list.
-const TRACK_NULL_FIELDS = Object.fromEntries(
-  [...TRACK_STRING_FIELDS, ...TRACK_BOOL_FIELDS].map((f) => [f, null])
-);
+const TRACK_NULL_FIELDS = Object.fromEntries([
+  // Task 369: reference parity with their TRACK_DEFAULTS (base.ts
+  // formatterTracks) — STRINGS and lists null-fill (absent renders ''),
+  // BOOLEAN flags default FALSE, not null: {track.forced} on a track that
+  // never marked forced renders "false" there, and a 3-branch
+  // {track.forced["y"||"n"||"absent"]} takes the FALSE branch, not the
+  // absent one. Our old all-null fill diverged on exactly that case.
+  ...TRACK_STRING_FIELDS, ...TRACK_LIST_FIELDS,
+].map((f) => [f, null]).concat(TRACK_BOOL_FIELDS.map((f) => [f, false])));
 function pvTrack(t) {
   if (!t || typeof t !== 'object' || Array.isArray(t)) return null;
   const out = {};
   for (const f of TRACK_STRING_FIELDS) {
     const s = typeof t[f] === 'string' ? t[f].trim().slice(0, 80) : '';
     if (s) out[f] = s;
+  }
+  // Task 369: {track.tags} — string list, deduped, capped (same pvList
+  // discipline the stream-surface lists use).
+  for (const f of TRACK_LIST_FIELDS) {
+    const v = t[f];
+    if (Array.isArray(v)) {
+      const items = [...new Set(v.map((x) => (typeof x === 'string' ? x.trim().slice(0, 40) : '')).filter(Boolean))];
+      if (items.length) out[f] = items.slice(0, 8);
+    }
   }
   for (const f of TRACK_BOOL_FIELDS) if (t[f] === true) out[f] = true;
   return Object.keys(out).length ? out : null;
@@ -1008,6 +1038,30 @@ function compileObjectFilter(conditions) {
 }
 
 // ── conditional modifiers (return booleans) ────────────────────────────────
+// Task 369: reference port of scanTemplateArgument — scans a quoted template
+// argument in either quote kind, honouring `\<quote>` escapes and nested-brace
+// depth, returning the UNESCAPED content. undefined when the span never closes.
+function eachTemplateArg(source) {
+  if (!/^each\(/i.test(source)) return undefined;
+  let start = 'each('.length;
+  while (/\s/.test(source[start] ?? '')) start += 1;
+  const quote = source[start];
+  if (quote !== '"' && quote !== "'") return undefined;
+  let content = '';
+  let depth = 0;
+  let pos = start + 1;
+  while (pos < source.length) {
+    const char = source[pos];
+    if (char === '\\' && source[pos + 1] === quote) { content += quote; pos += 2; continue; }
+    if (char === '{') depth += 1;
+    else if (char === '}') depth = Math.max(0, depth - 1);
+    else if (char === quote && depth === 0) return content;
+    content += char;
+    pos += 1;
+  }
+  return undefined;
+}
+
 const CONDITIONAL_EXACT = {
   istrue: (value) => value === true,
   isfalse: (value) => value === false,
@@ -1230,16 +1284,25 @@ function compileParameterised(source, lower) {
         if (value.length && !isObjectList(value)) return undefined;
         const found = new Set();
         for (const item of value) {
+          // Task 369: reference parity — a list-valued field spreads its
+          // entries ({track.tags} plucked from a track list), strings only.
           const field = item?.[key];
-          if (typeof field === 'string' && field) found.add(sanitise(field));
+          for (const entry of Array.isArray(field) ? field : [field]) {
+            if (typeof entry === 'string' && entry) found.add(sanitise(entry));
+          }
         }
         return [...found];
       };
     }
     case 'each': {
-      const tm = /^each\(\s*"([\s\S]*)"\s*\)$/.exec(source);
+      // Task 369: port of the reference eachTemplate/scanTemplateArgument —
+      // the argument is a QUOTED TEMPLATE in either quote kind, `\"` escapes
+      // the quote, and a quote inside a nested `{…}` never closes it. The old
+      // double-quote-only regex made ::each('…') (community spelling) resolve
+      // undefined → {unknown_string_modifier(each('…'))}.
+      const tm = eachTemplateArg(source);
       if (!tm) return undefined;
-      const innerNodes = parseTemplate(tm[1]);
+      const innerNodes = parseTemplate(tm);
       return (value, parseValue, ctx) => {
         if (!Array.isArray(value)) return undefined;
         if (value.length && !isObjectList(value)) return undefined;
@@ -1373,8 +1436,13 @@ function renderNodes(nodes, values, depth, ctx, inEach = false) {
 function renderGroup(node, values, depth, ctx, inEach) {
   for (const child of node.nodes) {
     if (child.kind !== 'expression' || child.check) continue;
-    const resolved = resolveExpression(child, values, depth, ctx, inEach);
-    if (resolved.present === false) return '';
+    // Task 369: reference semantics — a child that ERRORS never suppresses
+    // the group ("if (resolved.error === undefined && resolved.present ===
+    // false) return ''"). resolveOperand throws EngineError for unknown
+    // section/property shapes; swallow it and keep rendering the group.
+    let resolved;
+    try { resolved = resolveExpression(child, values, depth, ctx, inEach); } catch { continue; }
+    if (resolved && resolved.error === undefined && resolved.present === false) return '';
   }
   return renderNodes(node.nodes, values, depth, ctx, inEach);
 }
@@ -2517,7 +2585,7 @@ function warnFallback(key, detail) {
   console.warn(`[formatter] ${detail}`);
 }
 
-function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonName, config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata, user, inlineErrors }) {
+function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonName, config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata, user, inlineErrors, parseValueOverride }) {
   // Task 143: docs-exact preview mode. Official behaviour: "Applying one to
   // the wrong type is an error and is shown inline, e.g. {stream.filename::bytes}
   // renders {unknown_string_modifier(bytes)}." Real cards keep the fail-open
@@ -2528,7 +2596,10 @@ function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonNa
   const build = (tpl, fallback, slot) => {
     if (!tpl || !String(tpl).trim()) return tidyRenderedText(fallback);
     try {
-      const values = fieldsForStream(meta, stream, addonName, { config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata, user });
+      // Task 369: parseValueOverride — test/conformance hook that renders a
+      // fixed value map directly (the differential battery feeds BOTH engines
+      // the same object). Never set by the card/preview paths.
+      const values = parseValueOverride || fieldsForStream(meta, stream, addonName, { config, requestId, requestType, requestSeason, requestEpisode, url, service, addon, metadata, user });
       const raw = capRender(renderParsed(parseTemplate(String(tpl)), values));
       if (UNRENDERED_TOKEN.test(raw) && !inlineErrors) {
         if (process.env.FORMATTER_DEBUG) console.error('[formatter] unrendered token → fallback:', JSON.stringify(raw.slice(0, 120)));
@@ -2568,9 +2639,262 @@ function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonNa
   };
 }
 
+// ═══════════════ cross-addon export rewriting (Task 369) ═══════════════════
+// The community lingua franca is the REAL AIOStreams formatter engine
+// (Viren070/AIOStreams packages/core/src/formatters/engine/fields.ts at the
+// commit this file mirrors). OUR registry is a superset — PhoeniX-exclusive
+// identity fields ({stream.server}, {stream.source}, {meta.*}, …) render fine
+// HERE, but a format carrying them degrades on OTHER addons: the reference
+// engine only parses `section.property` heads that exist in ITS registry, so
+// {stream.server} stays raw literal text on their cards (the owner's
+// img_5287/5288: "🛰️ Source {stream.source}" and the whole
+// {stream.server::exists[…]} span shipped as junk inside AIOStreams' preview).
+//
+// crossAddonTemplate rewrites a template so every FIELD it references exists
+// in the reference registry:
+//   • provider/source identity family → {addon.name}   (their per-stream
+//     addon label — the closest real token for "which provider gave me this")
+//   • raw-title family                 → {stream.title}
+//   • derived display forms            → the real field + the modifier that
+//                                        derives it ({stream.sizeReadable} →
+//                                        {stream.size::bytes}, …)
+//   • no-equivalent host stamps ({stream.server}/{meta.serverName}/
+//     {stream.subSource}/{meta.subSource}/{stream.bitDepth}/
+//     {stream.specialTags})            → dropped: a conditional construct
+//     falls to its FALSE branch (its guard semantics), a bare reference
+//     disappears. Literal prose the user wrote is never touched.
+// Reference-registry templates pass through byte-identical (span-preserving
+// rewrite), bare stream names expand to their full {stream.*} form (the
+// reference grammar has no bare-name support), single-pipe branch separators
+// normalise to the docs' `||`, and branch quotes re-escape on rebuild.
+// Our own renderer keeps accepting the ORIGINAL spellings — this rewrite runs
+// only on EXPORT (and in fixtures/tests).
+
+const CROSS_ADDON_REAL_SECTIONS = {
+  config: ['addonName'],
+  stream: [
+    'filename', 'folderName', 'size', 'bitrate', 'folderSize', 'library',
+    'quality', 'resolution', 'subbed', 'dubbed', 'languages',
+    'mediaInfoQuality', 'uLanguages', 'subtitles', 'uSubtitles',
+    'languageEmojis', 'uLanguageEmojis', 'subtitleEmojis', 'uSubtitleEmojis',
+    'languageCodes', 'uLanguageCodes', 'subtitleCodes', 'uSubtitleCodes',
+    'smallLanguageCodes', 'uSmallLanguageCodes', 'smallSubtitleCodes',
+    'uSmallSubtitleCodes', 'wedontknowwhatakilometeris',
+    'uWedontknowwhatakilometeris', 'visualTags', 'audioTags', 'audioTracks',
+    'subtitleTracks', 'releaseGroup', 'regexMatched', 'rankedRegexMatched',
+    'regexScore', 'nRegexScore', 'encode', 'audioChannels', 'edition',
+    'editions', 'remastered', 'regraded', 'repack', 'proper', 'uncensored',
+    'unrated', 'upscaled', 'hasChapters', 'network', 'site', 'container',
+    'extension', 'indexer', 'year', 'title', 'country', 'episodeTitle',
+    'date', 'folderSeasons', 'formattedFolderSeasons', 'seasons', 'season',
+    'formattedSeasons', 'episodes', 'episode', 'formattedEpisodes',
+    'folderEpisodes', 'formattedFolderEpisodes', 'seasonEpisode',
+    'seasonPack', 'seeders', 'private', 'freeleech', 'age', 'ageHours',
+    'duration', 'infoHash', 'type', 'message', 'proxied', 'seadex',
+    'seadexBest', 'seScore', 'nSeScore', 'seMatched', 'rseMatched',
+    'preloading', 'idMatched',
+  ],
+  metadata: [
+    'queryType', 'type', 'isAnime', 'title', 'titles', 'year', 'yearEnd',
+    'runtime', 'episodeRuntime', 'genres', 'originalLanguage', 'country',
+    'season', 'episode', 'absoluteEpisode', 'relativeAbsoluteEpisode',
+    'episodeTitle', 'episodeTitles', 'latestSeason', 'daysSinceRelease',
+    'daysSinceFirstAired', 'daysSinceLastAired', 'hasNextEpisode',
+    'daysUntilNextEpisode', 'anilistId', 'malId', 'hasSeaDex',
+  ],
+  user: [
+    'languages', 'subtitles', 'resolutions', 'qualities', 'visualTags',
+    'audioTags', 'audioChannels', 'encodes', 'streamTypes', 'releaseGroups',
+    'keywords',
+  ],
+  track: [
+    'lang', 'codec', 'tag', 'tags', 'channels', 'title', 'default', 'forced',
+    'commentary', 'dub', 'original', 'hearingImpaired', 'visualImpaired',
+  ],
+  service: ['id', 'shortName', 'name', 'cached'],
+  addon: ['name', 'presetId', 'manifestUrl'],
+  debug: ['json', 'jsonf'],
+};
+const CROSS_ADDON_REAL_FIELDS = new Set(
+  Object.entries(CROSS_ADDON_REAL_SECTIONS).flatMap(([section, properties]) =>
+    properties.map((property) => `${section}.${property}`)
+  )
+);
+
+// PhoeniX-exclusive field → its closest REAL token. Keys are OUR canonical
+// spellings (the parser's canonicaliseField output); values are the rewrite
+// target path plus any modifiers to PREPEND (the derivation the old field
+// already baked in). Canonicalised case-insensitively at lookup.
+const CROSS_ADDON_FIELD_MAP = new Map(
+  Object.entries({
+    // provider/source identity — {addon.name} is the reference engine's
+    // per-stream provider label (ours stamps the same slot with the addon
+    // name, so the two render the same shape of information)
+    'stream.source': { path: 'addon.name' },
+    'stream.sourceName': { path: 'addon.name' },
+    'stream.provider': { path: 'addon.name' },
+    'stream.extractorLabel': { path: 'addon.name' },
+    'source.name': { path: 'addon.name' },
+    'meta.sourceName': { path: 'addon.name' },
+    'meta.sourceLabel': { path: 'addon.name' },
+    'meta.provider': { path: 'addon.name' },
+    'meta.extractorLabel': { path: 'addon.name' },
+    // raw release/page titles → the cleaned title both engines understand
+    'stream.fullTitle': { path: 'stream.title' },
+    'stream.releaseName': { path: 'stream.title' },
+    // derived display forms → the real field + its deriving modifier
+    'stream.sizeReadable': { path: 'stream.size', extraModifiers: ['bytes'] },
+    'stream.bitrateMbps': { path: 'stream.bitrate', extraModifiers: ['sbitrate'] },
+    'stream.resolutionLabel': { path: 'stream.resolution' },
+  }).map(([key, value]) => [key.toLowerCase(), value])
+);
+
+// PhoeniX-exclusive fields with NO reference equivalent — the per-file host
+// stamps this addon derives during resolution. A conditional guarding on one
+// falls to its false branch; a bare reference disappears.
+const CROSS_ADDON_DROP_FIELDS = new Set(
+  [
+    'stream.server', 'stream.serverName', 'stream.subSource',
+    'stream.bitDepth', 'stream.specialTags',
+    'meta.serverName', 'meta.subSource',
+  ].map((key) => key.toLowerCase())
+);
+
+const crossAddonCanonical = (path) => {
+  const dot = path.indexOf('.');
+  if (dot === -1) return path;
+  const section = path.slice(0, dot);
+  const property = path.slice(dot + 1);
+  // our registry is the lookup (it is the superset that parsed the field)
+  const canonical = canonicaliseField(section, property);
+  return canonical ? `${canonical[0]}.${canonical[1]}` : path;
+};
+
+function crossAddonMapField(path) {
+  const key = crossAddonCanonical(path).toLowerCase();
+  if (CROSS_ADDON_DROP_FIELDS.has(key)) return { action: 'drop' };
+  const mapped = CROSS_ADDON_FIELD_MAP.get(key);
+  if (mapped) {
+    return {
+      action: 'map',
+      path: mapped.path,
+      extraModifiers: mapped.extraModifiers ? [...mapped.extraModifiers] : [],
+    };
+  }
+  return { action: 'keep' };
+}
+
+const crossAddonEscapeBranch = (text) => String(text).replace(/"/g, '\\"');
+const crossAddonQuoteLiteral = (literal) =>
+  literal.includes("'") && !literal.includes('"') ? `"${literal}"` : `'${literal}'`;
+
+// Rebuild one operand: [mapped head][extra derivation mods][original mods].
+function crossAddonOperandText(operand, mapResult) {
+  const mods = [...(mapResult.extraModifiers || []), ...(operand.modifiers || [])];
+  const head = operand.literal !== undefined
+    ? crossAddonQuoteLiteral(operand.literal)
+    : mapResult.path;
+  return head + mods.map((m) => `::${m}`).join('');
+}
+
+// Rebuild a whole expression from the AST with mapped fields. Branch texts
+// are rewritten recursively (they are template strings of their own).
+function crossAddonExpression(node, rewriteBranch) {
+  const maps = [crossAddonMapField(node.path)];
+  for (const extra of node.extraOperands) {
+    maps.push(extra.path !== undefined ? crossAddonMapField(extra.path) : { action: 'keep' });
+  }
+  const dropped = maps.some((m) => m.action === 'drop');
+  // a dropped GUARD FIELD falls to the false branch (its "not present"
+  // semantics on other addons); a dropped VALUE reference renders nothing.
+  if (dropped) {
+    return node.check ? rewriteBranch(node.check.no) : '';
+  }
+  let inner = crossAddonOperandText(
+    { literal: node.literal, modifiers: node.modifiers },
+    maps[0].action === 'map' ? maps[0] : { path: node.path, extraModifiers: [] }
+  );
+  for (let i = 0; i < node.extraOperands.length; i++) {
+    const extra = node.extraOperands[i];
+    const mapResult = maps[i + 1].action === 'map'
+      ? maps[i + 1]
+      : { path: extra.path, extraModifiers: [] };
+    inner += `::${node.comparators[i]}::${crossAddonOperandText(extra, mapResult)}`;
+  }
+  let text = `{${inner}`;
+  if (node.check) {
+    text += `["${crossAddonEscapeBranch(rewriteBranch(node.check.yes))}"`;
+    text += `||"${crossAddonEscapeBranch(rewriteBranch(node.check.no))}"`;
+    if (node.check.absent !== undefined) {
+      text += `||"${crossAddonEscapeBranch(rewriteBranch(node.check.absent))}"`;
+    }
+    text += `]`;
+  }
+  return `${text}}`;
+}
+
+// AST walk returning the rewritten template text. `src` is the exact string
+// `nodes` were parsed from (top-level template, group body, or branch text) —
+// untouched constructs are emitted from their original spans byte-for-byte.
+function crossAddonWalk(nodes, src, depth) {
+  let out = '';
+  for (const node of nodes) {
+    if (node.kind === 'text') { out += node.text; continue; }
+    if (node.kind === 'tool') {
+      out += node.tool === 'newLine' ? '{tools.newLine}' : '{tools.removeLine}';
+      continue;
+    }
+    if (node.kind === 'group') {
+      const body = src.slice(node.start + 2, node.end - 2);
+      const inner = crossAddonWalk(node.nodes, body, depth + 1);
+      if (inner.trim() === '') continue; // group collapsed — drop it whole
+      // a drop emptied the group's LAST real token: `{?· {stream.server}?}`
+      // would always render the leftover separator prose on other addons —
+      // drop the group when its rewrite removed content and no token remains
+      if (inner !== body && !inner.includes('{')) continue;
+      out += `{?${inner}?}`;
+      continue;
+    }
+    // expression
+    const original = src.slice(node.start, node.end);
+    const needsFieldRewrite =
+      (node.path !== undefined && crossAddonMapField(node.path).action !== 'keep') ||
+      node.extraOperands.some((op) => op.path !== undefined && crossAddonMapField(op.path).action !== 'keep');
+    // bare stream names ({title}) must expand to {stream.title}: the
+    // reference grammar has no bare-name support. Detect via the ORIGINAL
+    // span's head (the canonical path alone cannot tell bare from full).
+    const bareHead = node.literal === undefined && node.path !== undefined &&
+      !/^\s*[A-Za-z_][A-Za-z0-9_]*\s*\./.test(original.slice(1));
+    // Task 369: a CHECKED expression always rebuilds. The reference grammar
+    // is strict in ways ours deliberately tolerates (Task 142/176 community
+    // acceptance): `||` is the ONLY branch separator (single `|` →
+    // invalid_expression there), no whitespace before `[`/between branches/
+    // before `]`, and `||` before a third branch. Rebuilding emits the tight
+    // docs form with re-escaped branch quotes — semantically identical,
+    // byte-normalised for the strict parser. Check-less expressions stay on
+    // the byte-identical passthrough when nothing maps.
+    const needsRebuild = needsFieldRewrite || bareHead || node.check !== undefined;
+    if (!needsRebuild) {
+      out += original; // byte-identical passthrough
+      continue;
+    }
+    const rebuilt = crossAddonExpression(node, (branch) => crossAddonTemplate(branch, depth + 1));
+    out += rebuilt;
+  }
+  return out;
+}
+
+function crossAddonTemplate(template, depth = 0) {
+  if (typeof template !== 'string' || !template) return template;
+  if (depth > 10) return template; // pathological branch nesting — leave as-is
+  return crossAddonWalk(parseTemplate(template), template, depth);
+}
+
 module.exports = {
   formatStream,
   renderTemplate,
+  crossAddonTemplate,
+  CROSS_ADDON_REAL_FIELDS,
   fieldsForStream,
   humanBytes: humanSize,
   cleanReleaseTitle,

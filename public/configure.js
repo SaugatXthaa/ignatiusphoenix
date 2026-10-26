@@ -4159,19 +4159,48 @@ function App() {
   // bytes are the raw editor state, verified live). A unique name makes the
   // fresh file unmissable. Import accepts any file name — shape is what
   // matters, unchanged.
+  // Task 369: the pair is normalised through /api/formatter-normalize before
+  // the download so every token exists in the REAL AIOStreams formatter
+  // registry (PhoeniX-exclusive fields map/drop; single-pipe branches and
+  // loose spacing normalise to the strict reference grammar). The raw pair
+  // is the offline fallback — export never blocks.
   function exportFormatterFile() {
-    const data = { name: formatterName, description: formatterDescription };
+    downloadCrossAddonFormat(
+      { name: formatterName, description: formatterDescription },
+      "formatter",
+      "Exported formatter.json — ready to import into AIOStreams and friends."
+    );
+  }
+  // Task 369: shared cross-addon export downloader. Rewrites the pair via
+  // /api/formatter-normalize (same-origin), then downloads the pretty-printed
+  // { name, description } file; any fetch/validation failure falls back to
+  // the RAW pair so an export always produces a usable file.
+  async function downloadCrossAddonFormat(data, fileLabel, doneMsg) {
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    let payload = data;
+    try {
+      const response = await fetch("/api/formatter-normalize", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      if (response.ok) {
+        const result = await response.json();
+        if (result && result.ok && typeof result.name === "string" && typeof result.description === "string") {
+          payload = { name: result.name, description: result.description };
+        }
+      }
+    } catch { /* normalize route unreachable — raw pair still exports */ }
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `formatter-${stamp}.json`;
+    a.download = `${fileLabel}-${stamp}.json`;
     document.body.appendChild(a);
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setTemplateLibraryMsg("Exported formatter.json.");
+    setTemplateLibraryMsg(doneMsg);
   }
 
   // ── Task 100: saved-template library (no limit) ──
@@ -4207,19 +4236,14 @@ function App() {
   function exportTemplateFile(id) {
     const entry = savedTemplates.find((t) => t.id === id);
     if (!entry) return;
-    const data = { name: entry.name, description: entry.description };
+    // Task 369: same cross-addon normalisation as the editor export — the
+    // saved pair is rewritten to reference-registry tokens before download.
     const safe = (entry.label || "format").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "format";
-    const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15); // Task 213: unique per export
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `phoenix-format-${safe}-${stamp}.json`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setTemplateLibraryMsg(`Exported "${entry.label}" as a JSON file.`);
+    downloadCrossAddonFormat(
+      { name: entry.name, description: entry.description },
+      `phoenix-format-${safe}`,
+      `Exported "${entry.label}" — ready to import into AIOStreams and friends.`
+    );
   }
   // Task 107: Save beside Export JSON — opens the naming dialog for the
   // CURRENT editor templates. One flow for saving: tap Save → name it →

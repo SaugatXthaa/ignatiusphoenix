@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.165';  // Task 368: the Saved-tab formatter export (⤓ beside each saved format) wrapped the pair in our PhoeniX envelope {app, kind, formatter-templates, templates:[…]} — AIOStreams' handleImport (typeof name==='string' && typeof description==='string') and duck-tools quackstart's upload (!def.name || !def.description) both rejected it ('Invalid formatter format' / 'Missing name or description'). The saved-row export now writes the bare { name, description } pair — the same envelope the Editor's Export JSON has written since Task 103 and AIOStreams' own export produces — so our files import cleanly into AIOStreams, its forks and every duck-tools consumer, while our own import (Task 136 shape ①) keeps PhoeniX round-trips and foreign {name, description} files working both ways. task368 fixtures 24/0
+const VERSION = '1.9.166';  // Task 369: the formatter engine now matches the REAL AIOStreams engine token-for-token (reference FIELD_REGISTRY + modifiers + parse-recovery semantics) and both export paths rewrite the pair through crossAddonTemplate so downloaded formats carry ONLY reference-registry fields. // Task 368: the Saved-tab formatter export (⤓ beside each saved format) wrapped the pair in our PhoeniX envelope {app, kind, formatter-templates, templates:[…]} — AIOStreams' handleImport (typeof name==='string' && typeof description==='string') and duck-tools quackstart's upload (!def.name || !def.description) both rejected it ('Invalid formatter format' / 'Missing name or description'). The saved-row export now writes the bare { name, description } pair — the same envelope the Editor's Export JSON has written since Task 103 and AIOStreams' own export produces — so our files import cleanly into AIOStreams, its forks and every duck-tools consumer, while our own import (Task 136 shape ①) keeps PhoeniX round-trips and foreign {name, description} files working both ways. task368 fixtures 24/0
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -7140,6 +7140,33 @@ app.post('/api/formatter-preview', formatterPreviewTier, (req, res) => {
     }
   });
   res.json({ ok: true, samples, defaults: FORMATTER_DEFAULTS });
+});
+
+// Task 369: cross-addon export normalisation. The saved-row ⤓ / Editor
+// "Export JSON" pairs used to carry PhoeniX-exclusive tokens verbatim
+// ({stream.server}, {stream.source}, {meta.*}, bare {title}, single-pipe
+// branches) — the reference AIOStreams engine only parses fields in ITS
+// registry, so every such span degraded to raw literal text on their cards
+// (the owner's img_5287/5288). The client posts the pair here before the
+// download; the server rewrites it through crossAddonTemplate (every emitted
+// field exists in the reference registry; reference-only templates pass
+// through byte-identical). Fallback on the client keeps the raw pair if this
+// route ever fails — export never blocks.
+app.post('/api/formatter-normalize', formatterPreviewTier, (req, res) => {
+  const name = typeof req.body?.name === 'string' ? req.body.name.slice(0, 20000) : '';
+  const description = typeof req.body?.description === 'string' ? req.body.description.slice(0, 20000) : '';
+  if (!name.trim() && !description.trim()) {
+    return res.status(400).json({ ok: false, error: 'both templates are empty' });
+  }
+  try {
+    return res.json({
+      ok: true,
+      name: formatter.crossAddonTemplate(name),
+      description: formatter.crossAddonTemplate(description),
+    });
+  } catch (e) {
+    return res.status(500).json({ ok: false, error: String(e?.message || e).slice(0, 200) });
+  }
 });
 
 // ──────────── Task 98: configure + status pages (see public/*.js|css) ────────────
