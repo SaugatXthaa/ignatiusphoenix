@@ -1157,3 +1157,25 @@ Stage Summary:
 - Prod = 23d2ed1 @ 1.9.158, 68 sources. User's 3 asks closed: 7-source
   verification (3 fixed, 1 never-broken, 3 upstream-dead recorded), 4-source
   removal live, search-to-grid gap live.
+
+---
+Task ID: 361
+Agent: Super Z (main session, 2026-10-26 continued)
+Task: User order — desiflix/videasy/bollyflix back; upstreams revive (self-heal armed) or hunt alternative backends on my say-so.
+
+Work Log:
+- FRESH PROBE BATTERY (scripts/task361_revive_probe{,2,3,4,5,6,7}.js + hunt3/stage12/13/14/linksmod_sweep.js; evidence JSON/HTML in scripts/session-assets/task361_*):
+  - DESIFLIX: both aggregators ALIVE (workers.dev + desitvhub manifests 200, v2.0.0, idPrefixes dsx:/tt/tmdb), catalog stocked (60 movie + 60 series metas); dsx-id stream queries return 3 streams each — ALL pointing at NEW-subdomain heroku fyvio105-1734b973a2e1 → "No such app" 404 (backend still deleted; tt/tmdb paths answer empty). Search endpoint live (Stree→2, Pathaan/Dune→0 metas). Alternative-backend hunt: flixsix.com ALIVE (DooPlay WP; search OK) but player is JS/ajax — no data-post/nume ids, no iframes, no s*.flixsix direct URLs server-extractable; moviezzwaphd + peakstorm DNS-dead; vcdnx 22B stub. VERDICT: honest-zero stands; Task-322 liveness gate auto-revives on heroku return.
+  - VIDEASY: filmu showbox Videasy extractor dead (seed 403 in _debug); 18-name extractor sweep ALL 0 sources (pool fully degraded); backend.videasy.to + users.videasy.to NXDOMAIN (DoH 2 resolvers); player.videasy.net→301→player.videasy.to (Next.js) RE: official player's own API = api.speedracelight.com/vsrc|/meine/sources-with-title — SERVER ALIVE (Go router) but ALL routes 404 (GET+POST, Origin/Referer set) = the official videasy player itself is broken upstream today. VERDICT: triple-dead; honest-zero stands; filmu path auto-recovers if filmu re-adds extractors.
+  - BOLLYFLIX — TWO upstream shifts measured same day: (1) mfile Turnstile GONE — empty action_token answers {"error":false,url:googleusercontent} (Task-360's {error:true} verdict lifted within hours); chain works from residential: Stree 2 → 2 DIRECT streams 480p+1080p (sandbox e2e ×2, quality labels correct). (2) Datacenter CF wall stands — Render gs 403 "Just a moment"; ALL gdflix mirrors (.dev/.top/new3/new5) funnel to new7.gdflix.io; curl-impersonate passes sandbox but 403 from Render = IP-reputation wall, not TLS.
+- FIX SHIPPED (ed133ba): resolveFastdl transport split — got-scraping stays primary (residential unchanged); on 403/challenge the file page re-fetches via cf-fetch curl rung (effectiveUrl contract), mfile POST rides curl (-X POST --data via extraArgs), mint refetch/walk follows its page's transport. CHALLENGE SNIFF NARROWED: shared isChallengeBody() FALSE-POSITIVES on the real gdflix page (its Turnstile widget embeds a challenges.cloudflare.com script tag — measured zero-cards during bring-up); local challengePage() = Just a moment/_cf_chl_opt/cf_chl_prog/Verifying you are human only.
+- ALTERNATIVE-BACKEND HUNT (linksmod leg, Render-reachable 200 no-CF): Kantara-2025 post has 11 linksmod pages; 9 unique file hosts swept — vikingfile (Turnstile VALIDATED server-side, "bad captcha" on dummy), gofile (error-notPremium), mixdrop (reCAPTCHA v3 + runtime player fetch), clicknupload (JS-built flow), dailyuploads/1fichier/megaup (dead links 404), multiup (mirror list→same hosts), rapidgator (premium). Whole host ecosystem = browser-attestation class → NOT removal-class (chain alive from residential + armed auto-recovery).
+- DEPLOY v1.9.159 (poll 4): prod /debug/source/bollyflix shows gs 403 → curl rung engaged → curl 403 → honest zero — the wall now carries on-prod evidence, auto-recovery armed (any gdflix CF relaxation flips cards on with zero code change).
+- BATTERY: task100_unit 104/0, task141 22/0, task355 14/0, task110 boot ALL OK; boot smoke 1.9.159/68 sources.
+- GIT: ed133ba pushed to task143-integration + ff-pushed main (fe077d1..ed133ba via refspec — local stale main ebd01e8 is Task-143-era junk, NOT ancestor of origin/main, left untouched per never-reset protocol).
+
+Stage Summary:
+- bollyflix: Turnstile-lifted upstream (residential-verified 2 direct playable streams); datacenter wall documented with on-prod evidence; curl rung shipped = armed self-heal; v1.9.159 live.
+- videasy: triple upstream death measured (filmu pool 0/18, backend NXDOMAIN, speedracelight routes gone — official player broken upstream); honest-zero + self-heal.
+- desiflix: heroku backend still deleted (fresh fyvio105 subdomain, "No such app"); flixsix alive but not server-extractable; honest-zero + Task-322 auto-revive gate.
+- Prod = ed133ba @ 1.9.159, 68 sources. Artifacts: scripts/task361_*.js (10 probe/hunt scripts) + scripts/session-assets/task361_* evidence.
