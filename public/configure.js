@@ -1285,7 +1285,10 @@ const presets = () => [
 // Task 136: parse an imported formatter file into template entries — accepts
 // every shape this page exports and the community shares:
 //   ① { name, description }                          shared formatter / Export JSON
-//   ② { templates: [{ label, name, description }] }  Saved-tab export file
+//   ② { templates: [{ label, name, description }] }  LEGACY pre-368 saved-tab
+//                                                    export files still shared
+//                                                    around (import stays
+//                                                    accepting them forever)
 //   ③ [{ name, description }, …]                     array of formatters
 // Returns { templates, error: null } or { templates: [], error: "reason" }.
 function templatesFromFormatterJson(parsed, fallbackLabel) {
@@ -4184,22 +4187,30 @@ function App() {
     // saved config (buildConfig embeds it) on the next Save press.
     setSavedTemplates(list);
   }
-  // Task 109: the Saved tab no longer carries its own inline save controls
-  // (the old label input + quick-save button are gone) — the ONE saving flow
-  // is the Save button beside Export JSON in the Editor, which opens the
-  // naming dialog. Export moved into each saved row (⤓ beside ✎), one file
-  // per format, so the old bulk-export button is gone too.
+  // Task 109: no bulk-export button — Export moved into each saved row
+  // (⤓ beside ✎), one file per format.
+  // Task 368 (user img_5284/5285/5286): the old saved-row export wrapped the
+  // pair in OUR PhoeniX envelope ({app, kind, version, templates:[…]}) — and
+  // every OTHER formatter consumer rejected that file on import:
+  //   • AIOStreams (+ every fork/instance) handleImport:
+  //       `typeof data.name === 'string' && typeof data.description === 'string'`
+  //       else toast "Invalid formatter format"
+  //   • duck-tools quackstart upload:
+  //       `if (!def.name || !def.description) throw "Missing name or description"`
+  // Both read ONLY top-level name/description, and the community lingua
+  // franca is the bare pair AIOStreams' own export writes. The saved-row
+  // export now writes exactly that editor-grade envelope (same shape the
+  // Editor's Export JSON has written since Task 103) — byte-shape like the
+  // working formatter.json the owner shared. PhoeniX→PhoeniX round-trip is
+  // untouched: our import parses the bare pair (Task 136 shape ① / Saved-tab
+  // normalizeTemplateEntry), and the download NAME still carries the label.
   function exportTemplateFile(id) {
     const entry = savedTemplates.find((t) => t.id === id);
     if (!entry) return;
-    const payload = {
-      app: "PhoeniX", kind: "formatter-templates", version: 1,
-      exportedAt: new Date().toISOString(),
-      templates: [{ id: entry.id, label: entry.label, name: entry.name, description: entry.description, savedAt: entry.savedAt }],
-    };
+    const data = { name: entry.name, description: entry.description };
     const safe = (entry.label || "format").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "format";
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15); // Task 213: unique per export
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
