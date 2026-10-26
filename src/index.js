@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.161';  // Task 364: r35 config-UI ink follows the painted canvas — bg overrides (Ice/Solid white/custom gradients) no longer leave white-on-white text; luminance-keyed readability veil + text halo on washed gradient ends; stock defaults byte-identical (task364 fixtures 29/0)
+const VERSION = '1.9.162';  // Task 365: r36 config-UI ink contrast — r35 canvas-mixed surfaces actually publish (write-after-publish order bug), secondary inks (muted/subtle) + accent-as-text (--accent-ink token) hold contrast vs the veiled canvas, .bgo swatch labels key on their own swatch luminance, .on option cards follow the canvas tint; provider search ranks title matches first, tag matches second (task365 fixtures)
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate

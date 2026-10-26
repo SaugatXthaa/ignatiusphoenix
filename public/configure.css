@@ -12,6 +12,9 @@
         --line-strong: #4e5668;
         --accent: #a9c2ff;
         --accent-2: #c8d6f5;
+        /* r36: accent as TEXT rides this token (see html[data-look] below);
+           outside a look it mirrors --accent byte-for-byte. */
+        --accent-ink: var(--accent);
         --success: #4cc38a;
         --danger: #ff6262;
         --warn: #e0a24a;
@@ -316,7 +319,7 @@
 
       /* Task 103: toggled state for preview-toolbar buttons (Used only) */
       .clear-button.is-active {
-        color: var(--accent);
+        color: var(--accent-ink);
         background: color-mix(in srgb, var(--accent) 12%, transparent);
         border-color: color-mix(in srgb, var(--accent) 35%, transparent);
       }
@@ -407,13 +410,13 @@
       .tool-button.is-primary {
         border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
         background: color-mix(in srgb, var(--accent) 14%, var(--surface-2));
-        color: var(--accent);
+        color: var(--accent-ink);
       }
 
       .tool-button.is-primary:hover:not(:disabled) {
         border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
         background: color-mix(in srgb, var(--accent) 22%, var(--surface-2));
-        color: var(--accent);
+        color: var(--accent-ink);
       }
 
       /* Task 149: inline "Modified — Save to keep" indicator, shown at the
@@ -429,7 +432,7 @@
         border-radius: 999px;
         border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
         background: color-mix(in srgb, var(--accent) 10%, transparent);
-        color: var(--accent);
+        color: var(--accent-ink);
         font-size: 0.72rem;
         font-weight: 600;
         white-space: nowrap;
@@ -472,7 +475,7 @@
       }
 
       .preset-chip.is-active {
-        color: var(--accent);
+        color: var(--accent-ink);
         background: color-mix(in srgb, var(--accent) 12%, transparent);
       }
 
@@ -553,7 +556,7 @@
         font-weight: 700;
         letter-spacing: 0.05em;
         text-transform: uppercase;
-        color: var(--accent);
+        color: var(--accent-ink);
         background: color-mix(in srgb, var(--accent) 12%, transparent);
         border-radius: 999px;
         padding: 2px 8px;
@@ -698,7 +701,7 @@
       }
 
       .provider-tag-lead {
-        color: var(--accent);
+        color: var(--accent-ink);
         font-weight: 600;
       }
 
@@ -735,7 +738,7 @@
       }
 
       .quality-drawer-toggle .count {
-        color: var(--accent);
+        color: var(--accent-ink);
         font-weight: 600;
       }
 
@@ -1187,7 +1190,7 @@
 
       .row-adder-value:hover {
         border-color: var(--accent);
-        color: var(--accent);
+        color: var(--accent-ink);
       }
 
       .row-adder-empty {
@@ -1225,7 +1228,7 @@
         padding: 0;
         border: 0;
         background: none;
-        color: var(--accent);
+        color: var(--accent-ink);
         font: inherit;
         font-size: 0.78rem;
         font-weight: 600;
@@ -1744,7 +1747,7 @@
       button.account-chip:disabled { cursor: default; opacity: 0.7; }
       .is-collapsed .account-chip { justify-content: center; padding: 10px; }
       .is-collapsed .account-chip > div { display: none; }
-      .account-avatar { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 18%, var(--surface-3)); color: var(--accent); flex-shrink: 0; }
+      .account-avatar { width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 18%, var(--surface-3)); color: var(--accent-ink); flex-shrink: 0; }
       .account-meta { min-width: 0; display: grid; gap: 1px; }
       .account-name { font-size: 0.84rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
       .account-sub { font-size: 0.72rem; color: var(--subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -1887,7 +1890,7 @@
 
       /* Provider key rows */
       .subkey-link {
-        color: var(--accent);
+        color: var(--accent-ink);
         font-size: 0.78rem;
         font-weight: 600;
         text-decoration: none;
@@ -1909,7 +1912,7 @@
         max-width: 100%;
       }
       .subkey-chip.is-ok {
-        color: var(--accent);
+        color: var(--accent-ink);
         background: color-mix(in srgb, var(--accent) 12%, transparent);
       }
       .subkey-chip.is-bad {
@@ -2004,7 +2007,7 @@
       }
       .sub-dd-clear:hover:not(:disabled) {
         border-color: var(--line-strong);
-        color: var(--accent);
+        color: var(--accent-ink);
       }
       .sub-dd-clear:disabled {
         opacity: 0.45;
@@ -2038,7 +2041,7 @@
         background: var(--surface-2);
       }
       .sub-dd-row.is-active .sub-dd-name {
-        color: var(--accent);
+        color: var(--accent-ink);
         font-weight: 600;
       }
       .sub-dd-name {
@@ -2058,7 +2061,7 @@
         width: 22px;
         display: flex;
         justify-content: center;
-        color: var(--accent);
+        color: var(--accent-ink);
       }
       .sub-dd-empty {
         padding: 12px;
@@ -2187,7 +2190,14 @@
          the stock palette (PHOENIX_PALETTE mirrors :root/[data-theme=light]
          byte-for-byte), so look-at-defaults renders the current design
          exactly — Reset restores it (user rule). No snow, no cursor. */
-      html[data-look] {
+      /* r36 cascade fix (user img_5276…5278): this remap used to ride
+         html[data-look] — specificity (0,1,1) — which :root[data-theme=
+         "light"] (0,2,0) OUT-RANKS, so on every LIGHT-tone canvas the whole
+         look variable set was dead (stock light palette leaked through:
+         the pale selected .on card, uncorrected inks). :root[data-look]
+         ties (0,2,0) and wins on file order; dark states were already
+         flowing and stay byte-identical. */
+      :root[data-look] {
         --bg: var(--lk-bg);
         --surface: var(--lk-surface);
         --surface-2: var(--lk-surface-2);
@@ -2199,6 +2209,11 @@
         --line-strong: var(--lk-line-strong);
         --accent: var(--lk-accent);
         --accent-2: var(--lk-accent-2);
+        /* r36 (user img_5276…5278: dim text on applied themes/backgrounds):
+           accent used as TEXT follows the contrast-corrected ink (published
+           only when a bg override is live; else it mirrors the chosen
+           accent) — borders, glows, chips and tint fills keep --accent. */
+        --accent-ink: var(--lk-accent-ink, var(--lk-accent));
         --radius: var(--lk-radius, 10px);
         font-size: calc(16px * var(--lk-fs, 100) / 100);
       }
@@ -2304,11 +2319,15 @@
 
       /* r33: inner theme-pane cards + chips follow the surface tint
          (reference: background var(--card-bg), no backdrop of their own).
-         :not(.on) guards — the .on states own their own backgrounds
-         (.lk-chip.on = solid accent; .thm/.fnt/.lk .on only swap borders). */
-      html[data-look] .lk:not(.on),
-      html[data-look] .thm:not(.on),
-      html[data-look] .fnt:not(.on),
+         r36 (user img_5276: the SELECTED option card's text went invisible):
+         .thm/.fnt/.lk .on states swap borders only, so they now follow the
+         canvas tint too — their old fallback (opaque stock var(--surface-2))
+         could sit on the opposite side of the canvas from the ink. The
+         .lk-chip guard STAYS: its .on state owns a solid accent background
+         that the (0,2,1) tint rule would otherwise out-rank. */
+      html[data-look] .lk,
+      html[data-look] .thm,
+      html[data-look] .fnt,
       html[data-look] .lk-chip:not(.on) {
         background: var(--lk-card-bg, var(--surface-2));
       }
@@ -2548,7 +2567,7 @@
       .fnt:hover { transform: translateY(-3px); }
       .fnt .fh { font-size: 1.2rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
       .fnt .fbd { font-size: 0.78rem; color: var(--muted); margin-top: 3px; }
-      .fnt .nm { font-size: 0.68rem; color: var(--accent); font-weight: 700; margin-top: 8px; }
+      .fnt .nm { font-size: 0.68rem; color: var(--accent-ink); font-weight: 700; margin-top: 8px; }
       .bgo { height: 64px; border-radius: 10px; border: 2px solid transparent; cursor: pointer; display: flex; align-items: flex-end; padding: 7px 9px; font-size: 0.72rem; font-weight: 800; color: #fff; transition: transform .25s var(--ease), border-color .2s; box-shadow: inset 0 0 0 1px rgba(128,128,128,.3); text-shadow: 0 1px 3px rgba(0,0,0,.55); }
       .bgo.on { border-color: var(--accent); transform: scale(1.04); }
       .cr { display: flex; gap: 10px; align-items: center; }

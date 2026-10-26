@@ -1235,3 +1235,30 @@ Work Log:
 Stage Summary:
 - Files: public/configure.js (look engine r35), public/configure.css (scrim layer + halo), src/index.js (VERSION 1.9.161), scripts/task364_look_ink_fixtures.mjs (new).
 - Prod verification + status-page sweep: see next entry.
+
+---
+Task ID: 365
+Agent: Super Z (main)
+Task: User (img_5274…5278): "Fix this selected option its also text is not visible fix it, fix all background setting options to show visible text even after applied. Most of the text and word are dim using themes and backgrounds settings option" + "fix this search option for sources section to show sources title first … then only show tags as secondary (like HLS, 4K)".
+
+Work Log:
+- Session restore: PAT verified (200 SaugatXthaa); repo at afb1ca2 (Task-364 records) — Task 363/364 (gogoanime wave-50, cineby sealed-row, r35 ink fix, status sweep) already landed via the parallel session; prod 1.9.161 serving HEAD byte-identical (diffed /public/configure.js + .css).
+- Reproduced the user's exact states locally (agent-browser, 430×932): custom peach→maroon gradient → selected .fnt card PALE #edf1f7 (tone-palette surface) on a peach canvas; .nm accent labels ~1.5:1 on the canvas; Solid white/Ice swatch labels washed.
+- ROOT CAUSE 1 (publish-order): r35's canvas-mixed `pal` override (applyLookToDom) ran AFTER the --lk-* setProperty block — the mixed surfaces never reached the DOM; .thm.on/.fnt.on fall back to opaque var(--surface-2) = raw tone-palette surface → pale selected cards on the opposite-tone canvas.
+- ROOT CAUSE 2 (cascade, found only via browser E2E): the look-var remap rode `html[data-look]` (0,1,1) which `:root[data-theme="light"]` (0,2,0) OUT-RANKS — on EVERY light-tone canvas the whole look variable set was dead (stock light palette leaked through). Dark states flowed (html[data-look] beats bare :root), which is why r35 verified dark-only.
+- ROOT CAUSE 3 (dim): r35 keyed only the ink TONE; muted/subtle/accent shades are fixed per tone → 1.5–2.6:1 on mid-luminance canvases.
+- ROOT CAUSE 4 (search): Task-347 filter matched name OR id OR tags flat — "4k" ranked tag matches (CineWave, VidLink…) above the 4KHDHub TITLE match.
+- FIX (r36, public/configure.js + configure.css, VERSION 1.9.162):
+  1. applyLookToDom restructured — bgc/bgImg + canvas-mixed surfaces + ink corrections resolve BEFORE the publishes.
+  2. lookScrimAlphas/lookVeiledLum extracted (scrim string parity proven); secondary inks corrected against the VEILED canvas: muted ≥3.4:1, subtle ≥2.8:1 (in-place), accent ≥3.0:1 / accent2 ≥2.4:1 into NEW tokens --lk-accent-ink/--lk-accent-2-ink — borders/glows/chips/tints keep the user's chosen --accent bytes (CSS: :root alias + :root[data-look] remap + 17 accent-as-TEXT rules moved to --accent-ink).
+  3. .bgo swatch labels key on the SWATCH's own fill luminance (stops averaged via lookBgStops) — all 8 presets byte-equal the old tone table (fixtures), light custom gradients now get dark ink + matching halo.
+  4. Cascade fix: the look-var remap moved to `:root[data-look]` (0,2,0, after :root[data-theme=light] in file order → wins; dark states byte-identical).
+  5. .thm/.fnt/.lk .on cards follow the canvas tint like their siblings (r33 reference parity; .lk-chip guard kept — its .on owns a solid accent bg).
+  6. rankProviders(all, q): title (name/id) matches lead, tag-only matches follow; empty query passthrough; registry order inside buckets.
+- Tests: task365_ink_search_fixtures 88/0 (NEW: veil math parity, publish-order, ink contrast on peach→maroon/dark-maroon/ice/sunset, swatch-ink table vs tone table, stock byte-parity incl. accent-ink mirroring, rankProviders 8 cases, CSS wiring incl. cascade-order); task364 r35 fixtures 29/0; task111 config-sync 40/0 (1.9.162 live); task99 unit 14/0; task100 unit 104/0; task107 save-flow 52/9 — A/B stashed-baseline re-run = SAME 52/9 (zero delta; the 9 are the documented stale-expectation class).
+- Browser E2E (local 1.9.162): peach→maroon custom — selected card follows canvas tint, computed --muted #21242e/--surface-2 #c58b8c (corrected + mixed), title ≈4.7:1, muted ≈3.8:1, nm ≈3.1:1; Background wall ALL labels readable (Solid white/Ice dark ink, Custom gradient white on its dark end); Deep sea dark state — inks uncorrected (already ≥6:1), surfaces canvas-mixed; Ice — muted corrected #353a46, Sources page fully readable under the formerly-washed class; Snow white theme — no-override palette self-consistent; Reset themes → stock bytes exact (scrim off, look vars = palette); search "4k" → 4KHDHub first then 28 tag matches ("Select 29 shown" scope intact), "4kh" → exactly 1 ("Select 1 shown"), "hindi" → 7 tag-only matches.
+
+Stage Summary:
+- The user's visibility class is closed at BOTH layers: the r35 engine now actually REACHES the page (publish order + cascade), and the secondary inks/swatch labels hold contrast on every canvas (veil-aware correction, accent styles untouched). Search ranks titles first per the owner's rule. Stock/preset rendering byte-parity held everywhere.
+- Files: public/configure.js (rankProviders, lookScrimAlphas/lookVeiledLum/lookInkContrast/LOOK_INK_TARGETS, applyLookToDom restructure, .bgo lum ink), public/configure.css (--accent-ink token + 17 text rules, :root[data-look] cascade fix, .on tint), src/index.js (VERSION 1.9.162), scripts/task365_ink_search_fixtures.mjs (new).
+- Deploy + PROD E2E: see next entry.

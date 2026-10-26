@@ -732,19 +732,53 @@ function lookBgStops(look) {
 // angle/stop positions as the canvas gradient — the canvas keeps its hues,
 // only the offending luminance range is compressed. Cap 0.62 (dark) / 0.5
 // (light) so a gradient never turns into a flat slab.
-function lookReadabilityScrim(look, stops, lums, tone) {
-  if (!stops || stops.length < 2) return null;
+function lookScrimAlphas(tone, lums) {
   const dark = tone !== "light";
   const alphaFor = (L) => {
     if (dark) return L <= 0.22 ? 0 : Math.min(0.62, (L - 0.22) / Math.max(0.05, L - 0.05));
     return L >= 0.44 ? 0 : Math.min(0.5, (0.44 - L) / 0.44);
   };
-  const alphas = lums.map(alphaFor);
+  return lums.map(alphaFor);
+}
+// r36: the veil overlay's own luminance per tone (white wash vs rgba(8,12,20)).
+const LOOK_VEIL_LUM = { light: 1, dark: (0.2126 * 8 + 0.7152 * 12 + 0.0722 * 20) / 255 };
+// The veiled canvas luminance — what the ink actually sits on after the
+// readability veil compresses the offending stops.
+function lookVeiledLum(tone, lums, alphas) {
+  const t = LOOK_VEIL_LUM[tone !== "light" ? "dark" : "light"];
+  const v = lums.map((L, i) => L + (t - L) * (alphas[i] || 0));
+  return v.reduce((a, b) => a + b, 0) / (v.length || 1);
+}
+// r36 (user img_5276…5278 batch: "fix all background setting options to
+// show visible text even after applied. Most of the text and word are dim
+// using themes and backgrounds settings option"): the r35 ink TONE follows
+// the canvas, but the palette's SECONDARY inks (muted/subtle/accent) are
+// fixed shades per tone — on mid-luminance canvases (a peach custom
+// gradient, a washed preset) they sit at 1.5–2.6:1 = the user's "dim".
+// Each secondary ink walks TOWARD the primary ink (same family, stronger
+// contrast) until it holds its target ratio against the veiled canvas.
+// Accent corrections publish into the SEPARATE --lk-accent-ink token —
+// borders, glows, chips and tints keep the user's chosen --accent byte.
+function lookInkContrast(hex, textHex, canvasLum, minRatio) {
+  const txt = lookHex2rgb(textHex);
+  let rgb = lookHex2rgb(hex);
+  const ratio = (ink) => { const L = lookLum(ink); return (Math.max(L, canvasLum) + 0.05) / (Math.min(L, canvasLum) + 0.05); };
+  if (ratio(rgb) >= minRatio) return lookRgb2hex(rgb);
+  for (let k = 0.08; k <= 0.92; k += 0.04) {
+    const mixed = rgb.map((c, i) => c + (txt[i] - c) * k);
+    if (ratio(mixed) >= minRatio) return lookRgb2hex(mixed);
+  }
+  return lookRgb2hex(txt);
+}
+const LOOK_INK_TARGETS = { muted: 3.4, subtle: 2.8, accent: 3.0, accent2: 2.4 };
+function lookReadabilityScrim(look, stops, lums, tone) {
+  if (!stops || stops.length < 2) return null;
+  const alphas = lookScrimAlphas(tone, lums);
   if (!alphas.some((a) => a > 0.04)) return null;
   const img = look.bg === "custom" ? `linear-gradient(${look.bgAng}deg,${look.bgA},${look.bgB})` : String(LOOK_BGS[look.bg]?.img || "");
   const ang = (img.match(/(-?[\d.]+)deg/) || [])[1];
   if (ang === undefined) return null;
-  const col = dark ? "8,12,20" : "255,255,255";
+  const col = tone !== "light" ? "8,12,20" : "255,255,255";
   const segs = stops.map((s, i) => `rgba(${col},${Math.max(0, alphas[i]).toFixed(3)})${Number.isFinite(s.pct) ? ` ${s.pct}%` : ""}`);
   return `linear-gradient(${ang}deg,${segs.join(",")})`;
 }
@@ -773,6 +807,42 @@ function applyLookToDom(look, baseTheme) {
   // bg override implies the canvas tone (r35).
   if (R.dataset.theme !== effTone) R.dataset.theme = effTone;
   let pal = lookPaletteFor({ ...look, theme: themeKey }, baseTheme, effTone);
+  // body-level background (theme default / preset gradient / custom).
+  let bgImg = pal.bg, bgc = pal.bg;
+  if (look.bg === "custom") { bgc = look.bgA; bgImg = `linear-gradient(${look.bgAng}deg,${look.bgA},${look.bgB})`; }
+  else if (look.bg !== "theme" && LOOK_BGS[look.bg]) { bgc = LOOK_BGS[look.bg].c; bgImg = LOOK_BGS[look.bg].img; }
+  // r36 publish-order fix (user img_5276…5278): the r35 canvas-mixed
+  // surfaces were computed AFTER the --lk-* setProperty calls below, so the
+  // mixed values never reached the DOM — the selected .on option cards
+  // (.thm.on/.fnt.on fall back to opaque var(--surface-2)) kept the raw
+  // tone-palette surface (pale #edf1f7 on a dark canvas = the white-on-pale
+  // selected card) and no surface ever followed the canvas. The whole
+  // override now resolves BEFORE the publishes.
+  const scrimAlphas = stopLums ? lookScrimAlphas(effTone, stopLums) : null;
+  const canvasLum = stopLums ? lookVeiledLum(effTone, stopLums, scrimAlphas) : null;
+  if (stopLums) {
+    const avgHex = lookRgb2hex([0, 1, 2].map((i) => Math.round(bgStops.reduce((a, s) => a + lookHex2rgb(s.hex)[i], 0) / bgStops.length)));
+    const light = effTone === "light";
+    pal = { ...pal,
+      bg: bgc,
+      surface: light ? mix(avgHex, true, 0.5) : mix(avgHex, true, 0.055),
+      surface2: light ? mix(avgHex, true, 0.25) : mix(avgHex, true, 0.10),
+      surface3: light ? mix(avgHex, false, 0.06) : mix(avgHex, true, 0.16),
+      // r36: secondary inks hold their target contrast against the VEILED
+      // canvas (the primary text tone + veil only guaranteed the PRIMARY
+      // ink). muted/subtle correct in place; accent/accent-2 corrections
+      // publish into --lk-accent-ink/--lk-accent-2-ink so borders, glows,
+      // chips and tint fills keep the user's chosen accent bytes.
+      muted: lookInkContrast(pal.muted, pal.text, canvasLum, LOOK_INK_TARGETS.muted),
+      subtle: lookInkContrast(pal.subtle, pal.text, canvasLum, LOOK_INK_TARGETS.subtle),
+    };
+    pal.accentInk = lookInkContrast(pal.accent, pal.text, canvasLum, LOOK_INK_TARGETS.accent);
+    pal.accent2Ink = lookInkContrast(pal.accent2, pal.text, canvasLum, LOOK_INK_TARGETS.accent2);
+  } else {
+    // no override: the ink tokens mirror the palette (byte-parity).
+    pal.accentInk = pal.accent;
+    pal.accent2Ink = pal.accent2;
+  }
   R.dataset.look = "on";
   R.dataset.lookSurf = look.surf;
   R.dataset.lookFont = look.font;
@@ -793,6 +863,10 @@ function applyLookToDom(look, baseTheme) {
   S.setProperty("--lk-line-strong", pal.lineStrong);
   S.setProperty("--lk-accent", pal.accent);
   S.setProperty("--lk-accent-2", pal.accent2);
+  // r36: accent as TEXT rides the contrast-corrected token (see CSS
+  // --accent-ink); --lk-accent itself stays the user's chosen accent.
+  S.setProperty("--lk-accent-ink", pal.accentInk);
+  S.setProperty("--lk-accent-2-ink", pal.accent2Ink);
   S.setProperty("--lk-on", pal.on);
   S.setProperty("--lk-radius", look.rad + "px");
   const pads = { compact: [12, 10], cozy: [16, 12], roomy: [22, 18] }[look.dens] || [16, 12];
@@ -805,24 +879,6 @@ function applyLookToDom(look, baseTheme) {
   S.setProperty("--lk-accent-hue", String(look.hue));
   S.setProperty("--lk-anim-spd", String(100 / look.animSpd));
   S.setProperty("--lk-aur", look.aur === 0 ? "0" : String(Math.min(0.7, (look.aur / 100) * 0.34 * (th ? th.k : 1))));
-  // body-level background (theme default / preset gradient / custom).
-  // r35: computed BEFORE the palette publish — with a bg override the
-  // surfaces follow the painted canvas too (mixed off the stops' average
-  // colour with the reference's own dark/light formulas), so an Ice canvas
-  // no longer carries dark-slate chips/islands tuned for a black bg.
-  let bgImg = pal.bg, bgc = pal.bg;
-  if (look.bg === "custom") { bgc = look.bgA; bgImg = `linear-gradient(${look.bgAng}deg,${look.bgA},${look.bgB})`; }
-  else if (look.bg !== "theme" && LOOK_BGS[look.bg]) { bgc = LOOK_BGS[look.bg].c; bgImg = LOOK_BGS[look.bg].img; }
-  if (stopLums) {
-    const avgHex = lookRgb2hex([0, 1, 2].map((i) => Math.round(bgStops.reduce((a, s) => a + lookHex2rgb(s.hex)[i], 0) / bgStops.length)));
-    const light = effTone === "light";
-    pal = { ...pal,
-      bg: bgc,
-      surface: light ? mix(avgHex, true, 0.5) : mix(avgHex, true, 0.055),
-      surface2: light ? mix(avgHex, true, 0.25) : mix(avgHex, true, 0.10),
-      surface3: light ? mix(avgHex, false, 0.06) : mix(avgHex, true, 0.16),
-    };
-  }
   // r35: readability veil — a viewport-FIXED gradient puts its light end
   // behind the text at EVERY scroll position; when any stop washes the
   // chosen ink, a same-geometry overlay compresses the offending luminance
@@ -2416,11 +2472,31 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
       h("h3", { className: "lk-h3" }, "Background"),
       h("p", { className: "lk-sub" }, "Solid colours, gradients, or your own."),
       h("div", { className: "lk-grid lk-grid-4" },
-        bgs.map(([k, n, img]) => h("button", {
-          key: k, type: "button", className: `bgo${look.bg === k ? " on" : ""}`,
-          style: { background: img, color: (k === "theme" ? effTone : (LOOK_BGS[k] ? LOOK_BGS[k].tone : "dark")) === "light" ? "#0b1a2e" : "#fff" },
-          onClick: () => setLook({ bg: k }),
-        }, n))),
+        bgs.map(([k, n, img]) => {
+          // r36 (user img_5277/5278: "Solid white"/"Ice" labels unreadable,
+          // light custom gradients always white ink): the label ink follows
+          // the SWATCH's own fill luminance, not the static LOOK_BGS tone
+          // table — solid hexes, preset gradient stops and the custom
+          // pair are all averaged (lookBgStops/lookLum); dark ink over
+          // light swatches, light ink over dark, with a matching halo.
+          // Every preset reproduces the tone-table result byte-identically;
+          // only the custom swatch changes (that was the bug).
+          let lums;
+          if (k === "theme") lums = [lookLum(lookHex2rgb(effBg))];
+          else if (k === "custom") lums = [lookLum(lookHex2rgb(look.bgA)), lookLum(lookHex2rgb(look.bgB))];
+          else { const st = lookBgStops({ bg: k }); lums = st ? st.map((s) => lookLum(lookHex2rgb(s.hex))) : [0]; }
+          const swL = lums.reduce((a, b) => a + b, 0) / (lums.length || 1);
+          const swLight = swL > 0.45;
+          return h("button", {
+            key: k, type: "button", className: `bgo${look.bg === k ? " on" : ""}`,
+            style: {
+              background: img,
+              color: swLight ? "#0b1a2e" : "#fff",
+              textShadow: swLight ? "0 1px 3px rgba(255,255,255,.55)" : "0 1px 3px rgba(0,0,0,.55)",
+            },
+            onClick: () => setLook({ bg: k }),
+          }, n);
+        })),
       look.bg === "custom" ? h("div", { className: "row", style: { marginTop: 14 } },
         h("div", { className: "cr" }, h("input", { type: "color", value: look.bgA, "aria-label": "Gradient start", onChange: (e) => setLook({ bgA: e.target.value }) }), h("span", { className: "mut" }, "Start")),
         h("div", { className: "cr" }, h("input", { type: "color", value: look.bgB, "aria-label": "Gradient end", onChange: (e) => setLook({ bgB: e.target.value }) }), h("span", { className: "mut" }, "End")),
@@ -2497,6 +2573,27 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
 }
 
 // ═══════════════════════════ App ═══════════════════════════
+// ═══ Task 365 (img_5274/5275): provider-search RANKING ══════════════════
+// The Task-347 filter matched name OR id OR tags as one flat list, so a
+// "4k" search ranked every 4K-TAGGED source (CineWave, VidLink, …) above
+// the one source whose TITLE is "4KHDHub". The user's rule: a source whose
+// own name/id matches the search is a TITLE match and leads; tag-only
+// matches (HLS, 4K, Mainstream, …) are secondary and follow. When nothing
+// matches by title the tag matches still surface (secondary-only). Order
+// inside each bucket keeps the registry order (the unfiltered wall order).
+function rankProviders(all, q) {
+  if (!q) return all;
+  const nameHit = [], tagHit = [];
+  for (const p of all) {
+    const nm = String(p.name || "").toLowerCase();
+    const id = String(p.id || "").toLowerCase();
+    if (nm.includes(q) || id.includes(q)) { nameHit.push(p); continue; }
+    const tags = (Array.isArray(p.tags) ? p.tags.join(" ") : String(p.tags || "")).toLowerCase();
+    if (tags.includes(q)) tagHit.push(p);
+  }
+  return [...nameHit, ...tagHit];
+}
+
 function App() {
   // r30: the base light/dark theme boots to the dark default EVERY load —
   // memory-only, no localStorage write. A saved configuration's theme
@@ -4293,13 +4390,11 @@ function App() {
   // visible text (name + tags, plus the id) so "hindi", "4k", "anime"
   // narrow 77 cards to a tappable few. Select/Deselect-shown act ONLY on
   // the filtered list (a search result set is the scope the user sees).
+  // Task 365 (img 5274/5275): the matches are RANKED — title (name/id)
+  // matches lead, tag-only matches (HLS, 4K, …) follow as secondary.
   const [providerSearch, setProviderSearch] = useState("");
   const providerSearchQ = providerSearch.trim().toLowerCase();
-  const filteredProviders = providerSearchQ ? providers().filter((p) =>
-    String(p.name || "").toLowerCase().includes(providerSearchQ)
-    || String(p.id || "").toLowerCase().includes(providerSearchQ)
-    || (Array.isArray(p.tags) ? p.tags.join(" ") : String(p.tags || "")).toLowerCase().includes(providerSearchQ)
-  ) : providers();
+  const filteredProviders = rankProviders(providers(), providerSearchQ);
   const selectedQualityCount = qualities.filter(({ key }) => selectedQualities[key]).length;
   const canGenerate = selectedProviderCount > 0 && selectedQualityCount > 0;
   const status = selectedProviderCount === 0
