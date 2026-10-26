@@ -319,6 +319,82 @@ const LOOK_DEFAULTS = {
 // at the shipped 0 default and still never following the dial's full range.
 const TILT_VERTICAL_CAP = 20;
 
+// ═══ Task 367 GYRO CALIBRATOR — pure, fixture-extractable ══════════════
+// WHY: r27's calibration locked `neutral` from the FIRST event after the
+// engine engaged, and every bad first sample then leaned the page until the
+// user toggled tilt off/on (the only recalibration). Field mechanism
+// (Task 367, user: "it start the tilt to like more than 60 to 70%
+// automatically but the slider is same as i saved, and after turning off and
+// again turning on will fixes the issue"): the engine engages at LOGIN while
+// the phone rests at the login-dialog hold; the first event locks neutral
+// there; the reading hold then differs by a large roll (the near-upright
+// Euler singularity alone swings gamma tens of degrees) — the gyro target
+// PEGS at the dial clamp and the page sits leaned with no touch. Synthetic
+// repro on 1.9.163: calibrate (35,0) → hold (85,75) → rotateY pegged at
+// 16.65° of ±20 (dial 40) indefinitely; toggle off/on was the only reset.
+//  THE THREE GUARDS:
+//   • STABLE PAIR — neutral locks only from two consecutive events within
+//     ±3° (≤400ms apart). A garbage/stale/spike first sample can never
+//     calibrate; targets stay flat until a still moment locks.
+//   • PEGGED-START GUARD (engine-side, applyGyroAngles) — if the first event
+//     after a lock already pegs the dial clamp (no physical roll does 0→90°
+//     inside one 60Hz frame), the LOCK was the bad sample → re-lock to that
+//     reading instead of leaning.
+//   • STEADY-HOLD RE-BASELINE — a reading that stays within ±2° for 4s
+//     straight IS the user's current hold (the toggle's own copy:
+//     "calibrated to how you hold your device"; r29's 0-at-rest default).
+//     Neutral re-bases to it and the existing damping eases the cards flat —
+//     the login-hold/reading-hold mismatch class heals itself in seconds, no
+//     toggle needed. Active tilting constantly breaks the ±2° band and is
+//     never re-based mid-gesture.
+function createGyroCalibrator({ pairTol = 3, pairWin = 400, stillBand = 2, stillMs = 4000, rebaseMin = 0.3 } = {}) {
+  let neutral = null;
+  let cand = null, candAt = 0;        // pending first-of-pair reading
+  let stillRef = null, stillAt = 0;   // steady-hold episode anchor
+  let pendingFirst = false;           // next feed is the guarded first post-lock event
+  const wrap = (d) => ((d + 180) % 360 + 360) % 360 - 180;
+  return {
+    get neutral() { return neutral; },
+    // full reset (page became visible again — the hold may have changed while hidden)
+    invalidate() { neutral = null; cand = null; stillRef = null; pendingFirst = false; },
+    // hard-lock to a concrete reading (pegged-start guard)
+    relock(beta, gamma) { neutral = { beta, gamma }; cand = null; stillRef = { beta, gamma }; stillAt = Date.now(); pendingFirst = true; },
+    // feed one sensor event → { locked, rebase, first }
+    //   locked=false → still waiting for the stable pair (engine keeps targets flat)
+    //   first=true   → this is the guarded first event after a lock/relock
+    feed(beta, gamma, now) {
+      const b = Number.isFinite(beta) ? beta : 45;
+      const g = Number.isFinite(gamma) ? gamma : 0;
+      if (!neutral) {
+        if (cand && (now - candAt) <= pairWin
+          && Math.abs(wrap(b - cand.beta)) <= pairTol && Math.abs(wrap(g - cand.gamma)) <= pairTol) {
+          neutral = { beta: cand.beta, gamma: cand.gamma };
+          cand = null; stillRef = { beta: b, gamma: g }; stillAt = now; pendingFirst = true;
+          return { locked: true, rebase: false, first: false };
+        }
+        cand = { beta: b, gamma: g }; candAt = now;
+        return { locked: false, rebase: false, first: false };
+      }
+      const isFirst = pendingFirst;
+      pendingFirst = false;
+      // steady-hold episode: ±stillBand around the anchor keeps it alive
+      const still = stillRef
+        && Math.abs(wrap(b - stillRef.beta)) <= stillBand
+        && Math.abs(wrap(g - stillRef.gamma)) <= stillBand;
+      if (!still) { stillRef = { beta: b, gamma: g }; stillAt = now; return { locked: true, rebase: false, first: isFirst }; }
+      if (now - stillAt >= stillMs) {
+        const moved = Math.abs(wrap(b - neutral.beta)) > rebaseMin || Math.abs(wrap(g - neutral.gamma)) > rebaseMin;
+        stillAt = now;
+        if (moved) {
+          neutral = { beta: b, gamma: g };
+          return { locked: true, rebase: true, first: false };
+        }
+      }
+      return { locked: true, rebase: false, first: isFirst };
+    },
+  };
+}
+
 // ════ r28 GYRO PERMISSION BUS — module scope, outside React ═════════════
 // WHY (r27 field report: "Still mobile tilt is not working"): the r27 bus
 // asked on BOTH pointerdown AND click. pointerdown fires FIRST (capture), so
@@ -342,6 +418,7 @@ if (typeof window !== "undefined" && !window.__phxGyro) {
   window.__phxGyro = {
     want: false, granted: null, state: null, lastTry: 0, asks: 0,
     seen: 0, src: null, // sensor liveness: last usable event ts + its source
+    revalidated: false, // Task 367: the once-per-page-load silent revalidation has run
   };
   // r30 MOTION PERMISSION MEMORY: the ONE decision this browser recorded is
   // persisted under LS.motionPerm. User order: "Once user allow for action
@@ -369,9 +446,21 @@ if (typeof window !== "undefined" && !window.__phxGyro) {
   const gyroAsk = (force) => {
     const G = window.__phxGyro, D = window.DeviceOrientationEvent;
     if (!G.want || !D || typeof D.requestPermission !== "function") return;
-    // r30: a recorded decision (either way) is FINAL for this browser — the
-    // API is never called again, so the native prompt can never re-appear.
-    if (G.granted === true || G.granted === "denied") return;
+    // Task 367: a recorded GRANT no longer blocks the API for the whole page.
+    // iOS builds are field-reported to gate event flow on a requestPermission()
+    // call within the page's lifetime even after an origin grant — which read
+    // as "Waiting for motion data…" on every fresh load exactly when tilt was
+    // turned on. Once per page load, from the ENABLING gesture only (force),
+    // re-validate: a still-granted origin resolves silently with NO prompt;
+    // a silently-revoked one resolves "denied" and the record updates
+    // honestly; a genuinely undecided browser shows the ONE ask at the
+    // natural enabling moment. A recorded DENIAL still never calls (r30:
+    // recovery lives in device settings; the engine's self-heal upgrades the
+    // record when events start flowing again).
+    if (G.granted === true) {
+      if (!force || G.revalidated) return;
+      G.revalidated = true;
+    } else if (G.granted === "denied") return;
     // undecided: retryable path — throttle 1.5s so document clicks don't spam
     if (!force && Date.now() - G.lastTry < 1500) return;
     if (G.state === "prompting") return;
@@ -2384,7 +2473,6 @@ function TiltStatusRow() {
   const D = window.DeviceOrientationEvent;
   const permApi = !!(D && typeof D.requestPermission === "function");
   const live = !!G.seen && (Date.now() - G.seen < 3000);
-  const old = !!G.seen; // sensors delivered at some point this session
   const src = G.src === "motion" ? " (motion fallback)" : "";
   if (live) {
     return h("div", { className: "tilt-status" },
@@ -2402,8 +2490,14 @@ function TiltStatusRow() {
       h("small", null, "Motion permission is needed for device tilt on iPhone/iPad — you will be asked only this once; the choice is remembered."),
       h("button", { type: "button", className: "button ghost tilt-allow", onClick: (e) => { e.stopPropagation(); try { G.ask(true); } catch {} } }, "Allow motion access"));
   }
-  const graceOver = old || (Date.now() - mountedAt.current > 4000);
-  if (graceOver && !old) {
+  // Task 367: the grace keys on the ROW's own mount age — NOT on `old` (seen
+  // ever set). The old shape let a session whose sensors delivered earlier
+  // then went quiet fall through BOTH branches into "Waiting for motion
+  // data…" FOREVER (graceOver && !old was required for the honest copy).
+  // Now 4s of no live data shows the honest copy, however the session got
+  // there; the first 4s keep the brief waiting line while sensors spin up.
+  const graceOver = Date.now() - mountedAt.current > 4000;
+  if (graceOver) {
     return h("div", { className: "tilt-status" },
       h("span", { className: "provider-status-dot is-unknown", "aria-hidden": "true" }),
       h("small", null, permApi
@@ -3707,7 +3801,12 @@ function App() {
     const cur = new Map(); // el → { rx, ry }
 
     // ── gyro: calibrated, wrap-safe, range scaled by Themes "Tilt degrees" ──
-    let neutral = null;
+    // Task 367: calibration is delegated to createGyroCalibrator (module
+    // scope, fixture-extractable) — stable-pair lock, pegged-start guard and
+    // steady-hold re-baseline replace the r27 lock-from-first-event that
+    // pegged the page at the dial clamp after every login/hold change until
+    // a manual toggle off/on.
+    const calibrator = createGyroCalibrator();
     // r28: the range dial — read LIVE through lookDynRef (r29): dragging the
     // slider must never rebuild the engine, only retarget. 360 = the full flip
     // (±180°); 0 = tilt targets stay flat (the r29 SHIPPED default).
@@ -3737,16 +3836,27 @@ function App() {
       // users turn it"), reaching ±20° (r31, user order) at the full dial.
       const vCap = TILT_VERTICAL_CAP * (liveDeg / 360);
       const vFactor = vCap / 45;                // 45° of physical pitch = the small ceiling
-      if (!neutral) {
-        // CALIBRATION: the first stable reading is "flat" — however the user
-        // is holding the phone right now. Kills the old permanent-lean bug.
-        neutral = { beta: Number.isFinite(beta) ? beta : 45, gamma: Number.isFinite(gamma) ? gamma : 0 };
+      // Task 367: stable-pair calibration — until two consecutive events
+      // agree within ±3°, targets stay flat (a garbage/spike first sample can
+      // never lock a wrong neutral anymore).
+      const res = calibrator.feed(beta, gamma, Date.now());
+      if (!res.locked) return;
+      const N = calibrator.neutral;
+      const dG = wrap180((Number.isFinite(gamma) ? gamma : 0) - N.gamma);
+      const dB = wrap180((Number.isFinite(beta) ? beta : 45) - N.beta);
+      const rawRy = dG * hFactor;
+      // Task 367 PEGGED-START GUARD: the first event after a fresh lock
+      // already pegs the dial clamp — no physical roll goes 0→90° inside one
+      // 60Hz frame, so the LOCK was the bad sample, not this motion. Re-lock
+      // to the current reading and ease flat instead of leaning.
+      if (res.first && amp > 0.5 && Math.abs(rawRy) >= amp - 0.01) {
+        calibrator.relock(Number.isFinite(beta) ? beta : 45, Number.isFinite(gamma) ? gamma : 0);
+        gyroTarget.ry = 0; gyroTarget.rx = 0;
+        wake();
         return;
       }
-      const dG = wrap180((Number.isFinite(gamma) ? gamma : 0) - neutral.gamma);
-      const dB = wrap180((Number.isFinite(beta) ? beta : 45) - neutral.beta);
       // LEFT/RIGHT: 180° of roll sweeps the full dialled range (clamped ±amp).
-      gyroTarget.ry = Math.max(-amp, Math.min(amp, dG * hFactor));
+      gyroTarget.ry = Math.max(-amp, Math.min(amp, rawRy));
       // TOP/BOTTOM: gentle capped lean — never follows the 360 dial; flat at 0.
       gyroTarget.rx = Math.max(-vCap, Math.min(vCap, -dB * vFactor));
       wake();
@@ -3769,8 +3879,10 @@ function App() {
       applyGyroAngles(beta, gamma, "motion");
     };
     // re-calibrate when the page returns from the background (the phone may
-    // have been put down in a different hold while the tab was hidden)
-    const onVis = () => { if (!document.hidden) neutral = null; };
+    // have been put down in a different hold while the tab was hidden).
+    // Task 367: the reset also flattens the held targets — the pre-hide lean
+    // must ease out instead of freezing while the fresh stable pair waits.
+    const onVis = () => { if (!document.hidden) { calibrator.invalidate(); gyroTarget.ry = 0; gyroTarget.rx = 0; if (tiltOn) wake(); } };
     document.addEventListener("visibilitychange", onVis);
 
     // ── pointer: glow radial + FULL-RANGE tilt target ──
@@ -3872,7 +3984,11 @@ function App() {
       // back to devicemotion's accelerometer so tilt still responds. Cleared
       // the moment any orientation event marks liveness.
       motionTimer = window.setTimeout(() => {
-        if (!(window.__phxGyro && window.__phxGyro.seen)) {
+        const SG = window.__phxGyro;
+        // Task 367: FRESHNESS, not truthiness — a stale `seen` from earlier in
+        // the session used to block the fallback forever once orientation
+        // events stopped delivering.
+        if (!(SG && SG.seen && Date.now() - SG.seen < 3000)) {
           motionOn = true;
           window.addEventListener("devicemotion", onMotion, { passive: true });
         }
