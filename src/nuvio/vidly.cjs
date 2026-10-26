@@ -49,13 +49,21 @@ const CALL_TIMEOUT_MS = Number(process.env.VIDLY_TIMEOUT_MS || 7000);
 // Early-exit once enough streams landed; the sealed server order is the
 // site's own priority (singularity/Edge first).
 const SERVER_GAP_MS = Number(process.env.VIDLY_GAP_MS || 300);
-const ENOUGH_STREAMS = Number(process.env.VIDLY_ENOUGH || 6);
+// Task 359 (user: "cineby cards look thin — deepen the server-pool coverage"):
+// the pool deepens by NOT stopping at the first server's streams. The token
+// budget is the real limiter, so the walk now MINTS FRESH EMBED TOKENS
+// (re-fetch the embed page — exactly what the site's player does on every
+// click) and keeps walking the sealed server list across token generations
+// until ENOUGH_STREAMS or the deadline. Each token still only serves its
+// measured ~1-2 calls; the mint budget just buys more generations.
+const ENOUGH_STREAMS = Number(process.env.VIDLY_ENOUGH || 14);
 // token budget (measured, Task 357): a fresh embed token serves only ~1-2
 // successful /api/sources calls — further calls with the SAME token 404 (the
-// site's player calls exactly ONE server per click). So: sequential servers,
-// stop at the first non-empty (or two), and NEVER reuse a token across chain
-// runs (the caller's empty-retry re-roll must mint a fresh token — no cache).
+// site's player calls exactly ONE server per click). NEVER reuse a token
+// across chain runs (the caller's empty-retry re-roll must mint a fresh
+// token — no cache).
 const MAX_EMPTY_SERVERS = Number(process.env.VIDLY_MAX_EMPTY || 4);
+const MAX_EMBED_MINTS = Number(process.env.VIDLY_MINTS || 4);
 // whole-chain deadline: return whatever landed before the caller's race cap
 const CHAIN_DEADLINE_MS = Number(process.env.VIDLY_DEADLINE_MS || 24000);
 
@@ -122,7 +130,24 @@ function extractPlayerProps(html) {
 }
 
 // ─── guarded upstream calls ─────────────────────────────────────────────────
-async function fetchText(url) {
+async function fetchText(url, { plainFirst = false } = {}) {
+  // Task 359 measured A/B on the /api/sources route (same URL, same minute):
+  // got-scraping → 404 {"error":"Not found"} while plain fetch AND curl →
+  // 200 sealed payload. The API route rejects got-scraping's generated
+  // header set (the embed PAGE still needs it — CF-fronted). plainFirst
+  // flips the rung order for the API calls; the embed page keeps
+  // got-scraping primary.
+  if (plainFirst) {
+    try {
+      const r = await fetch(url, {
+        headers: { 'User-Agent': CHROME_UA, Referer: REFERER, Accept: 'application/json,text/html,*/*' },
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      });
+      const body = r.ok ? await BOUNDED.boundedFetchText(r) : '';
+      if (r.ok && body) return body;
+      log(`plain-fetch ${url.split('?')[0]} → ${r.status}${body ? ' (body dropped)' : ''}`);
+    } catch (e) { log(`plain-fetch error ${url.split('?')[0]}: ${String(e.message).slice(0, 90)}`); }
+  }
   // got-scraping primary (Chrome TLS — the embed is CF-fronted), bounded read
   const { statusCode, body } = await boundedGotText(url, {
     headers: { 'User-Agent': CHROME_UA, Referer: REFERER, Accept: 'text/html,application/json,*/*' },
@@ -134,19 +159,26 @@ async function fetchText(url) {
   return body || '';
 }
 
+// Task 359: tokenDead distinguishes "the token's budget ran out" (empty/non-sealed
+// response — the measured 404 shape) from "this server genuinely has nothing"
+// (a VALID sealed envelope with zero streams). The walk mints a fresh token on
+// tokenDead and keeps going instead of miscounting it as an empty server.
 async function fetchSourcesForServer(serverId, kind, tmdbId, season, episode, token) {
   const q = new URLSearchParams({ kind, provider: serverId, t: token, tmdb: String(tmdbId) });
   if (kind === 'tv') { q.set('s', String(season || 1)); q.set('e', String(episode || 1)); }
   const url = `${EMBED_BASE}/api/sources?${q}`;
   try {
-    const body = await fetchText(url);
-    if (!body || !body.startsWith('v1.')) { log(`server ${serverId}: non-sealed response (${String(body).slice(0, 60)})`); return []; }
+    const body = await fetchText(url, { plainFirst: true });
+    if (!body || !body.startsWith('v1.')) {
+      log(`server ${serverId}: non-sealed response (${String(body).slice(0, 60)}) — token budget spent`);
+      return { streams: [], tokenDead: true };
+    }
     const dec = decodeSealed(body);
     const streams = Array.isArray(dec && dec.streams) ? dec.streams : [];
-    return streams.filter(s => s && typeof s.url === 'string' && /^https?:\/\//.test(s.url));
+    return { streams: streams.filter(s => s && typeof s.url === 'string' && /^https?:\/\//.test(s.url)), tokenDead: false };
   } catch (e) {
     log(`server ${serverId}: ${e?.message || e}`);
-    return [];
+    return { streams: [], tokenDead: true };
   }
 }
 
@@ -183,17 +215,45 @@ async function getStreams(tmdbId, mediaType, season, episode /* , preloaded */) 
     if (!ids.length) return [];
     log(`tmdb=${tmdbId} kind=${kind} servers=[${ids.join(',')}] left=${left()}ms`);
 
-    // SEQUENTIAL (the player's own one-server-per-click pattern), early-exit
-    // at the token budget: stop after the first non-empty server or a bounded
-    // run of empty ones. The sealed order is the site's own priority.
+    // SEQUENTIAL (the player's own one-server-per-click pattern). Task 359
+    // deep walk: when a call comes back token-dead (the measured ~1-2 call
+    // budget), MINT A FRESH EMBED TOKEN and retry that server once, then keep
+    // walking the sealed list — the pool coverage now spans mint generations
+    // instead of stopping at the first token's budget. A token-dead retry on
+    // a fresh token means the SERVER endpoint is the problem — skip it.
+    // Empty-but-sealed servers still respect MAX_EMPTY_SERVERS.
+    const mintToken = async () => {
+      const html2 = await fetchText(embedUrl);
+      if (!html2) return null;
+      const props2 = extractPlayerProps(html2);
+      if (!props2 || !props2.token) return null;
+      return props2.token;
+    };
     const lists = [];
     let collected = 0;
     let empties = 0;
-    for (const id of ids) {
+    let mintBudget = MAX_EMBED_MINTS - 1; // the first embed load above was mint #1
+    let retryWithFresh = false;           // set when a fresh token should re-try the same server
+    let idx = 0;
+    while (idx < ids.length) {
       if (left() < 3000 || collected >= ENOUGH_STREAMS || empties >= MAX_EMPTY_SERVERS) break;
-      const list = await fetchSourcesForServer(id, kind, tmdbId, season, episode, props.token);
-      lists.push(list);
-      if (list.length) { collected += list.length; empties = 0; }
+      const id = ids[idx];
+      const r = await fetchSourcesForServer(id, kind, tmdbId, season, episode, props.token);
+      if (r.tokenDead) {
+        if (retryWithFresh) { retryWithFresh = false; idx++; continue; } // fresh token died too — server problem, move on
+        if (mintBudget <= 0) { log(`mint budget spent after ${MAX_EMBED_MINTS} tokens`); break; }
+        const fresh = await mintToken();
+        if (!fresh) { log('embed re-mint returned nothing'); break; }
+        mintBudget--;
+        props.token = fresh;
+        retryWithFresh = true;
+        log(`token dead — minted fresh (mint ${MAX_EMBED_MINTS - mintBudget}/${MAX_EMBED_MINTS}), retrying ${id}`);
+        continue; // re-try the SAME server with the fresh token
+      }
+      retryWithFresh = false;
+      idx++;
+      lists.push(r.streams);
+      if (r.streams.length) { collected += r.streams.length; empties = 0; }
       else empties++;
       if (collected < ENOUGH_STREAMS && left() >= 3000) {
         await new Promise(r => setTimeout(r, SERVER_GAP_MS));
