@@ -1262,3 +1262,25 @@ Stage Summary:
 - The user's visibility class is closed at BOTH layers: the r35 engine now actually REACHES the page (publish order + cascade), and the secondary inks/swatch labels hold contrast on every canvas (veil-aware correction, accent styles untouched). Search ranks titles first per the owner's rule. Stock/preset rendering byte-parity held everywhere.
 - Files: public/configure.js (rankProviders, lookScrimAlphas/lookVeiledLum/lookInkContrast/LOOK_INK_TARGETS, applyLookToDom restructure, .bgo lum ink), public/configure.css (--accent-ink token + 17 text rules, :root[data-look] cascade fix, .on tint), src/index.js (VERSION 1.9.162), scripts/task365_ink_search_fixtures.mjs (new).
 - Deploy + PROD E2E: see next entry.
+
+---
+Task ID: 365-b
+Agent: Super Z (main)
+Task: Deploy Task-365 r36 to production and verify end-to-end on the production configuration UI (the owner's acceptance rule); re-check the status page post-sweep.
+
+Work Log:
+- Commit 06a1d9e (VERSION 1.9.162) pushed task143-integration; ancestry gate `git merge-base --is-ancestor origin/main task143-integration` passed; refspec push task143-integration:main done.
+- Render poll: 1.9.161 → 1.9.162 live at poll 5 (~80s).
+- PROD code identity: /public/configure.js contains the r36 markers (8 hits: publish-order fix + lookInkContrast + rankProviders), configure.css carries :root[data-look] (2 hits).
+- PROD E2E (agent-browser, 430×932, real production UI):
+  • Custom gradient #e8a07a→#7a2850: data-theme flips light, computed --muted #21242e (corrected), --surface-2 #c58b8c (canvas-mixed), --accent-ink #232b3e corrected while --accent stays the chosen #6f8fd8, selected .fnt card follows the canvas tint — the img_5276 pale-selected-card class GONE.
+  • Typography section screenshot (prod_01_fonts.png): every title/desc/name readable on the custom canvas — img_5276 analog clean.
+  • Background section screenshot (prod_02_bgs.png): Theme default / Solid white / Ice dark ink on light swatches, Custom gradient white on its dark end, all others white on dark — img_5277 analog clean.
+  • Solid white SELECTED: label rgb(11,26,46) on rgb(255,255,255) — the user's "selected option text not visible" class closed.
+  • Sources search "4k" (prod_03_search.png): 4KHDHub FIRST, then the 28 tag matches, "Select 29 shown" scope intact — img_5274 analog fixed. ("4kh" → exactly 1, "hindi" → 7 tag-only matches verified locally on the same build.)
+  • Reload → clean stock boot (dark, --lk-bgc #101114, scrim off): session state dies, zero drift at defaults on prod.
+- Status page re-check post-sweep on 1.9.162: 62/68 up, 6 down (videasy, desiflix, animotvslash, bollyflix, rogmovies, anisnatch — all "No results across N titles", the Task-361/363 verified-working-code + honest-zero classes; monitor running, sweeping=false). Spot-probe: /debug/source/videasy tmdb:27205 = honest 0 in 5.5s — the down report is truthful. +1 vs the Task-364 61/68 record = the documented per-instance/IP-reputation churn.
+
+Stage Summary:
+- r36 is LIVE on production 1.9.162 and the owner's exact scenarios verify end-to-end: all themes/styles/gradients/backgrounds option surfaces show visible text (selected options included), dim secondary inks corrected, styles untouched, and the Sources search ranks title matches first with tags secondary. Status page truthful at 62/68 post-sweep. Remaining owner items (gogoanime extractor, moviesmod verification, cineby pool deepening) were already landed and prod-verified in Task 363.
+- Evidence: /home/z/my-project/session-assets/task365/ (prod_01_fonts.png, prod_02_bgs.png, prod_03_search.png, e2e_02…06, repro_01…02).
