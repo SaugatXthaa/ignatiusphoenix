@@ -654,7 +654,14 @@ function parseLookConfig(raw) {
     const d = LOOK_DEFAULTS[k], v = o[k];
     if (typeof d === "boolean") { if (typeof v === "boolean") out[k] = v; }
     else if (typeof d === "number") { const n = Number(v); if (Number.isFinite(n)) out[k] = n; }
-    else if (k === "theme") { if (v === null || v in LOOK_THEMES) out.theme = v; }
+    // Task 366 (user img_5280): "auto" is a first-class theme value — the
+    // Themes pane offers the "Auto — Follows your device" card, but this gate
+    // only accepted null + LOOK_THEMES keys, so every Auto click was silently
+    // reverted to the default (dark) here: the card never showed selected and
+    // the page never followed the device. Accept it; the resolution to
+    // glacier/oled happens at apply time (applyLookToDom) and live via the
+    // prefers-color-scheme listener.
+    else if (k === "theme") { if (v === null || v === "auto" || v in LOOK_THEMES) out.theme = v; }
     else if (k === "font") { if (v in LOOK_FONTS) out[k] = v; }
     else if (k === "bg") { if (v === "theme" || v === "custom" || v in LOOK_BGS) out[k] = v; }
     else if (k === "surf") { if (["glass", "solid", "outline", "liquid"].includes(v)) out[k] = v; }
@@ -2573,25 +2580,31 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
 }
 
 // ═══════════════════════════ App ═══════════════════════════
-// ═══ Task 365 (img_5274/5275): provider-search RANKING ══════════════════
+// ═══ Task 365/366 (img_5274/5275 + img_5282): provider-search RANKING ═══
 // The Task-347 filter matched name OR id OR tags as one flat list, so a
 // "4k" search ranked every 4K-TAGGED source (CineWave, VidLink, …) above
-// the one source whose TITLE is "4KHDHub". The user's rule: a source whose
-// own name/id matches the search is a TITLE match and leads; tag-only
-// matches (HLS, 4K, Mainstream, …) are secondary and follow. When nothing
-// matches by title the tag matches still surface (secondary-only). Order
-// inside each bucket keeps the registry order (the unfiltered wall order).
+// the one source whose TITLE is "4KHDHub". Task 365 split title vs tags;
+// Task 366 (user: "show all sources that starts with H … as per
+// alphabetically example: Ha, Hb. Don't show first UHDmovies … then only
+// after those which has the same word in middle") splits the TITLE bucket
+// again: prefix matches (name or id STARTS WITH the query) lead in
+// alphabetical order, mid-title contains matches follow (also
+// alphabetical), and tag-only matches (HLS, 4K, Mainstream, …) stay
+// secondary in registry order. Empty query = the registry wall order.
 function rankProviders(all, q) {
   if (!q) return all;
-  const nameHit = [], tagHit = [];
+  const prefixHit = [], containsHit = [], tagHit = [];
   for (const p of all) {
     const nm = String(p.name || "").toLowerCase();
     const id = String(p.id || "").toLowerCase();
-    if (nm.includes(q) || id.includes(q)) { nameHit.push(p); continue; }
+    if (nm.startsWith(q) || id.startsWith(q)) { prefixHit.push(p); continue; }
+    if (nm.includes(q) || id.includes(q)) { containsHit.push(p); continue; }
     const tags = (Array.isArray(p.tags) ? p.tags.join(" ") : String(p.tags || "")).toLowerCase();
     if (tags.includes(q)) tagHit.push(p);
   }
-  return [...nameHit, ...tagHit];
+  const byName = (a, b) => String(a.name || a.id || "").toLowerCase()
+    .localeCompare(String(b.name || b.id || "").toLowerCase());
+  return [...prefixHit.sort(byName), ...containsHit.sort(byName), ...tagHit];
 }
 
 function App() {
@@ -2621,6 +2634,10 @@ function App() {
   // tilt/glow TOGGLES rebuild; dial steps update targets live in place.
   const lookDynRef = useRef(look);
   lookDynRef.current = look;
+  // Task 366: the device-flip listener reads the base theme through a ref so
+  // it can re-run the applier without being torn down/rebuilt on every toggle.
+  const themeDynRef = useRef(theme);
+  themeDynRef.current = theme;
   const setLook = useCallback((next, msg) => {
     setLookState((prev) => {
       const v = typeof next === "function" ? next(prev) : { ...prev, ...next };
@@ -3599,6 +3616,29 @@ function App() {
   useEffect(() => {
     applyLookToDom(look, theme);
   }, [look, theme]);
+
+  // Task 366 (user img_5280: "auto follows your device … even if i put my
+  // device on light mode its showing dark mode"): with look.theme = "auto"
+  // the glacier/oled resolution happens INSIDE applyLookToDom at apply time,
+  // and this effect only re-ran on look/theme state changes — flipping the
+  // OS light/dark after picking Auto left the page on the stale resolution.
+  // One persistent prefers-color-scheme listener re-applies through the SAME
+  // applyLookToDom path (identical publish order, no extra code paths) while
+  // auto is active; it sleeps otherwise. Legacy addListener covers old
+  // Safari; the effect is mount-once so no listener churn on repaints.
+  useEffect(() => {
+    if (!window.matchMedia) return undefined;
+    const mq = window.matchMedia("(prefers-color-scheme: light)");
+    const onSchemeFlip = () => {
+      if (lookDynRef.current.theme === "auto") applyLookToDom(lookDynRef.current, themeDynRef.current);
+    };
+    if (mq.addEventListener) mq.addEventListener("change", onSchemeFlip);
+    else if (mq.addListener) mq.addListener(onSchemeFlip);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener("change", onSchemeFlip);
+      else if (mq.removeListener) mq.removeListener(onSchemeFlip);
+    };
+  }, []);
 
   // r27 TILT ENGINE — full rewrite of the r24 runtime (user: "Gyroscope is
   // not working fix it and also make 3D tilt can rotate upto 360 degree

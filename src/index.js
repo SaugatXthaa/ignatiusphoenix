@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.162';  // Task 365: r36 config-UI ink contrast — r35 canvas-mixed surfaces actually publish (write-after-publish order bug), secondary inks (muted/subtle) + accent-as-text (--accent-ink token) hold contrast vs the veiled canvas, .bgo swatch labels key on their own swatch luminance, .on option cards follow the canvas tint; provider search ranks title matches first, tag matches second (task365 fixtures)
+const VERSION = '1.9.163';  // Task 366: "Auto (follows your device)" theme actually works — parseLookConfig accepted only null+LOOK_THEMES keys so every Auto click was silently reverted to the dark default (card never selected, device never followed); now a first-class theme value resolved glacier/oled via prefers-color-scheme at apply time + one persistent change listener re-applies while auto is live. Provider search: title PREFIX matches lead alphabetically (user img_5282: "starts with H … Ha, Hb"), mid-title contains matches second, tag matches stay secondary (task365 fixtures 104/0)
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate

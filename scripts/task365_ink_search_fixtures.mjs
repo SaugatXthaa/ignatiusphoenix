@@ -16,8 +16,10 @@
 //      custom gradients now get dark ink (the bug).
 //   E. Stock byte-parity: no bg override → all --lk-* published values equal
 //      the stock palette (accent-ink mirrors accent).
-//   F. rankProviders: title (name/id) matches lead, tag-only matches follow;
-//      tag-only-only queries still surface; empty query passthrough.
+//   F. rankProviders: title prefix matches lead alphabetically, mid-title
+//      contains matches follow alphabetically, tag-only matches stay
+//      secondary in registry order; tag-only-only queries still surface;
+//      empty query passthrough.
 //   G. CSS wiring: :root --accent-ink alias, html[data-look] corrected
 //      alias, .thm/.fnt/.lk .on follow the canvas tint, .lk-chip guard kept,
 //      all 17 accent-as-text rules ride --accent-ink.
@@ -54,7 +56,12 @@ function extractEngine() {
     if (!m) throw new Error(`${name} not found`);
     consts.push(m[1]);
   }
-  const fn = new Function(`${consts.join("\n")}\n${code}\nreturn { lookHsl2rgb, lookLum, lookRgb2hex, lookHexNow, lookHex2rgb, lookBgStops, lookScrimAlphas, lookVeiledLum, lookInkContrast, LOOK_INK_TARGETS, lookReadabilityScrim, applyLookToDom, lookPaletteFor, mix, LOOK_THEMES, LOOK_BGS, LOOK_DEFAULTS, PHOENIX_PALETTE };`);
+  // Task 366: parseLookConfig (newly exported for the auto-theme gate tests)
+  // references LOOK_ANIMS — a one-line ARRAY constant, so a separate pull.
+  const anims = JS.match(/(?:^|\n)(const LOOK_ANIMS = \[[^\n]*\])/m);
+  if (!anims) throw new Error("LOOK_ANIMS not found");
+  consts.push(anims[1]);
+  const fn = new Function(`${consts.join("\n")}\n${code}\nreturn { lookHsl2rgb, lookLum, lookRgb2hex, lookHexNow, lookHex2rgb, lookBgStops, lookScrimAlphas, lookVeiledLum, lookInkContrast, LOOK_INK_TARGETS, lookReadabilityScrim, applyLookToDom, lookPaletteFor, mix, LOOK_THEMES, LOOK_BGS, LOOK_DEFAULTS, PHOENIX_PALETTE, parseLookConfig };`);
   return fn();
 }
 
@@ -220,7 +227,57 @@ console.log("\n[F] provider search ranking");
     t("id match ranks as title", rUHD[0]?.key === "uhdmovies");
     const rnone = rank(all, "zzz");
     t("no match → empty", rnone.length === 0);
+    // ── Task 366 (img_5282): prefix-first alphabetical, contains second ──
+    const hi = [
+      P("2dhive", "2Dhive", ["Anime", "HLS"]),
+      P("hianime", "HiAnime", ["Anime", "HLS"]),
+      P("hindmoviez", "HindMoviez", ["4K", "Hindi"]),
+      P("itachi", "Itachi", ["Anime"]),
+      P("hindmovie", "HindMovie", ["4K", "Hindi"]),
+      P("vegamovies", "VegaMovies", ["Hindi"]),
+    ];
+    const rhi = rank(hi, "hi");
+    t("hi: prefix matches lead alphabetically", JSON.stringify(rhi.slice(0, 3).map((p) => p.key)) === JSON.stringify(["hianime", "hindmovie", "hindmoviez"]), rhi.map((p) => p.key).join(","));
+    t("hi: contains matches follow (alphabetical, after ALL prefixes)", JSON.stringify(rhi.slice(3, 5).map((p) => p.key)) === JSON.stringify(["2dhive", "itachi"]), rhi.map((p) => p.key).join(","));
+    t("hi: tag-only matches last", rhi[5]?.key === "vegamovies", rhi.map((p) => p.key).join(","));
+    const rH = rank([...hi, P("uhdmovies", "UHDMovies", ["4K"]), P("hdhub4u", "HDHub4u", ["Hindi"]), P("ha", "Ha", []), P("hb", "Hb", [])], "h");
+    t("h: all H-prefix sources first, pure alphabetical (d < i < n)", JSON.stringify(rH.slice(0, 6).map((p) => p.key)) === JSON.stringify(["ha", "hb", "hdhub4u", "hianime", "hindmovie", "hindmoviez"]), rH.map((p) => p.key).join(","));
+    t("h: contains bucket after ALL prefixes, alphabetical", JSON.stringify(rH.slice(6, 9).map((p) => p.key)) === JSON.stringify(["2dhive", "itachi", "uhdmovies"]), rH.map((p) => p.key).join(","));
+    t("h: UHDMovies (H in middle) NOT in the prefix lead", rH.slice(0, 6).every((p) => p.key !== "uhdmovies"), rH.map((p) => p.key).join(","));
+    t("h: tag matches stay after contains", JSON.stringify(rH.slice(9).map((p) => p.key)) === JSON.stringify(["vegamovies"]), rH.map((p) => p.key).join(","));
   }
+}
+
+// ── H. Task 366: the Auto (follows-your-device) theme gate + applier ──────
+console.log("\n[H] auto theme: parser gate + device resolution");
+{
+  // the parser gate accepted only null + LOOK_THEMES keys, so every Auto
+  // click was silently reverted to the default (dark) — the card never
+  // showed selected and the page never followed the device.
+  const autoParsed = E.parseLookConfig(JSON.stringify({ ...E.LOOK_DEFAULTS, theme: "auto" }));
+  t("parseLookConfig accepts theme=auto", autoParsed.theme === "auto", autoParsed.theme);
+  const bogusParsed = E.parseLookConfig(JSON.stringify({ ...E.LOOK_DEFAULTS, theme: "bogus" }));
+  t("parseLookConfig still rejects unknown themes", bogusParsed.theme === E.LOOK_DEFAULTS.theme, bogusParsed.theme);
+  const nullParsed = E.parseLookConfig(JSON.stringify({ ...E.LOOK_DEFAULTS, theme: null }));
+  t("parseLookConfig keeps theme=null", nullParsed.theme === null, nullParsed.theme);
+  // applier: auto resolves through matchMedia — dark device → oled, light → glacier
+  const applyAuto = (matches) => {
+    const { el, store } = domStub();
+    const realWin = global.window, realDoc = global.document;
+    global.window = { matchMedia: () => ({ matches }) };
+    global.document = { documentElement: el, querySelector: () => null };
+    try { E.applyLookToDom({ ...E.LOOK_DEFAULTS, theme: "auto" }, "dark"); } finally { global.window = realWin; global.document = realDoc; }
+    return { el, store };
+  };
+  const darkDev = applyAuto(false);
+  t("auto + dark device → data-theme dark", darkDev.el.dataset.theme === "dark", darkDev.el.dataset.theme);
+  t("auto + dark device → oled canvas #000000", darkDev.store.get("--lk-bgc") === "#000000", darkDev.store.get("--lk-bgc"));
+  const lightDev = applyAuto(true);
+  t("auto + light device → data-theme light", lightDev.el.dataset.theme === "light", lightDev.el.dataset.theme);
+  t("auto + light device → glacier canvas #e4f0fa", lightDev.store.get("--lk-bgc") === "#e4f0fa", lightDev.store.get("--lk-bgc"));
+  // the live-follow listener exists in the shipped bundle
+  t("prefers-color-scheme change listener wired", /matchMedia\("\(prefers-color-scheme: light\)"\)[\s\S]{0,400}addEventListener\("change"/.test(JS));
+  t("listener re-applies only while auto", /onSchemeFlip[\s\S]{0,120}lookDynRef\.current\.theme === "auto"[\s\S]{0,120}applyLookToDom\(lookDynRef\.current/.test(JS));
 }
 
 // ── G. CSS wiring ─────────────────────────────────────────────────────────
