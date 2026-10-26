@@ -1110,3 +1110,22 @@ Work Log:
 - REGRESSION: task100_unit 104/0, task141_unit 22/0, task143_unit 25/1 (pre-existing baseline fail verified via stash-A/B — anisnatch.cjs untouched), task98b_monitor_unit 9/0, task296_monitor_persist 3/7 (pre-existing sandbox env fail — Turso disabled without DATABASE_URL, verified on unmodified tree), task110_config_sync 43/0 (fresh :7100 boot), task124_e2e_sync 21/0. node --check clean on all touched files.
 - VERSION 1.9.156 → 1.9.157; status iframe buster v=247 → 248 (status.html note display changed; all other asset busters are content-derived since Task 354).
 - Artifacts: scripts/task360_prod_groundtruth.mjs + task360_groundtruth_results.json (35-probe prod evidence), task360_ab_ctx.mjs (A/B repro), task360_local_truth.mjs (log-visible local harness), prod_status_now.json + prod_sources_now.json (pre-fix status snapshots).
+
+---
+Task ID: 360-verify
+Agent: Super Z (main)
+Task: Task 360 production verification (v1.9.157 on Render).
+
+Work Log:
+- Deploy verified: manifest 1.9.157 served; forced sweep triggered via same-origin POST (ok:true).
+- FORCED SWEEP (15s cap): desiflix flipped UP (8 streams, 2/5 — heroku window); slow multi-hop sources timeout at the cap as designed (their truth rides the background cap).
+- BACKGROUND SWEEP final rows (58 UP / 14 DOWN, real counts): rivestream UP 49 streams 5/5 (FIX PROVEN — was 51/51 false-timeout for 13h), cineby UP 20 streams 3/5 (17-30s class delivers at the 35s cap), vidy UP 38 4/8, uhdmovies UP 4, gogoanime UP 1, katdrama UP 4, desiflix grace (heroku flap).
+- PLAYBACK VERIFIED on prod: rivestream Inception cards → #EXTM3U 200 (232KB + 981KB, live segments) from the exact card URLs with player headers (full=1; truncated slice URLs previously looked 403).
+- atlantic: fix live (local monitor boot UP 3/5, imdbplay UP 5/5); prod rows flap with the upstream's minute-scale aphrodite validation windows (measured: sandbox A2/B2 also 0 during the fail window; 2 cards @2.2s in the delivering window) — honest per-window truth, no structural suppression left.
+- stellarrip: Render egress 403 on ALL THREE rungs (plain + got-scraping + new curl rung; sandbox 200s) — hard IP-class CF block, honest zero; owner option = outbound proxy (NXSHA_PROXY pattern).
+- imdbplay: Render egress gets "Parse Error: Expected HTTP/" from stellarconductornexus.com (malformed HTTP to datacenter IPs); sandbox delivers 2 streams — honest zero from prod.
+- UPSTREAM-DEAD confirmed post-deploy: videasy (both backends), desiflix's fastdl host (flapping heroku dyno).
+
+Stage Summary:
+- v1.9.157 live: the status section now reports real per-window truth with real stream counts + honest cap notes; the false-zero classes (ship-boundary + forced-cap wipe) are structurally fixed and prod-proven (rivestream 49/5-5, cineby 20, imdbplay 5/5 locally).
+- Remaining down rows are measured genuine (videasy/desiflix upstream death, stellarrip/imdbplay Render-egress blocks, atlantic/bollyflix upstream flaps) — each documented with its evidence.
