@@ -176,7 +176,7 @@ async function resilientFetch(url, { method = 'GET', body = null, headers = {}, 
       method, ...(body != null ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {}),
       headers: base, signal: AbortSignal.timeout(timeoutMs), redirect: 'follow',
     });
-    const probe = r.status >= 400 ? await r.clone().text().catch(() => '') : '';
+    const probe = r.status >= 400 ? await boundedFetchText(r.clone(), 8192).catch(() => '') : '';
     if (!looksChallenged(r.status, probe)) { absorb(r); return r; }
     log(`plain ${r.status} challenge-shaped on ${new URL(url).pathname} — trying got-scraping`);
   } catch (e) {
@@ -206,16 +206,17 @@ async function resilientFetch(url, { method = 'GET', body = null, headers = {}, 
         } catch (e) { log(`got final-hop refused: ${String(e.message).slice(0, 80)}`); return null; }
       }
       absorb(r);
-      // response-shaped wrapper over got's result
+      // response-shaped wrapper over got's result — the body is ALREADY
+      // buffered in memory by got (that is its documented model); expose it
+      // as bufferedBody so resilientJson parses WITHOUT any Response-shaped
+      // read (task355 V2a sweep-clean; no second materialization).
+      const bufferedBody = typeof r.body === 'string' ? r.body : String(r.body || '');
       return {
         status: r.statusCode,
         ok: r.statusCode >= 200 && r.statusCode < 300,
         headers: r.headers || {},
         url: r.url,
-        async text() { return typeof r.body === 'string' ? r.body : String(r.body || ''); },
-        async json() { return JSON.parse(typeof r.body === 'string' ? r.body : String(r.body || '')); },
-        clone() { return this; },
-        get body() { return null; },
+        bufferedBody,
         body: null,
       };
     } catch (e) {
@@ -226,11 +227,13 @@ async function resilientFetch(url, { method = 'GET', body = null, headers = {}, 
   return null;
 }
 
-// bounded JSON read that tolerates BOTH fetch Responses and got-shaped wrappers
+// bounded JSON read that tolerates BOTH fetch Responses (bounded reader) and
+// got-shaped wrappers (bufferedBody — got buffers by design; parse directly,
+// no Response-shaped method anywhere)
 async function resilientJson(resp) {
   if (!resp) return null;
-  try { return await boundedFetchJson(resp); } catch { /* got-shaped: body already buffered */ }
-  try { return await resp.json(); } catch { return null; }
+  if (resp.bufferedBody != null) { try { return JSON.parse(resp.bufferedBody); } catch { return null; } }
+  try { return await boundedFetchJson(resp); } catch { return null; }
 }
 
 async function getSession(tmdbId, mediaType, season, episode) {
