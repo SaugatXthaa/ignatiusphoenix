@@ -143,6 +143,92 @@ async function upstreamFetch(url, { method = 'GET', body = null, headers = {}, t
   return r;
 }
 
+// ─── CF-fronted rung: plain fetch (mobile UA) → got-scraping (Chrome TLS) ───
+// Task 359 prod evidence: Render's egress gets a bare 403 on the embed page
+// while the sandbox passes — the site is CF-fronted for datacenter IP
+// classes (the mapple doctrine: the addon Fetcher auto-falls-back to
+// got-scraping on challenge bodies; this provider owns its rungs so the
+// same ladder covers every call). The MOBILE UA stays on both rungs — it is
+// the measured winning shape on the CDN.
+let _gotScraping = null;
+function gotScrapingFn() {
+  if (_gotScraping !== null) return _gotScraping;
+  try {
+    const m = require('got-scraping');
+    _gotScraping = m.gotScraping || (m.default && m.default.gotScraping) || null;
+  } catch { _gotScraping = null; }
+  return _gotScraping;
+}
+function looksChallenged(status, text) {
+  if (status === 403 || status === 503 || status === 429) return true;
+  const t = String(text || '').slice(0, 600).toLowerCase();
+  return t.includes('just a moment') || t.includes('attention required') || t.includes('cf-challenge') || t.includes('cloudflare');
+}
+
+// Response-shaped rung: {status, headers, json(), text()} so callers read
+// bounded either way. got-scraping rung carries Chrome TLS + mobile headers.
+async function resilientFetch(url, { method = 'GET', body = null, headers = {}, timeoutMs = CALL_TIMEOUT_MS, jar = null } = {}) {
+  const base = { 'User-Agent': MOBILE_UA, Accept: 'application/json,text/html,*/*', ...headers };
+  if (jar && jar.serialize()) base.Cookie = jar.serialize();
+  const absorb = (r) => { if (jar) jar.absorb(r); };
+  // rung 1: plain fetch (mobile UA)
+  try {
+    const r = await fetch(url, {
+      method, ...(body != null ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {}),
+      headers: base, signal: AbortSignal.timeout(timeoutMs), redirect: 'follow',
+    });
+    const probe = r.status >= 400 ? await r.clone().text().catch(() => '') : '';
+    if (!looksChallenged(r.status, probe)) { absorb(r); return r; }
+    log(`plain ${r.status} challenge-shaped on ${new URL(url).pathname} — trying got-scraping`);
+  } catch (e) {
+    log(`plain fetch error on ${new URL(url).pathname}: ${String(e.message).slice(0, 80)}`);
+  }
+  // rung 2: got-scraping (Chrome TLS impersonation, mobile device class)
+  const gs = gotScrapingFn();
+  if (gs) {
+    try {
+      const r = await gs({
+        url, method, ...(body != null ? { body: typeof body === 'string' ? body : JSON.stringify(body) } : {}),
+        headers: { ...base, ...(jar && jar.serialize() ? { Cookie: jar.serialize() } : {}) },
+        headerGeneratorOptions: { browsers: [{ name: 'chrome' }], devices: ['mobile'], locales: ['en-US'] },
+        timeout: { request: timeoutMs }, retry: { limit: 0 }, throwHttpErrors: false, http2: false, followRedirect: true,
+      });
+      // final-hop policy (run-6 parity): what got ACTUALLY fetched must be public
+      if (r.url) {
+        try {
+          const { isPublicHttpUrl: _re, assertPublicDns: _re2 } = require('../utils/egress-guard.cjs');
+          const fu = new URL(r.url);
+          if (isPublicHttpUrl(fu)) await assertPublicDns(fu.hostname);
+        } catch (e) { log(`got final-hop refused: ${String(e.message).slice(0, 80)}`); return null; }
+      }
+      absorb(r);
+      // response-shaped wrapper over got's result
+      return {
+        status: r.statusCode,
+        ok: r.statusCode >= 200 && r.statusCode < 300,
+        headers: r.headers || {},
+        url: r.url,
+        async text() { return typeof r.body === 'string' ? r.body : String(r.body || ''); },
+        async json() { return JSON.parse(typeof r.body === 'string' ? r.body : String(r.body || '')); },
+        clone() { return this; },
+        get body() { return null; },
+        body: null,
+      };
+    } catch (e) {
+      log(`got-scraping error on ${new URL(url).pathname}: ${String(e.message).slice(0, 80)}`);
+      return null;
+    }
+  }
+  return null;
+}
+
+// bounded JSON read that tolerates BOTH fetch Responses and got-shaped wrappers
+async function resilientJson(resp) {
+  if (!resp) return null;
+  try { return await boundedFetchJson(resp); } catch { /* got-shaped: body already buffered */ }
+  try { return await resp.json(); } catch { return null; }
+}
+
 async function getSession(tmdbId, mediaType, season, episode) {
   const watchPath = mediaType === 'tv'
     ? `/watch/embed/tv/${tmdbId}-${season || 1}-${episode || 1}`
@@ -151,16 +237,16 @@ async function getSession(tmdbId, mediaType, season, episode) {
   const jar = createJar();
   const t0 = Date.now();
 
-  const home = await upstreamFetch(`${STELLAR_RIP}${embedPath}`, { headers: { Referer: `${STELLAR_RIP}/` }, jar });
-  if (!home.ok) throw new Error(`embed page ${home.status}`);
-  try { await home.body?.cancel(); } catch { /* headers-only — cancel the body */ }
+  const home = await resilientFetch(`${STELLAR_RIP}${embedPath}`, { headers: { Referer: `${STELLAR_RIP}/` }, jar });
+  if (!home || !home.ok) throw new Error(`embed page ${home ? home.status : 'no rung'}`);
+  try { if (home.body) await home.body.cancel(); } catch { /* headers-only — cancel the body */ }
 
-  const sess = await upstreamFetch(`${STELLAR_RIP}/api/ui/session`, {
+  const sess = await resilientFetch(`${STELLAR_RIP}/api/ui/session`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: STELLAR_RIP, Referer: STELLAR_RIP + embedPath },
     body: { path: watchPath, embedPlayback: true }, jar,
   });
-  if (!sess.ok) throw new Error(`ui/session ${sess.status}`);
-  const sessData = await boundedFetchJson(sess).catch(() => null);
+  if (!sess || !sess.ok) throw new Error(`ui/session ${sess ? sess.status : 'no rung'}`);
+  const sessData = await resilientJson(sess);
   const requestToken = sessData && sessData.token;
   if (!requestToken) throw new Error('ui/session: no token');
   log(`session ok @${Date.now() - t0}ms`);
@@ -168,7 +254,7 @@ async function getSession(tmdbId, mediaType, season, episode) {
 }
 
 async function getStreamToken(mediaId, mediaType, tvSlug, requestToken, embedPath, jar) {
-  const playback = async (body) => upstreamFetch(`${STELLAR_RIP}/api/ui/playback`, {
+  const playback = async (body) => resilientFetch(`${STELLAR_RIP}/api/ui/playback`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: STELLAR_RIP, Referer: STELLAR_RIP + embedPath },
     body, jar,
   });
@@ -181,7 +267,7 @@ async function getStreamToken(mediaId, mediaType, tvSlug, requestToken, embedPat
     let init = null;
     try {
       const initResp = await playback({ mediaId, mediaType, tv_slug: tvSlug || '', requestToken });
-      init = await boundedFetchJson(initResp).catch(() => null);
+      init = await resilientJson(initResp);
     } catch { /* transient — retry */ }
     if (!init || !init.success) {
       if (attempt === 1) throw new Error(`playback-init ${init ? JSON.stringify(init).slice(0, 120) : 'no json'}`);
@@ -199,7 +285,7 @@ async function getStreamToken(mediaId, mediaType, tvSlug, requestToken, embedPat
     let solved = null;
     try {
       const solvedResp = await playback({ mediaId, mediaType, tv_slug: tvSlug || '', requestToken, pow: { challengeId, nonce } });
-      solved = await boundedFetchJson(solvedResp).catch(() => null);
+      solved = await resilientJson(solvedResp);
     } catch { /* transient — re-init */ }
     if (solved && solved.success && solved.token) return solved.token;
     log(`solve rejected (attempt ${attempt + 1}) — re-initializing challenge`);
@@ -209,22 +295,23 @@ async function getStreamToken(mediaId, mediaType, tvSlug, requestToken, embedPat
 
 // ─── per-server resolve (envelope → stream-encrypted → stream_url) ──────────
 async function resolveSource(mediaId, mediaType, tvSlug, source, requestToken, streamToken, embedPath, jar) {
-  const env = await upstreamFetch(`${STELLAR_RIP}/api/ui/envelope`, {
+  const env = await resilientFetch(`${STELLAR_RIP}/api/ui/envelope`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', Origin: STELLAR_RIP, Referer: STELLAR_RIP + embedPath },
     body: { data: { mediaId, mediaType, tv_slug: tvSlug || '', source }, endpoint: 'stream-encrypted', requestToken }, jar,
   });
+  if (!env) return null;
   if (env.status === 429) {
-    const ra = parseInt(env.headers.get('retry-after') || '0', 10);
+    const ra = parseInt((env.headers && env.headers.get ? env.headers.get('retry-after') : '') || '0', 10);
     return { retryAfter: Number.isFinite(ra) && ra > 0 ? ra : 2 };
   }
   if (!env.ok) return null;
-  const envData = await boundedFetchJson(env).catch(() => null);
+  const envData = await resilientJson(env);
   if (!envData || typeof envData.url !== 'string' || !envData.url.startsWith('/api/')) return null;
   let opaque = envData.url;
   opaque += (opaque.includes('?') ? '&' : '?') + 'requestToken=' + encodeURIComponent(requestToken) + '&token=' + encodeURIComponent(streamToken);
-  const sr = await upstreamFetch(`${STELLAR_RIP}${opaque}`, { headers: { Referer: STELLAR_RIP + embedPath, Origin: STELLAR_RIP }, jar });
-  if (!sr.ok) return null;
-  const sd = await boundedFetchJson(sr).catch(() => null);
+  const sr = await resilientFetch(`${STELLAR_RIP}${opaque}`, { headers: { Referer: STELLAR_RIP + embedPath, Origin: STELLAR_RIP }, jar });
+  if (!sr || !sr.ok) return null;
+  const sd = await resilientJson(sr);
   const su = sd && sd.success && sd.data && sd.data.stream_url;
   if (!su || String(su).includes('playback-unavailable')) return null;
   const abs = /^https?:\/\//.test(su) ? su : STELLAR_RIP + su;
@@ -235,9 +322,10 @@ async function resolveSource(mediaId, mediaType, tvSlug, source, requestToken, s
 // ─── master probe (variants + audio/sub groups) — MOBILE UA is the gate ─────
 async function probeMaster(url, embedPath) {
   try {
-    const r = await upstreamFetch(url, { headers: { Referer: STELLAR_RIP + embedPath, Origin: STELLAR_RIP }, timeoutMs: 10000 });
-    if (!r.ok) return null;
-    const text = await boundedFetchText(r, 512 * 1024).catch(() => '');
+    const r = await resilientFetch(url, { headers: { Referer: STELLAR_RIP + embedPath, Origin: STELLAR_RIP }, timeoutMs: 10000 });
+    if (!r || !r.ok) return null;
+    let text = '';
+    try { text = await boundedFetchText(r, 512 * 1024); } catch { text = await r.text().catch(() => ''); }
     if (!text.startsWith('#EXTM3U')) return null;
     let bestH = 0, bw = 0;
     for (const line of text.split('\n')) {
