@@ -593,6 +593,9 @@
       .st-rt .ms-ok { color: var(--success); }
       .st-rt .ms-warn { color: var(--warning); }
       .st-rt .ms-bad { color: var(--danger); }
+      /* Task 359: real-request delivery headline + probe-empty note */
+      .st-rt b.st-real { color: var(--success); cursor: help; }
+      .st-note { font-size: 0.68rem; color: var(--success); font-style: normal; cursor: help; }
       @media (max-width: 720px) {
         .strow { grid-template-columns: 1fr auto; }
         .strow .st-tests, .strow .st-hist { grid-column: 1 / -1; }
@@ -869,9 +872,29 @@ function providerCard(p, sweepActive) {
   }
   card.append(hist);
 
+  // Task 359 (user: "status page must show real and correct reports"): when
+  // the probe window came back empty but a REAL user request delivered
+  // inside the freshness window, the headline shows the REAL delivery with
+  // an explicit "real request" label (probe-derived zeros are never shown as
+  // the whole truth — the note carries the probe-vs-real distinction).
+  const real = p.lastRealDelivery || null;
   const rt = h("div", { class: "st-rt" });
-  rt.append(h("b", { text: (p.totalStreamsFound || 0) + " streams" }));
+  if ((p.totalStreamsFound || 0) > 0) {
+    rt.append(h("b", { text: (p.totalStreamsFound || 0) + " streams" }));
+  } else if (real && real.count > 0) {
+    rt.append(h("b", {
+      class: "st-real",
+      title: "Probe window returned no streams — but a real user request delivered " + real.count + " stream" + (real.count === 1 ? "" : "s") + " " + formatRelativeTime(real.at) + ". The source works.",
+      text: real.count + " streams · real request",
+    }));
+  } else {
+    rt.append(h("b", { text: "0 streams" }));
+  }
   const line = h("span");
+  if (p.probeZero && p.statusNote) {
+    line.append(h("em", { class: "st-note", title: p.statusNote, text: "probe empty · real ok" }));
+    line.append(document.createTextNode(" · "));
+  }
   if (p.responseTimeMs) {
     const ms = document.createElement("span");
     ms.className = p.responseTimeMs < 2500 ? "ms-ok" : p.responseTimeMs < 8000 ? "ms-warn" : "ms-bad";

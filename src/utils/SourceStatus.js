@@ -100,6 +100,14 @@ export function getSourceStatus() {
       else cls = 'issue';
     }
     const last = e.last;
+    // Task 359 (user: "status page must show real and correct reports"): the
+    // most recent DELIVERING real outcome (status ok, count>0) from the ring.
+    // The probe's totalStreamsFound can read 0 inside a transient down-flip
+    // window while real user traffic delivered minutes ago — the merged row
+    // must carry that evidence so the report describes reality, not just the
+    // last synthetic probe. Ring-bounded: null when the last 4 real requests
+    // carried no delivery (honest — "no delivery in the last 4 real requests").
+    const lastDel = [...e.recent].reverse().find(o => o.status === 'ok' && o.count > 0) || null;
     out[id] = {
       cls,
       count: last?.count || 0,
@@ -110,9 +118,86 @@ export function getSourceStatus() {
       recentOk: fresh.filter(o => o.status === 'ok' && o.count > 0).length,
       recentN: fresh.length,
       firstAt: e.firstAt,
+      lastDelivery: lastDel ? { count: lastDel.count, ms: lastDel.ms, type: lastDel.type, at: lastDel.at, agoMs: now - lastDel.at } : null,
     };
   }
   return out;
+}
+
+// ── Task 359: the per-source /api/status row merge, extracted as a PURE
+// function (the /api/status handler in src/index.js + task359 fixtures share
+// it — one merge, one truth).
+//
+// What "correct and real" means here (user order): the report must describe
+// the source's REAL delivery ability, not just the newest synthetic probe
+// window. Two evidence channels, zero extra upstream load:
+//   1. ACTIVE  — the monitor's probe basket (fresh, real probes, multi-title).
+//   2. PASSIVE — recordSourceOutcome's ring of REAL user-traffic outcomes.
+// Doctrine (Task 90, extended): any REAL delivery inside the 3h freshness
+// window wins over a probe-window zero/down — a catalog-gap or flap window
+// must not repaint a source that just delivered to a real request. The probe
+// number itself is never faked: totalStreamsFound stays probe-derived, and
+// the real delivery ships as lastRealDelivery (+ probeZero note) for the UI.
+// staticContent-flagged sources NEVER upgrade (wrong-content is broken
+// regardless of any earlier delivery); the egress-watch override is applied
+// by the caller exactly as before, reading the RAW monitor status.
+export function mergedProviderRow({ id, label }, m, t, w) {
+  let status = m?.status || 'unknown';
+  let streamsFound = m?.totalStreamsFound || 0;
+  let responseTimeMs = m?.responseTimeMs || null;
+  let lastCheck = m?.lastCheck || null;
+  let error = m?.error || null;
+  let probeZero = false;
+  let statusNote = null;
+  if (t) {
+    if (status === 'unknown' && t.agoMs && t.agoMs < 3 * 60 * 60 * 1000) {
+      if (t.cls === 'delivering') { status = 'up'; lastCheck = new Date(Date.now() - t.agoMs).toISOString(); streamsFound = t.count; responseTimeMs = t.ms; }
+      else if (t.cls === 'issue') { status = 'down'; lastCheck = new Date(Date.now() - t.agoMs).toISOString(); error = error || 'Last real request failed'; }
+      // 'waiting' (responded, zero streams) does NOT upgrade to up — the
+      // monitor's own probe will classify it honestly; only annotate timing.
+      else if (t.cls === 'waiting') { lastCheck = lastCheck || new Date(Date.now() - t.agoMs).toISOString(); responseTimeMs = responseTimeMs || t.ms; }
+    }
+  }
+  // Task 359: the down-flip class — monitor says down/zero but a REAL user
+  // request delivered inside the freshness window. The honest merged verdict
+  // is up (probe window empty), with the real evidence surfaced for the UI.
+  const real = t?.lastDelivery || null;
+  if (real && real.agoMs < 3 * 60 * 60 * 1000 && !(m && m.staticContent)) {
+    if (status === 'down' || (status === 'up' && !streamsFound)) {
+      status = 'up';
+      probeZero = true;
+      const mins = Math.max(1, Math.round(real.agoMs / 60000));
+      statusNote = `Probe window empty — delivered ${real.count} stream${real.count === 1 ? '' : 's'} to a real request ${mins}m ago`;
+      error = null; // an upgraded-up row must not carry the stale down-error text
+      if (!lastCheck) lastCheck = new Date(Date.now() - real.agoMs).toISOString();
+    }
+  }
+  // egress-watch verdicts override for the two actively-watched gates
+  // (reads the RAW monitor status exactly like the pre-359 inline merge).
+  if (w) status = w.cls === 'delivering' ? 'up' : (m?.status === 'down' ? 'down' : status);
+  return {
+    id,
+    name: label || id,
+    status,
+    lastCheck,
+    workingMovies: m?.workingMovies || [],
+    testedMovies: m?.testedMovies || [],
+    titlesTested: m?.titlesTested ?? (m?.testedMovies ? m.testedMovies.length : 0),
+    titlesDelivered: m?.titlesDelivered ?? (m?.workingMovies ? m.workingMovies.length : 0),
+    error,
+    totalStreamsFound: streamsFound,
+    responseTimeMs,
+    monitorError: m?.monitorError || null,
+    lastMonitorAttempt: m?.lastMonitorAttempt || null,
+    staticContent: !!(m && m.staticContent),
+    stability: m?.stability || null,
+    lastRealDelivery: real && real.agoMs < 3 * 60 * 60 * 1000
+      ? { count: real.count, ms: real.ms, type: real.type, at: new Date(Date.now() - real.agoMs).toISOString(), agoMs: real.agoMs }
+      : null,
+    realTotals: t?.totals || null,
+    probeZero,
+    statusNote,
+  };
 }
 
 // Plain-language verdicts for the actively-watched source, driven by the

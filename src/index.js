@@ -138,7 +138,7 @@ import { startEgressWatch, getEgressWatchSummary, getEgressWatchInfo } from './u
 // (Task 260 MlbSolverWatch import REMOVED Task 264 — retired with the movielinkbd source.)
 // Task 90: /status live page — passive per-source outcome telemetry
 // (recorded inside StreamResolver) merged with the egress watch probes.
-import { getSourceStatus, watchVerdictFor } from './utils/SourceStatus.js';
+import { getSourceStatus, watchVerdictFor, mergedProviderRow } from './utils/SourceStatus.js';
 import { ANIME_ONLY_SOURCE_IDS } from './utils/StreamResolver.js';
 // Task 150: play-time resolver for short-lived-token cards (see /dl route)
 import { decodeDl, resolveDl } from './utils/playtimeResolve.js';
@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.150';
+const VERSION = '1.9.151';
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -5138,49 +5138,16 @@ app.get('/api/status', (req, res) => {
   for (const s of sources) {
     const m = monitor.providers[s.id] || null;
     const t = telemetry[s.id] || null;
-    // merge: monitor verdict first (fresh, real probe); passive outcome can
-    // upgrade a not-yet-probed source and annotate response time / counts.
-    let status = m?.status || 'unknown';
-    let streamsFound = m?.totalStreamsFound || 0;
-    let responseTimeMs = m?.responseTimeMs || null;
-    let lastCheck = m?.lastCheck || null;
-    let error = m?.error || null;
-    if (t) {
-      if (status === 'unknown' && t.agoMs && t.agoMs < 3 * 60 * 60 * 1000) {
-        if (t.cls === 'delivering') { status = 'up'; lastCheck = new Date(Date.now() - t.agoMs).toISOString(); streamsFound = t.count; responseTimeMs = t.ms; }
-        else if (t.cls === 'issue') { status = 'down'; lastCheck = new Date(Date.now() - t.agoMs).toISOString(); error = error || 'Last real request failed'; }
-        // 'waiting' (responded, zero streams) does NOT upgrade to up — the
-        // monitor's own probe will classify it honestly; only annotate timing.
-        else if (t.cls === 'waiting') { lastCheck = lastCheck || new Date(Date.now() - t.agoMs).toISOString(); responseTimeMs = responseTimeMs || t.ms; }
-      }
-    }
-    // egress-watch verdicts override for the two actively-watched gates
+    // Task 359: the per-source merge moved to the SHARED pure function
+    // mergedProviderRow (SourceStatus.js) — the /api/status handler and the
+    // task359 fixtures test the exact same merge (one merge, one truth).
+    // New in the merge: real user-traffic evidence (lastRealDelivery,
+    // realTotals) rides every row, and a REAL delivery inside the 3h
+    // freshness window upgrades a probe-window down/zero to up + probeZero
+    // note (staticContent-flagged rows never upgrade; egress-watch override
+    // still reads the RAW monitor status, unchanged).
     const w = watchVerdictFor(s.id, watchSummary);
-    if (w) status = w.cls === 'delivering' ? 'up' : (m?.status === 'down' ? 'down' : status);
-    // r24: static-content flag rides the merged provider object (the monitor
-    // computes it; the status consumers — status.html cards + the audit —
-    // read it from HERE).
-    providers[s.id] = {
-      id: s.id,
-      name: s.label || s.id,
-      status,
-      lastCheck,
-      workingMovies: m?.workingMovies || [],
-      testedMovies: m?.testedMovies || [],
-      // Task 316: basket coverage counts (status page honesty line +
-      // any external consumer of the multi-title check).
-      titlesTested: m?.titlesTested ?? (m?.testedMovies ? m.testedMovies.length : 0),
-      titlesDelivered: m?.titlesDelivered ?? (m?.workingMovies ? m.workingMovies.length : 0),
-      error,
-      totalStreamsFound: streamsFound,
-      responseTimeMs,
-      monitorError: m?.monitorError || null,
-      lastMonitorAttempt: m?.lastMonitorAttempt || null,
-      staticContent: !!(m && m.staticContent),
-      // Task 197: long-window stability (uptime% + flip count over the
-      // retained probe-history ring). Null until the monitor has samples.
-      stability: m?.stability || null,
-    };
+    providers[s.id] = mergedProviderRow(s, m, t, w);
   }
   res.setHeader('Cache-Control', 'no-store');
   res.json({
