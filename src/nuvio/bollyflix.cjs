@@ -562,6 +562,56 @@ async function resolveFastdl(linkUrl) {
       return { url: data.url, filename: filename };
     }
     console.log("[BollyFlix] mfile resolve failed: " + ((data && data.message) || "HTTP " + post.statusCode));
+    // Task 360: the gdflix family moved to ASYNC MINTING — the POST answers
+    // {"error":false,"info":"Success","url":null} and the minted link lands
+    // on the REFETCHED file page as a /download?id=<b64>&do=<b64> anchor
+    // (measured live 2026-10-26 on new7.gdflix.io; the moviesmod scraper
+    // ships the same POST→refetch shape for its driveseed leg). Replay that
+    // second hop; when the mint landing host resolves again, cards flow.
+    // Anything missing → null (honest).
+    if (data && data.error === false && !data.url) {
+      try {
+        await new Promise(function (r) { setTimeout(r, 1200); });
+        var refetch = await gs(finalUrl, {
+          headers: Object.assign({}, DEFAULT_HEADERS, { Referer: finalUrl }),
+          timeout: { request: 20000 }, throwHttpErrors: false, followRedirect: true
+        });
+        var html2 = refetch.body || "";
+        if (refetch.statusCode < 400 && html2) {
+          // The mint anchor class: href="/download?id=<b64url>&do=<b64url>"
+          // (relative or absolute; host rotates — drivebot.sbs measured).
+          // &amp; entity tolerated — the raw HTML carries &amp;do=.
+          var mintMatch = html2.match(/href="([^"]*\/download\?id=[A-Za-z0-9+/=%_-]+&(?:amp;)?do=[A-Za-z0-9+/=%_-]+[^"]*)"/i)
+            || html2.match(/href="([^"]*\?id=[A-Za-z0-9+/=%_-]+&(?:amp;)?do=[A-Za-z0-9+/=%_-]+)"/i);
+          if (mintMatch) {
+            var mintUrl = mintMatch[1].replace(/&amp;/g, "&");
+            if (!/^https?:\/\//i.test(mintUrl)) mintUrl = origin + (mintUrl.charAt(0) === "/" ? "" : "/") + mintUrl;
+            // bounded redirect walk — the mint host 302s to the direct file
+            var cur = mintUrl;
+            for (var hop = 0; hop < 5; hop++) {
+              var h2 = await gs(cur, {
+                method: "HEAD",
+                headers: Object.assign({}, DEFAULT_HEADERS, { Referer: finalUrl }),
+                timeout: { request: 15000 }, throwHttpErrors: false, followRedirect: false
+              });
+              if (h2.statusCode >= 300 && h2.statusCode < 400 && h2.headers.location) {
+                cur = new URL(h2.headers.location, cur).href;
+                continue;
+              }
+              break;
+            }
+            if (/^https:\/\//.test(cur) && !/\/download\?/.test(cur)) {
+              console.log("[BollyFlix] mint refetch resolved: " + cur.slice(0, 90));
+              return { url: cur, filename: filename };
+            }
+          } else {
+            console.log("[BollyFlix] mint refetch: no download anchor yet (mint host pending)");
+          }
+        }
+      } catch (e3) {
+        console.log("[BollyFlix] mint refetch error: " + (e3 && e3.message ? e3.message : e3));
+      }
+    }
     return null;
   } catch (e) {
     console.log("[BollyFlix] resolveFastdl error: " + (e && e.message ? e.message : e));
