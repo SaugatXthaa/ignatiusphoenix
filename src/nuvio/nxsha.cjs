@@ -183,7 +183,11 @@ function gotScrapingFn() {
 // parallel /api/sources calls 429ing the relay for the whole sweep).
 const MIRROR_429_COOLDOWN_MS = 15 * 60 * 1000;
 const MIRROR_FAIL_COOLDOWN_MS = 90 * 1000;   // non-429 failure (403-page/5xx/non-JSON relay)
-const MIRROR_GAP_MS = 300;                   // min gap between two mirror calls (pacing)
+// Task 359 prod tuning: 300ms still burst-exhausted the free relays from
+// Render's shared IP (allorigins slow-mode HANGS under sustained volume —
+// no 429, just timeouts) while single spaced calls answer in 2-4s. 1500ms
+// drip ≈ 13 mirror calls/min sustained — inside the relays' comfort zone.
+const MIRROR_GAP_MS = Number(process.env.NXSHA_MIRROR_GAP_MS || 1500);
 // Task 359 prod evidence: the free relays answer in 2-5s from a healthy
 // vantage but the Render sweep saw 12s aborts — mirrors get their OWN
 // patience window (the caller's deadline still bounds the chain).
