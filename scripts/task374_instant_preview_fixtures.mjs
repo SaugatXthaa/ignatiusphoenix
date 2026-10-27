@@ -143,6 +143,15 @@ if (serverUp && E && scenarioKit) {
         stream: { name: '', title: '' }, url: 'https://x.example/a.mkv', requestType: 'movie', requestId: 'tt0000001',
         addonName: '', service: null, addon: { presetId: '', manifestUrl: '' }, user: {}, metadata: {},
       });
+      // Task 375 (hunt P2): a FULLY-CLEARED scenario (every input blanked in
+      // the UI) must render as an honestly-EMPTY card with its own scenario
+      // badge — the old normaliser sanity gate nulled it and both paths
+      // swapped to the 4 EDITOR cards while the dropdown said "Movie".
+      group.push({
+        label: 'Movie', meta: {}, stream: { name: '', title: '' },
+        url: 'https://cdn.example.com/x.mkv', requestType: 'movie', requestId: 'tt0000001',
+        addonName: '', service: null, addon: { presetId: '', manifestUrl: '' }, user: {}, metadata: {},
+      });
       return { tag: 'scenarios+stress', samples: group };
     })(),
   ];
@@ -191,7 +200,7 @@ if (serverUp && E && scenarioKit) {
 
 // ── E. wiring pins ────────────────────────────────────────────────────────
 console.log('\n[E] wiring pins');
-ok('configure.js: versioned engine URL', JS.includes('"/public/formatter-engine.js?v=2"'));
+ok('configure.js: versioned engine URL', JS.includes('"/public/formatter-engine.js?v=3"'));
 ok('configure.js: loader + warm + local render + fallback', JS.includes('function loadFormatterEngine()') && JS.includes('loadFormatterEngine().catch(') && JS.includes('engine.renderTemplates') && JS.includes('"/api/formatter-preview"'));
 ok('configure.js: honest loading label (engine-loaded never flashes)', JS.includes('if (!window.PhoenixFormatterEngine) setFormatterPreviewLoading(true)'));
 ok('configure.js: debounce split 80ms engine / 400ms fallback', JS.includes('window.PhoenixFormatterEngine ? 80 : 400'));

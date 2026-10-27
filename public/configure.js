@@ -125,7 +125,7 @@ const ICON = "/public/logo.png";
 // no 400ms debounce + mobile round-trip (the "Rendering preview…" lag and
 // the stale scenario card). The /api/formatter-preview endpoint stays as
 // the fallback for a blocked or failed bundle load.
-const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=2";
+const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=3";
 let formatterEnginePromise = null;
 function loadFormatterEngine() {
   if (window.PhoenixFormatterEngine) return Promise.resolve(window.PhoenixFormatterEngine);
@@ -4111,6 +4111,9 @@ function App() {
     // Fallback: bundle not loaded (still loading or blocked) — the exact
     // pre-374 server path. If the bundle is merely LOADING, it wins the race
     // for future renders; this request still completes honestly.
+    // Task 375 (hunt P3): re-arm the load — a transient mount-time failure
+    // (network blip) used to pin the whole session to the server fallback.
+    loadFormatterEngine().catch(() => {});
     try {
       const response = await fetch("/api/formatter-preview", {
         method: "POST",
@@ -4134,7 +4137,13 @@ function App() {
     const description = overrides?.description ?? formatterDescription;
     // Task 230: identical input that already rendered → no request, no
     // loading flash (typing pauses and re-applied presets stay instant).
-    if (formatterPreviewKeyRef.current === `${name}\u0000${description}` && formatterPreview != null) return;
+    // Task 375 (hunt P2): also clear the loading flag here — on the fallback
+    // path a sub-400ms flip-flop between two saved formats could otherwise
+    // leave "Rendering preview…" stuck beside the already-rendered card.
+    if (formatterPreviewKeyRef.current === `${name}\u0000${description}` && formatterPreview != null) {
+      setFormatterPreviewLoading(false);
+      return;
+    }
     // Task 374: the loading label is HONEST now — it only shows while the
     // engine bundle has not loaded yet (first visit or blocked script). Once
     // loaded, renders are synchronous-fast and never flash the label.

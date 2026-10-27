@@ -302,8 +302,15 @@ function normalisePreviewSample(raw) {
       hasSeaDex: previewBool(mdIn.hasSeaDex),
     },
   };
-  // sanity: a sample with no display text at all would render empty cards
-  if (!sample.stream.name && !sample.stream.title && !sample.meta.title) return null;
+  // Task 375 (hunt P2): the old sanity gate NULLED samples with no display
+  // text at all, so a user who cleared every scenario field watched the
+  // Preview tab silently swap to the 4 EDITOR sample cards while the dropdown
+  // still said "Movie" — badge≠dropdown, the exact img_5290 confusion class.
+  // An honestly-empty scenario card is better UX than an unrelated one, and
+  // the empty-template native path still renders the PhoeniX name line for
+  // it; payload caps (8 samples, 20KB templates) keep junk posts bounded.
+  // The gate's removal rides the SHARED module, so bundle and endpoint stay
+  // byte-equal (the differential battery pins the new law).
   // Task 138: the bitrate input documents "blank derives it from size and
   // duration" — actually implement that fallback so {stream.bitrate} /
   // {stream.bitrateMbps} render from the size+duration the user typed

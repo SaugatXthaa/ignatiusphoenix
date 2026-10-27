@@ -75,6 +75,10 @@ const renderNativeSamples = (samples) => ({
 // fallback derived from size+duration), fall back to the editor set when the
 // caller posts nothing usable, then render — native path for empty templates.
 const renderTemplates = (nameTemplate, descriptionTemplate, samples) => {
+  // Task 375 (hunt P3): mirror the endpoint's typeof gate — non-string
+  // templates render the native card there; the entry used to String() them.
+  nameTemplate = typeof nameTemplate === 'string' ? nameTemplate : '';
+  descriptionTemplate = typeof descriptionTemplate === 'string' ? descriptionTemplate : '';
   let source = FORMATTER_SAMPLES;
   if (Array.isArray(samples)) {
     const cleaned = samples.slice(0, 8).map(normalisePreviewSample).filter(Boolean);
