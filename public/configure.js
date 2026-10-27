@@ -141,6 +141,30 @@ function loadFormatterEngine() {
   }
   return formatterEnginePromise;
 }
+// Task 378 (img_5296, round 3): iOS keeps a just-picked <select> as FIRST
+// RESPONDER after the native picker dismisses. That lingering focus state
+// paints the system focus ring (the user's "blue box") and makes WebKit eat
+// the next tap that should re-present the picker — the user has to "wait a
+// few seconds so it removes automatically or press two times to open the
+// option". Tasks 376/377 removed every React DOM write and the trailing
+// commit, but NOTHING ever resigned first responder, so the ring and the
+// eaten-tap window survived on the device. Blurring the select once the
+// dismissal settles resets both. Coarse pointers only (touch): a desktop
+// keyboard user fires change on EVERY arrow key while browsing options and
+// must keep focus. Deferred + guarded so a user who already moved focus
+// elsewhere is never stolen back, and a detached node is never touched.
+function blurAfterCoarsePick(el) {
+  if (!el || !window.matchMedia || !window.matchMedia("(pointer: coarse)").matches) return;
+  setTimeout(() => {
+    if (el.isConnected && document.activeElement === el) { try { el.blur(); } catch {} }
+  }, 0);
+}
+// Task 378: warm the bundle at PARSE time (this module is deferred, so the
+// DOM is ready and the fetch starts immediately) instead of at first React
+// effect — the engine-absent fallback is the LAST place where a pick's
+// follow-up work can still land seconds late, and every millisecond the
+// bundle is early shrinks that window toward never.
+loadFormatterEngine().catch(() => { /* the server endpoint stays as the fallback */ });
 const LS = {
   theme: "phoenix-theme",
   savedTemplates: "phoenix-formatter-templates",
@@ -4583,7 +4607,7 @@ function App() {
   function renderScenarioCardSync(name, description, input) {
     const seq = ++scenarioPreviewSeqRef.current;
     const local = renderPreviewLocal(name, description, scenarioPreviewSamples(input));
-    if (!local) return false; // engine absent — the debounced server fallback stays in charge
+    if (!local) return false; // engine absent — applyScenario/resetPreview fire the render immediately (Task 378)
     setScenarioPreview(local.ok ? local : `Error: ${local.error || "preview failed"}`);
     return true;
   }
@@ -4592,7 +4616,19 @@ function App() {
     // values behind (same semantics as the reference preview).
     const nextInput = applyScenarioInput(id);
     if (scenarioPreviewTimerRef.current) { clearTimeout(scenarioPreviewTimerRef.current); scenarioPreviewTimerRef.current = null; }
-    if (renderScenarioCardSync(formatterName, formatterDescription, nextInput)) scenarioSyncSkipRef.current = true;
+    if (renderScenarioCardSync(formatterName, formatterDescription, nextInput)) {
+      scenarioSyncSkipRef.current = true;
+    } else {
+      // Task 378 (img_5296): engine absent — the old path fell back to the
+      // [previewInput] effect's 400ms-debounced SERVER render, whose commit
+      // landed 0.5-3s after the picker dismissed (Render round-trip) —
+      // exactly the user's "wait a few seconds" window. Fire the render NOW
+      // instead (runScenarioPreview retries the local engine first, so a
+      // bundle that finished loading mid-pick still renders locally) and
+      // set the skip flag so the effect never schedules a second render.
+      scenarioSyncSkipRef.current = true;
+      runScenarioPreview(formatterName, formatterDescription, nextInput);
+    }
     setPreviewInput(nextInput);
   }
   function resetPreview() {
@@ -4600,7 +4636,13 @@ function App() {
     // default movie scenario), not just the current scenario's edits.
     const nextInput = applyScenarioInput("movie");
     if (scenarioPreviewTimerRef.current) { clearTimeout(scenarioPreviewTimerRef.current); scenarioPreviewTimerRef.current = null; }
-    if (renderScenarioCardSync(formatterName, formatterDescription, nextInput)) scenarioSyncSkipRef.current = true;
+    if (renderScenarioCardSync(formatterName, formatterDescription, nextInput)) {
+      scenarioSyncSkipRef.current = true;
+    } else {
+      // Task 378: same immediate engine-absent fire as applyScenario.
+      scenarioSyncSkipRef.current = true;
+      runScenarioPreview(formatterName, formatterDescription, nextInput);
+    }
     setPreviewInput(nextInput);
   }
   // Only the SELECTED scenario gets a preview card — Movies selected shows
@@ -4659,6 +4701,29 @@ function App() {
       : section === "parsed" ? (v) => updateParsed(key, v)
       : (v) => updatePreview({ [key]: v });
   }
+  // Task 378: the GRID FIELD SELECTS (Stream type / Service / Container /
+  // Bit depth / Resolution label / metadata Type) present the SAME native
+  // iOS picker as the top scenario dropdown, so their change must render the
+  // card SYNCHRONOUSLY too — the 80ms-debounced follow-up commit landed
+  // inside the picker-dismissal window of the next presentation (the same
+  // img_5295/5296 class). Keystroke INPUTS keep the debounced path: no
+  // picker is involved and typing wants coalescing.
+  function applyFieldSelect(section, key, value) {
+    const nextInput = section === "metadata"
+      ? { ...previewInput, metadata: { ...previewInput.metadata, [key]: value } }
+      : section === "parsed"
+        ? { ...previewInput, parsed: { ...previewInput.parsed, [key]: value } }
+        : { ...previewInput, [key]: value };
+    if (scenarioPreviewTimerRef.current) { clearTimeout(scenarioPreviewTimerRef.current); scenarioPreviewTimerRef.current = null; }
+    if (renderScenarioCardSync(formatterName, formatterDescription, nextInput)) {
+      scenarioSyncSkipRef.current = true;
+    } else {
+      // Engine absent — same immediate fire as applyScenario (Task 378).
+      scenarioSyncSkipRef.current = true;
+      runScenarioPreview(formatterName, formatterDescription, nextInput);
+    }
+    fieldSetter(section, key)(value);
+  }
   function fieldGetter(section, key) {
     const source = section === "metadata" ? previewInput.metadata : section === "parsed" ? previewInput.parsed : previewInput;
     return source?.[key];
@@ -4690,7 +4755,11 @@ function App() {
     const expected = String(fieldGetter(section, key) ?? "");
     return h("label", { key, className: "scenario-field" },
       h("span", { className: "scenario-field-label" }, label),
-      h("select", { defaultValue: expected, ref: stableRef, onChange: (e) => fieldSetter(section, key)(e.target.value), "aria-label": label },
+      // Task 378: same first-responder release as the top scenario dropdown —
+      // these field selects present the same native picker on touch, and their
+      // change renders the card synchronously via applyFieldSelect (no
+      // debounced trailing commit inside the picker-dismissal window).
+      h("select", { defaultValue: expected, ref: stableRef, onChange: (e) => { blurAfterCoarsePick(e.target); applyFieldSelect(section, key, e.target.value); }, "aria-label": label },
         options.map(([value, text]) => h("option", { key: value, value }, text))),
       hint ? h("span", { className: "scenario-field-hint" }, hint) : null,
     );
@@ -7938,7 +8007,11 @@ function App() {
                       // vdom is a module constant (child diff bails), and the switch
                       // renders synchronously inside the pick's own commit — see
                       // applyScenario / renderScenarioCardSync.
-                      h("select", { defaultValue: previewInput.scenario, ref: previewScenarioSelectRef, "aria-label": "Preview scenario", onChange: (e) => applyScenario(e.target.value), style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
+                      // Task 378 (img_5296): iOS ALSO keeps the picked select as first
+                      // responder — the stuck system focus ring (the "blue box") plus
+                      // the eaten next tap. blurAfterCoarsePick resigns first
+                      // responder once the picker dismissal settles (touch only).
+                      h("select", { defaultValue: previewInput.scenario, ref: previewScenarioSelectRef, "aria-label": "Preview scenario", onChange: (e) => { blurAfterCoarsePick(e.target); applyScenario(e.target.value); }, style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
                         getPreviewScenarioOptions(),
                       ),
                     ),
