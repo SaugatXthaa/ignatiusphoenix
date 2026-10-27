@@ -207,7 +207,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.168';  // Task 371: EVERY formatter token now populated and source-stamped — the full token audit (static 26/0 + live sweep 11/0 over real production cards) found and fixed the last registered-but-never-populated tokens: {stream.folderName} (behaviorHints ingestion, reference base.ts:627 law), {stream.filename}/{stream.container}/{stream.extension} filename fallback chain, {stream.ageHours} numeric-hours law (base.ts:746), {user.resolutions} normalized-config heights channel, {user.languages}/{user.subtitles} configured-languages channel (sub_langs_primary), the {metadata.*} catalogue section (TMDB-backed, 2.5s-bounded, cached — the same fields the reference fills from Cinemeta), and {addon.presetId}/{addon.manifestUrl} addon identity. // Task 370: the SERVER family maps to {stream.indexer} on cross-addon export and this addon stamps the same derived server identity into behaviorHints.indexer on the wire, so AIOStreams renders FSL/Pixeldrain/Mega/… instead of dropping the server line; {stream.site} now populates on real cards via parse-torrent-title-parity release-name site tokens. // Task 369: the formatter engine now matches the REAL AIOStreams engine token-for-token (reference FIELD_REGISTRY + modifiers + parse-recovery semantics) and both export paths rewrite the pair through crossAddonTemplate so downloaded formats carry ONLY reference-registry fields. // Task 368: the Saved-tab formatter export (⤓ beside each saved format) wrapped the pair in our PhoeniX envelope {app, kind, formatter-templates, templates:[…]} — AIOStreams' handleImport (typeof name==='string' && typeof description==='string') and duck-tools quackstart's upload (!def.name || !def.description) both rejected it ('Invalid formatter format' / 'Missing name or description'). The saved-row export now writes the bare { name, description } pair — the same envelope the Editor's Export JSON has written since Task 103 and AIOStreams' own export produces — so our files import cleanly into AIOStreams, its forks and every duck-tools consumer, while our own import (Task 136 shape ①) keeps PhoeniX round-trips and foreign {name, description} files working both ways. task368 fixtures 24/0
+const VERSION = '1.9.169';  // Task 371: EVERY formatter token now populated and source-stamped — the full token audit (static 26/0 + live sweep 11/0 over real production cards) found and fixed the last registered-but-never-populated tokens: {stream.folderName} (behaviorHints ingestion, reference base.ts:627 law), {stream.filename}/{stream.container}/{stream.extension} filename fallback chain, {stream.ageHours} numeric-hours law (base.ts:746), {user.resolutions} normalized-config heights channel, {user.languages}/{user.subtitles} configured-languages channel (sub_langs_primary), the {metadata.*} catalogue section (TMDB-backed, 2.5s-bounded, cached — the same fields the reference fills from Cinemeta), and {addon.presetId}/{addon.manifestUrl} addon identity. // Task 370: the SERVER family maps to {stream.indexer} on cross-addon export and this addon stamps the same derived server identity into behaviorHints.indexer on the wire, so AIOStreams renders FSL/Pixeldrain/Mega/… instead of dropping the server line; {stream.site} now populates on real cards via parse-torrent-title-parity release-name site tokens. // Task 369: the formatter engine now matches the REAL AIOStreams engine token-for-token (reference FIELD_REGISTRY + modifiers + parse-recovery semantics) and both export paths rewrite the pair through crossAddonTemplate so downloaded formats carry ONLY reference-registry fields. // Task 368: the Saved-tab formatter export (⤓ beside each saved format) wrapped the pair in our PhoeniX envelope {app, kind, formatter-templates, templates:[…]} — AIOStreams' handleImport (typeof name==='string' && typeof description==='string') and duck-tools quackstart's upload (!def.name || !def.description) both rejected it ('Invalid formatter format' / 'Missing name or description'). The saved-row export now writes the bare { name, description } pair — the same envelope the Editor's Export JSON has written since Task 103 and AIOStreams' own export produces — so our files import cleanly into AIOStreams, its forks and every duck-tools consumer, while our own import (Task 136 shape ①) keeps PhoeniX round-trips and foreign {name, description} files working both ways. task368 fixtures 24/0
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -5326,13 +5326,21 @@ function previewTrackList(value, maxItems = 16) {
   if (!Array.isArray(value)) return undefined;
   const items = [];
   for (const raw of value.slice(0, maxItems)) {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    // Task 372: real sources stamp string[] language names — map each to
+    // its {lang} object so preview samples match real-card shapes (the
+    // formatter's pvTrackList applies the same law).
+    const track = typeof raw === 'string' ? { lang: raw } : raw;
+    if (!track || typeof track !== 'object' || Array.isArray(track)) continue;
     const t = {};
     for (const f of PREVIEW_TRACK_STRING_FIELDS) {
-      const s = previewString(raw[f], 80);
+      const s = previewString(track[f], 80);
       if (s) t[f] = s;
     }
-    for (const f of PREVIEW_TRACK_BOOL_FIELDS) if (raw[f] === true) t[f] = true;
+    const tags = Array.isArray(track.tags)
+      ? [...new Set(track.tags.map((x) => (typeof x === 'string' ? x.trim().slice(0, 40) : '')).filter(Boolean))].slice(0, 8)
+      : [];
+    if (tags.length) t.tags = tags;
+    for (const f of PREVIEW_TRACK_BOOL_FIELDS) if (track[f] === true) t[f] = true;
     if (Object.keys(t).length) items.push(t);
   }
   return items.length ? items : undefined;

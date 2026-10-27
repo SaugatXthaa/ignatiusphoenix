@@ -937,7 +937,16 @@ function pvTrack(t) {
 }
 function pvTrackList(v, max = 16) {
   if (!Array.isArray(v)) return null;
-  const items = v.slice(0, max).map(pvTrack).filter(Boolean);
+  // Task 372: real sources stamp track families as string[] of language
+  // NAMES (nuvio/moviesmod.cjs ['Hindi','English'], Vidy.js [s.audioLang],
+  // castle.cjs languageName strings, normalizeAudioTracks flatten) — map
+  // each string to its {lang} object (the same law the subtitleTracks
+  // fallback applies to meta.subtitles) so {stream.audioTracks::each} and
+  // friends POPULATE on real cards instead of collapsing to null.
+  const items = v
+    .slice(0, max)
+    .map((t) => pvTrack(typeof t === 'string' ? { lang: t } : t))
+    .filter(Boolean);
   return items.length ? items : null;
 }
 

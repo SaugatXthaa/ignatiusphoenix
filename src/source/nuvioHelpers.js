@@ -367,6 +367,12 @@ export function buildStreamResults({ streams, title, sourceId, sourceLabel, coun
 
     const meta = {
       countryCodes: allCountryCodes,
+    // Task 372: relay the source's own track-family stamps onto meta — the
+    // formatter's pvTrackList maps the string[] language-name shape to
+    // {lang} objects, so {stream.audioTracks::each} and friends POPULATE on
+    // real cards (the stamps used to be burned into countryCodes only).
+    ...(audioTracks.length > 0 && { audioTracks }),
+    ...(Array.isArray(s.subtitleTracks) && s.subtitleTracks.length > 0 && { subtitleTracks: s.subtitleTracks }),
       title: richTitle,
       sourceId,
       sourceLabel,
