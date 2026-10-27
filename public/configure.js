@@ -1853,6 +1853,18 @@ const PREVIEW_SCENARIOS = [
     },
   },
 ];
+// Task 377: the Preview dropdown's option vdom is built ONCE (lazily, on
+// first render) and reused as a module constant — React reconciliation sees
+// the same element objects on every render of the Formatter component and
+// bails out of the child diff entirely, so commits near a picker presentation
+// touch as little of the select as possible. (Lazy on purpose: the task374
+// fixture extracts this span and evals it outside the module, so `h` must not
+// be referenced at declaration-eval time.)
+let PREVIEW_SCENARIO_OPTIONS = null;
+function getPreviewScenarioOptions() {
+  if (!PREVIEW_SCENARIO_OPTIONS) PREVIEW_SCENARIO_OPTIONS = PREVIEW_SCENARIOS.map((scenario) => h("option", { key: scenario.id, value: scenario.id }, scenario.label));
+  return PREVIEW_SCENARIO_OPTIONS;
+}
 // A scenario replaces the whole input, so switching never leaves stale fields.
 // The scenario id itself is stamped onto the merged input — without this the
 // select (bound to previewInput.scenario) snapped back to "movie" on every
@@ -3021,6 +3033,22 @@ function App() {
   const [onlyUsed, setOnlyUsed] = useState(false);
   const [scenarioPreview, setScenarioPreview] = useState(null);
   const scenarioPreviewTimerRef = useRef(null);
+  // Task 377 (iOS one-press, round 2 — img_5295): the Task-376 uncontrolled
+  // select stopped React WRITING the node, but the pick still had a TRAILING
+  // commit — the 80ms-debounced scenarioPreview landed 200-400ms after the
+  // picker dismissed, exactly where the next tap presents the iOS picker, and
+  // a picker presentation that overlaps a layout mutation (the preview card
+  // swap) gets eaten by WebKit: blue focus box, tap twice, or wait. Three
+  // coordinated kills: (a) scenario switches/Reset render the card
+  // SYNCHRONOUSLY inside the pick's own commit — nothing mutates after it;
+  // (b) the live nodes are bound through STABLE useRef refs — inline arrow
+  // refs are detached+reattached by React on EVERY commit of this component;
+  // (c) the dropdown's option vdom is a module constant so child
+  // reconciliation bails outright.
+  const scenarioSyncSkipRef = useRef(false);
+  const previewScenarioSelectRef = useRef(null);
+  const scenarioGridSelectRefsRef = useRef(null);
+  if (!scenarioGridSelectRefsRef.current) scenarioGridSelectRefsRef.current = new Map();
   // Delete confirmation — every saved-template deletion routes through this
   // dialog so a mistapped ✕ can never wipe a template.
   const [deleteConfirm, setDeleteConfirm] = useState(null);
@@ -4160,8 +4188,28 @@ function App() {
     return () => { if (formatterPreviewTimerRef.current) clearTimeout(formatterPreviewTimerRef.current); };
   }, [formatterName, formatterDescription]);
   // Preview-input edits (and switching scenarios) refresh the scenario card.
+  // Task 377: scenario switches and Reset already rendered the card inside
+  // their own commit (renderScenarioCardSync) — the skip flag makes this
+  // effect stand down so NO debounced second commit lands in the window where
+  // the next tap opens the iOS picker. The same pass re-syncs the uncontrolled
+  // selects ONLY when state and DOM disagree (Reset / scenario swap / invalid
+  // id) — a committed pick leaves DOM===state, so the live nodes are never
+  // written while the user drives them.
   useEffect(() => {
-    scheduleScenarioPreview();
+    if (scenarioSyncSkipRef.current) {
+      scenarioSyncSkipRef.current = false;
+    } else {
+      scheduleScenarioPreview();
+    }
+    const topNode = previewScenarioSelectRef.current;
+    if (topNode && topNode.value !== previewInput.scenario) topNode.value = previewInput.scenario;
+    for (const [refKey, gridRef] of scenarioGridSelectRefsRef.current) {
+      const node = gridRef.current;
+      if (!node) continue;
+      const sep = refKey.indexOf("\u0000");
+      const expected = String(fieldGetter(refKey.slice(0, sep), refKey.slice(sep + 1)) ?? "");
+      if (node.value !== expected) node.value = expected;
+    }
     return () => { if (scenarioPreviewTimerRef.current) clearTimeout(scenarioPreviewTimerRef.current); };
   }, [previewInput]);
   useEffect(() => {
@@ -4526,15 +4574,34 @@ function App() {
   function updateMetadataField(key, value) {
     setPreviewInput((prev) => ({ ...prev, metadata: { ...prev.metadata, [key]: value } }));
   }
+  // Task 377: scenario switches and Reset render the preview card
+  // SYNCHRONOUSLY through the local engine (~2ms) and commit it in the SAME
+  // React batch as the scenario state — one commit, then silence. The old
+  // debounced follow-up commit (80ms + render) landed 200-400ms after the
+  // picker dismissed, inside the next tap's picker-presentation window, and
+  // WebKit eats a presentation that overlaps a layout mutation (img_5295).
+  function renderScenarioCardSync(name, description, input) {
+    const seq = ++scenarioPreviewSeqRef.current;
+    const local = renderPreviewLocal(name, description, scenarioPreviewSamples(input));
+    if (!local) return false; // engine absent — the debounced server fallback stays in charge
+    setScenarioPreview(local.ok ? local : `Error: ${local.error || "preview failed"}`);
+    return true;
+  }
   function applyScenario(id) {
     // A scenario replaces the whole input, so switching never leaves stale
     // values behind (same semantics as the reference preview).
-    setPreviewInput(applyScenarioInput(id));
+    const nextInput = applyScenarioInput(id);
+    if (scenarioPreviewTimerRef.current) { clearTimeout(scenarioPreviewTimerRef.current); scenarioPreviewTimerRef.current = null; }
+    if (renderScenarioCardSync(formatterName, formatterDescription, nextInput)) scenarioSyncSkipRef.current = true;
+    setPreviewInput(nextInput);
   }
   function resetPreview() {
     // Same-to-same with the reference Reset: restores ALL preview inputs (the
     // default movie scenario), not just the current scenario's edits.
-    setPreviewInput(applyScenarioInput("movie"));
+    const nextInput = applyScenarioInput("movie");
+    if (scenarioPreviewTimerRef.current) { clearTimeout(scenarioPreviewTimerRef.current); scenarioPreviewTimerRef.current = null; }
+    if (renderScenarioCardSync(formatterName, formatterDescription, nextInput)) scenarioSyncSkipRef.current = true;
+    setPreviewInput(nextInput);
   }
   // Only the SELECTED scenario gets a preview card — Movies selected shows
   // the Movies preview, Series / Anime / Season pack likewise — and that card
@@ -4612,12 +4679,18 @@ function App() {
   }
   function scenarioSelect(section, key, label, options, hint) {
     // Task 376 (iOS two-tap): uncontrolled like the top scenario select —
-    // no controlled restore write after the picker commits; the inline ref
-    // only fires when state and DOM disagree (scenario swap / Reset).
+    // no controlled restore write after the picker commits.
+    // Task 377: the ref is a STABLE object cached per section.key — inline
+    // arrow refs get detached+reattached by React on every commit, and these
+    // field selects re-render on every preview-input keystroke. Mismatch sync
+    // (Reset / scenario swap) lives in the shared [previewInput] effect.
+    const refKey = `${section}\u0000${key}`;
+    let stableRef = scenarioGridSelectRefsRef.current.get(refKey);
+    if (!stableRef) { stableRef = { current: null }; scenarioGridSelectRefsRef.current.set(refKey, stableRef); }
     const expected = String(fieldGetter(section, key) ?? "");
     return h("label", { key, className: "scenario-field" },
       h("span", { className: "scenario-field-label" }, label),
-      h("select", { defaultValue: expected, ref: (node) => { if (node && node.value !== expected) node.value = expected; }, onChange: (e) => fieldSetter(section, key)(e.target.value), "aria-label": label },
+      h("select", { defaultValue: expected, ref: stableRef, onChange: (e) => fieldSetter(section, key)(e.target.value), "aria-label": label },
         options.map(([value, text]) => h("option", { key: value, value }, text))),
       hint ? h("span", { className: "scenario-field-hint" }, hint) : null,
     );
@@ -7854,12 +7927,19 @@ function App() {
                       // on the live node right after the iOS picker commits, which makes
                       // Safari eat the NEXT tap (first tap only unwinds the committed
                       // focus state — the img_5294 "two presses to select a scenario").
-                      // The DOM owns its value while the user drives it; the inline ref
-                      // syncs state→DOM ONLY on mismatch (Reset / external scenario
-                      // swap). A committed pick leaves DOM===state, so nothing is
-                      // written and the next tap reopens the picker on first press.
-                      h("select", { defaultValue: previewInput.scenario, ref: (node) => { if (node && node.value !== previewInput.scenario) node.value = previewInput.scenario; }, "aria-label": "Preview scenario", onChange: (e) => applyScenario(e.target.value), style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
-                        PREVIEW_SCENARIOS.map((scenario) => h("option", { key: scenario.id, value: scenario.id }, scenario.label)),
+                      // The DOM owns its value while the user drives it; sync happens
+                      // ONLY on mismatch (Reset / external scenario swap).
+                      // Task 377 (img_5295): Task 376 killed the value writes but the
+                      // INLINE arrow ref was still detached+reattached by React on EVERY
+                      // commit of this component, and the pick's own card render landed
+                      // one debounced commit AFTER the pick — both ride the window where
+                      // the next tap presents the iOS picker. The ref is now a stable
+                      // useRef object (React never calls it after mount), the options
+                      // vdom is a module constant (child diff bails), and the switch
+                      // renders synchronously inside the pick's own commit — see
+                      // applyScenario / renderScenarioCardSync.
+                      h("select", { defaultValue: previewInput.scenario, ref: previewScenarioSelectRef, "aria-label": "Preview scenario", onChange: (e) => applyScenario(e.target.value), style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
+                        getPreviewScenarioOptions(),
                       ),
                     ),
                     h("div", { style: { display: "flex", alignItems: "center", gap: "8px" } },
