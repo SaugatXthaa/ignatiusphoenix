@@ -1485,3 +1485,21 @@ Stage Summary:
 - The iOS two-tap scenario bug is fixed at its React root, not papered over: no controlled value anywhere in the preview's selects, sync preserved for every external writer (Reset, scenario swap, invalid-id fallback), one-press switching verified across movie→series→season-pack→anime.
 - Sync gates all green (config store 40/0 + 21/0 over the real server); user-account sync (userStore) verifies on production in the prod E2E — local has no DATABASE_URL and degrades to 503 by design.
 - Files: public/configure.js (2 select sites), src/index.js (1.9.173), public/configure.html (v=265), scripts/task374_instant_preview_fixtures.mjs (buster pin).
+
+---
+Task ID: 376 (prod verify + hunt wave 2)
+Agent: Super Z (main)
+Task: PROD E2E for the one-press fix + user's "make sure syncs are not broken from uuid to all users and their main addon and all config versions" + "keep working the hunt's P2/P3 queue, and also re-verify all flow on users phone."
+
+Work Log:
+- DEPLOY: c3103c8 → origin/task143-integration → ANCESTRY-GATE-OK → refspec main (7b5aec8..c3103c8) → Render 1.9.173 live at poll 4. (Credential note: the askpass method works; one chained push "failed" with a credential error that was actually the UN-askpassed `git fetch` in the same chain — the push itself had landed. Verify with rev-parse before retrying.)
+- PROD E2E (1.9.173, agent-browser 430×932, REAL account path): fresh account created through the ACTUAL create-password dialog (uuid 75d9c1d2-659f-4e68-a184-27e492c878e0, test-class, left in DB per standing practice). Scenario one-press pins on PROD: fiber uncontrolled (hasValue=false/hasDefault=true), one-press → "Series episode", back-to-back → "Season pack", Reset re-sync → "Movie" — the img_5294 two-press bug is dead in production.
+- SYNC CHAIN on prod: marker template edit → Save (SAVED-EVIDENCE) → cookies+localStorage WIPED → real re-login through the Load dialog (uuid+password) → store-win restores "{stream.title}::TASK376SYNC" exactly, description untouched, manifest 200 + /api/manifest-config 200. uuid → user account → main addon config → versions all round-trip through the real UI. 0 console errors throughout.
+- MOBILE RE-VERIFY (430×932, prod): Overview KPIs (68 sources/6 qualities), Sources + provider search law ("4k hub" → 4KHDHub before HDHub4u — Task-373 law live), Filtering, Formatter (Editor/Saved/Preview + scenario flow), Playback, Subtitles, Themes, Status, Account — every tab renders, 0 console errors, 0 page errors.
+- HUNT WAVE 2 (P2/P3 queue): ① nxsha NXSHA_PROXY structural fix = CLOSED OBSOLETE-BY-REMOVAL — Task 360 (user request) already removed the source entirely (src/source/index.js:206, registry "mapple/nxsha/pantyflix/stellarrip ABSENT", boot list has no nxsha); stellar/mapple already got the Task-359 removal/CF-gate treatment. ⑤ task107 stale pins = FIXED NOW. ②③④⑥⑦ remain documented no-action (stash-A/B-proven environmental/baseline classes).
+- task107_ui_save_flow modernized 60/9 → 71/0: the 9 fails were ALL pre-existing drift, A/B-proven at 9d07104/8d065fb/20f934d (identical fails before Tasks 374-376): ① editor-action-row anchors died in Task 136 (Import = device file picker) — re-anchored to the CURRENT toolbar (Import→Export→Save→Reset, Task-169 dual-path Save pin added); ② setActiveTemplateId(null) exact-count 5→8 (Task-169/368 sites; exact-count semantics kept); ③ the on-load auto-match pin replaced by the Task-196 contract (boots to DEFAULT pair, nothing auto-applies — the old behavior was removed BY DESIGN); ④ localStorage-v4 store pins replaced by the r30 purge pins (memory-only by design); ⑤ v=113 busters → css v=261 / js v=265 (Task-358 hash-rewrite middleware noted).
+
+Stage Summary:
+- Production 1.9.173: scenario one-press verified through a REAL account + REAL login; the full sync chain (uuid → user → main addon → config versions) round-trips through the real UI with the store-win proof; every config tab renders clean on the phone-class viewport with 0 errors.
+- Hunt ledger after wave 2: NO open P2 items remain (① closed obsolete-by-removal, ⑤ fixed); the queue is now documentation-only classes (②③④⑥⑦).
+- Files: scripts/task107_ui_save_flow.mjs (pin modernization, test-only), worklog.md, memory.md.

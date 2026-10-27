@@ -35,17 +35,23 @@ ok(css.includes("max-width: 1680px"), ".content max-width is 1680px");
 ok(!css.includes("max-width: 1100px;"), "the old 1100px content cap declaration is gone (the @media breakpoint is unrelated)");
 ok(/\.content \{[^}]*max-width: 1680px[^}]*\}/.test(css), "the cap is on .content itself (every tab widens together)");
 
-console.log("== 2. Save button beside Export JSON ==");
+console.log("== 2. Editor toolbar: Import → Export → Save → Reset (Task 169 dual-path Save) ==");
 {
-  const rowStart = js.indexOf('"Import JSON"');
-  const rowEnd = js.indexOf('"Reset to Default"', rowStart);
-  ok(rowStart > 0 && rowEnd > rowStart, "editor action row found");
+  // Task 136 moved Import to a device file picker and Task 169 gave Save a
+  // dual path (in-place update of a modified saved format vs the naming
+  // dialog) — the 2026-10 hunt wave-2 re-anchored these pins to the CURRENT
+  // toolbar truth (the old Import-JSON/preset-chip anchors died in
+  // Task 136 and were pre-existing stale, proven by 9d07104 A/B).
+  const rowStart = js.indexOf('formatterImportRef.current?.click()');
+  const rowEnd = js.indexOf('handleUseDefaultFormatter', rowStart);
+  ok(rowStart > 0 && rowEnd > rowStart, "editor action row found (Import→Reset window)");
   const row = js.slice(rowStart, rowEnd);
-  const exportIdx = row.indexOf("exportFormatterFile");
-  const saveIdx = row.indexOf("onClick: openSaveDialog");
-  ok(exportIdx > -1 && saveIdx > exportIdx, "Save sits right AFTER Export JSON in the same row", `export@${exportIdx} save@${saveIdx}`);
-  ok(row.includes('className: "preset-chip", type: "button", onClick: openSaveDialog'), "Save is a standout preset-chip button");
+  const exportIdx = row.indexOf("onClick: exportFormatterFile");
+  const saveIdx = row.indexOf("savedEditDirty ? updateSavedTemplateInPlace : openSaveDialog");
+  ok(exportIdx > -1 && saveIdx > exportIdx, "Save sits right AFTER Export in the same toolbar", `export@${exportIdx} save@${saveIdx}`);
+  ok(row.includes('tool-button is-primary'), "Save is the standout primary tool-button");
   ok(row.includes("you'll pick a name"), "Save tooltip explains the naming dialog");
+  ok(row.includes('updateSavedTemplateInPlace'), "Task 169: Save writes a modified saved format in place (no dialog)");
   ok(js.includes("const Bookmark = (p) =>"), "Bookmark icon is defined (no missing component)");
 }
 
@@ -101,10 +107,18 @@ console.log("== 4. saved formats selectable + applying ==");
   ok(loadBody.includes("setActiveTemplateId(id)"), "apply marks the entry active");
   ok(loadBody.includes("scheduleFormatterPreview({ name: entry.name || \"\", description: entry.description || \"\" })"), "apply refreshes the live preview");
   ok(loadBody.includes('Applied "${entry.label}" — this format is now active.'), "apply message says APPLIED");
-  // clearing the active state
-  ok((js.match(/setActiveTemplateId\(null\)/g) || []).length === 5, "hand edits (×2) + Default + preset + JSON import clear the applied state", String((js.match(/setActiveTemplateId\(null\)/g) || []).length));
+  // clearing the active state — the count grew with the Task-169 in-place
+  // save path and the Task-368 import sites (hand edits ×2, Default, preset
+  // flip, import, Saved-tab row actions…): every saved-format-leave path
+  // must clear the applied state, so the pin stays EXACT on the live count.
+  ok((js.match(/setActiveTemplateId\(null\)/g) || []).length === 8, "every leave path clears the applied state (8 current sites)", String((js.match(/setActiveTemplateId\(null\)/g) || []).length));
   ok(js.includes("setActiveTemplateId((current) => (current === id ? null : current));"), "deleting the applied entry clears the state");
-  ok(js.includes("const hit = list.find((t) => t.name === formatterName && t.description === formatterDescription);"), "on load, a saved format matching the restored config starts selected");
+  // Task 196 REPLACED the old on-load auto-match (\"a saved format matching
+  // the restored config starts selected\") BY DESIGN: the formatter boots to
+  // the DEFAULT pair, nothing auto-applies, and login restores the UUID's
+  // server copy. The pin now guards the Task-196 contract itself.
+  ok(js.includes("useState(DEFAULT_FORMATTER_TEMPLATES.name)"), "Task 196: formatter boots to the DEFAULT pair (no auto-apply)");
+  ok(js.includes("nothing auto-applies"), "Task 196: no-auto-apply contract is documented at the boot site");
   ok(js.includes("setActiveTemplateId(entry.id);"), "legacy Save-current path also marks its entry active");
 }
 
@@ -123,13 +137,20 @@ console.log("== 5. season pack folderName: own value, no base inheritance ==");
   ok(merged.folderName === "Series.Title.S02.2160p.WEB-DL.DV.HDR10.DDP5.1.H.265-GROUP", "merged season-pack input carries the pack folder");
   ok(applyScenarioInput("movie").folderName.includes("Movie.Title.2023"), "movie scenario keeps its own folderName (no regression)");
   ok(applyScenarioInput("series").folderName.includes("Series.Title.S02.1080p"), "series scenario keeps its own folderName (no regression)");
-  // LS preview store bumped so stale v3 entries cannot resurrect the old value
-  ok(js.includes("raw?.version === 4"), "restore only trusts version 4 preview stores");
-  ok(js.includes("{ version: 4, input: previewInput }"), "persist writes version 4 preview stores");
+  // r30 PURGED the localStorage-v4 preview store entirely (previewInput is
+  // memory-only — the unsaved draft dies on reload by design, which also
+  // killed the localStorage attack surface the 2026-10 hunt verified). The
+  // old v4 pins guard code that no longer exists; the pin is now the purge
+  // itself.
+  ok(!js.includes('raw?.version === 4') && !js.includes('{ version: 4, input: previewInput }'), "r30: no localStorage-v4 preview store remains");
+  ok(js.includes("localStorage persist is GONE") || js.includes("memory-only"), "r30: memory-only preview state is documented");
 }
 
 console.log("== 6. shipped asset references ==");
-ok(html.includes("configure.css?v=113") && html.includes("configure.js?v=113"), "configure.html serves v=113 assets");
+// Hunt wave-2: the v=113 pins predate the Task-358 sha1-buster middleware
+// (which rewrites numeric busters to content hashes at SERVE time — these
+// are the SOURCE-file numbers) and had gone stale through v261/v265.
+ok(html.includes("configure.css?v=261") && html.includes("configure.js?v=265"), "configure.html ships numbered busters (css v=261, js v=265)");
 
 console.log("== 7. live API: the season-pack card renders the pack folder, movie card unchanged ==");
 {
