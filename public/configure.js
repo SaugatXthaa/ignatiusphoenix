@@ -2688,19 +2688,44 @@ function ThemesPane({ look, setLook, lookMsg, onReplay }) {
 // alphabetical order, mid-title contains matches follow (also
 // alphabetical), and tag-only matches (HLS, 4K, Mainstream, …) stay
 // secondary in registry order. Empty query = the registry wall order.
+// Task 373 (P0-3 search-ranking polish) closes three gaps WITHOUT moving a
+// single pinned example: ① MULTI-WORD — "4k hub" used to match NOTHING (no
+// name contains the literal "4k hub"), so the query now splits on
+// whitespace and a source survives only when EVERY token matches by the
+// same prefix→contains→tag law, landing in the WORST (lowest) tier any of
+// its tokens earned — a tag-only token keeps a prefix token honest
+// ("4k hub": 4KHDHub = prefix+contains → the contains lead; a tag+prefix
+// source falls to the tag bucket). One token reproduces the Task-366
+// buckets exactly. ② ACCENTS — names, ids, tags and the query all fold
+// through NFD + strip combining marks, so "CinéCafé" answers to "cine".
+// ③ DETERMINISM — equal names tie-break on id, so the order never depends
+// on registry insertion order.
 function rankProviders(all, q) {
-  if (!q) return all;
+  const fold = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const raw = String(q ?? "").trim();
+  if (!raw) return all;
+  const tokens = raw.split(/\s+/).map(fold).filter(Boolean);
+  if (!tokens.length) return all;
   const prefixHit = [], containsHit = [], tagHit = [];
   for (const p of all) {
-    const nm = String(p.name || "").toLowerCase();
-    const id = String(p.id || "").toLowerCase();
-    if (nm.startsWith(q) || id.startsWith(q)) { prefixHit.push(p); continue; }
-    if (nm.includes(q) || id.includes(q)) { containsHit.push(p); continue; }
-    const tags = (Array.isArray(p.tags) ? p.tags.join(" ") : String(p.tags || "")).toLowerCase();
-    if (tags.includes(q)) tagHit.push(p);
+    const nm = fold(p.name), id = fold(p.id);
+    const tags = fold(Array.isArray(p.tags) ? p.tags.join(" ") : String(p.tags || ""));
+    let worst = -1, matched = true;
+    for (const tok of tokens) {
+      let t;
+      if (nm.startsWith(tok) || id.startsWith(tok)) t = 0;
+      else if (nm.includes(tok) || id.includes(tok)) t = 1;
+      else if (tags.includes(tok)) t = 2;
+      else { matched = false; break; }
+      if (t > worst) worst = t;
+    }
+    if (!matched) continue;
+    if (worst === 0) prefixHit.push(p);
+    else if (worst === 1) containsHit.push(p);
+    else tagHit.push(p);
   }
-  const byName = (a, b) => String(a.name || a.id || "").toLowerCase()
-    .localeCompare(String(b.name || b.id || "").toLowerCase());
+  const byName = (a, b) => fold(a.name || a.id).localeCompare(fold(b.name || b.id))
+    || String(a.id ?? "").localeCompare(String(b.id ?? ""));
   return [...prefixHit.sort(byName), ...containsHit.sort(byName), ...tagHit];
 }
 

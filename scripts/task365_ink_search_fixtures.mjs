@@ -245,6 +245,35 @@ console.log("\n[F] provider search ranking");
     t("h: contains bucket after ALL prefixes, alphabetical", JSON.stringify(rH.slice(6, 9).map((p) => p.key)) === JSON.stringify(["2dhive", "itachi", "uhdmovies"]), rH.map((p) => p.key).join(","));
     t("h: UHDMovies (H in middle) NOT in the prefix lead", rH.slice(0, 6).every((p) => p.key !== "uhdmovies"), rH.map((p) => p.key).join(","));
     t("h: tag matches stay after contains", JSON.stringify(rH.slice(9).map((p) => p.key)) === JSON.stringify(["vegamovies"]), rH.map((p) => p.key).join(","));
+    // ── Task 373 (P0-3 search-ranking polish): multi-word, accents, ties ──
+    // ① MULTI-WORD: "4k hub" used to match NOTHING (no name contains the
+    //    literal "4k hub"). Every token must match; the source lands in the
+    //    WORST tier any token earned — 4khdhub = prefix(4k)+contains(hub) →
+    //    contains lead; hubcloud = tag(4k)+prefix(hub) → tag bucket. A
+    //    "best-tier" law would flip that pair — this assertion pins worst.
+    const hub = [
+      P("4khdhub", "4KHDHub", ["4K"]),
+      P("hdhub4u", "HDHub4u", ["Hindi"]),
+      P("hubcloud", "HubCloud", ["4K", "Direct"]),
+    ];
+    const r4khub = rank(hub, "4k hub");
+    t("373 4k hub: multi-word matches at all (was zero results)", r4khub.length === 2, r4khub.map((p) => p.key).join(","));
+    t("373 4k hub: worst-tier law — 4KHDHub (prefix+contains) leads hubcloud (tag+prefix)", JSON.stringify(r4khub.map((p) => p.key)) === JSON.stringify(["4khdhub", "hubcloud"]), r4khub.map((p) => p.key).join(","));
+    const rhdhub = rank(hub, "hd hub");
+    t("373 hd hub: both worst-tier contains, alphabetical", JSON.stringify(rhdhub.map((p) => p.key)) === JSON.stringify(["4khdhub", "hdhub4u"]), rhdhub.map((p) => p.key).join(","));
+    t("373 multi-word: one failing token drops the source", rank(hub, "4k zzz").length === 0, rank(hub, "4k zzz").map((p) => p.key).join(","));
+    t("373 multi-word: two tag tokens meet in the tag bucket", JSON.stringify(rank(all, "1080p series").map((p) => p.key)) === JSON.stringify(["4khdhub"]), rank(all, "1080p series").map((p) => p.key).join(","));
+    // ② ACCENTS: NFD + combining-mark strip on BOTH sides.
+    const acc = [P("cinecafe", "CinéCafé", ["Regional"]), P("cinewave", "CineWave", [])];
+    const racc = rank(acc, "cine");
+    t("373 accents: CinéCafé answers to plain 'cine' (prefix, alphabetical first)", racc[0]?.key === "cinecafe" && racc.length === 2, racc.map((p) => p.key).join(","));
+    const raccQ = rank(acc, "cíné");
+    t("373 accents: accented query 'cíné' folds to plain names", raccQ.length === 2 && raccQ[0]?.key === "cinecafe", raccQ.map((p) => p.key).join(","));
+    // ③ DETERMINISM: equal names tie-break on id, not insertion order.
+    const tie = [P("zeta", "Alpha", []), P("alpha2", "Alpha", [])];
+    const rtie = rank(tie, "alpha");
+    t("373 tie-break: equal names order by id (alpha2 < zeta)", JSON.stringify(rtie.map((p) => p.key)) === JSON.stringify(["alpha2", "zeta"]), rtie.map((p) => p.key).join(","));
+    t("373 whitespace-only query = wall order passthrough", rank(all, "   ") === all);
   }
 }
 
