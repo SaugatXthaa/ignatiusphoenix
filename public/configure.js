@@ -159,6 +159,166 @@ function blurAfterCoarsePick(el) {
     if (el.isConnected && document.activeElement === el) { try { el.blur(); } catch {} }
   }, 0);
 }
+// ──────────── Task 379: coarse-pointer scenario picker OVERLAY ────────────
+// Rounds 376/377/378 made the pick commit clean (zero React writes, zero
+// trailing commits, stable refs) and released the first responder after the
+// pick, but on the real device the FIRST tap after a picker dismissal is
+// STILL eaten by WebKit's picker machinery: the focus box paints — so DOM
+// events DO reach the select — yet the picker never re-presents, and the
+// user must tap a second time after EVERY pick. There is no API to cure this
+// from JS: HTMLSelectElement.showPicker() is unsupported in every Safari
+// (caniuse wf-show-picker-select), and no synthetic event re-presents the
+// native picker. So on coarse pointers the native picker is no longer trusted
+// at all: a tap on a picker-class select is intercepted in the CAPTURE phase
+// (pointerdown + tap-gated touchend, both preventDefault'ed, which is also
+// what blocks WebKit's presentation + focus) and OUR OWN overlay panel
+// presents instead. Taps on a plain DOM panel cannot be eaten by
+// picker-dismissal state, so ONE press always opens and ONE press always
+// picks — by construction, on every iOS version. The select never takes
+// focus on the touch path, so the blue focus box (and iOS focus auto-zoom on
+// sub-16px fields) is structurally impossible. Laws preserved: the pick is
+// still `select.value = v` + a real bubbling 'change' — the EXACT write a
+// native pick performs — driving the unchanged onChange → applyScenario /
+// applyFieldSelect sync-render path; zero React-owned-DOM writes beyond
+// that; uncontrolled selects; desktop (fine pointer) never hits any of this
+// (matchMedia gate is checked at EVENT time) and programmatic flows
+// (Playwright select_option, prototype value-setter traps, dispatched
+// change events) bypass the overlay entirely. Panel styling is inline +
+// theme vars so no CSS byte changes (js-only buster churn). Touchstart is
+// passive and tap-vs-scroll is decided at touchend (moved > 12px or held
+// > 700ms = gesture, never intercepted), so scrolling that STARTS on a
+// select keeps working. blurAfterCoarsePick stays wired for any environment
+// where the native picker still presents (overlay picks never focus the
+// select, so it is a harmless no-op on the overlay path).
+const PICKER_STATE = { panel: null, anchor: null, touch: null, installed: false };
+function pickerCoarse() {
+  try { return Boolean(window.matchMedia && window.matchMedia("(pointer: coarse)").matches); } catch { return false; }
+}
+function closeScenarioPicker() {
+  if (PICKER_STATE.panel) PICKER_STATE.panel.style.display = "none";
+  PICKER_STATE.anchor = null;
+}
+function pickerCommitRow(sel, value) {
+  // Native parity: re-picking the current option commits nothing.
+  closeScenarioPicker();
+  if (!sel.isConnected || sel.disabled) return;
+  if (String(sel.value) === String(value)) return;
+  sel.value = value;
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+}
+function ensurePickerPanel() {
+  if (PICKER_STATE.panel) return PICKER_STATE.panel;
+  const p = document.createElement("div");
+  p.className = "phoenix-picker-panel";
+  p.setAttribute("role", "listbox");
+  p.style.cssText = [
+    "position:fixed", "z-index:9999", "min-width:200px", "max-width:min(92vw,380px)",
+    "max-height:46vh", "overflow-y:auto", "-webkit-overflow-scrolling:touch", "overscroll-behavior:contain",
+    "background:var(--surface-2,#15171c)", "border:1px solid var(--line,#2a2e37)",
+    "border-radius:12px", "box-shadow:0 16px 40px rgba(0,0,0,.5)", "padding:5px", "display:none",
+  ].join(";");
+  document.body.appendChild(p);
+  PICKER_STATE.panel = p;
+  return p;
+}
+function openScenarioPicker(sel) {
+  if (!sel || !sel.isConnected || sel.disabled) { closeScenarioPicker(); return; }
+  const panel = ensurePickerPanel();
+  // Idempotent per anchor: the same tap can arrive as pointerdown AND
+  // touchend — both open, neither toggles (a toggle would race the two
+  // events and self-close the panel inside one gesture).
+  if (PICKER_STATE.anchor === sel && panel.style.display === "block") return;
+  PICKER_STATE.anchor = sel;
+  panel.setAttribute("aria-label", sel.getAttribute("aria-label") || "Options");
+  panel.textContent = "";
+  const current = String(sel.value);
+  Array.from(sel.options || []).forEach((opt) => {
+    const row = document.createElement("div");
+    row.setAttribute("role", "option");
+    row.setAttribute("aria-selected", opt.value === current ? "true" : "false");
+    if (opt.disabled) row.setAttribute("aria-disabled", "true");
+    const picked = opt.value === current;
+    row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;"
+      + "padding:11px 12px;border-radius:8px;font-size:0.92rem;color:var(--text,#e8eaf0);"
+      + "-webkit-tap-highlight-color:transparent;cursor:pointer;"
+      + (picked ? "background:var(--surface-3,#23262e);color:var(--accent,#4f8cff);font-weight:700;" : "");
+    if (opt.disabled) row.style.opacity = "0.4";
+    const label = document.createElement("span");
+    label.textContent = opt.text;
+    const check = document.createElement("span");
+    check.textContent = picked ? "✓" : "";
+    check.style.flex = "0 0 auto";
+    row.appendChild(label);
+    row.appendChild(check);
+    if (!opt.disabled) {
+      // pointerdown commits instantly (feels native); click is the fallback
+      // for environments that synthesize click without pointer events — the
+      // __pickedAt guard makes the pair commit at most once per 400ms.
+      row.addEventListener("pointerdown", (ev) => { ev.preventDefault(); pickerCommitRow(sel, opt.value); }, { passive: false });
+      row.addEventListener("click", () => { if (Date.now() - (row.__pickedAt || 0) > 400) pickerCommitRow(sel, opt.value); });
+    }
+    panel.appendChild(row);
+  });
+  panel.style.display = "block";
+  const rect = sel.getBoundingClientRect();
+  const pw = Math.max(rect.width, panel.offsetWidth, 200);
+  const ph = panel.offsetHeight;
+  panel.style.width = pw + "px";
+  let top = rect.bottom + 6;
+  if (top + ph > window.innerHeight - 8) top = Math.max(8, rect.top - ph - 6);
+  panel.style.top = Math.round(top) + "px";
+  panel.style.left = Math.round(Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - pw - 8))) + "px";
+}
+function installScenarioPickerOverlay() {
+  if (PICKER_STATE.installed || typeof document === "undefined") return;
+  PICKER_STATE.installed = true;
+  const enhanced = (t) => (t && t.closest && t.closest("select[data-phoenix-picker]")) || null;
+  // pointerdown: blocks native focus + the mouse-compat chain, opens the
+  // panel. Also the outside-close decision — ONE listener, so the opening
+  // tap can never self-close the panel via a second listener.
+  document.addEventListener("pointerdown", (e) => {
+    if (!pickerCoarse()) return;
+    if (PICKER_STATE.panel && PICKER_STATE.panel.contains(e.target)) return; // row taps own themselves
+    const sel = enhanced(e.target);
+    if (sel && !sel.disabled) { e.preventDefault(); openScenarioPicker(sel); return; }
+    if (PICKER_STATE.anchor && PICKER_STATE.panel) closeScenarioPicker();
+  }, { capture: true, passive: false });
+  // touchstart is PASSIVE and only records the gesture — scrolling that
+  // starts on a select must never be blocked.
+  document.addEventListener("touchstart", (e) => {
+    PICKER_STATE.touch = null;
+    if (!pickerCoarse()) return;
+    const t = e.touches && e.touches[0];
+    const sel = t && enhanced(t.target);
+    if (sel && !sel.disabled) PICKER_STATE.touch = { sel, x: t.clientX, y: t.clientY, time: Date.now() };
+  }, { capture: true, passive: true });
+  // touchend is THE kill switch: WebKit presents the native picker from the
+  // tap gesture — preventDefault on a tap (moved ≤ 12px, held ≤ 700ms) over
+  // an enhanced select replaces that presentation with our panel.
+  document.addEventListener("touchend", (e) => {
+    const rec = PICKER_STATE.touch;
+    PICKER_STATE.touch = null;
+    if (!rec || !pickerCoarse()) return;
+    const t = e.changedTouches && e.changedTouches[0];
+    if (!t) return;
+    if (Math.hypot(t.clientX - rec.x, t.clientY - rec.y) > 12 || Date.now() - rec.time > 700) return;
+    if (rec.sel.isConnected && !rec.sel.disabled && enhanced(t.target) === rec.sel) {
+      e.preventDefault();
+      openScenarioPicker(rec.sel);
+    }
+  }, { capture: true, passive: false });
+  // Anchor validity: any real scroll (page or container) moves the select —
+  // but the panel's own internal scrolling must not close it.
+  document.addEventListener("scroll", (e) => {
+    if (!PICKER_STATE.anchor) return;
+    const p = PICKER_STATE.panel;
+    if (p && (e.target === p || (e.target && p.contains(e.target)))) return;
+    closeScenarioPicker();
+  }, { capture: true, passive: true });
+  window.addEventListener("resize", closeScenarioPicker);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && PICKER_STATE.anchor) closeScenarioPicker(); }, { capture: true });
+}
+installScenarioPickerOverlay();
 // Task 378: warm the bundle at PARSE time (this module is deferred, so the
 // DOM is ready and the fetch starts immediately) instead of at first React
 // effect — the engine-absent fallback is the LAST place where a pick's
@@ -4759,7 +4919,9 @@ function App() {
       // these field selects present the same native picker on touch, and their
       // change renders the card synchronously via applyFieldSelect (no
       // debounced trailing commit inside the picker-dismissal window).
-      h("select", { defaultValue: expected, ref: stableRef, onChange: (e) => { blurAfterCoarsePick(e.target); applyFieldSelect(section, key, e.target.value); }, "aria-label": label },
+      // Task 379: data-phoenix-picker opts them into the coarse-pointer
+      // overlay picker (native picker no longer presented on touch).
+      h("select", { defaultValue: expected, ref: stableRef, onChange: (e) => { blurAfterCoarsePick(e.target); applyFieldSelect(section, key, e.target.value); }, "aria-label": label, "data-phoenix-picker": "1" },
         options.map(([value, text]) => h("option", { key: value, value }, text))),
       hint ? h("span", { className: "scenario-field-hint" }, hint) : null,
     );
@@ -8011,7 +8173,12 @@ function App() {
                       // responder — the stuck system focus ring (the "blue box") plus
                       // the eaten next tap. blurAfterCoarsePick resigns first
                       // responder once the picker dismissal settles (touch only).
-                      h("select", { defaultValue: previewInput.scenario, ref: previewScenarioSelectRef, "aria-label": "Preview scenario", onChange: (e) => { blurAfterCoarsePick(e.target); applyScenario(e.target.value); }, style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
+                      // Task 379: data-phoenix-picker opts this select into the
+                      // coarse-pointer OVERLAY picker — the native picker is no longer
+                      // presented on touch at all (rounds 376/377/378 proved WebKit's
+                      // picker-dismissal state eats the next tap no matter how clean
+                      // the commit is). Fine pointers keep the untouched native select.
+                      h("select", { defaultValue: previewInput.scenario, ref: previewScenarioSelectRef, "aria-label": "Preview scenario", "data-phoenix-picker": "1", onChange: (e) => { blurAfterCoarsePick(e.target); applyScenario(e.target.value); }, style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
                         getPreviewScenarioOptions(),
                       ),
                     ),
