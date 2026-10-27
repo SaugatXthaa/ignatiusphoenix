@@ -115,6 +115,32 @@ const HistoryIcon = (p) => _ic(["M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3
 // which is exactly the deep-link path). Same byte-class as the Task 195
 // absolute-asset fix for the <script>/<link> tags.
 const ICON = "/public/logo.png";
+// ═══ Task 374: INSTANT formatter previews ═══
+// The SAME engine the resolver runs (utils/formatter.cjs) + the extracted
+// native card builders + the editor sample set ship to the browser as
+// public/formatter-engine.js (built by scripts/build_formatter_bundle.sh —
+// bump ?v= whenever formatter.cjs / the builders / the samples change; the
+// task374 fixture battery differentially proves bundle === server).
+// Editor templates and the Preview scenario card render through it in ~1ms —
+// no 400ms debounce + mobile round-trip (the "Rendering preview…" lag and
+// the stale scenario card). The /api/formatter-preview endpoint stays as
+// the fallback for a blocked or failed bundle load.
+const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=2";
+let formatterEnginePromise = null;
+function loadFormatterEngine() {
+  if (window.PhoenixFormatterEngine) return Promise.resolve(window.PhoenixFormatterEngine);
+  if (!formatterEnginePromise) {
+    formatterEnginePromise = new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = FORMATTER_ENGINE_URL;
+      s.async = true;
+      s.onload = () => resolve(window.PhoenixFormatterEngine || null);
+      s.onerror = () => { formatterEnginePromise = null; reject(new Error("engine bundle failed to load")); };
+      document.head.appendChild(s);
+    });
+  }
+  return formatterEnginePromise;
+}
 const LS = {
   theme: "phoenix-theme",
   savedTemplates: "phoenix-formatter-templates",
@@ -3548,6 +3574,10 @@ function App() {
   // ── data loads ──
   useEffect(() => {
     let cancelled = false;
+    // Task 374: warm the preview engine at page load so the Formatter tab's
+    // first render (and every later one) is instant — the 20KB-gzip bundle
+    // races the user's navigation instead of delaying it.
+    loadFormatterEngine().catch(() => { /* fallback to the server endpoint */ });
     fetch("/sources.json", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("registry"))))
       .then((entries) => {
@@ -4046,13 +4076,41 @@ function App() {
     };
   }, [look.tilt, look.glow]); // r29: tiltDeg/animSpd ride lookDynRef — slider steps must NOT rebuild the engine
 
-  // ── formatter preview (debounced; server renders the real engine) ──
+  // ── formatter preview (Task 374: INSTANT — the SAME engine ships to the
+  // browser as public/formatter-engine.js and renders locally in ~1ms; the
+  // server endpoint stays as the fallback for blocked/legacy loads). The old
+  // 400ms debounce + network round-trip was the whole story behind the
+  // "Rendering preview…" lingering for seconds on phones and the scenario
+  // card lagging behind its dropdown — every keystroke/switch paid one
+  // mobile RTT to Render before the card could change.
+  function renderPreviewLocal(name, description, samples) {
+    const engine = window.PhoenixFormatterEngine;
+    if (!engine) return null;
+    try {
+      return engine.renderTemplates(name, description, samples);
+    } catch (e) {
+      return { ok: false, error: String(e?.message || e) };
+    }
+  }
   async function runFormatterPreview(name, description) {
-    // Task 102: empty templates still fetch — the server renders the sample
-    // cards through the native builder so the Default preset previews the
-    // real pre-UI format instead of going blank.
+    // Task 102: empty templates still render — the sample cards go through
+    // the native builder (local bundle AND server path both do this) so the
+    // Default preset previews the real pre-UI format instead of going blank.
     const seq = ++formatterPreviewSeqRef.current;
     const previewKey = `${name}\u0000${description}`;
+    // Fast path: the shipped engine renders the editor sample set locally —
+    // no network, byte-identical to the endpoint (task374 differential).
+    const local = renderPreviewLocal(name, description, window.PhoenixFormatterEngine?.FORMATTER_SAMPLES);
+    if (local) {
+      if (seq !== formatterPreviewSeqRef.current) return; // a newer render owns the card
+      formatterPreviewKeyRef.current = local.ok ? previewKey : null;
+      setFormatterPreview(local.ok ? local : `Error: ${local.error || "preview failed"}`);
+      setFormatterPreviewLoading(false);
+      return;
+    }
+    // Fallback: bundle not loaded (still loading or blocked) — the exact
+    // pre-374 server path. If the bundle is merely LOADING, it wins the race
+    // for future renders; this request still completes honestly.
     try {
       const response = await fetch("/api/formatter-preview", {
         method: "POST",
@@ -4077,9 +4135,15 @@ function App() {
     // Task 230: identical input that already rendered → no request, no
     // loading flash (typing pauses and re-applied presets stay instant).
     if (formatterPreviewKeyRef.current === `${name}\u0000${description}` && formatterPreview != null) return;
-    setFormatterPreviewLoading(true);
+    // Task 374: the loading label is HONEST now — it only shows while the
+    // engine bundle has not loaded yet (first visit or blocked script). Once
+    // loaded, renders are synchronous-fast and never flash the label.
+    if (!window.PhoenixFormatterEngine) setFormatterPreviewLoading(true);
     if (formatterPreviewTimerRef.current) clearTimeout(formatterPreviewTimerRef.current);
-    formatterPreviewTimerRef.current = setTimeout(() => runFormatterPreview(name, description), 400);
+    // 80ms coalesces keystrokes into one render without being perceptible;
+    // the server fallback keeps the old 400ms cadence (rate-limit friendly).
+    const debounce = window.PhoenixFormatterEngine ? 80 : 400;
+    formatterPreviewTimerRef.current = setTimeout(() => runFormatterPreview(name, description), debounce);
   }
   useEffect(() => {
     scheduleFormatterPreview();
@@ -4475,14 +4539,24 @@ function App() {
     return [buildScenarioSample(selectedInput, scenario.label)];
   }
   async function runScenarioPreview(name, description, input) {
-    // The endpoint fills stream.name/title through the REAL native builders,
-    // so the Default pass-through pair previews the native look.
+    // The native builders fill stream.name/title (local bundle AND server
+    // path), so the Default pass-through pair previews the native look.
     const seq = ++scenarioPreviewSeqRef.current;
+    const samples = scenarioPreviewSamples(input);
+    // Task 374 fast path: the scenario card re-renders INSTANTLY on every
+    // dropdown switch through the shipped engine — the stale-card-on-switch
+    // bug was the old 400ms debounce + one mobile round-trip per switch.
+    const local = renderPreviewLocal(name, description, samples);
+    if (local) {
+      if (seq !== scenarioPreviewSeqRef.current) return; // a newer render owns the card
+      setScenarioPreview(local.ok ? local : `Error: ${local.error || "preview failed"}`);
+      return;
+    }
     try {
       const response = await fetch("/api/formatter-preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, samples: scenarioPreviewSamples(input) }),
+        body: JSON.stringify({ name, description, samples }),
       });
       const result = await response.json().catch(() => ({}));
       if (seq !== scenarioPreviewSeqRef.current) return; // a newer request owns the card
@@ -4497,7 +4571,10 @@ function App() {
     const description = overrides?.description ?? formatterDescription;
     const input = overrides?.input ?? previewInput;
     if (scenarioPreviewTimerRef.current) clearTimeout(scenarioPreviewTimerRef.current);
-    scenarioPreviewTimerRef.current = setTimeout(() => runScenarioPreview(name, description, input), 400);
+    // Task 374: 80ms once the engine bundle is loaded (keystroke coalescing,
+    // imperceptible); the server fallback keeps the old 400ms cadence.
+    const debounce = window.PhoenixFormatterEngine ? 80 : 400;
+    scenarioPreviewTimerRef.current = setTimeout(() => runScenarioPreview(name, description, input), debounce);
   }
   // ── scenario field components (reference labels; each binds to one
   // PreviewInput path via a setter) ──
