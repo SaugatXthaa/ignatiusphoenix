@@ -218,6 +218,41 @@ import { AniSnatch } from './AniSnatch.js';
 //   POST /api/resolve → hoster embeds resolved by the existing extractor chain
 //   (Task 127 reverse engineering).
 import { DeVideoSRC } from './DeVideoSRC.js';
+// Task 380 — German source wave from the user-supplied Sources.zip drafts
+// (webstreamr-family TypeScript, ported FAITHFULLY to this repo's ESM-JS
+// conventions; getTmdbId arg order + TmdbId static helper adapted, no
+// shared file touched). All are DE-labeled (CountryCode.de) and join the
+// pool neutrally (no priority override — see per-file headers):
+//   KinoGer      kinoger.beer      movies+series, data-link hosters
+//                + legacy .show() fallback, auto domain learning
+//   Filmpalast   filmpalast.to     movies+series, currentStreamLinks
+//                data-player-url + STREAMING_HOSTS href filter
+//   MegaKino     megakino20.com    movies, DLE search → nested player pages,
+//                yg=token interstitial answered in-source
+//   HDFilme      hd-filme.lat      movies+series, origin auto-resolve
+//                (15min cache) + known-current candidate probe
+//   VavooVod     vavoo.to family   movies+series, MediaHubMX JSON POST keyed
+//                by TMDB id — direct playable entries, 4-mirror failover
+//   Moflix       moflix-stream.xyz movies+series, window.bootstrapData
+//                (balanced-brace), premium-locked skipped, meta.height ≤4K
+import { KinoGer } from './KinoGer.js';
+import { FilmpalastTO } from './FilmpalastTO.js';
+import { MegaKino } from './MegaKino.js';
+import { HDFilme } from './HDFilme.js';
+import { VavooVod } from './VavooVod.js';
+// (SerienStream import REMOVED Task 380 — terminal browser-attestation
+//   class: every link-box data-play-url is a /r?t=<encrypted> frameBridge
+//   token that only resolves after a Cloudflare TURNSTILE + Altcha solve
+//   (episode page data-redirect-gate-tier="turnstile_altcha", measured
+//   2026-10-28). The returned /r URLs are unplayable server-side — the
+//   Task 360 precedent (mapple/nxsha/pantyflix) applies. Ported file kept
+//   out of the tree; evidence trail in worklog Task 380.)
+// (Filmo import REMOVED Task 380 — terminal IP-class block: filmo.to is
+//   Google-frontend-fronted and 403s EVERY path/transport from datacenter
+//   egress (direct fetch, got-scraping fallback, www. host — all 403,
+//   measured 2026-10-28). Same terminal family as mapple.fun/nxsha. The
+//   draft's own flow cannot pass without a residential egress.)
+import { Moflix } from './Moflix.js';
 // purstream + dahmermovies4k REMOVED (Task 111, user keep-or-remove rule):
 //   prod-verified zero deliveries — purstream's API 403s Render's egress IP
 //   class on every search (zero cards on the real deployment); dahmermovies4k
@@ -460,6 +495,29 @@ export const createSources = (fetcher) => {
     //   custom player, movies + series by IMDb id with catalog validation
     //   (honest zeros outside the ~34k-title catalog)
     new DeVideoSRC(fetcher),
+    // ─── Task 380: German wave from user-supplied Sources.zip (additive) ───
+    // kinoger — kinoger.beer movies+series (data-link hosters → vidara/dood/
+    //   voe/mixdrop/… extractor chain; legacy .show() fallback kept)
+    new KinoGer(fetcher),
+    // filmpalast — filmpalast.to movies+series (currentStreamLinks player
+    //   URLs + STREAMING_HOSTS-filtered hrefs)
+    new FilmpalastTO(fetcher),
+    // megakino — megakino20.com movies (DLE search → nested player pages,
+    //   yg=token interstitial handled in-source)
+    new MegaKino(fetcher),
+    // hdfilme — hd-filme.lat movies+series (origin auto-resolve with 15min
+    //   cache + candidate probe)
+    new HDFilme(fetcher),
+    // vavoovod — vavoo.to mirror family movies+series (MediaHubMX JSON POST
+    //   keyed by TMDB id → direct playable entries, 4-mirror failover)
+    new VavooVod(fetcher),
+    // (serienstream registration REMOVED Task 380 — Turnstile+Altcha gated
+    //   /r frameBridge tokens, unplayable server-side; see import block.)
+    // (filmo registration REMOVED Task 380 — IP-class 403 wall on every
+    //   transport from datacenter egress; see import block.)
+    // moflix — moflix-stream.xyz movies+series (window.bootstrapData HTML
+    //   bootstrap; premium-locked skipped; quality → meta.height up to 4K)
+    new Moflix(fetcher),
     // antarctica REMOVED 2026-09 (user request) — source + provider deleted.
   ].filter(source => !disabledSources.includes(source.id));
 
