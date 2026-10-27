@@ -1520,3 +1520,18 @@ Work Log:
 Stage Summary:
 - The scenario one-press bug is dead at its REAL root this time: after a committed pick the DOM is provably silent (0 mutations in the next tap's window), the select node is never written or re-bound by React, and switching/Reset still re-sync through the mismatch-only pass. The full Task-376 semantics (uncontrolled, honest fallback, grid-select sync) are preserved on stable refs.
 - Files: public/configure.js (sync scenario render + stable refs + constant options), src/index.js (1.9.174), public/configure.html (v=266), scripts/task377_onepress_e2e.sh (NEW), scripts/task374_instant_preview_fixtures.mjs + scripts/task107_ui_save_flow.mjs (buster pins, test-only).
+
+---
+Task ID: 377 (prod verify)
+Agent: Super Z (main)
+Task: Production deployment + E2E for the one-press round-2 fix.
+
+Work Log:
+- DEPLOY: 72c1c00 → origin/task143-integration (push verified 6fca941..72c1c00) → ANCESTRY-GATE OK → refspec task143-integration:main (6fca941..72c1c00) → Render 1.9.174 live at poll 3.
+- PROD BYTES: /public/configure.js?v=266 md5 985793b3… === local (the Task-358 hash-rewrite middleware serves the new bytes; HTML references f6d287680411).
+- PROD E2E (agent-browser 430×932 over the real UI): PIN1 pick series → badge correct IN THE PICK'S SYNC FRAME, sameNode, React value-writes=0; PIN2 season-pack→anime one press each + ZERO DOM mutations in the 400ms post-pick window; PIN3 grid Service select synced ("none"); PIN4 Reset re-syncs to movie on the SAME node; PIN5 pick flow fired zero preview POSTs (2 boot-window POSTs = the documented fresh-browser fallback before the engine bundle loads, Task-375 self-heal); PIN6 zero page errors.
+- MOBILE TAB SWEEP (prod, 430×932): Overview/Sources/Filtering/Formatter/Playback/Subtitles/Themes/Status/Account all render, 0 errors.
+- SYNC CHAIN sanity on prod: /{uuid}/manifest.json 200, /api/config/is-trusted 200, /api/config/load enforces password (400 without) — uuid→user→addon→versions alive; suite-level proof this session: task110_config_sync 40/0 + task124_e2e_sync 21/0 over the live server.
+
+Stage Summary:
+- 1.9.174 in production; the img_5295 blue-box/two-press class is dead at the trailing-commit root; sync chain verified intact end-to-end.
