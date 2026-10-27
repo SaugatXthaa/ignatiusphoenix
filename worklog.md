@@ -1573,3 +1573,16 @@ Stage Summary:
 - The eaten tap is dead BY CONSTRUCTION on touch: WebKit's picker machinery is out of the interaction path entirely on coarse pointers (our overlay presents instead), so no dismissal-settle window can ever eat a press again. The blue box is structurally impossible (the select never focuses on the touch path). Desktop, keyboard, and all programmatic/E2E flows byte-unchanged.
 - Honest limit: headless cannot present a real iOS picker, so the device-level proof is the user's next phone pass; the overlay path itself is fully pinned by task379 E2E. Residual risk if a future iOS fires NO DOM events for the eaten tap: overlay would not open on that tap (same UX as today), but never worse.
 - Files: public/configure.js (overlay module + 2 marker attrs), src/index.js (1.9.176), scripts/task379_picker_overlay_e2e.sh (NEW).
+
+---
+Task ID: 379-records
+Agent: main (Z.ai)
+Task: Production verification of Task 379 (v1.9.176).
+
+Work Log:
+- Pushed efdd4b7 → task143-integration → ancestry gate (origin/main ancestor ✓) → refspec push task143-integration:main (8e80707..efdd4b7). Render deployed 1.9.176 in ~75s.
+- Prod /health: version 1.9.176, boot clean. Served configure.js?v=48b4bdd0d14f md5 0adc6403b0c1e7c86fb6e3b1983eb3ed === local repo bytes (uniq -c = 2).
+- Full task379 E2E against PRODUCTION: PIN1 markers + engine ✓; PIN2 first-press tap opens overlay (intercept proven, rows==options, selected marked, neverFocused) ✓; PIN3 sync pick (badge "Anime episode" same frame, exactly 1 change, same node) ✓; PIN4 back-to-back open→pick×3 all first-press ✓; PIN4b grid select tap-open+pick (markedCount 5 on Stream tab, debrid→live) ✓; PIN5 outside close ✓; PIN6 scroll close + reopen ✓; PIN7 fine-pointer native path untouched ✓; PIN8 programmatic flow + 0 preview POSTs + 0 page errors ✓. Screenshot /tmp/task379_panel_open.png shows the themed panel (selected row accent + ✓).
+
+Stage Summary:
+- v1.9.176 live on prod with byte-identical assets; the eaten-tap fix is verified end-to-end through the real UI. Remaining honest limit unchanged: the real-device picker cannot be presented headlessly — the user's phone pass is the final confirmation.
