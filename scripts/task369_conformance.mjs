@@ -500,12 +500,16 @@ const FIXTURES = [
   ['source family → addon.name', '🛰️ Source {stream.source}', '🛰️ Source {addon.name}'],
   ['meta source alias → addon.name', '{meta.sourceName}/{meta.provider}', '{addon.name}/{addon.name}'],
   ['source section → addon.name', '{source.name::upper}', '{addon.name::upper}'],
-  ['server guard drops to empty', 'X{stream.server::exists["{stream.server}"||""]}Y', 'XY'],
-  ['server guard keeps false text', '{stream.server::exists["yes"||"no"]}', 'no'],
-  ['subSource case-insensitive drop', '{stream.subsource::exists["{stream.subsource}"||""]}', ''],
-  ['bare server drops', 'A {stream.server} B', 'A  B'],
-  ['group with only-dropped content collapses', '{?· {stream.server}?}END', 'END'],
-  ['mixed group survives', '{?{stream.resolution} · {stream.server}?}', '{?{stream.resolution} · ?}'],
+  // Task 370: the server family NO LONGER drops — it maps to {stream.indexer}
+  // (the wire stamps behaviorHints.indexer with the derived server identity,
+  // so the reference engine's {stream.indexer} renders the same value
+  // {stream.server} renders here). The owner's server line stays VISIBLE.
+  ['server guard maps to indexer', 'X{stream.server::exists["{stream.server}"||""]}Y', 'X{stream.indexer::exists["{stream.indexer}"||""]}Y'],
+  ['server guard keeps structure', '{stream.server::exists["yes"||"no"]}', '{stream.indexer::exists["yes"||"no"]}'],
+  ['subSource case-insensitive maps', '{stream.subsource::exists["{stream.subsource}"||""]}', '{stream.indexer::exists["{stream.indexer}"||""]}'],
+  ['bare server maps', 'A {stream.server} B', 'A {stream.indexer} B'],
+  ['group with server keeps its token', '{?· {stream.server}?}END', '{?· {stream.indexer}?}END'],
+  ['mixed group survives', '{?{stream.resolution} · {stream.server}?}', '{?{stream.resolution} · {stream.indexer}?}'],
   ['sizeReadable derives bytes', '{stream.sizeReadable}', '{stream.size::bytes}'],
   ['bitrateMbps derives sbitrate', '{stream.bitrateMbps}', '{stream.bitrate::sbitrate}'],
   ['resolutionLabel → resolution', '{stream.resolutionLabel}', '{stream.resolution}'],
@@ -514,11 +518,15 @@ const FIXTURES = [
   ['loose spacing normalises', '{stream.quality::exists ["Q" || ""]}', '{stream.quality::exists["Q"||""]}'],
   ['branch quote escapes preserved', '{stream.title::exists["say \\"hi\\""||""]}', '{stream.title::exists["say \\"hi\\""||""]}'],
   ['field case passes through (their lookup is case-insensitive)', '{Stream.RESOLUTION::upper}', '{Stream.RESOLUTION::upper}'],
-  ['comparator chain with dropped guard → false branch', '{stream.server::exists::and::stream.seadex["S"||"F"]}', 'F'],
+  ['comparator chain with mapped guard rebuilds', '{stream.server::exists::and::stream.seadex["S"||"F"]}', '{stream.indexer::exists::and::stream.seadex["S"||"F"]}'],
   ['tools survive', 'A{tools.newLine}B{tools.removeLine}C', 'A{tools.newLine}B{tools.removeLine}C'],
   ['literal operand survives', "{'n/a'::upper}", "{'n/a'::upper}"],
   ['3-branch preserved', '{service.cached["C"||"N"||"U"]}', '{service.cached["C"||"N"||"U"]}'],
-  ['nested branches rewritten', '{stream.quality::exists["{stream.server::exists["in"||"out"]}"||"none"]}', '{stream.quality::exists["out"||"none"]}'],
+  // Task 370: the nested branch now REWRITES (server→indexer) instead of
+  // falling to the false branch; branch quotes re-escape on rebuild — the
+  // oracle validator accepts the escaped nested form and renders it
+  // identically (measured: 0 hard errors, render "in" both forms).
+  ['nested branches rewritten', '{stream.quality::exists["{stream.server::exists["in"||"out"]}"||"none"]}', '{stream.quality::exists["{stream.indexer::exists[\\"in\\"||\\"out\\"]}"||"none"]}'],
 ];
 let fxPass = 0;
 for (const [name, input, expected] of FIXTURES) {

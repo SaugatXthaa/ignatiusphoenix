@@ -2015,74 +2015,59 @@ function cleanReleaseTitle(raw) {
   return out || null;
 }
 
-function fieldsForStream(meta, stream, addonName, extras = {}) {
-  const height = Number(meta?.height) || 0;
-  const resolution = height >= 2160 ? '2160p'
-    : height >= 1440 ? '1440p'
-    : height >= 1080 ? '1080p'
-    : height >= 720 ? '720p'
-    : height >= 480 ? '480p'
-    : height >= 360 ? '360p' : null;
-  const bytes = Number(meta?.bytes) > 0 ? Number(meta.bytes) : null;
-  const urlStr = String(extras.url || '');
-  const proxied = /\/(range-)?proxy(\?|$|\/)/.test(urlStr);
-  const { filename, container, extension } = deriveFileMeta(urlStr, proxied, meta?.format);
-  // Task 213: the SERVER identity chain — per-source server labels (MegaPlay
-  // SUB/DUB, Itachi rows, RiveStream Apex/Citadel/…), extractor labels
-  // (HubCloud (FSL), HubCloud (PixelDrain), R2, Pixeldrain, FSL — Task 213
-  // DirectStream per-host names) or the provider name. {stream.server}
-  // renders it; {stream.indexer} ALIASES the same value when the card
-  // carries no explicit indexer — this addon serves direct/http streams (no
-  // torrent indexers), so "which server is this from" IS the indexer answer
-  // (user ask: FSL/Pixeldrain/R2/Megaplay names on both tokens). A future
-  // real meta.indexer always wins over the alias.
-  // Task 215 (part 2) HARDENING — user report: some cards rendered 'hls' or
-  // random strings on {stream.server}/{stream.indexer} while 4khdhub /
-  // cinewave rendered NOTHING. Two measured defects in the old || chain:
-  //   (1) upstream JUNK tokens ('HLS' quality fallbacks, bare hex ids, raw
-  //       URLs, verb labels) fell through and rendered verbatim;
-  //   (2) sources that stamp ONLY meta.subSource (4khdhub's per-file host
-  //       label — HubCloud / Pixeldrain / FSL) or nothing at all voided the
-  //       chain — no deeper link existed.
-  // Fix — DERIVED, NOT hardcoded per source: every link is junk-guarded (a
-  // token that is not a server identity is SKIPPED and the chain falls
-  // through to the next link), meta.subSource joins the chain, and the FINAL
-  // fallback derives a pretty label from the stream URL host (the same CDN
-  // families the Task 213 DirectStream per-host names cover). Per-source
-  // names still come from the sources' own parsed tags — the formatter never
-  // invents a per-source name; it only skips junk and derives from the URL
-  // when nothing was stamped, so EVERY source renders a meaningful server.
-  const SERVER_JUNK_RE = /^(hls|dash|direct|download|stream(ing)?|video|play|watch|file|link|server|main|default|auto|best|original|mp4|mkv|webm|m3u8|multi|dual|sub(s)?|dub(s)?|unknown|null|undefined|n\/a)$/i;
-  const isJunkServerToken = (v) => {
-    const s = String(v ?? '').trim();
-    if (!s || s.length > 120) return true;                 // empty / absurd
-    if (SERVER_JUNK_RE.test(s)) return true;               // 'hls', 'direct', ...
-    if (/^https?:\/\//i.test(s)) return true;              // a URL is not a name
-    if (/^[0-9a-f]{16,}$/i.test(s.replace(/[-_.]/g, ''))) return true; // hex blobs / random ids
-    return false;
-  };
+// ── Task 370: the SERVER identity chain, module-level ──
+// Byte-for-byte the same chain fieldsForStream has run since Task 213/215/216
+// (meta.serverName → meta.extractorLabel → meta.provider → meta.subSource,
+// every link junk-guarded, "HubCloud (FSL)" → "FSL", URL-host family fallback).
+// WHY it moved to module scope: the WIRE layer must stamp the IDENTICAL value
+// into behaviorHints.indexer (StreamResolver card build) so AIOStreams'
+// {stream.indexer} renders exactly what {stream.server} renders here — one
+// derivation, two surfaces, no drift. Exported for the wire layer and tests.
+// Task 370 ROUTER GUARD (user ask: "servers like FSL, mega, pixeldrain"):
+// measured on prod-shaped data — nuvio-routed sources (uhdmovies, movieshunt,…)
+// carry meta.extractorLabel = 'Nuvio' (NuvioExtractor.label — the RELAY API,
+// not a delivery host), and the old chain served it verbatim, so
+// {stream.server} rendered "Nuvio" instead of the real delivery host. The
+// routing-only extractor labels below never name a server; skipping them lets
+// the chain fall through to the URL-host family fallback (googleusercontent →
+// HubCDN, r2.dev → R2, fsl-buckets → FSL, …). Delivery-page labels
+// (HubCloud, DoodStream, FileMoon, Megaplay, …) stay — they ARE where the
+// file lives.
+// Task 370 SERVICE-TOKEN GUARD (bug hunt): AIOStreams' base StreamParser runs
+// parseServiceData over our ORIGINAL name text (packages/core/src/parser/
+// streams.ts getServiceRegexes over SERVICE_DETAILS knownNames) — a server
+// label shaped like a debrid short-name ("Aio" from aio.example.com, "Nzb",
+// "Trb", or a stamped "DL"/"TB") makes their engine classify our direct-http
+// cards as DEBRID (false service → wrong type/badges/cached logic). Server
+// labels never ARE debrid services here, so the short-name class is junk by
+// definition. buildName's native line and enrichMeta §11 subSource use the
+// same guard (exported) — name line, template token and wire stamp agree.
+const SERVICE_TOKEN_RE = /^(rd|ad|pm|dl|tb|en|oc|pp|po|sn|nd|am|aio|nzb|trb|pkp|real-?debrid|all-?debrid|premiumize|debrid-?link|torbox|easynews|offcloud|pikpak|put\.?io|stremio-?nntp)$/i;
+const SERVER_JUNK_RE = /^(hls|dash|direct|download|stream(ing)?|video|play|watch|file|link|server|main|default|auto|best|original|mp4|mkv|webm|m3u8|multi|dual|sub(s)?|dub(s)?|unknown|null|undefined|n\/a|nuvio|proxy|embed|external|vidking)$/i;
+const isJunkServerToken = (v) => {
+  const s = String(v ?? '').trim();
+  if (!s || s.length > 120) return true;                 // empty / absurd
+  if (SERVER_JUNK_RE.test(s)) return true;               // 'hls', 'direct', ...
+  if (SERVICE_TOKEN_RE.test(s)) return true;             // debrid short-name shapes
+  if (/^https?:\/\//i.test(s)) return true;              // a URL is not a name
+  if (/^[0-9a-f]{16,}$/i.test(s.replace(/[-_.]/g, ''))) return true; // hex blobs / random ids
+  return false;
+};
+const cleanServerIdentity = (raw) => {
+  const v = raw == null ? null : String(raw).trim();
+  if (!v || isJunkServerToken(v)) return null;
+  const paren = v.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
+  if (paren) {
+    const prefix = paren[1].trim();
+    const tail = paren[2].trim();
+    if (tail && !isJunkServerToken(tail)) return tail;   // 'HubCloud (FSL)' → 'FSL'
+    if (prefix && !isJunkServerToken(prefix)) return prefix; // 'HubCloud (Download)' → 'HubCloud'
+    return null;
+  }
+  return v;
+};
+function deriveServerIdentity(meta, urlStr) {
   let serverValue = null;
-  // Task 216: CLEAN SERVER IDENTITY — the user's report: {stream.server} on a
-  // 4khdhub card rendered the extractor label "HubCloud (FSL)" where they
-  // expected the DELIVERY server "FSL" (fsl/pixeldrain/r2/megaplay…). The
-  // stamps are honest but WRAPPED: extractor labels name the page family plus
-  // the CDN behind it in parentheses. Derived, not hardcoded: a value shaped
-  // "Family (Server)" prefers the parenthesised SERVER tail when the tail is
-  // itself a server identity; when the tail is a verb ("Download") the FAMILY
-  // prefix is the honest identity ("HubCloud"). Everything stays junk-guarded.
-  const cleanServerIdentity = (raw) => {
-    const v = raw == null ? null : String(raw).trim();
-    if (!v || isJunkServerToken(v)) return null;
-    const paren = v.match(/^(.*?)\s*\(([^()]+)\)\s*$/);
-    if (paren) {
-      const prefix = paren[1].trim();
-      const tail = paren[2].trim();
-      if (tail && !isJunkServerToken(tail)) return tail;   // 'HubCloud (FSL)' → 'FSL'
-      if (prefix && !isJunkServerToken(prefix)) return prefix; // 'HubCloud (Download)' → 'HubCloud'
-      return null;
-    }
-    return v;
-  };
   for (const link of [meta?.serverName, meta?.extractorLabel, meta?.provider, meta?.subSource]) {
     const v = cleanServerIdentity(link);
     if (v) { serverValue = v.slice(0, 120); break; }
@@ -2124,6 +2109,77 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
       }
     } catch { /* not a URL — stays null (honest void) */ }
   }
+  return serverValue;
+}
+
+// ── Task 370: {stream.site} population — release-name site tokens ──
+// The reference pipeline populates {stream.site} via @viren070/parse-torrent-
+// title (packages/core/src/parser/streams.ts getParsedFile → FileParser →
+// PTT): the www/domain token carried IN THE RELEASE NAME ("…-[www.UHDMovies.
+// win].mkv" → site "www.UHDMovies.win"). Our sources never stamp meta.site,
+// so the token rendered empty on every real card (the user's "{stream.site}
+// is not working"). This derives it from the raw release/page text with the
+// SAME shapes PTT 0.9.2 uses (handlers 5, 393–398, in PTT's order — 391/392
+// are eztv-specific, handler 6 is a no-value remove). Differential-tested
+// against the real PTT package in scripts/task370_parity_server_site.mjs.
+const SITE_PATTERNS = [
+  { re: /^(www?[., ][\w-]+[. ][\w-]+(?:[. ][\w-]+)?)\s+-\s*/i, g: 1 },
+  { re: /\[([^\[\].]+\.[^\].]+)\](?:\.\w{2,4}$|\s)/i, g: 2 },
+  { re: /[{\[(](www.\w*.\w+)[)}\]]/i, g: 1 },
+  { re: /[[({\u3010].*?((?:www?.?)?(?:\w+-)?\w+(?:[.\s](?:com|org|net|ms|tv|mx|co|party|vip|nu|pics))\b).*?[\])\u3011]/i, g: 1 },
+  { re: /-(www\.[\w-]+\.[\w-]+(?:\.[\w-]+)*)\.(\w{2,4})$/i, g: 1 },
+  { re: /\[([^\[\].]+\.[^\].]+)\](?:\.\w{2,4})?(?:$|\s)/i, g: 1 },
+  { re: /[{\[(](www\.[\w-]+\.[\w-]+(?:\.[\w-]+)*)[)}\]]/i, g: 1 },
+];
+function deriveReleaseSite(meta, urlStr) {
+  // Rawer-first: the stashed release name (playimdb/imdbplay file names), the
+  // page/release title every source stamps, then the URL basename (direct
+  // file hosts often carry the release filename). First hit wins.
+  const texts = [
+    meta?.releaseName,
+    meta?.title,
+    (() => { try { return urlStr ? decodeURIComponent(new URL(urlStr).pathname.split('/').pop() || '') : ''; } catch { return ''; } })(),
+  ];
+  for (const text of texts) {
+    // PTT runs its size handler (154: \b\d+(.|,)\d+?(MB|GB|TB)\b, remove)
+    // BEFORE the site handlers — "[12.4GB]" never reaches the site match
+    // there. Mirror the strip so "[2.5GB]" brackets can't pose as sites.
+    // Bounded work: page titles can be long; site tokens live in the first
+    // 300 chars by construction (domain tokens at the name's head/tail).
+    const s = String(text || '').slice(0, 300).replace(/\b\d+(?:[.,]\d+)?[\s-]?(?:KB|MB|GB|TB)\b/gi, '');
+    if (!s) continue;
+    for (const { re, g } of SITE_PATTERNS) {
+      const m = s.match(re);
+      const value = m ? String(m[g] ?? '').trim() : '';
+      // domain-shaped or nothing: a dot is what makes a site token a site
+      if (value && value.includes('.') && value.length <= 60 && !/\s/.test(value)) {
+        return value;
+      }
+    }
+  }
+  return null;
+}
+
+function fieldsForStream(meta, stream, addonName, extras = {}) {
+  const height = Number(meta?.height) || 0;
+  const resolution = height >= 2160 ? '2160p'
+    : height >= 1440 ? '1440p'
+    : height >= 1080 ? '1080p'
+    : height >= 720 ? '720p'
+    : height >= 480 ? '480p'
+    : height >= 360 ? '360p' : null;
+  const bytes = Number(meta?.bytes) > 0 ? Number(meta.bytes) : null;
+  const urlStr = String(extras.url || '');
+  const proxied = /\/(range-)?proxy(\?|$|\/)/.test(urlStr);
+  const { filename, container, extension } = deriveFileMeta(urlStr, proxied, meta?.format);
+  // Task 370: the SERVER identity chain now lives at module level
+  // (deriveServerIdentity above) so the wire layer stamps the IDENTICAL value
+  // into behaviorHints.indexer — {stream.server} here == {stream.indexer}
+  // inside AIOStreams. Semantics unchanged since Task 213/215/216: per-source
+  // server labels first (MegaPlay SUB/DUB, Itachi rows, RiveStream…,
+  // extractor labels "HubCloud (FSL)" → "FSL", 4khdhub subSource, …), every
+  // link junk-guarded, URL-host family fallback last (Pixeldrain/R2/FSL/…).
+  const serverValue = deriveServerIdentity(meta, urlStr);
 
   const codes = (Array.isArray(meta?.countryCodes) ? meta.countryCodes : [])
     .map((c) => String(c || '').toLowerCase().trim())
@@ -2329,7 +2385,11 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     // is distinguishable from false — the authentic tamtaro community
     // template depends on it ({stream.seasonPack["❖ "||"◈ "||""]} must render
     // NOTHING for regular movies, not the ◈ glyph).
-    site: pvStr(meta?.site, 120),
+    // Task 370: {stream.site} parity — sources never stamp meta.site, so the
+    // token rendered empty on every real card. When no explicit stamp exists,
+    // derive the release-name site token the same way the reference pipeline
+    // does (parse-torrent-title over the release text).
+    site: pvStr(meta?.site, 120) || deriveReleaseSite(meta, urlStr),
     country: pvStr(meta?.country, 40),
     date: pvStr(meta?.date, 32),
     episodeTitle: pvStr(meta?.episodeTitle, 200),
@@ -2663,6 +2723,12 @@ function formatStream({ nameTemplate, descriptionTemplate, meta, stream, addonNa
 //     {stream.specialTags})            → dropped: a conditional construct
 //     falls to its FALSE branch (its guard semantics), a bare reference
 //     disappears. Literal prose the user wrote is never touched.
+//   • Task 370: the server family LEFT the drop set — {stream.server}/
+//     {stream.serverName}/{meta.serverName}/{stream.subSource}/
+//     {meta.subSource} → {stream.indexer}: this addon stamps the derived
+//     server identity into behaviorHints.indexer (the reference engine's
+//     one structured string channel an external addon can feed), so the
+//     server renders VISIBLE in AIOStreams instead of collapsing.
 // Reference-registry templates pass through byte-identical (span-preserving
 // rewrite), bare stream names expand to their full {stream.*} form (the
 // reference grammar has no bare-name support), single-pipe branch separators
@@ -2739,6 +2805,22 @@ const CROSS_ADDON_FIELD_MAP = new Map(
     'meta.sourceLabel': { path: 'addon.name' },
     'meta.provider': { path: 'addon.name' },
     'meta.extractorLabel': { path: 'addon.name' },
+    // Task 370 (user ask): the SERVER family is no longer dropped — this
+    // addon stamps the derived server identity into behaviorHints.indexer on
+    // the wire (StreamResolver card build), so the reference engine's
+    // {stream.indexer} carries EXACTLY the value {stream.server} renders
+    // here (FSL / Pixeldrain / Mega / HubCloud / …). Mapping the template to
+    // {stream.indexer} keeps the owner's server line visible in AIOStreams
+    // instead of collapsing to the false branch. subSource/meta.subSource
+    // join the mapping (same identity in its raw wrapped form — the clean
+    // value is what other engines can show). {stream.indexer} is also the
+    // alias our own engine gives {stream.server} when no real indexer exists,
+    // so both engines render one coherent meaning for the token.
+    'stream.server': { path: 'stream.indexer' },
+    'stream.serverName': { path: 'stream.indexer' },
+    'meta.serverName': { path: 'stream.indexer' },
+    'stream.subSource': { path: 'stream.indexer' },
+    'meta.subSource': { path: 'stream.indexer' },
     // raw release/page titles → the cleaned title both engines understand
     'stream.fullTitle': { path: 'stream.title' },
     'stream.releaseName': { path: 'stream.title' },
@@ -2749,14 +2831,14 @@ const CROSS_ADDON_FIELD_MAP = new Map(
   }).map(([key, value]) => [key.toLowerCase(), value])
 );
 
-// PhoeniX-exclusive fields with NO reference equivalent — the per-file host
-// stamps this addon derives during resolution. A conditional guarding on one
-// falls to its false branch; a bare reference disappears.
+// PhoeniX-exclusive fields with NO reference equivalent — the per-card
+// technical residue this addon derives during resolution (bit depth, source
+// special tags). A conditional guarding on one falls to its false branch; a
+// bare reference disappears. Task 370: the server family LEFT this set —
+// it maps to {stream.indexer} via behaviorHints.indexer on the wire.
 const CROSS_ADDON_DROP_FIELDS = new Set(
   [
-    'stream.server', 'stream.serverName', 'stream.subSource',
     'stream.bitDepth', 'stream.specialTags',
-    'meta.serverName', 'meta.subSource',
   ].map((key) => key.toLowerCase())
 );
 
@@ -2899,6 +2981,13 @@ module.exports = {
   humanBytes: humanSize,
   cleanReleaseTitle,
   tidyRenderedText,
+  // Task 370: the wire layer (StreamResolver) stamps the SAME derived server
+  // identity this engine renders for {stream.server} into
+  // behaviorHints.indexer, so AIOStreams' {stream.indexer} shows the server;
+  // deriveReleaseSite backs the {stream.site} population (PTT parity).
+  deriveServerIdentity,
+  deriveReleaseSite,
+  isJunkServerToken,
   // Task 302: shared bitrate formatters — formatBitrate (fixed 2-decimals
   // auto-unit ladder) + formatSmartBitrate (precision-adaptive: "20 Mbps",
   // "716 Kbps", "1.12 Mbps") — the default-template renderer consumes the

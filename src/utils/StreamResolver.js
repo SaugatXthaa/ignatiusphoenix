@@ -936,7 +936,15 @@ export function enrichMeta(urlResult) {
         // Skip random 3-letter worker subdomains (e.g., abc., ger., cvb. from
         // hindmoviez workers.dev URLs) — these are random and not meaningful
         const isRandomWorker = /^[a-z]{3}$/i.test(shortName) && hostname.endsWith('.workers.dev');
+        // Task 370 (bug hunt): skip debrid-service short-name shapes — a
+        // subSource like 'Aio' (aio.example.com) / 'Nzb' / 'Trb' fed the
+        // NATIVE name line ("Source · Aio"), which AIOStreams' base parser
+        // runs parseServiceData over (getServiceRegexes knownNames) → our
+        // direct-http cards classified as DEBRID there. The formatter's
+        // server chain already junk-guards the same class; the native name
+        // and the wire stamp must agree. An honest void beats a false badge.
         if (shortName && shortName.length > 2 && !isHash && !isR2Bucket && !isGoogleHash && !isGeneric && !hasCdnInName && !isRandomWorker &&
+            !formatter.isJunkServerToken(shortName) &&
             shortName.toLowerCase() !== meta.sourceLabel?.toLowerCase()) {
           meta.subSource = shortName.charAt(0).toUpperCase() + shortName.slice(1);
         }
@@ -2743,6 +2751,11 @@ export class StreamResolver {
         if (groupLabel) builtName = groupLabel;
       }
 
+      // Task 370: ONE derivation for the wire stamp — the same value
+      // {stream.server} renders on our cards rides behaviorHints.indexer so
+      // AIOStreams' {stream.indexer} (its only structured string channel fed
+      // by an external addon) shows the server (FSL/Pixeldrain/Mega/…).
+      const wireServer = formatter.deriveServerIdentity(urlResult.meta, finalUrl.href);
       const stream = {
         ...(urlResult.isExternal ? { externalUrl: finalUrl.href } : { url: finalUrl.href }),
         name: builtName,
@@ -2760,6 +2773,19 @@ export class StreamResolver {
             proxyHeaders: { request: urlResult.requestHeaders },
           }),
           ...(urlResult.meta?.bytes && { videoSize: urlResult.meta.bytes }),
+          // Task 370: the derived server identity rides behaviorHints.indexer
+          // — the ONE structured string channel AIOStreams reads from an
+          // external addon (parser/streams.ts getIndexer:
+          // stream.behaviorHints?.indexer first, description-emoji fallback
+          // second). {stream.indexer} inside AIOStreams then renders exactly
+          // what {stream.server} renders here (FSL / Pixeldrain / Mega /
+          // HubCloud / …), and the cross-addon export maps
+          // {stream.server}→{stream.indexer} so the owner's server line stays
+          // visible after import. Same derivation both surfaces
+          // (formatter.deriveServerIdentity) — no drift. Stremio ignores the
+          // extra key; AIOStreams' keyword matching may see it, which is the
+          // same class as its native indexer labels.
+          ...(wireServer && { indexer: wireServer }),
         },
         // Subtitles pass-through — Task 49: EVERY card from EVERY source gets
         // the same subtitle providers. Source-provided tracks (NikaStream,
