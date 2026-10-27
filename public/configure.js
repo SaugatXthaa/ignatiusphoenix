@@ -4611,9 +4611,13 @@ function App() {
     );
   }
   function scenarioSelect(section, key, label, options, hint) {
+    // Task 376 (iOS two-tap): uncontrolled like the top scenario select —
+    // no controlled restore write after the picker commits; the inline ref
+    // only fires when state and DOM disagree (scenario swap / Reset).
+    const expected = String(fieldGetter(section, key) ?? "");
     return h("label", { key, className: "scenario-field" },
       h("span", { className: "scenario-field-label" }, label),
-      h("select", { value: String(fieldGetter(section, key) ?? ""), onChange: (e) => fieldSetter(section, key)(e.target.value), "aria-label": label },
+      h("select", { defaultValue: expected, ref: (node) => { if (node && node.value !== expected) node.value = expected; }, onChange: (e) => fieldSetter(section, key)(e.target.value), "aria-label": label },
         options.map(([value, text]) => h("option", { key: value, value }, text))),
       hint ? h("span", { className: "scenario-field-hint" }, hint) : null,
     );
@@ -7845,7 +7849,16 @@ function App() {
                   h("div", { style: { display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center", justifyContent: "space-between", marginTop: "12px", padding: "10px", border: "1px solid var(--line)", borderRadius: "8px", background: "var(--surface-2)" } },
                     h("div", { style: { display: "flex", alignItems: "center", gap: "8px", minWidth: 0 } },
                       h("span", { style: { fontSize: "0.72rem", fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase", color: "var(--subtle)" } }, "Scenario"),
-                      h("select", { value: previewInput.scenario, "aria-label": "Preview scenario", onChange: (e) => applyScenario(e.target.value), style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
+                      // Task 376 (iOS two-tap): this select is UNCONTROLLED — React 18's
+                      // controlled-select restore (updateOptions) rewrites option.selected
+                      // on the live node right after the iOS picker commits, which makes
+                      // Safari eat the NEXT tap (first tap only unwinds the committed
+                      // focus state — the img_5294 "two presses to select a scenario").
+                      // The DOM owns its value while the user drives it; the inline ref
+                      // syncs state→DOM ONLY on mismatch (Reset / external scenario
+                      // swap). A committed pick leaves DOM===state, so nothing is
+                      // written and the next tap reopens the picker on first press.
+                      h("select", { defaultValue: previewInput.scenario, ref: (node) => { if (node && node.value !== previewInput.scenario) node.value = previewInput.scenario; }, "aria-label": "Preview scenario", onChange: (e) => applyScenario(e.target.value), style: { padding: "7px 10px", border: "1px solid var(--line)", borderRadius: "6px", background: "var(--surface-3)", color: "var(--text)", fontSize: "0.86rem", width: "210px" } },
                         PREVIEW_SCENARIOS.map((scenario) => h("option", { key: scenario.id, value: scenario.id }, scenario.label)),
                       ),
                     ),
