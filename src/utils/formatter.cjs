@@ -1638,7 +1638,7 @@ function sectionDefaults(section) {
 
 const CONTAINER_EXTS = ['mkv', 'mp4', 'avi', 'ts', 'm2ts', 'iso', 'mov', 'webm', 'flv', 'wmv', 'mpg', 'mpeg'];
 
-function deriveFileMeta(urlStr, proxied, format) {
+function deriveFileMeta(urlStr, proxied, format, filenameHint) {
   let filename = null;
   let container = null;
   let extension = null;
@@ -1653,6 +1653,20 @@ function deriveFileMeta(urlStr, proxied, format) {
         if (CONTAINER_EXTS.includes(ext)) container = ext;
       }
     } catch { /* not a parseable URL — no file meta */ }
+  }
+  // Task 371: the reference derives container/extension from the FILE when the
+  // URL cannot provide them (parser/file.ts runs PTT over behaviorHints
+  // filename; merge.ts:135 fileParsed?.container || folderParsed?.container).
+  // A proxied or extension-less URL no longer blanks the family when the card
+  // carries a filename stamp — same fallback order, same CONTAINER_EXTS law.
+  if (!filename && typeof filenameHint === 'string' && filenameHint.trim()) {
+    const base = filenameHint.trim().split(/[\\/]/).pop().trim();
+    if (/^[^\s]+\.[a-z0-9]{2,4}$/i.test(base)) {
+      filename = base;
+      extension = `.${base.split('.').pop().toLowerCase()}`;
+      const ext = extension.slice(1);
+      if (CONTAINER_EXTS.includes(ext)) container = ext;
+    }
   }
   if (!container && typeof format === 'string' && format.toLowerCase().includes('mp4')) {
     container = 'mp4';
@@ -2171,7 +2185,14 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
   const bytes = Number(meta?.bytes) > 0 ? Number(meta.bytes) : null;
   const urlStr = String(extras.url || '');
   const proxied = /\/(range-)?proxy(\?|$|\/)/.test(urlStr);
-  const { filename, container, extension } = deriveFileMeta(urlStr, proxied, meta?.format);
+  const { filename, container, extension } = deriveFileMeta(
+    urlStr, proxied, meta?.format,
+    // Task 371: the reference's filename ingestion order (parser/streams.ts
+    // getFilename → behaviorHints.filename, base.ts:626 stream.filename) —
+    // the explicit card filename beats the URL basename when both exist.
+    pvStr(meta?.filename, 300) || pvStr(stream?.filename, 300)
+      || pvStr(stream?.behaviorHints?.filename, 300)
+  );
   // Task 370: the SERVER identity chain now lives at module level
   // (deriveServerIdentity above) so the wire layer stamps the IDENTICAL value
   // into behaviorHints.indexer — {stream.server} here == {stream.indexer}
@@ -2224,9 +2245,16 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
   // user.resolutions: the configured quality whitelist, in canonical form
   const ac = extras.config || {};
   const resByTier = [['res_2160', '2160p'], ['res_1440', '1440p'], ['res_1080', '1080p'], ['res_720', '720p'], ['res_480', '480p'], ['res_360', '360p']];
-  const userResolutions = resByTier
-    .filter(([key]) => ac[key] === 'on' || ac[key] === true)
-    .map(([, label]) => label);
+  // Task 371: real installs ride the NORMALIZED config — normalizeConfig
+  // converts the res_ toggles into cfg.heights ([2160,1080]) and drops the
+  // raw keys, so the old raw-key read measured {user.resolutions} absent on
+  // EVERY real card (live sweep). The heights channel is primary; the raw
+  // read stays as the legacy/scenario fallback.
+  const userResolutions = (Array.isArray(ac?.heights) && ac.heights.length
+    ? ac.heights.map((h) => `${Number(h)}p`)
+    : resByTier
+      .filter(([key]) => ac[key] === 'on' || ac[key] === true)
+      .map(([, label]) => label));
   const userRes = userResolutions.length ? userResolutions : null;
 
   const requestType = extras.requestType === 'series' ? 'series' : extras.requestType === 'movie' ? 'movie' : null;
@@ -2290,12 +2318,26 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
   const bitrateBps = Number(meta?.bandwidth) > 0 ? Number(meta.bandwidth)
     : Number(meta?.bitrateEstimate) > 0 ? Number(meta.bitrateEstimate) : null;
 
+  // Task 371: the reference's derived season/episode display family (base.ts
+  // getPaddedNumber forms): seasons [1] → 'S01', [1,3] → 'S01-03'; episodes
+  // [5] → 'E05'; seasonEpisode = ['S01','E05']. enrichMeta §12 (PTT) stamps
+  // the raw lists on real cards; the preview scenario supplies them too.
+  const seasonsList = pvNumList(meta?.seasons);
+  const episodesList = pvNumList(meta?.episodes);
+
   const streamSection = {
     ...sectionDefaults('stream'),
     // scenario overrides first: explicit filename/folderName input beats URL
     // derivation (real meta never carries these keys — derivation unchanged)
-    filename: pvStr(meta?.filename, 300) || filename,
-    folderName: pvStr(meta?.folderName, 300),
+    filename: pvStr(meta?.filename, 300) || filename
+      || pvStr(stream?.filename, 300) || pvStr(stream?.behaviorHints?.filename, 300),
+    // Task 371: {stream.folderName} was REGISTERED but its only feed was
+    // meta.folderName, which real meta never carries — measured ABSENT on
+    // every card while the reference populates it (base.ts:627
+    // stream.folderName ← behaviorHints.folderName via getFolder). Same
+    // ingestion chain here; a meta stamp still wins (sources know better).
+    folderName: pvStr(meta?.folderName, 300)
+      || pvStr(stream?.folderName, 300) || pvStr(stream?.behaviorHints?.folderName, 300),
     container,
     extension,
     size: bytes,
@@ -2348,12 +2390,15 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     uSubtitleEmojis: uSubEmojis.length ? uSubEmojis : null,
     uSmallSubtitleCodes: uSubCodes.length ? uSubCodes.map((c) => makeSmall(c)) : null,
     // Task 142: real AIOStreams parity — subbed/dubbed are ADVERTISED stream
-    // fields in the real engine (derived from parsedFile booleans there).
-    // They were listed in the field table but never populated here, so any
-    // community template referencing them rendered absent. Booleans stay
-    // absent when unknown (pvBool), matching the docs' 3-branch contract.
-    subbed: pvBool(meta?.subbed),
-    dubbed: pvBool(meta?.dubbed),
+    // fields in the real engine. Task 371: the reference stamps them as
+    // ALWAYS-BOOOLEAN (subbed = parsed.subbed || !!parsed.subtitles.length,
+    // dubbed = parsed.dubbed || false), so unknown now renders false — the
+    // same branch their cards take. Source stamps (meta.hasSubtitles/isDub)
+    // still win over the absent-default.
+    subbed: meta?.subbed != null ? !!meta.subbed
+      : meta?.hasSubtitles != null ? !!meta.hasSubtitles
+      : subTracks.length > 0,
+    dubbed: meta?.dubbed != null ? !!meta.dubbed : (meta?.isDub != null ? !!meta.isDub : false),
     // Task 142: real AIOStreams parity (packages/core/src/formatters/base.ts
     // getters) — the joke-named field is an ALIAS of the language-emoji
     // variants list (their languageVariants().usEmojis / userUsEmojis):
@@ -2378,13 +2423,18 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     releaseGroup: meta?.releaseGroup ? String(meta.releaseGroup) : null,
     network: meta?.streamingPlatform ? String(meta.streamingPlatform) : null,
     // Task 143: remaining docs Release / Season-Episode fields materialise
-    // from meta (scenario surface; real meta simply never carries them, so
-    // real cards keep rendering these absent — unchanged).
-    // BOOLEANS STAY ABSENT WHEN UNKNOWN (pvBool without ?? false): the docs'
-    // 3-branch form {field["yes"||"no"||""]} only makes sense when "unknown"
-    // is distinguishable from false — the authentic tamtaro community
-    // template depends on it ({stream.seasonPack["❖ "||"◈ "||""]} must render
-    // NOTHING for regular movies, not the ◈ glyph).
+    // from meta. Task 371: enrichMeta §12 now stamps the whole family from
+    // the SAME parser the reference runs (@viren070/parse-torrent-title), so
+    // seasons/episodes/year/editions/booleans render on REAL cards too.
+    // BOOLEANS ARE ALWAYS PRESENT (reference law, base.ts convertStreamTo
+    // ParseValue): proper/repack/regraded/uncensored/unrated/upscaled/
+    // hasChapters/seasonPack/idMatched stamp ?? false there — isPresent(false)
+    // is TRUE in their compile.ts, so the 3-branch form renders the FALSE
+    // branch, never the absent one. The reference's own tamtaro preset
+    // ({stream.seasonPack["❖ "||"◈ "||""]}) shows ◈ on every movie card in
+    // AIOStreams — the Task 143 absent-render guess diverged and is corrected
+    // here ("exactly same engine", user law). The one boolean the reference
+    // leaves nullable is freeleech (?? null); remastered is hard-null.
     // Task 370: {stream.site} parity — sources never stamp meta.site, so the
     // token rendered empty on every real card. When no explicit stamp exists,
     // derive the release-name site token the same way the reference pipeline
@@ -2395,25 +2445,29 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     episodeTitle: pvStr(meta?.episodeTitle, 200),
     editions: pvList(meta?.editions, 80),
     edition: pvStr(meta?.edition, 80),
-    remastered: pvBool(meta?.remastered),
-    regraded: pvBool(meta?.regraded),
-    repack: pvBool(meta?.repack),
-    proper: pvBool(meta?.proper),
-    uncensored: pvBool(meta?.uncensored),
-    unrated: pvBool(meta?.unrated),
-    upscaled: pvBool(meta?.upscaled),
-    hasChapters: pvBool(meta?.hasChapters),
-    idMatched: pvBool(meta?.idMatched),
-    seasonPack: pvBool(meta?.seasonPack),
-    seasons: pvNumList(meta?.seasons),
-    formattedSeasons: pvStr(meta?.formattedSeasons, 40),
+    remastered: null, // reference hard-nulls remastered (base.ts) — never populated there either
+    regraded: pvBool(meta?.regraded) ?? false,
+    repack: pvBool(meta?.repack) ?? false,
+    proper: pvBool(meta?.proper) ?? false,
+    uncensored: pvBool(meta?.uncensored) ?? false,
+    unrated: pvBool(meta?.unrated) ?? false,
+    upscaled: pvBool(meta?.upscaled) ?? false,
+    hasChapters: pvBool(meta?.hasChapters) ?? false,
+    idMatched: pvBool(meta?.idMatched) ?? false,
+    seasonPack: pvBool(meta?.seasonPack) ?? false,
+    seasons: seasonsList,
+    formattedSeasons: pvStr(meta?.formattedSeasons, 40) || fmtRange(seasonsList, 'S'),
     folderSeasons: pvNumList(meta?.folderSeasons),
     formattedFolderSeasons: pvStr(meta?.formattedFolderSeasons, 40),
-    episodes: pvNumList(meta?.episodes),
-    formattedEpisodes: pvStr(meta?.formattedEpisodes, 40),
+    episodes: episodesList,
+    formattedEpisodes: pvStr(meta?.formattedEpisodes, 40) || fmtRange(episodesList, 'E'),
     folderEpisodes: pvNumList(meta?.folderEpisodes),
     formattedFolderEpisodes: pvStr(meta?.formattedFolderEpisodes, 40),
-    seasonEpisode: pvList(meta?.seasonEpisode, 12, 8),
+    // reference base.ts: seasonEpisode = ['S01','E05'] (multi: ['S01-03','E01-12'])
+    seasonEpisode: pvList(meta?.seasonEpisode, 12, 8)
+      ?? (seasonsList?.length || episodesList?.length
+        ? [fmtRange(seasonsList, 'S'), fmtRange(episodesList, 'E')].filter(Boolean)
+        : null),
     // Task 217: {stream.season}/{stream.episode} were REGISTERED but never
     // fed — they rendered empty on every card. A source's per-file stamp wins
     // when present; otherwise a series request's derived season/episode IS
@@ -2441,29 +2495,44 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     indexer: pvStr(meta?.indexer, 120) || serverValue,
     seeders: pvNonNeg(meta?.seeders),
     age: pvAge(meta?.age),
-    ageHours: pvAgeHours(meta?.age),
+    // Task 371: {stream.ageHours} was REGISTERED but pvAgeHours only parsed
+    // the '10d'/'6h' STRING forms the preview stamps — a numeric age (the
+    // reference's own shape: base.ts:746 ageHours = stream.age || null, age
+    // already in hours) rendered ABSENT. Numeric hours now pass through,
+    // matching the reference law byte-for-byte.
+    ageHours: pvAgeHours(meta?.age) ?? pvPos(meta?.age),
     // Task 302: durationMinutes (enrichMeta §10b — the source-stashed
     // runtime: playimdb's "⏱️ 96 min" lines and the h/m release forms) now
-    // renders through {stream.duration}. normaliseDuration treats <1000 as
-    // minutes→ms, so the minutes stash flows through the same pattern
-    // renderer without touching sources that carry real seconds/ms values.
-    // The Task-298 audit measured duration 0/82 — this was the feed gap.
-    duration: pvPos(meta?.duration) ?? pvPos(meta?.durationMinutes),
+    // renders through {stream.duration}. Task 371: the docs contract is
+    // "Media duration in seconds" — the unit-explicit durationSeconds stamp
+    // wins (§12), legacy raw stashes ride the unit ladder (≤400 minutes,
+    // <60k seconds, ≥60k milliseconds).
+    duration: pvPos(meta?.durationSeconds)
+      ?? normaliseDurationSeconds(pvPos(meta?.duration) ?? pvPos(meta?.durationMinutes)),
     infoHash: pvStr(meta?.infoHash, 64),
     message: pvStr(meta?.message, 300),
     library: pvBool(meta?.library) ?? false,
     private: pvBool(meta?.private) ?? false,
-    freeleech: pvBool(meta?.freeleech) ?? false,
+    // Task 371: reference leaves freeleech NULLABLE (base.ts: ?? null) —
+    // the only boolean that keeps the absent branch on their cards.
+    freeleech: pvBool(meta?.freeleech),
     preloading: pvBool(meta?.preloading) ?? false,
-    // scoring (registry fields; real meta never carries them — stays null):
+    // scoring (registry fields; real meta never carries them — stays null).
+    // Task 371: nRegexScore/nSeScore are PERCENTAGES in the reference
+    // (base.ts: round(score/max*100) clamped 0-100), not the raw max —
+    // same-input parity with their cards.
     regexMatched: pvStr(meta?.regexMatched, 120),
     rankedRegexMatched: pvList(meta?.rankedRegexMatched),
     regexScore: pvInt(meta?.regexScore),
-    nRegexScore: pvInt(meta?.maxRegexScore),
+    nRegexScore: pvInt(meta?.regexScore) != null && pvInt(meta?.maxRegexScore) > 0
+      ? Math.max(0, Math.min(100, Math.round((pvInt(meta.regexScore) / pvInt(meta.maxRegexScore)) * 100)))
+      : null,
     seMatched: pvStr(meta?.seMatched, 120),
     rseMatched: pvList(meta?.rseMatched),
     seScore: pvInt(meta?.seScore),
-    nSeScore: pvInt(meta?.maxSeScore),
+    nSeScore: pvInt(meta?.seScore) != null && pvInt(meta?.maxSeScore) > 0
+      ? Math.max(0, Math.min(100, Math.round((pvInt(meta.seScore) / pvInt(meta.maxSeScore)) * 100)))
+      : null,
     seadex: pvBool(meta?.seadex) ?? false,
     seadexBest: pvBool(meta?.seadexBest) ?? false,
     // addon-specific extensions (existing user templates keep working):
@@ -2569,8 +2638,19 @@ function fieldsForStream(meta, stream, addonName, extras = {}) {
     user: {
       ...sectionDefaults('user'),
       resolutions: (uIn && uList('resolutions')) || userRes,
-      languages: userLanguagesList,
-      subtitles: userSubtitlesList,
+      // Task 371: the docs' user.* = "what you have CONFIGURED". The
+      // configured-languages channel on real installs is the subtitle
+      // language preference (config.subPrimaryLangs) — scenario lists still
+      // win; {user.subtitles} keeps the docs' "falling back to languages"
+      // law. The remaining lists (qualities/visualTags/encodes/…) have no
+      // PhoeniX config feature — scenario surface only (on AIOStreams its
+      // own config feeds them — same semantics, their channel).
+      languages: userLanguagesList
+        ?? (Array.isArray(ac?.subPrimaryLangs) && ac.subPrimaryLangs.length
+          ? ac.subPrimaryLangs.map((c) => String(c).slice(0, 12)).slice(0, 16) : null),
+      subtitles: userSubtitlesList
+        ?? (Array.isArray(ac?.subPrimaryLangs) && ac.subPrimaryLangs.length
+          ? ac.subPrimaryLangs.map((c) => String(c).slice(0, 12)).slice(0, 16) : null),
       qualities: uList('qualities'),
       visualTags: uList('visualTags'),
       audioTags: uList('audioTags'),
@@ -2617,6 +2697,32 @@ function humanSize(n) {
   let u = 0;
   while (v >= 1024 && u < units.length - 1) { v /= 1024; u++; }
   return `${v >= 100 ? Math.round(v) : v.toFixed(1)} ${units[u]}`;
+}
+
+// Task 371: the reference's formatted season/episode range string (base.ts
+// getPaddedNumber + formattedSeasonString forms, byte-exact):
+// [1] → 'S01' · [1,2,3] → 'S01-03' (only the FIRST number carries the
+// prefix, exactly like base.ts' `S${pad(first)}-${pad(last)}`).
+const pad2 = (n) => String(n).padStart(2, '0');
+function fmtRange(list, prefix) {
+  if (!Array.isArray(list) || !list.length) return null;
+  return list.length === 1
+    ? `${prefix}${pad2(list[0])}`
+    : `${prefix}${pad2(list[0])}-${pad2(list[list.length - 1])}`;
+}
+
+// Task 371: {stream.duration} renders SECONDS (docs: "Media duration in
+// seconds"). Our real-card provenance is unit-explicit where possible
+// (enrichMeta §10b durationMinutes → §12 stamps durationSeconds); legacy
+// raw stashes ride the unit ladder — ≤400 can only be minutes (§10b's own
+// guard caps at 300, AniList episode runtimes ≤ 65), <60k reads as seconds,
+// and anything larger is milliseconds (Stremio-style stashes).
+function normaliseDurationSeconds(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  if (n <= 400) return Math.round(n * 60);
+  if (n < 60000) return Math.round(n);
+  return Math.round(n / 1000);
 }
 
 // ═══════════════════════════ formatStream (resolver entry) ═════════════════

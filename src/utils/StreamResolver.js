@@ -5,6 +5,15 @@ import { Format } from '../types.js';
 import { getClosestResolution } from './resolution.js';
 import { flagFromCountryCode, languageFromCountryCode } from './language.js';
 import streamGate from './streamGate.cjs';
+// Task 371: the SAME release-name parser the real AIOStreams engine runs
+// (packages/core/src/parser/file.ts FileParser → getParsedFile wraps
+// @viren070/parse-torrent-title). Reference fields like {stream.seasons}/
+// {stream.episodes}/{stream.seasonPack}/{stream.year}/{stream.editions}/
+// {stream.proper}… are populated FROM this parse on their cards; ours were
+// registered but never stamped (the Task 371 token audit measured them
+// null on every real card). Running the identical package here gap-fills
+// meta.* so the formatter renders them — same tokens, same semantics.
+import { parseTorrentTitle as pttParse } from '@viren070/parse-torrent-title';
 // Task 96: seekGate — google-family targets get a 1KB-capped Range probe
 // (fire-and-forget, verdict-cached); 'seekable' verdicts upgrade the card to
 // the DIRECT url so the player gets google's native 206 (true fast seek).
@@ -952,6 +961,129 @@ export function enrichMeta(urlResult) {
     } catch { /* not a valid URL */ }
   }
 
+  // 12. Task 371 — REFERENCE-PARITY RELEASE-NAME PASS (the real engine's
+  // parsedFile family). AIOStreams populates {stream.seasons}, {stream.episodes},
+  // {stream.seasonPack}, {stream.year}, {stream.editions}/{stream.edition},
+  // {stream.proper}/{stream.repack}/{stream.unrated}/{stream.upscaled}/
+  // {stream.uncensored}, {stream.subbed}/{stream.dubbed}, {stream.site},
+  // {stream.network}, {stream.date}, {stream.country}, {stream.episodeTitle}
+  // from @viren070/parse-torrent-title over the release filename
+  // (packages/core/src/parser/file.ts). None of ours were ever stamped —
+  // the Task 371 token audit measured them null on every real card. Run the
+  // IDENTICAL package over the release text and GAP-FILL meta: an existing
+  // stamp always wins (sources know better), PTT fills only the voids.
+  // meta.title is NEVER taken from PTT (Task 118 contract: {stream.title} is
+  // the CLEANED page/curated title, {stream.releaseName} stays the raw text).
+  {
+    const releaseText = typeof meta.releaseName === 'string' && meta.releaseName.trim()
+      ? meta.releaseName.trim()
+      : (typeof meta.title === 'string' ? meta.title : '');
+    const pageTitle = (typeof meta.title === 'string' && meta.title.trim() && meta.title.trim() !== releaseText)
+      ? meta.title.trim() : '';
+    // Bounded work: two parses max per card (regex-scale, the reference runs
+    // one per card on every resolve). releaseName first (closest to their
+    // filename parse); the page title only fills fields the release name
+    // parse left empty (page titles often carry the season/episode tokens
+    // the download filename lost, e.g. "Show S01E05 Hindi 1080p").
+    let parsed = null;
+    let pageTitleParsed = null;
+    if (releaseText) { try { parsed = pttParse(releaseText.slice(0, 400)); } catch { parsed = null; } }
+    if (pageTitle) { try { pageTitleParsed = pttParse(pageTitle.slice(0, 400)); } catch { pageTitleParsed = null; } }
+    const pick = (key) => {
+      const fromRelease = parsed?.[key];
+      if (fromRelease !== undefined && fromRelease !== null && !(Array.isArray(fromRelease) && !fromRelease.length)) return fromRelease;
+      const fromTitle = pageTitleParsed?.[key];
+      if (fromTitle !== undefined && fromTitle !== null && !(Array.isArray(fromTitle) && !fromTitle.length)) return fromTitle;
+      return undefined;
+    };
+    // seasons/episodes — number[] (PTT expands ranges: E01-E12 → [1..12]).
+    // Only stamp when the parse actually found them (a movie parse finds
+    // neither — the fields stay absent for movies, the docs' contract).
+    if (meta.seasons == null) { const v = pick('seasons'); if (Array.isArray(v) && v.length) meta.seasons = v.map(Number).filter(Number.isFinite); }
+    if (meta.episodes == null) { const v = pick('episodes'); if (Array.isArray(v) && v.length) meta.episodes = v.map(Number).filter(Number.isFinite); }
+    // seasonPack — the reference's own formula (file.ts:175):
+    //   !!(seasons?.length && !episodes?.length)  +  applySeasonPackHeuristics'
+    //   episodes.length > 5 rule (a file listing 6+ episodes is a pack;
+    //   the folder-size rule has no folder analog here).
+    if (meta.seasonPack == null) {
+      const seasons = meta.seasons || parsed?.seasons || pageTitleParsed?.seasons;
+      const episodes = meta.episodes || parsed?.episodes || pageTitleParsed?.episodes;
+      meta.seasonPack = !!(seasons?.length && !episodes?.length)
+        || (Array.isArray(episodes) && episodes.length > 5);
+    }
+    // year — STRING (reference parity: parsedFile.year is a string, so string
+    // modifiers like ::replace('-20','-') work; Task 118's preview contract).
+    if (meta.year == null || meta.year === '') {
+      const v = pick('year');
+      if (v != null && v !== '') meta.year = String(v).slice(0, 20);
+    }
+    // release booleans — reference stamps ?? false; a FALSE stamp here keeps
+    // the formatter's 3-branch contract identical to their cards.
+    for (const key of ['proper', 'repack', 'uncensored', 'unrated', 'upscaled']) {
+      if (meta[key] == null) {
+        const v = pick(key);
+        if (typeof v === 'boolean') meta[key] = v;
+      }
+    }
+    // editions — string[] ("Remastered", "Extended Edition"); edition ≡ first.
+    if (meta.editions == null) {
+      const v = pick('editions');
+      if (Array.isArray(v) && v.length) {
+        meta.editions = v.filter((x) => typeof x === 'string' && x.trim()).map((x) => x.trim().slice(0, 80)).slice(0, 8);
+        if (meta.edition == null && meta.editions.length) meta.edition = meta.editions[0];
+      }
+    }
+    // subbed/dubbed — reference: parsedFile flags OR a non-empty parsed
+    // subtitles list; existing source stamps (isDub/hasSubtitles) win.
+    if (meta.subbed == null) {
+      const subbedFlag = parsed?.subbed ?? pageTitleParsed?.subbed;
+      const subbedList = parsed?.subtitles ?? pageTitleParsed?.subtitles;
+      if (subbedFlag != null || subbedList != null) meta.subbed = !!(subbedFlag || (Array.isArray(subbedList) && subbedList.length));
+    }
+    if (meta.dubbed == null) {
+      const dubbedFlag = parsed?.dubbed ?? pageTitleParsed?.dubbed;
+      if (dubbedFlag != null) meta.dubbed = !!dubbedFlag;
+    }
+    // network — release-name platform tags ("AMZN" → "Prime Video", "CR" →
+    // "Crunchyroll"); §8b's word-ladder already covered the prose spellings,
+    // PTT catches the tag forms. Gap-fill only.
+    if (!meta.streamingPlatform) {
+      const v = pick('network');
+      if (typeof v === 'string' && v.trim()) meta.streamingPlatform = v.trim().slice(0, 60);
+    }
+    // site — PTT's native site token now feeds the Task 370 channel directly;
+    // deriveReleaseSite stays as the formatter-side fallback for the cards
+    // whose text shapes PTT doesn't match.
+    if (!meta.site) {
+      const v = pick('site');
+      if (typeof v === 'string' && v.trim()) meta.site = v.trim().slice(0, 120);
+    }
+    // date/country/episodeTitle — PTT parses these from release names
+    // (docs: "Date extracted from filename" / "Country tag" / "Episode title").
+    for (const key of ['date', 'country', 'episodeTitle']) {
+      if (meta[key] == null || meta[key] === '') {
+        const v = pick(key);
+        if (typeof v === 'string' && v.trim()) meta[key] = v.trim().slice(0, key === 'episodeTitle' ? 200 : 40);
+      }
+    }
+    // audio languages — PTT emits lowercase codes ("ita" → "it"); our
+    // language channel is meta.countryCodes (§10 parses the same family).
+    if (!meta.countryCodes || !meta.countryCodes.length) {
+      const langs = parsed?.languages ?? pageTitleParsed?.languages;
+      if (Array.isArray(langs) && langs.length) {
+        const codes = langs.map((l) => String(l).toLowerCase().slice(0, 8)).filter(Boolean);
+        if (codes.length) meta.countryCodes = codes;
+      }
+    }
+    // Task 302 companion — the unit-EXPLICIT runtime channel. §10b derives
+    // minutes (durationMinutes); {stream.duration} renders SECONDS (docs),
+    // so stamp the seconds form when minutes are known. Source-stamped
+    // meta.duration keeps its raw value for the native pattern renderer.
+    if (meta.durationSeconds == null && meta.durationMinutes != null && Number(meta.durationMinutes) > 0) {
+      meta.durationSeconds = Math.round(Number(meta.durationMinutes) * 60);
+    }
+  }
+
   urlResult.meta = meta;
   return urlResult;
 }
@@ -1308,6 +1440,10 @@ const PROMOTED_ANIME_SOURCES = new Set(['animo', 'anikage', 'anipm', 'gogoanime'
 // Task 144: anime-movie verdict cache (tmdb numeric id → {verdict, ts}).
 const ANIME_MOVIE_VERDICT_TTL = 24 * 60 * 60 * 1000;
 const animeMovieVerdicts = new Map();
+// Task 371: catalogue metadata cache ({metadata.*} channel) — per content key,
+// 30min TTL (TMDB details are static per title; the episode extras ride along).
+const CATALOGUE_META_TTL = 30 * 60 * 1000;
+const catalogueMetaCache = new Map();
 
 // Task 91: honor each source's declared contentTypes. Series-only sources can
 // never deliver on movies (cinehdplus needs an episode for every one of its
@@ -1395,6 +1531,116 @@ export class StreamResolver {
     // timeout/error. With dedup, the 2nd/3rd request waits for the 1st
     // to complete and reuses its result.
     this.inFlight = new Map();
+  }
+
+  // Task 371 — CATALOGUE METADATA CHANNEL ({metadata.*} family). The docs'
+  // metadata section carries "metadata about the content being requested"
+  // (title/year/genres/runtime/episode titles/dates). In the real AIOStreams
+  // engine these populate from the CONSUMING addon's own catalogue (Cinemeta);
+  // our resolver never fed the section on real cards, so every metadata.*
+  // token except the request-derived season/episode rendered absent — the
+  // live-card sweep measured 0/138. TMDB is our catalogue layer (the
+  // isAnimeTitle gate already rides it), so one bounded details fetch — raced
+  // with a 2.5s ceiling, cached per content, fail-open to absent — fills the
+  // same fields the reference fills from its catalogue. When OUR streams are
+  // consumed by AIOStreams itself, ITS engine overwrites metadata.* from
+  // Cinemeta — identical semantics both directions.
+  // anilistId/malId stay absent: the reference sources them from its AniList
+  // integration; we carry no AniList channel (documented divergence).
+  async catalogueMetadata(ctx, type, id) {
+    try {
+      const tmdbId = id && typeof id === 'object' ? id : null;
+      const key = `${type}|${(tmdbId && (tmdbId.id + (tmdbId.season ? `:S${tmdbId.season}:E${tmdbId.episode || 1}` : ''))) || tmdbId}`;
+      const cached = catalogueMetaCache.get(key);
+      if (cached && Date.now() - cached.ts < CATALOGUE_META_TTL) return cached.meta;
+      const { getTmdbId } = await import('./id.js');
+      const tmdb = await getTmdbId(this.fetcher, ctx, id);
+      const tmdbNum = Number(tmdb && tmdb.id);
+      if (!Number.isFinite(tmdbNum)) return null;
+      const { TMDB_PRIMARY } = await import('./site-secrets.cjs');
+      const base = type === 'series'
+        ? `https://api.themoviedb.org/3/tv/${tmdbNum}`
+        : `https://api.themoviedb.org/3/movie/${tmdbNum}`;
+      // Task 371: details + season fetches run CONCURRENTLY (the 2.5s race
+      // bound covers both; a sequential chain could miss the bound on the
+      // series round — sweep-measured).
+      const seasonP = (type === 'series' && tmdbId?.season && tmdbId?.episode)
+        ? this.fetcher.json(ctx, new URL(`${base}/season/${tmdbId.season}?api_key=${TMDB_PRIMARY}`)).catch(() => null)
+        : Promise.resolve(null);
+      const details = await this.fetcher.json(ctx, new URL(`${base}?api_key=${TMDB_PRIMARY}`));
+      if (!details || typeof details !== 'object') return null;
+      const daysSince = (iso) => {
+        if (typeof iso !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return null;
+        const d = Date.parse(iso);
+        return Number.isFinite(d) ? Math.max(0, Math.floor((Date.now() - d) / 86_400_000)) : null;
+      };
+      const md = {
+        type,
+        title: type === 'series' ? details.name : details.title,
+        // the docs' titles = the content's title variants; the original
+        // title is the honest first variant when it differs.
+        titles: [...new Set([type === 'series' ? details.name : details.title,
+          details.original_title, details.original_name]
+          .filter((t) => typeof t === 'string' && t.trim()).map((t) => t.trim().slice(0, 200)))].slice(0, 4) || null,
+        year: Number(String((type === 'series' ? details.first_air_date : details.release_date) || '').slice(0, 4)) || null,
+        genres: Array.isArray(details.genres) ? details.genres.map((g) => String(g?.name || '').slice(0, 60)).filter(Boolean).slice(0, 10) : null,
+        originalLanguage: typeof details.original_language === 'string' ? details.original_language.slice(0, 8) : null,
+        country: (Array.isArray(details.origin_country) && details.origin_country[0])
+          || (Array.isArray(details.production_countries) && details.production_countries[0]?.iso_3166_1)
+          || null,
+        isAnime: Array.isArray(details.genres) && details.genres.some((g) => Number(g?.id) === 16)
+          && details.original_language === 'ja',
+        // season/episode keep the request-derived values (fieldsForStream
+        // computes them from the imdb id) — only series extras ride here.
+        season: null, episode: null,
+      };
+      if (type === 'series') {
+        md.yearEnd = Number(String(details.last_air_date || '').slice(0, 4)) || null;
+        md.episodeRuntime = (Array.isArray(details.episode_run_time) && details.episode_run_time[0]) || null;
+        md.latestSeason = Number.isFinite(details.number_of_seasons) ? details.number_of_seasons : null;
+        md.daysSinceFirstAired = daysSince(details.first_air_date);
+        md.daysSinceLastAired = daysSince(details.last_air_date);
+        md.hasNextEpisode = !!details.next_episode_to_air;
+        md.daysUntilNextEpisode = details.next_episode_to_air?.air_date
+          ? Math.max(0, Math.floor((Date.parse(details.next_episode_to_air.air_date) - Date.now()) / 86_400_000))
+          : null;
+        // episode title + absolute numbering for the requested episode —
+        // the season fetch already landed (kicked concurrently above).
+        if (tmdbId?.season && tmdbId?.episode) {
+          md.season = tmdbId.season;
+          md.episode = tmdbId.episode;
+          try {
+            const season = await seasonP;
+            const ep = Array.isArray(season?.episodes)
+              ? season.episodes.find((e) => Number(e?.episode_number) === Number(tmdbId.episode))
+              : null;
+            if (ep?.name) md.episodeTitles = [String(ep.name).slice(0, 200)];
+            // absolute = episodes of every prior season + this episode number;
+            // relativeAbsolute = TMDB's own absolute episode_number when present.
+            let prior = 0;
+            for (const s of (Array.isArray(details.seasons) ? details.seasons : [])) {
+              if (Number(s?.season_number) > 0 && Number(s?.season_number) < Number(tmdbId.season)) {
+                prior += Number(s?.episode_count) || 0;
+              }
+            }
+            md.absoluteEpisode = prior + Number(tmdbId.episode);
+            if (Number.isFinite(ep?.episode_number) && Number(ep.episode_number) !== Number(tmdbId.episode)) {
+              md.relativeAbsoluteEpisode = Number(ep.episode_number);
+            } else {
+              md.relativeAbsoluteEpisode = md.absoluteEpisode;
+            }
+          } catch { /* episode extras stay absent */ }
+        }
+      } else {
+        md.runtime = Number.isFinite(details.runtime) ? details.runtime : null;
+        md.daysSinceRelease = daysSince(details.release_date);
+      }
+      catalogueMetaCache.set(key, { meta: md, ts: Date.now() });
+      if (catalogueMetaCache.size > 500) catalogueMetaCache.clear();
+      return md;
+    } catch {
+      return null; // fail-open — the section renders exactly as today
+    }
   }
 
   // Task 144 — is this MOVIE anime? One TMDB /movie details call: Animation
@@ -2387,6 +2633,23 @@ export class StreamResolver {
       }
     }
 
+    // Task 371: the {metadata.*} catalogue channel — when formatter templates
+    // are active, one bounded TMDB fetch (cached per content) lands BEFORE the
+    // card build so every card's formatStream receives the same catalogue
+    // bundle. Fail-open: on any error/timeout the section renders exactly as
+    // before (absent). The addon identity ({addon.presetId}/{addon.manifestUrl})
+    // rides the same wire — the reference populates both from its own addon
+    // context, ours never fed them (sweep: 0/138).
+    let catalogueMeta = null;
+    if (ac && ac.hasAny && (ac.formatterName || ac.formatterDescription)) {
+      try {
+        catalogueMeta = await Promise.race([
+          this.catalogueMetadata(ctx, type, id),
+          new Promise((r) => { const w = setTimeout(() => r(null), 2500); if (w.unref) w.unref(); }),
+        ]);
+      } catch { /* absent metadata renders exactly as before */ }
+    }
+
     const seen = new Set();
     // Task 256r2: one guaranteed verdict window per round (see consult below).
     let gateSyncWaitDone = false;
@@ -2740,6 +3003,18 @@ export class StreamResolver {
             requestSeason: typeof id === 'object' && id ? id.season : undefined,
             requestEpisode: typeof id === 'object' && id ? id.episode : undefined,
             url: finalUrl.href,
+            // Task 371: {metadata.*} catalogue bundle (TMDB-backed, bounded,
+            // cached) — the docs' metadata section on native cards, the same
+            // fields the reference fills from its catalogue layer.
+            metadata: catalogueMeta || undefined,
+            // Task 371: {addon.presetId}/{addon.manifestUrl} — the reference
+            // populates them from the streaming addon's own identity
+            // (base.ts:822-825 stream.addon); ours never fed them.
+            addon: {
+              name: ADDON_LABEL,
+              presetId: 'phoenix',
+              manifestUrl: `${ctx.hostUrl.origin}/manifest.json`,
+            },
           });
           builtName = formatted.name;
           builtTitle = formatted.description;
