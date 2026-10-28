@@ -4325,24 +4325,53 @@ function App() {
     // for future renders; this request still completes honestly.
     // Task 375 (hunt P3): re-arm the load — a transient mount-time failure
     // (network blip) used to pin the whole session to the server fallback.
-    loadFormatterEngine().catch(() => {});
-    try {
-      const response = await fetch("/api/formatter-preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (seq !== formatterPreviewSeqRef.current) return; // a newer request owns the card
-      formatterPreviewKeyRef.current = result.ok ? previewKey : null;
-      setFormatterPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
-      setFormatterPreviewLoading(false);
-    } catch {
-      if (seq !== formatterPreviewSeqRef.current) return;
+    // Task 381 (backlog: "Rendering preview…" lingering for seconds on
+    // phones): the engine landing MID-FLIGHT used to be ignored — the card
+    // waited the FULL server RTT (a Render cold start = tens of seconds) for
+    // a render the ~1ms in-browser engine could have produced, and a failed
+    // request painted "Error: preview failed" beside a perfectly good
+    // engine (probe: eng=1 mid=0 err=1). The engine retry now RACES the
+    // server round-trip: whichever renders first owns the card (the seq
+    // guard adjudicates), so a bundle that lands mid-flight renders locally
+    // immediately; a blocked/failed bundle leaves the server path — and its
+    // honest error — exactly as it was.
+    const engineRace = loadFormatterEngine().then(
+      (e) => (e && window.PhoenixFormatterEngine ? "engine" : "never"),
+      () => "never",
+    );
+    const serverRender = (async () => {
+      try {
+        const response = await fetch("/api/formatter-preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, description }),
+        });
+        return await response.json().catch(() => ({}));
+      } catch {
+        return null; // network failure — surfaced below exactly as before
+      }
+    })();
+    const winner = await Promise.race([engineRace, serverRender.then(() => "server")]);
+    if (winner === "engine" && seq === formatterPreviewSeqRef.current) {
+      const midFlight = renderPreviewLocal(name, description, window.PhoenixFormatterEngine?.FORMATTER_SAMPLES);
+      if (midFlight) {
+        formatterPreviewKeyRef.current = midFlight.ok ? previewKey : null;
+        setFormatterPreview(midFlight.ok ? midFlight : `Error: ${midFlight.error || "preview failed"}`);
+        setFormatterPreviewLoading(false);
+        return;
+      }
+    }
+    const result = await serverRender;
+    if (seq !== formatterPreviewSeqRef.current) return; // a newer request owns the card
+    if (!result) {
       formatterPreviewKeyRef.current = null;
       setFormatterPreview("Error: preview failed");
       setFormatterPreviewLoading(false);
+      return;
     }
+    formatterPreviewKeyRef.current = result.ok ? previewKey : null;
+    setFormatterPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
+    setFormatterPreviewLoading(false);
   }
   function scheduleFormatterPreview(overrides) {
     const name = overrides?.name ?? formatterName;
@@ -4830,19 +4859,44 @@ function App() {
       setScenarioPreview(local.ok ? local : `Error: ${local.error || "preview failed"}`);
       return;
     }
-    try {
-      const response = await fetch("/api/formatter-preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description, samples }),
-      });
-      const result = await response.json().catch(() => ({}));
-      if (seq !== scenarioPreviewSeqRef.current) return; // a newer request owns the card
-      setScenarioPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
-    } catch {
-      if (seq !== scenarioPreviewSeqRef.current) return;
-      setScenarioPreview("Error: preview failed");
+    // Task 381: same mid-flight race as runFormatterPreview — the scenario
+    // card is the user's "scenarios switch doesn't update" face. The old
+    // path committed to the server fetch the moment the engine was absent,
+    // so a bundle that landed mid-flight was ignored (the card waited the
+    // full server RTT or painted "Error: preview failed" beside a loaded
+    // engine). The retry now races the round-trip; the seq guard makes the
+    // loser harmless, and a blocked bundle keeps the honest server error.
+    const engineRace = loadFormatterEngine().then(
+      (e) => (e && window.PhoenixFormatterEngine ? "engine" : "never"),
+      () => "never",
+    );
+    const serverRender = (async () => {
+      try {
+        const response = await fetch("/api/formatter-preview", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, description, samples }),
+        });
+        return await response.json().catch(() => ({}));
+      } catch {
+        return null; // network failure — surfaced below exactly as before
+      }
+    })();
+    const winner = await Promise.race([engineRace, serverRender.then(() => "server")]);
+    if (winner === "engine" && seq === scenarioPreviewSeqRef.current) {
+      const midFlight = renderPreviewLocal(name, description, samples);
+      if (midFlight) {
+        setScenarioPreview(midFlight.ok ? midFlight : `Error: ${midFlight.error || "preview failed"}`);
+        return;
+      }
     }
+    const result = await serverRender;
+    if (seq !== scenarioPreviewSeqRef.current) return; // a newer request owns the card
+    if (!result) {
+      setScenarioPreview("Error: preview failed");
+      return;
+    }
+    setScenarioPreview(result.ok ? result : `Error: ${result.error || "preview failed"}`);
   }
   function scheduleScenarioPreview(overrides) {
     const name = overrides?.name ?? formatterName;
