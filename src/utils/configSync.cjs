@@ -168,7 +168,10 @@ function setConfig(sid, config, { verified = false, updatedAt = null, owner = nu
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
     return { ok: false, error: 'config must be a JSON object' };
   }
-  const bytes = Buffer.byteLength(JSON.stringify(config));
+  // Task 387 (P3 hunt): `let` — the byte count is RE-measured after the
+  // write-path heal below (the heal strips bytes; storing the pre-heal count
+  // would over-estimate the entry in the aggregate-budget regime).
+  let bytes = Buffer.byteLength(JSON.stringify(config));
   if (bytes > MAX_CONFIG_BYTES) {
     return { ok: false, error: 'config too large' };
   }
@@ -197,6 +200,7 @@ function setConfig(sid, config, { verified = false, updatedAt = null, owner = nu
   // never (re-)persist them. Exact-fragment only — real user bytes untouched.
   if (healFormatterServerTagInjection(config)) {
     console.log('[configSync] Task 386: legacy {stream.server} injection healed on write');
+    bytes = Buffer.byteLength(JSON.stringify(config));
   }
   entries.set(id, { config, updatedAt: writeAt, verified: verified === true, ...(owner ? { owner: String(owner) } : {}) });
   entryBytes.set(id, bytes);
@@ -283,7 +287,11 @@ function stats() {
 // and write times so the effective per-install config can be audited from prod.
 function listEntries() {
   loadFromDisk();
-  return [...entries.entries()].map(([sid, e]) => ({ sid, config: e.config, updatedAt: e.updatedAt }));
+  // Task 387 (P3 hunt): the debug/owner projections heal like every other
+  // read — /debug/configsync?full=1 replays formatter templates verbatim, so
+  // an unhealed entry here kept showing the dead {stream.server} fragments
+  // as if the store were still broken.
+  return [...entries.entries()].map(([sid, e]) => ({ sid, config: healEntryInPlace(e).config, updatedAt: e.updatedAt }));
 }
 
 // Task 168: BOOTSTRAP SELF-HEAL. The store lives in memory + /tmp; every

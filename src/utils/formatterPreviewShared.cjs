@@ -171,11 +171,11 @@ function normalisePreviewSample(raw) {
     title: previewString(metaIn.title, 300),
     sourceLabel: previewString(metaIn.sourceLabel, 60),
     serverName: previewString(metaIn.serverName, 60),
-    // Task 216: the identity-chain fields the formatter reads — real cards
-    // carry extractorLabel/provider via the resolver, so the preview scenario
-    // must accept them too (a template previewing {stream.server} on a
-    // HubCloud (FSL) card was rendering empty because the normalizer DROPPED
-    // the extractor label the chain consumes)
+    // Task 216→385: the identity-chain fields the ADAPTER consumes —
+    // sourceLabel maps to parsedStream.addon.name ({addon.name}); the
+    // extractor/server labels feed the derived {stream.indexer} chain.
+    // (The pre-382 engine's {stream.server} token is retired; these sample
+    // fields are adapter inputs, not engine tokens.)
     extractorLabel: previewString(metaIn.extractorLabel, 120),
     provider: previewString(metaIn.provider, 120),
     streamingPlatform: previewString(metaIn.streamingPlatform, 60),

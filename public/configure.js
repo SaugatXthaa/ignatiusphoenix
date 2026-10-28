@@ -1998,9 +1998,10 @@ const DEFAULT_PREVIEW_INPUT = {
   folderName: "Movie.Title.2023.2160p.BluRay.HEVC.DV.TrueHD.Atmos.7.1.iTA.ENG-GROUP",
   type: "debrid", serviceId: "none", cached: true,
   addonName: "Torrentio", presetId: "custom", manifestUrl: "http://localhost:2000/manifest.json",
-  // Task 125: the provider that returned the sample stream — drives
-  // {source.name} and {stream.source} in previews. {addon.name} is the addon
-  // display name (official AIOStreams docs semantics).
+  // Task 385 (updated Task 387): the provider that returned the sample
+  // stream — the adapter maps it to parsedStream.addon.name, which is what
+  // {addon.name} renders in previews (the real source: 4KHDHub, NxSHA,
+  // HDHub4u…). The server identity line rides {stream.indexer}.
   sourceLabel: "4KHDHub",
   indexer: "RARBG", seeders: 125, age: "10d", duration: 9120000,
   size: 62500000000, folderSize: 125000000000, bitrate: "",
@@ -3242,6 +3243,12 @@ function App() {
   // Render boot, rapid preset clicking) could let an EARLIER request's
   // response overwrite the newer one, freezing the preview on a stale format.
   const formatterPreviewSeqRef = useRef(0);
+  // Task 387 (P3 hunt): the honest-validation verdicts are fire-and-forget —
+  // a STALE verdict (export A still in flight, then export B) must never
+  // clobber the newer action's message (it would read as a false INVALID
+  // claim about B — the exact class the Task-386 truth law outlawed). Every
+  // verdict site captures ++seq and drops its commit when a newer one fired.
+  const formatterVerdictSeqRef = useRef(0);
   // Task 230: identical-input guard — the preview effect re-fires whenever
   // the name/description states change, but preset chips, saved-template
   // applies and unrelated re-renders can schedule the SAME pair repeatedly.
@@ -3866,7 +3873,10 @@ function App() {
     if (!selectedSources) return false;
     if (!savedBaseline) return true;
     return stableConfigJson(buildConfig()) !== savedBaseline;
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId]);
+  // Task 387 (P3 hunt): activeTemplateId joins the deps — buildConfig emits
+  // formatter_active_id from it, so an apply/clear that changes the build
+  // MUST recompute the dirty verdict in the same commit.
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -3950,7 +3960,8 @@ function App() {
     try {
       setSavedBaseline(stableConfigJson(buildConfig()));
     } catch { /* keep the interim baseline */ }
-  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId]);
+  // Task 387: activeTemplateId joins the deps (buildConfig emits the marker).
+  }, [accountTick, sourcesReady, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
 
   const loadStatus = useCallback(async () => {
     setStatusRefreshing(true);
@@ -4666,8 +4677,10 @@ function App() {
     setFormatterImportMsg(`Imported ${count} format${count === 1 ? "" : "s"} from ${imported.length} file${imported.length === 1 ? "" : "s"}${failed} — applied "${applied.label}". Press Save to add them to Saved formats.`);
     // Task 386: honest validity verdict on the applied pair — real invalid
     // tokens say INVALID right here at import time (never "working"), and
-    // engine trouble claims nothing either way.
+    // engine trouble claims nothing either way. Task 387: seq-guarded.
+    const importVerdictSeq = ++formatterVerdictSeqRef.current;
     formatterTemplateDiagnostics(applied.name, applied.description).then((verdict) => {
+      if (importVerdictSeq !== formatterVerdictSeqRef.current) return;
       if (!verdict.validated) return; // validation unavailable — no claim
       if (verdict.diagnostics.length) {
         setFormatterImportOk(false);
@@ -4684,11 +4697,10 @@ function App() {
   // bytes are the raw editor state, verified live). A unique name makes the
   // fresh file unmissable. Import accepts any file name — shape is what
   // matters, unchanged.
-  // Task 369: the pair is normalised through /api/formatter-normalize before
-  // the download so every token exists in the REAL AIOStreams formatter
-  // registry (PhoeniX-exclusive fields map/drop; single-pipe branches and
-  // loose spacing normalise to the strict reference grammar). The raw pair
-  // is the offline fallback — export never blocks.
+  // Task 382/387: the pair exports AS-IS (raw editor state) — the Task-369
+  // normalize-before-download step is RETIRED (the route is validate-only
+  // since Task 382; the rewrite law it served is gone) and the download is
+  // synchronous so the tap can never die inside a network await.
   function exportFormatterFile() {
     downloadCrossAddonFormat(
       { name: formatterName, description: formatterDescription },
@@ -4696,29 +4708,23 @@ function App() {
       "Exported formatter.json — ready to import into AIOStreams and friends."
     );
   }
-  // Task 369: shared cross-addon export downloader. Rewrites the pair via
-  // /api/formatter-normalize (same-origin), then downloads the pretty-printed
-  // { name, description } file; any fetch/validation failure falls back to
-  // the RAW pair so an export always produces a usable file.
-  async function downloadCrossAddonFormat(data, fileLabel, doneMsg) {
+  // Task 369: shared cross-addon export downloader — RETIRED NETWORK PATH.
+  // Task 387 (user: "export option tools doesn't work time to time, sometime
+  // have to press more than 5-6 times to export the saved formats"): this
+  // used to await a /api/formatter-normalize round-trip BEFORE the anchor
+  // click — but Task 382 made that route validate-ONLY (it returns the SAME
+  // bytes; the cross-addon rewrite it once performed is gone), and an await
+  // BREAKS the user-gesture call stack iOS Safari requires for programmatic
+  // downloads: after the network RTT (a Render cold start = tens of seconds,
+  // or a 15/min rate-limit window) the tap was dead and every press died in
+  // the fetch. The download is now SYNCHRONOUS — the raw pair goes into the
+  // blob inside the gesture, the network is out of the path entirely — and
+  // the honest validity verdict rides AFTER as a non-blocking message update
+  // (an invalid format's export says so, per the Task-386 truth law;
+  // validation can never delay or break the download again).
+  function downloadCrossAddonFormat(data, fileLabel, doneMsg) {
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-    let payload = data;
-    try {
-      // Task 384: same gzip transport as the preview fallback above.
-      const normReq = await buildJsonRequest(JSON.stringify(data));
-      const response = await fetch("/api/formatter-normalize", {
-        method: "POST",
-        headers: normReq.headers,
-        body: normReq.body,
-      });
-      if (response.ok) {
-        const result = await response.json();
-        if (result && result.ok && typeof result.name === "string" && typeof result.description === "string") {
-          payload = { name: result.name, description: result.description };
-        }
-      }
-    } catch { /* normalize route unreachable — raw pair still exports */ }
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -4728,6 +4734,22 @@ function App() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     setTemplateLibraryMsg(doneMsg);
+    // Task 387 (P3 hunt): the Editor tab renders formatterImportMsg, not the
+    // Saved-tab banner — export feedback must land on BOTH surfaces or the
+    // Editor export (and its INVALID verdict) is invisible.
+    setFormatterImportOk(true);
+    setFormatterImportMsg(doneMsg);
+    const verdictSeq = ++formatterVerdictSeqRef.current;
+    formatterTemplateDiagnostics(data.name, data.description).then((verdict) => {
+      if (verdictSeq !== formatterVerdictSeqRef.current) return; // a newer action owns the banners
+      if (!verdict.validated) return; // validation unavailable — no claim
+      if (verdict.diagnostics.length) {
+        const msg = `Exported — but the format is INVALID: ${formatInvalidDiagnostics(verdict.diagnostics, verdict.diagnostics.length)}`;
+        setTemplateLibraryMsg(msg);
+        setFormatterImportOk(false);
+        setFormatterImportMsg(msg);
+      }
+    });
   }
 
   // ── Task 100: saved-template library (no limit) ──
@@ -4763,8 +4785,10 @@ function App() {
   function exportTemplateFile(id) {
     const entry = savedTemplates.find((t) => t.id === id);
     if (!entry) return;
-    // Task 369: same cross-addon normalisation as the editor export — the
-    // saved pair is rewritten to reference-registry tokens before download.
+    // Task 382/387: the raw saved pair IS the export — the old cross-addon
+    // normalisation rewrite is retired (Task 382 law: any template that works
+    // in AIOStreams works here byte-identically, no rewriting), and the
+    // download is synchronous/gesture-safe (no network on the click path).
     const safe = (entry.label || "format").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "format";
     downloadCrossAddonFormat(
       { name: entry.name, description: entry.description },
@@ -4844,7 +4868,10 @@ function App() {
     setTemplateLibraryMsg(`Saved "${label}" — applied and selected in your saved formats.`);
     // Task 386: honest validity verdict on the created format — real invalid
     // tokens mark the save INVALID in both banners (never a silent "working").
+    // Task 387: seq-guarded.
+    const saveVerdictSeq = ++formatterVerdictSeqRef.current;
     formatterTemplateDiagnostics(formatterName, formatterDescription).then((verdict) => {
+      if (saveVerdictSeq !== formatterVerdictSeqRef.current) return;
       if (!verdict.validated) return; // validation unavailable — no claim
       if (verdict.diagnostics.length) {
         const invalidMsg = `Saved "${label}" — INVALID format: ${formatInvalidDiagnostics(verdict.diagnostics, verdict.diagnostics.length)}`;
@@ -4880,8 +4907,10 @@ function App() {
     setFormatterImportMsg(`Updated "${entry.label}" — your modified templates are saved in that format.`);
     setTemplateLibraryMsg(`Updated "${entry.label}" with your modified templates.`);
     logChange(`Updated format "${entry.label}"`); // r25 Recent changes
-    // Task 386: honest validity verdict on the updated pair.
+    // Task 386: honest validity verdict on the updated pair. Task 387: seq-guarded.
+    const updateVerdictSeq = ++formatterVerdictSeqRef.current;
     formatterTemplateDiagnostics(formatterName, formatterDescription).then((verdict) => {
+      if (updateVerdictSeq !== formatterVerdictSeqRef.current) return;
       if (!verdict.validated) return; // validation unavailable — no claim
       if (verdict.diagnostics.length) {
         const invalidMsg = `Updated "${entry.label}" — INVALID format: ${formatInvalidDiagnostics(verdict.diagnostics, verdict.diagnostics.length)}`;
@@ -4961,7 +4990,10 @@ function App() {
         persistTemplates([...savedTemplates, ...added]);
         // Task 386: honest validity verdict for the imported library rows —
         // a real invalid token says INVALID in the Saved tab right away.
+        // Task 387: seq-guarded (a rapid second import owns the banner).
+        const savedImportSeq = ++formatterVerdictSeqRef.current;
         Promise.all(added.map((t) => formatterTemplateDiagnostics(t.name, t.description))).then((verdicts) => {
+          if (savedImportSeq !== formatterVerdictSeqRef.current) return;
           const bad = verdicts.filter((v) => v.validated && v.diagnostics.length);
           if (!bad.length) return;
           const first = added[verdicts.indexOf(bad[0])];
@@ -6944,11 +6976,17 @@ function App() {
       const j = await res.json().catch(() => ({}));
       if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
       const canonList = canonJson(payload.local_versions);
+      // Task 387 (P2 hunt): the baseline is a stableConfigJson STRING at every
+      // other writer — the old object spread corrupted it into a char-indexed
+      // object, and the string-vs-object dirty compare then read "always
+      // dirty" after EVERY signed-in library write (the sync-trust card's
+      // false alarm). Re-base in the same string form.
       setSavedBaseline((base) => {
-        const next = { ...(base || {}) };
-        if (canonList.length) next.local_versions = canonList; else delete next.local_versions;
-        if (activatedId) next.activated_version_id = activatedId; else delete next.activated_version_id;
-        return next;
+        let parsed = {};
+        try { parsed = JSON.parse(base || "{}") || {}; } catch { parsed = {}; }
+        if (canonList.length) parsed.local_versions = canonList; else delete parsed.local_versions;
+        if (activatedId) parsed.activated_version_id = activatedId; else delete parsed.activated_version_id;
+        return stableConfigJson(parsed);
       });
       return true;
     } catch { return false; }

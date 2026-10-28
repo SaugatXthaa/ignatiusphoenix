@@ -261,7 +261,11 @@ try {
   t('3.13 the Task-225 injector is GONE from configSync', !fs.readFileSync('/home/z/my-project/phoenix-analysis/src/utils/configSync.cjs', 'utf8').includes('migrateFormatterServerTag'));
   const serverSrc = fs.readFileSync('/home/z/my-project/phoenix-analysis/src/index.js', 'utf8');
   t('3.14 server LIB_KEYS twin carries the marker (snapshots never nest it)', serverSrc.includes("const LIB_KEYS = ['formatter_templates', 'local_versions', 'activated_version_id', 'formatter_active_id'];"));
-  t('3.15 no remaining {stream.server} INJECTION anywhere in the server tree', !serverSrc.includes('{stream.server::exists'));
+  // Task 387: the pin now excludes the VERSION history comment line (the
+  // Task-386 record itself documents the injected fragment byte-for-byte —
+  // documentation, not an injection site).
+  const idxNoComment = serverSrc.replace(/^const VERSION = .*$/m, '');
+  t('3.15 no remaining {stream.server} INJECTION anywhere in the server tree', !idxNoComment.includes('{stream.server::exists'));
 } catch (e) {
   t('§3 suite ran to completion', false, String(e?.stack || e).slice(0, 400));
 }

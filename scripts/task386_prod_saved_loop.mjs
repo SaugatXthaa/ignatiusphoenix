@@ -48,6 +48,11 @@ try {
   t('P1b configure page busts configure.js', !!jsMatch, html.slice(0, 120));
   const js = await (await fetch(`${BASE}/public/configure.js?v=${jsMatch[1]}`)).text();
   t('P1c served client carries the applied-format marker + honest validation', js.includes('formatter_active_id') && js.includes('formatterTemplateDiagnostics'));
+  // Task 387: the served export is SYNCHRONOUS (the 5-6-presses bug is dead
+  // on prod too — no await, no normalize fetch on the click path)
+  const dlStart = js.indexOf('function downloadCrossAddonFormat');
+  const dlBody = dlStart >= 0 ? js.slice(dlStart, dlStart + 1400) : '';
+  t('P1d served export is gesture-safe synchronous (no await, no normalize fetch, click inside)', !dlBody.includes('await') && !dlBody.includes('formatter-normalize') && dlBody.includes('a.click()'), `len=${dlBody.length} await=${dlBody.includes('await')}`);
 
   // ── P2 ──
   const savedConfig = {

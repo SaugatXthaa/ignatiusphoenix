@@ -84,10 +84,14 @@ When the user sends a new source URL to add, apply the user's standing prompt to
     asks (Create Password, Load Saved Configuration, Save/Rename format, Save/Rename version, both
     Delete confirms) renders its primary action (Save/Load/Confirm/Delete) as the FIRST button and
     Cancel/Close LAST — on mobile the stack shows the primary on top. Never regress the order.
-40. **The `{meta.*}` namespace exists** (Task 216): `{meta.serverName}` ≡ `{stream.server}` (the derived
-    chain), `{meta.sourceName}`/`{meta.sourceLabel}` ≡ `{stream.source}`, plus `{meta.extractorLabel}`,
-    `{meta.provider}`, `{meta.subsource}` (case-insensitive). Unknown `{meta.*}` spellings FAIL OPEN
-    (`meta.` is in UNRENDERED_TOKEN) — a broken template can never ship literal tokens to Stremio.
+40. **One engine, one token registry** (Task 216 → REWRITTEN Task 387): the real AIOStreams engine
+    (Task 382) defines the ONLY registry — sections config/stream/metadata/user/track/service/
+    addon/debug (engine/fields.js). There is NO {meta.*} or {source.*} section and NO {stream.server}:
+    the Task-216-era {meta.*}/{stream.server} vocabulary died with the old engine (any template
+    carrying it renders the inline unknown-field marker, same-to-same). Source identity = {addon.name}
+    (the per-stream provider, adapter maps meta.sourceLabel → addon.name); server identity =
+    {stream.indexer}. Never re-add alias sections to "fix" unknown-token errors — fix the
+    advertisement instead (Task 385).
 41. **No random strings and numbers on identity tokens** (user-ordered, Task 216): the URL-derived
     server fallback refuses digit-bearing labels and 3-part random worker names
     (sweet-pond-114b → null, not "Sweet-pond-114b"); wrapped extractor labels resolve their
