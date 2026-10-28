@@ -200,11 +200,11 @@ if (serverUp && E && scenarioKit) {
 
 // ── E. wiring pins ────────────────────────────────────────────────────────
 console.log('\n[E] wiring pins');
-ok('configure.js: versioned engine URL', JS.includes('"/public/formatter-engine.js?v=5"'));
+ok('configure.js: versioned engine URL', JS.includes('"/public/formatter-engine.js?v=6"'));
 ok('configure.js: loader + warm + local render + fallback', JS.includes('function loadFormatterEngine()') && JS.includes('loadFormatterEngine().catch(') && JS.includes('engine.renderTemplates') && JS.includes('"/api/formatter-preview"'));
 ok('configure.js: honest loading label (engine-loaded never flashes)', JS.includes('if (!window.PhoenixFormatterEngine) setFormatterPreviewLoading(true)'));
 ok('configure.js: debounce split 80ms engine / 400ms fallback', JS.includes('window.PhoenixFormatterEngine ? 80 : 400'));
-ok('configure.html: configure.js buster v=269', fs.readFileSync(`${repoRoot}/public/configure.html`, 'utf8').includes('configure.js?v=269'));
+ok('configure.html: configure.js buster v=270', fs.readFileSync(`${repoRoot}/public/configure.html`, 'utf8').includes('configure.js?v=270'));
 ok('build script present + executable', fs.existsSync(`${repoRoot}/scripts/build_formatter_bundle.sh`));
 ok('index.js uses the shared preview module', fs.readFileSync(`${repoRoot}/src/index.js`, 'utf8').includes("formatterPreviewShared.cjs"));
 ok('StreamResolver delegates (no duplicated builder body)', !/const parts = \['🐦‍🔥 PhoeniX'\];/.test(fs.readFileSync(`${repoRoot}/src/utils/StreamResolver.js`, 'utf8').split('buildName(urlResult)')[1]?.split('buildTitle')[0] || ''));

@@ -22,9 +22,22 @@ import { fileURLToPath } from 'url';
 // the moment the engine became the reference port — the exact drift class
 // this suite exists to catch, caught by the suite itself).
 import { formatSmartBytes, formatBytes } from '../src/utils/aioformatter/index.js';
+import { Fetcher } from '../src/utils/Fetcher.js';
+import { createSources } from '../src/source/index.js';
 const humanBytes10 = (n) => formatSmartBytes(n, 1000);      // ::sbytes / ::sbytes10
 const humanBytes2 = (n) => formatBytes(n, 1024);            // ::bytes2
 const humanBytesPlain10 = (n) => formatBytes(n, 1000);      // ::bytes
+
+// The per-card source labels the resolver stamps into meta.sourceLabel — the
+// value {addon.name} renders since the Task-385 reference-law fix (docs:
+// "{addon.name} — Display name of the addon" = the provider that returned the
+// stream; our sources ARE that provider). The wire card carries no source
+// field, so a combo's honest expectation is the SET of its sources' labels
+// (exact per card on single-source combos, any-of on merged ones).
+const SOURCE_LABELS = (() => {
+  const logger = new Proxy({}, { get: () => () => {} });
+  return Object.fromEntries(createSources(new Fetcher(logger)).map((s) => [s.id, s.label || s.id]));
+})();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -148,7 +161,7 @@ function checkName(preset, card) {
   return fallback;
 }
 
-function checkDescription(preset, card) {
+function checkDescription(preset, card, combo) {
   const title = card.title || '';
   const vs = card.behaviorHints?.videoSize || 0;
   const ls = lines(title);
@@ -157,12 +170,14 @@ function checkDescription(preset, card) {
   if (LEAK.test(title)) return { ok: false, why: 'token leakage' };
   if (preset === 'prism') {
     // Task-382 SAME-TO-SAME preset: the synced reference template renders
-    // {addon.name} in the footer (the reference registry has no source
-    // section — the old Task-125 {source.name} adaptation is gone), so the
-    // footer is the addon brand: "…🔍PhoeniX".
+    // {addon.name} in the footer. Task-385 reference-law fix (docs:
+    // "{addon.name} — Display name of the addon" = the per-stream provider):
+    // the footer is the card's SOURCE label — exactly what AIOStreams renders
+    // (e.g. "…🔍Torrentio" on a Torrentio stream) — never the addon brand.
     // size line "📦 <base-10 smart of videoSize>" (sbytes modifier).
+    const footers = (combo?.sources || []).map((id) => SOURCE_LABELS[id]).filter(Boolean);
     const last = lastNonEmpty(title);
-    if (!last.endsWith('🔍PhoeniX')) return { ok: false, why: `last line not the 🔍PhoeniX addon footer: ${JSON.stringify(last.slice(0, 60))}` };
+    if (!footers.some((lab) => last.endsWith(`🔍${lab}`))) return { ok: false, why: `last line not a 🔍<source> footer (want one of ${JSON.stringify(footers)}): ${JSON.stringify(last.slice(0, 60))}` };
     if (vs) {
       const want = `📦 ${humanBytes10(vs)}`;
       if (!ls.some(l => l === want)) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
@@ -171,9 +186,10 @@ function checkDescription(preset, card) {
   }
   if (preset === 'tamtaro') {
     // Task-100 authentic preset: sizes render as a bare base-10 line
-    // (sbytes), footer is a bare {addon.name} line — Task 382 SAME-TO-SAME:
-    // the synced reference template renders the ADDON brand, so require some
-    // line to contain "PhoeniX" (never a source label).
+    // (sbytes), footer is a bare {addon.name} line — Task 385 reference-law:
+    // {addon.name} renders the card's SOURCE label (the per-stream provider
+    // the reference shows), so require some line to contain one of the
+    // combo's source labels (never the addon brand).
     if (vs) {
       const want = humanBytes10(vs);
       // Task 382: the reference template prefixes the season-pack glyph
@@ -183,8 +199,9 @@ function checkDescription(preset, card) {
         || l.endsWith(` ${want}`) || l.startsWith(`❖ ${want}`) || l.startsWith(`◈ ${want}`)))
         return { ok: false, why: `base-10 size line missing: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
     } else if (ls.some(l => /^(?:❖|◈)?\d+(?:\.\d+)? (?:GB|MB|KB|TB)$/.test(l.trim()))) return { ok: false, why: 'bare size line but card has no videoSize' };
-    const foot = ls.some(l => l.includes('PhoeniX'));
-    if (!foot) return { ok: false, why: 'no PhoeniX addon footer line' };
+    const footers = (combo?.sources || []).map((id) => SOURCE_LABELS[id]).filter(Boolean);
+    const foot = footers.length && ls.some(l => footers.some((lab) => l.includes(lab)));
+    if (!foot) return { ok: false, why: `no source footer line (want one of ${JSON.stringify(footers)})` };
     return { ok: true };
   }
   if (preset === 'gdrive' || preset === 'lightgdrive') {
@@ -286,7 +303,7 @@ try {
       const badName = streams.filter(s => !checkName(key, s));
       ok(`${cid}: every name matches the ${PRESETS[key].label} template`,
         badName.length === 0, `${streams.length} cards @${dt}s${badName.length ? ` — bad: ${badName.slice(0, 3).map(s => JSON.stringify((s.name || '').slice(0, 30))).join(' ')}; e.g. good="${(streams[0].name || '').slice(0, 30)}"` : ` — e.g. "${(streams[0].name || '').slice(0, 30)}"`}`);
-      const badDesc = streams.filter(s => { const c = checkDescription(key, s); if (!c.ok) s.__why = c.why; return !c.ok; });
+      const badDesc = streams.filter(s => { const c = checkDescription(key, s, combo); if (!c.ok) s.__why = c.why; return !c.ok; });
       ok(`${cid}: every description rendered per template (size⇔videoSize, source⇔registry)`,
         badDesc.length === 0, badDesc.length ? `first bad: ${badDesc[0].__why}` : `checked ${streams.length}`);
       const leaked = streams.filter(s => LEAK.test(s.name || '') || LEAK.test(s.title || ''));

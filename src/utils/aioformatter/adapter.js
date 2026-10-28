@@ -195,7 +195,14 @@ export function toParsedStream(meta, extras = {}) {
     id: 'phoenix',
     ...(proxied != null ? { proxied } : {}),
     addon: {
-      name: STR(extras.addonName, 120) || 'PhoeniX',
+      // Reference law (docs: "{addon.name} — Display name of the addon"; the
+      // addon that PROVIDED this stream, per card). Our sources (4KHDHub,
+      // NxSHA, HDHub4u…) are that provider — meta.sourceLabel is the same
+      // per-stream slot the reference fills with the queried addon's name
+      // (fetcher.ts: allAddons = addons.map(addon => addon.name)). The
+      // instance name (ADDON_NAME → {config.addonName}) is only the fallback
+      // for cards that carry no source attribution.
+      name: STR(meta?.sourceLabel, 120) || STR(extras.addonName, 120) || 'PhoeniX',
       preset: { type: extras.addon?.presetId ? String(extras.addon.presetId).slice(0, 120) : 'phoenix' },
       manifestUrl: extras.addon?.manifestUrl ? String(extras.addon.manifestUrl).slice(0, 2000) : undefined,
     },

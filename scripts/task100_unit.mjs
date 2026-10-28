@@ -161,7 +161,10 @@ console.log('── adapter mapping (toParsedStream — the PhoeniX meta → Par
   ok('container from format', eq(v.parsedFile.container, 'hls'));
   ok('bitrate (top-level)', eq(v.bitrate, 20000000));
   ok('type http + proxied unset', eq(v.type, 'http') && v.proxied === undefined);
-  ok('addon name + presetId', eq(v.addon.name, 'P') && eq(v.addon.preset.type, 'phoenix'));
+  // reference law: {addon.name} = the provider that returned the stream —
+  // meta.sourceLabel owns it; the instance name is the no-source fallback.
+  ok('addon name (per-card source) + presetId', eq(v.addon.name, '4KHDHub') && eq(v.addon.preset.type, 'phoenix'));
+  ok('addon name fallback without sourceLabel', eq(toParsedStream({ height: 2160 }, { addonName: 'P' }).addon.name, 'P'));
   ok('season/episode from requestId (context)', (() => { const c = toFormatterContext({}, { requestType: 'series', requestId: 'tt0903747:2:5' }); return c.season === 2 && c.episode === 5; })());
   const v2 = toParsedStream({ height: 1080 }, { url: 'https://addon.example/proxy?url=https%3A%2F%2Fx' });
   ok('proxied detection from /proxy url', eq(v2.proxied, true));

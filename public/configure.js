@@ -125,7 +125,7 @@ const ICON = "/public/logo.png";
 // no 400ms debounce + mobile round-trip (the "Rendering preview…" lag and
 // the stale scenario card). The /api/formatter-preview endpoint stays as
 // the fallback for a blocked or failed bundle load.
-const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=5";
+const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=6";
 let formatterEnginePromise = null;
 function loadFormatterEngine() {
   if (window.PhoenixFormatterEngine) return Promise.resolve(window.PhoenixFormatterEngine);
@@ -2168,7 +2168,7 @@ const PREVIEW_TAB_FIELDS = {
   source: [["stream.filename"], ["stream.folderName"]],
   stream: [
     ["stream.type"], ["service.id", "service.name", "service.shortName"],
-    ["addon.name"], ["source.name"], ["stream.indexer"], ["stream.seeders"],
+    ["addon.name"], ["stream.indexer"], ["stream.seeders"],
     ["stream.age", "stream.ageHours"], ["stream.duration"], ["stream.size"],
     ["stream.folderSize"], ["stream.message"], ["service.cached"],
     ["stream.library"], ["stream.private"], ["stream.freeleech"],
@@ -8345,7 +8345,7 @@ function App() {
                   h("details", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.78rem" } },
                     h("summary", { style: { cursor: "pointer", color: "var(--muted)", fontSize: "0.78rem", userSelect: "none" } }, "Template syntax help"),
                     h("span", { style: { display: "block", marginTop: "6px", lineHeight: 1.5 } },
-                      "Type {debug.jsonf} to see the variables filled on this card. Template syntax: {stream.resolution}, {addon.name} / {config.addonName} (addon name), {stream.server} / {stream.indexer} / {meta.serverName} (server: FSL, Pixeldrain, R2, MegaPlay…), {stream.source} / {meta.sourceName} (source label), {meta.subsource} / {meta.provider} (host stamps), {stream.season} / {stream.episode} (series S/E), {stream.mediaInfoQuality} (probed quality), {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format.")),
+                      "Type {debug.jsonf} to see the variables filled on this card. Template syntax: {stream.resolution}, {addon.name} (the source that returned the stream: 4KHDHub, NxSHA, HDHub4u, Videasy…) / {config.addonName} (this addon's instance name), {stream.indexer} (server: FSL, Pixeldrain, R2, MegaPlay…), {stream.title} / {stream.year} (parsed title and year), {stream.season} / {stream.episode} (series S/E), {stream.mediaInfoQuality} (probed quality), {stream.size::bytes}, conditionals like {field::exists[\"A\"||\"B\"]}, chains with ::and::/::or::/::xor::, track lists {stream.audioTracks::where('forced')::pluck('lang')}, user lists ::in({user.languages}), optional groups {? … ?}, and {tools.newLine}. The Default preset renders the built-in PhoeniX format.")),
                   formatterPreviewLoading ? h("p", { style: { margin: "10px 0 0", color: "var(--subtle)", fontSize: "0.76rem" }, role: "status", "aria-live": "polite" }, "Rendering preview…") : null,
                   formatterPreview != null && typeof formatterPreview === "object" && formatterPreview.ok && Array.isArray(formatterPreview.samples)
                     ? h("div", { className: "formatter-preview" },
@@ -8470,8 +8470,8 @@ function App() {
                     : previewFieldTab === "stream" ? [
                       scenarioSelect("", "type", "Stream type", PREVIEW_STREAM_TYPES.map((t) => [t, t.charAt(0).toUpperCase() + t.slice(1)])),
                       scenarioSelect("", "serviceId", "Service", [["none", "None"], ...PREVIEW_SERVICES.map(([id, name]) => [id, name])], "Preview input only — the addon itself serves streams without a debrid service"),
-                      scenarioInput("", "addonName", "Addon name", "{addon.name} — this addon's display name"),
-                      scenarioInput("", "sourceLabel", "Source name", "{source.name} — the provider that returned the stream (4KHDHub, Videasy, …)"),
+                      scenarioInput("", "addonName", "Addon name", "{config.addonName} — this addon's instance name (ADDON_NAME)"),
+                      scenarioInput("", "sourceLabel", "Source name", "{addon.name} — the provider that returned the stream (4KHDHub, NxSHA, HDHub4u, Videasy, …)"),
                       scenarioInput("", "indexer", "Indexer", "{stream.indexer}"),
                       scenarioNumber("", "seeders", "Seeders", "{stream.seeders}"),
                       scenarioInput("", "age", "Age", "e.g. 30m, 12h, 10d, 2y — {stream.age} / {stream.ageHours}"),

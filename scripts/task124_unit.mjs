@@ -43,8 +43,14 @@ function fmtAddon(meta, addonName = 'PhoeniX') {
     url: 'https://example.com/f.mkv',
   });
 }
-t('A1 addon.name = brand', fmtAddon({ sourceLabel: '4KHDHub' }).name, 'PhoeniX');
-t('A2 addon.name custom instance name', fmtAddon({ sourceLabel: '4KHDHub' }, 'MyPhoeniX').name, 'MyPhoeniX');
+// Reference law (docs custom-formatter.mdx): "{addon.name} — Display name of
+// the addon" = the addon that PROVIDED this stream, per card. Our sources are
+// that provider, so meta.sourceLabel owns {addon.name}; the instance name
+// (ADDON_NAME) renders only through {config.addonName} or as the fallback for
+// cards with no source attribution.
+t('A1 addon.name = the per-card source (provider)', fmtAddon({ sourceLabel: '4KHDHub' }).name, '4KHDHub');
+t('A2 addon.name falls back to the instance name without a source label', fmtAddon({}, 'MyPhoeniX').name, 'MyPhoeniX');
+t('A2b source beats the instance name even when both exist', fmtAddon({ sourceLabel: 'NxSHA' }, 'MyPhoeniX').name, 'NxSHA');
 t('A3 config.addonName = addon display name', fmtAddon({}).description, 'PhoeniX');
 t('A4 long addonName capped 120 (adapter)', toParsedStream({}, { addonName: 'X'.repeat(200) }).addon.name.length, 120);
 // Task 382 same-to-same error law: the reference registry has NO source
