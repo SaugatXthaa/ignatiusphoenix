@@ -29,6 +29,9 @@
 import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
+// Task 390 (audit-cf-run1: got-tier MovieBox.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const API_BASE = 'https://h5-api.aoneroom.com/wefeed-h5api-bff';
 const SITE_BASE = 'https://movie-box.co';
@@ -78,11 +81,19 @@ function adoptXUser(headers) {
 async function getJwt() {
   if (jwtToken && Date.now() - jwtTokenTs < jwtTtlMs) return jwtToken;
   const { gotScraping } = await import('got-scraping');
-  const r = await gotScraping.post(`${API_BASE}/subject/search-suggest`, {
-    headers: { 'User-Agent': UA, 'Content-Type': 'application/json', 'Accept': 'application/json' },
-    body: JSON.stringify({ keyword: 'a', perPage: 1 }),
-    timeout: { request: 15000 }, throwHttpErrors: false,
-  });
+  let r;
+  try {
+    assertPublicProbeEntry(`${API_BASE}/subject/search-suggest`); // refusal → no token → honest null
+    r = await gotScraping.post(`${API_BASE}/subject/search-suggest`, {
+      headers: { 'User-Agent': UA, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ keyword: 'a', perPage: 1 }),
+      timeout: { request: 15000 }, throwHttpErrors: false,
+    });
+    assertPublicFinalHopUrl(r && r.url);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal is FINAL — never re-dial
+    throw e;
+  }
   if (r.statusCode !== 200 || !r.headers['x-user']) return null;
   try {
     const data = JSON.parse(r.headers['x-user']);
@@ -98,16 +109,24 @@ async function apiPost(path, body) {
   const jwt = await getJwt();
   if (!jwt) return null;
   const { gotScraping } = await import('got-scraping');
-  const r = await gotScraping.post(`${API_BASE}${path}`, {
-    headers: {
-      'User-Agent': UA, 'Content-Type': 'application/json', 'Accept': 'application/json',
-      'Authorization': `Bearer ${jwt}`,
-      'X-Client-Info': JSON.stringify({ timezone: 'UTC' }),
-      'X-Request-Lang': 'en',
-    },
-    body: JSON.stringify(body),
-    timeout: { request: 15000 }, throwHttpErrors: false,
-  });
+  let r;
+  try {
+    assertPublicProbeEntry(`${API_BASE}${path}`); // path carries upstream-derived ids — refusal → honest null
+    r = await gotScraping.post(`${API_BASE}${path}`, {
+      headers: {
+        'User-Agent': UA, 'Content-Type': 'application/json', 'Accept': 'application/json',
+        'Authorization': `Bearer ${jwt}`,
+        'X-Client-Info': JSON.stringify({ timezone: 'UTC' }),
+        'X-Request-Lang': 'en',
+      },
+      body: JSON.stringify(body),
+      timeout: { request: 15000 }, throwHttpErrors: false,
+    });
+    assertPublicFinalHopUrl(r && r.url);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal is FINAL — never re-dial
+    throw e;
+  }
   if (r.statusCode !== 200) return null;
   try { return JSON.parse(r.body); } catch { return null; }
 }
@@ -116,15 +135,23 @@ async function apiGet(path) {
   const jwt = await getJwt();
   if (!jwt) return null;
   const { gotScraping } = await import('got-scraping');
-  const r = await gotScraping.get(`${API_BASE}${path}`, {
-    headers: {
-      'User-Agent': UA, 'Accept': 'application/json',
-      'Authorization': `Bearer ${jwt}`,
-      'X-Client-Info': JSON.stringify({ timezone: 'UTC' }),
-      'X-Request-Lang': 'en',
-    },
-    timeout: { request: 15000 }, throwHttpErrors: false,
-  });
+  let r;
+  try {
+    assertPublicProbeEntry(`${API_BASE}${path}`); // path carries upstream-derived ids — refusal → honest null
+    r = await gotScraping.get(`${API_BASE}${path}`, {
+      headers: {
+        'User-Agent': UA, 'Accept': 'application/json',
+        'Authorization': `Bearer ${jwt}`,
+        'X-Client-Info': JSON.stringify({ timezone: 'UTC' }),
+        'X-Request-Lang': 'en',
+      },
+      timeout: { request: 15000 }, throwHttpErrors: false,
+    });
+    assertPublicFinalHopUrl(r && r.url);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal is FINAL — never re-dial
+    throw e;
+  }
   if (r.statusCode !== 200) return null;
   try { return JSON.parse(r.body); } catch { return null; }
 }
@@ -169,17 +196,25 @@ export class MovieBox extends Source {
       // the response), so never bail just because the token mint failed.
       const jwt = await getJwt();
       const { gotScraping } = await import('got-scraping');
-      const r = await gotScraping.get(
-        `${API_BASE}/subject/play?subjectId=${item.subjectId}&se=${se}&ep=${ep}&detailPath=${item.detailPath}&streamSignType=1`,
-        {
-          headers: {
-            'User-Agent': UA, 'Accept': 'application/json',
-            ...(jwt && { 'Authorization': `Bearer ${jwt}` }),
-            'Referer': `${SITE_BASE}/movies/${item.detailPath}`,
-          },
-          timeout: { request: 15000 }, throwHttpErrors: false,
-        }
-      );
+      let r;
+      try {
+        assertPublicProbeEntry(`${API_BASE}/subject/play?subjectId=${item.subjectId}&se=${se}&ep=${ep}&detailPath=${item.detailPath}&streamSignType=1`);
+        r = await gotScraping.get(
+          `${API_BASE}/subject/play?subjectId=${item.subjectId}&se=${se}&ep=${ep}&detailPath=${item.detailPath}&streamSignType=1`,
+          {
+            headers: {
+              'User-Agent': UA, 'Accept': 'application/json',
+              ...(jwt && { 'Authorization': `Bearer ${jwt}` }),
+              'Referer': `${SITE_BASE}/movies/${item.detailPath}`,
+            },
+            timeout: { request: 15000 }, throwHttpErrors: false,
+          }
+        );
+        assertPublicFinalHopUrl(r && r.url);
+      } catch (e) {
+        if (e?.code === 'EGRESS_PRIVATE') return []; // refusal → honest zero, never re-dial
+        throw e;
+      }
       // Adopt the self-minted identity so the next /subject/search (which DOES
       // validate: 400 "invalid token") starts with a live token.
       if (!jwt) adoptXUser(r.headers);

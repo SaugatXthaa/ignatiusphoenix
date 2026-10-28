@@ -92,7 +92,18 @@ const anisnatchSrc = (await import('fs/promises')).readFile(new URL('../src/nuvi
 const src = await anisnatchSrc;
 ok('anisnatch probe got-scraping fallback present', src.includes('Task 143: got-scraping FALLBACK'));
 ok('anisnatch fallback capped + ranged', src.includes('bytes=0-262143'));
-ok('anisnatch verdict cached AFTER fallback only', src.indexOf('const verdict = { ok, quality, at: Date.now() }') < src.indexOf('return verdict;'));
+// Task 390 re-pin: the Task-340 entry-policy refusal path returns its
+// fail-closed dead verdict EARLY (before the fallback) — the old single-
+// return pin has been false at HEAD since that change (A/B-verified
+// identical at HEAD vs post-wave). The intent pins now assert BOTH:
+// ① the EGRESS refusal short-circuits WITHOUT running the gotScraping
+//   fallback (refusal ≠ keep, no unguarded re-dial), and
+// ② the real verdict is built AFTER the fallback transport (cached post-fallback).
+ok('anisnatch refusal early-returns fail-closed (no fallback re-dial)',
+  src.indexOf('catch (e) {\n    const verdict = { ok: false, quality: \'\', at: Date.now() }') >= 0
+  && src.indexOf('const verdict = { ok: false, quality: \'\', at: Date.now() }') < src.indexOf('Task 143: got-scraping FALLBACK'));
+ok('anisnatch verdict cached AFTER fallback only',
+  src.indexOf('const verdict = { ok, quality, at: Date.now() }') > src.indexOf('guardedGsFetch(gs, url'));
 
 console.log(`\ntask143_unit: ${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);

@@ -20,6 +20,9 @@ import { Extractor } from './Extractor.js';
 import { NotFoundError } from '../error/index.js';
 import { Format } from '../types.js';
 import { unpackEval } from '../utils/embed.js';
+// Task 390 (audit-cf-run1: got-bare-fetch Vidmoly.js): entry+final-hop egress policy on scraper rungs (final-hop helper from egress-guard.cjs)
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const VIDMOLY_HOST_RE = /(^|\.)vidmoly\.[a-z]{2,3}(\.[a-z]{2,3})?$/i;
@@ -54,10 +57,12 @@ export class Vidmoly extends Extractor {
     for (let hop = 0; hop < 3 && !body; hop++) {
       let res;
       try {
+        assertPublicProbeEntry(current); // each hop (walk re-dials adopted Locations) must pass the name policy
         res = await gotScraping.get(current, {
           headers, timeout: { request: 15000 }, throwHttpErrors: false,
           followRedirect: false, http2: false,
         });
+        assertPublicFinalHopUrl(res && res.url);
       } catch {
         throw new NotFoundError('vidmoly: embed unreachable');
       }

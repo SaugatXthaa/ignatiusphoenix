@@ -429,13 +429,26 @@ export async function resolveGogo(p) {
   // Fresh-validation: probe the chosen candidate; on a definitive death walk
   // the remaining pool once (the play session needs ONE live URL, not the
   // exact requested quality — an honest neighbor beats a 502).
+  // Task 390 (audit-cf-run1 lead: /dl-gogo-probe sibling-rung asymmetry —
+  // MEASURED): this was the ONE rung in the module dialing bare
+  // `fetch(href, { redirect: 'follow' })` with zero policy while every
+  // sibling (fetchText/probeStatus/resolveHubDrive/resolveVideasy) rides
+  // assertEgress + assertPublicFinalHop. The probe target is
+  // UPSTREAM-DERIVED (the gogo chain's candidate hrefs), so it now carries
+  // the identical sibling policy: entry name+DNS BEFORE the socket, final
+  // effective URL after got-follows-redirects. An EGRESS_PRIVATE refusal
+  // classifies the candidate DEAD (fail-closed — a refused URL is never
+  // adopted as the /dl redirect target), unlike transport errors which stay
+  // "unproven ≠ dead" (the Task 38 ipClass doctrine is unchanged).
   for (let k = 0; k < pool.length; k++) {
     const cand = pool[(start + k) % pool.length];
     const href = cand?.url?.href;
     if (!href || !/^https?:\/\//.test(href)) continue;
     const live = await (async () => {
       try {
+        await assertEgress(href);
         const r = await fetch(href, { headers: { Range: 'bytes=0-1023' }, signal: AbortSignal.timeout(8000), redirect: 'follow' });
+        await assertPublicFinalHop(r);
         try { await r.body?.cancel(); } catch { /* already closed */ }
         if (r.ok || r.status === 206) return true;
         // 401/403/429 = ip-class gate (googlevideo flags datacenter probes
@@ -444,7 +457,10 @@ export async function resolveGogo(p) {
         // ipClassStatuses doctrine). Definitive death = 404/410 class only.
         if (r.status === 404 || r.status === 410) return false;
         return true; // 3xx / 4xx-ip-class / odd — unproven ≠ dead
-      } catch { return true; } // network error ≠ player verdict
+      } catch (e) {
+        if (e?.code === 'EGRESS_PRIVATE' || /EGRESS_PRIVATE/.test(String(e?.message || e))) return false; // refused → dead candidate
+        return true; // network error ≠ player verdict
+      }
     })();
     if (live) return { location: href };
   }

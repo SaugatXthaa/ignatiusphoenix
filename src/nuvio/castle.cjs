@@ -44,6 +44,7 @@
 const crypto = require('crypto');
 const { env, CASTLE_APK_SIGN_KEY } = require('../utils/site-secrets.cjs');
 const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 
 const CASTLE_BASE = env('CASTLE_API_BASE', 'https://api.hlowb.com');
 const CASTLE_CHANNEL = env('CASTLE_CHANNEL', 'IndiaA');
@@ -427,7 +428,9 @@ async function getStreams(tmdbId, type = 'movie', season = null, episode = null)
     try {
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 10000);
-      const res = await fetch(url, { headers: { 'User-Agent': 'okhttp/4.9.3' }, signal: ctrl.signal });
+      // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier castle): card URLs are upstream getVideo2 output —
+      // guarded fetch; EGRESS_PRIVATE → catch → false (card dropped, same verdict as a dead playlist).
+      const res = await guardedProbeFetch(url, { headers: { 'User-Agent': 'okhttp/4.9.3' }, signal: ctrl.signal });
       clearTimeout(timer);
       if (!res.ok) return false;
       const body = await boundedFetchText(res)

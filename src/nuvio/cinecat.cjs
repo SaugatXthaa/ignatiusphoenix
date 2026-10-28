@@ -1,5 +1,7 @@
 'use strict';
 const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: got-tier Cinecat jfetch leg family): bare fetch legs ride the shared guarded probe (entry+DNS+per-hop+final-hop egress policy)
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 // src/nuvio/cinecat.cjs
 // ─── Cinecat (beta.cinecat.eu) all-in-one provider ──────────────────────────
 //
@@ -114,7 +116,7 @@ const path = require('path');
 // Task 350: the shared dual-rung febbox token memo (markGood/markEmpty) —
 // legFebbox/legFem walk the candidate list and credit the rung that produced
 // content, keeping repeat resolves single-dial.
-const { markFebboxTokenGood, markFebboxTokenEmpty } = require('../utils/febboxToken.cjs');
+const { markFebboxTokenGood, markFebboxTokenEmpty, febboxCookieAllowedHost } = require('../utils/febboxToken.cjs'); // Task 390: cookie host binding
 const ENGINE_RUNNER = path.join(__dirname, 'cinecat-engine', 'runner.mjs');
 let _engineModPromise = null;
 function getEngineModule() {
@@ -151,7 +153,7 @@ async function jfetch(url, { headers = {}, timeoutMs = QUERY_TIMEOUT_MS } = {}) 
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(url, {
+    const res = await guardedProbeFetch(url, {
       headers: { 'User-Agent': UA, Accept: 'application/json, text/plain, */*', ...headers },
       redirect: 'follow',
       signal: ctrl.signal,
@@ -578,7 +580,10 @@ async function legFem(tmdbId, mediaType, season, episode, febboxCands, log, reqT
       url: String(url),
       quality,
       server: 'FEB',
-      headers: { 'User-Agent': UA, ...(winnerTok ? { Cookie: `ui=${winnerTok}` } : {}) },
+      // Task 390 (febbox-cookie-transport-unbound): the session cookie is
+      // host-bound — an off-family card URL ships UA-only (the card degrades
+      // honestly at the cookie gate instead of leaking the credential).
+      headers: { 'User-Agent': UA, ...(winnerTok && febboxCookieAllowedHost(new URL(url).hostname) ? { Cookie: `ui=${winnerTok}` } : {}) },
       subtitles: [],
     };
   };

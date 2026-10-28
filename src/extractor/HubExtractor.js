@@ -7,6 +7,7 @@ import { Format } from '../types.js';
 import { DEAD_HUBCLOUD_HOSTS, findCountryCodes, findHeight, HUB_HOST_PATTERN, HUBCLOUD_CACHE_TTL } from '../utils/index.js';
 import { Extractor } from './Extractor.js';
 import { HubCloud, isDirectFileUrl } from './HubCloud.js';
+import { assertPublicProbeHop, assertPublicProbeUrl } from '../utils/guardedProbe.cjs';
 
 // Task 209: gdflix 302-unwrap escape hatch. The signed instant.busycdn token
 // 302-redirects to fastdl-one.pages.dev/?url=<googleusercontent direct>; the
@@ -17,13 +18,20 @@ import { createRequire as _createRequire } from 'module';
 const _require = _createRequire(import.meta.url);
 const { execFile } = _require('child_process');
 function _curlRedirectTarget(u) {
-  return new Promise((resolve) => {
+  // Task 390 (audit-cf-run1: hubextractor-curl-redirect-peek): the instant
+  // token URL is upstream-derived — entry policy (name + DNS) before curl
+  // dials it, and the adopted %{redirect_url} Location is name-policy
+  // re-checked before it leaves this resolver (refusal → '' = the existing
+  // failure return; caller skips the instant branch).
+  return assertPublicProbeHop(u).then((parsed) => new Promise((resolve) => {
     execFile('curl', ['-s', '-o', '/dev/null', '-w', '%{redirect_url}', '-I', '--max-time', '12', '--proto', '=http,https', '-A',
-      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', '--', u],
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36', '--', parsed.href],
       { encoding: 'utf8', timeout: 15000, maxBuffer: 64 * 1024 }, (e, stdout) => {
-        resolve(e ? '' : String(stdout || '').trim());
+        const loc = e ? '' : String(stdout || '').trim();
+        if (!loc) { resolve(''); return; }
+        try { assertPublicProbeUrl(loc); resolve(loc); } catch { resolve(''); }
       });
-  });
+  })).catch(() => '');
 }
 
 /** True CDN (GDrive) vs HubCloud host that would duplicate. */

@@ -1,4 +1,5 @@
 const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs'); // Task 390 (audit-cf-run1 lead: anisnatch-mirror-relay-fetch)
 // src/nuvio/anisnatch.cjs — AniSnatch (anisnatch.top) anime aggregator (Task 120)
 // =========================================================================
 // anisnatch.top is an anime-only streaming hub (sub + dub + soft-sub,
@@ -248,12 +249,23 @@ async function fetchPageHtml() {
     if (process.env.ANISNATCH_MIRRORS === 'off') return false;
     for (const mu of mirrorCandidates(BASE + '/home')) {
       try {
-        const res = await fetch(mu, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+        // Task 390 (audit-cf-run1 lead: anisnatch-mirror-relay-fetch): the 4
+        // public CORS relays were bare-fetch'd and the reply ADOPTED WHOLESALE
+        // as the encrypted-session page (charset/marker key = wire crypto) —
+        // the module's only transport with zero egress policy (the ship-probe
+        // and decrypt tail already ride the run-12/Task-340 guards). The relay
+        // rung now rides guardedProbeFetch — entry name policy + entry DNS +
+        // connect-time validation on every followed hop + final-hop check —
+        // and an EGRESS_PRIVATE refusal maps to "skip this relay" (fail-closed,
+        // never "keep"). The want() marker gate (configToken + serverTime) and
+        // the bounded read stay: a relay reply that does not carry BOTH
+        // session markers is still rejected before any adoption.
+        const res = await guardedProbeFetch(mu, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000), redirect: 'follow' });
         if (res.status === 429) { _mirror429Until.set(mu, Date.now() + 15 * 60 * 1000); continue; }
         if (!res.ok) continue;
         const html = await boundedFetchText(res)
         if (want(html)) { noteTransport('mirror'); mirrorMode = true; _mirrorPage = html; return true; }
-      } catch (e) { /* next relay */ }
+      } catch (e) { /* next relay (egress-refused or transport-dead relay) */ }
     }
     return false;
   };
@@ -594,6 +606,8 @@ async function postOnce(url, body, headers, auth, session, timeoutMs) {
   }
   if (!buf) {
     try {
+      // Task 390 (audit-cf-run1: anisnatch-postonce-curl-entry): curl rung rides the same entry policy as the got rung above.
+      await assertPublicProbeHop(url);
       buf = await curlRaw(url, ['-X', 'POST', '-H', 'Content-Type: application/json', '-H', 'Referer: ' + BASE + '/home', '--data-binary', body]);
       if (buf.length > API_TAIL_CAP) return { __transport: 'fail', __error: 'response exceeds cap' };
     } catch (e) { return { __transport: 'fail', __error: e.message }; }

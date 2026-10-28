@@ -1,4 +1,5 @@
 const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch, assertPublicProbeUrl } = require('../utils/guardedProbe.cjs');
 // VidLink Scraper for Nuvio Local Scrapers
 // React Native compatible version
 
@@ -65,7 +66,9 @@ function makeRequest(_0) {
       "Connection": "keep-alive"
     }, options.headers);
     try {
-      const response = yield fetch(url, __spreadValues({
+      // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier vidlink): the playlist leg dials an upstream body
+      // URL — guardedProbeFetch owns entry+DNS+hops+final for every provider leg; refusal throws EGRESS_PRIVATE.
+      const response = yield guardedProbeFetch(url, __spreadValues({
         method: options.method || "GET",
         headers: defaultHeaders
       }, options));
@@ -185,20 +188,26 @@ function fetchAndParseM3U8(playlistUrl, mediaInfo) {
         }];
       }
       console.log(`[Vidlink] Found ${parsedStreams.length} quality variants`);
+      // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier vidlink): m3u8 children are body-derived —
+      // public-name policy before adoption; refusal → that variant card dropped.
       return parsedStreams.map((stream) => {
         const quality = getQualityFromResolution(stream.resolution);
+        let url;
+        try { url = assertPublicProbeUrl(stream.url); } catch (e) { return null; }
         return {
           name: `Vidlink - ${quality}`,
           title: mediaInfo.title,
-          url: stream.url,
+          url,
           quality,
           size: "Unknown",
           headers: VIDLINK_HEADERS,
           provider: "vidlink"
         };
-      });
+      }).filter(Boolean);
     } catch (error) {
       console.error(`[Vidlink] Error fetching/parsing M3U8: ${error.message}`);
+      // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier vidlink): an egress refusal must not fall through to the keep-the-playlist fallback card.
+      if (error && error.code === "EGRESS_PRIVATE") return [];
       return [{
         name: "Vidlink - Auto",
         title: mediaInfo.title,
@@ -367,7 +376,13 @@ function processVidlinkResponse(data, mediaInfo) {
   } catch (error) {
     console.error(`[Vidlink] Error processing response: ${error.message}`);
   }
-  return streams;
+  // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier vidlink): no-boundary ship path closed — body-derived
+  // URLs are adopted into cards only when public-name-policy-clean (refusal → that card dropped).
+  const shipped = [];
+  for (const s of streams) {
+    try { s.url = assertPublicProbeUrl(s.url); shipped.push(s); } catch (e) { /* refused → card dropped */ }
+  }
+  return shipped;
 }
 
 // src/vidlink/index.js

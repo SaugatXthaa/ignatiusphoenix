@@ -35,6 +35,8 @@
 
 const crypto = require('crypto');
 const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: nuvio-bare-fetch-tier anikoto_chain.cjs): entry+final-hop egress policy on scraper rungs
+const { assertPublicProbeHop, assertPublicProbeUrl, guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 
 const BASE = 'https://anikototv.com';
 const PLAY = 'https://play.anikototv.com';
@@ -67,10 +69,11 @@ async function getText(url, { referer, accept, timeout = 15000 } = {}) {
     ...(referer && { Referer: referer }),
   };
   if (gs) {
+    await assertPublicProbeHop(url); // per-hop entry name+DNS policy on the chain walk (got cannot take the dispatcher)
     const res = await gs.get(url, { headers, timeout: { request: timeout }, throwHttpErrors: false, http2: false });
     return { status: res.statusCode, body: String(res.body || '') };
   }
-  const r = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
+  const r = await guardedProbeFetch(url, { headers, signal: AbortSignal.timeout(timeout) });
   return { status: r.status, body: await boundedFetchText(r) };
 }
 
@@ -228,6 +231,7 @@ async function mintEmbed(token, ep, sv, lang) {
   try {
     const url = unscramble(j.info);
     if (!/^https:\/\//.test(url)) return null;
+    assertPublicProbeUrl(url); // adopted (decrypted) embed URL — policy-checked before it is returned/shipped
     return url;
   } catch { return null; }
 }

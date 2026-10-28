@@ -2301,8 +2301,27 @@ export class StreamResolver {
     // response ships NO MATTER how many sources are outstanding; the
     // reserve absorbs the post-cut card build and moderate timer lag. The
     // tail/caching machinery converges the full set for the next open.
-    const HARD_SHIP_RESERVE_MS = Math.max(0, parseInt(process.env.STREAM_HARD_SHIP_RESERVE_MS, 10) || 5000);
-    const HARD_SHIP_MS = Math.max(0, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);
+    // Task 390 (user, img_5312/5313: "our addon is timing out ... configured
+    // timeout is not working for addon" — MEASURED, not guessed): the FLAT
+    // 5s reserve silently DISABLED the hard-ship guarantee for the UI's own
+    // short Load-timeout options. Prod evidence (v1.9.186): a 5s budget has
+    // HARD_SHIP_MS = max(0, 5000-5000) = 0 → the `HARD_SHIP_MS > 0` guard
+    // never fires, so the ONLY remaining cut is the raw-budget gate, which
+    // under 0.1-CPU contention (the background tail of the PREVIOUS request
+    // still grinding) fired at +8.7s — the warm re-request measured 13.7s
+    // against a configured 5s. The user reads exactly that as "the timeout
+    // setting does nothing". FIX: the reserve SCALES with the budget
+    // (min(5000, ceil(budget/3)), floor 1200ms so the hard-ship line is
+    // always armed) — 5s → cut at 3.3s, 10s → 6.7s, 15s+ → budget-5s
+    // (byte-identical to the Task 171b contract for every budget ≥15s,
+    // where the flat reserve already fit). The post-cut windows are already
+    // budget-derived (subsWait = budget-1200-elapsed), so they shrink
+    // proportionally instead of eating a reserve that no longer exists.
+    // An explicitly set STREAM_HARD_SHIP_RESERVE_MS still wins as an
+    // absolute (ops escape hatch unchanged).
+    const budgetAwareReserveMs = Math.min(5000, Math.max(1200, Math.ceil(CLIENT_BUDGET_MS / 3)));
+    const HARD_SHIP_RESERVE_MS = Math.max(0, parseInt(process.env.STREAM_HARD_SHIP_RESERVE_MS, 10) || budgetAwareReserveMs);
+    const HARD_SHIP_MS = Math.max(1200, CLIENT_BUDGET_MS - HARD_SHIP_RESERVE_MS);
     const wave0Ids = new Set(scheduledSources.filter(s => WAVE1_SOURCE_ORDER.includes(s.id)).map(s => s.id));
     let wave0Settled = 0;
     let earlyShipFired = false;

@@ -63,6 +63,8 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { webcrypto } from 'node:crypto';
+// Task 390 (audit-cf-run1: got-tier AniChan): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const BASE = 'https://anichan.to';
 const ANILIST_GQL = 'https://graphql.anilist.co';
@@ -99,10 +101,12 @@ async function healSiteKeys() {
   _healing = (async () => {
     try {
       const { gotScraping } = await import('got-scraping');
+      assertPublicProbeEntry(`${BASE}/`);
       const home = await gotScraping.get(`${BASE}/`, {
         headers: { 'User-Agent': UA, Accept: 'text/html' },
         timeout: { request: 12000 }, throwHttpErrors: false, http2: false,
       });
+      assertPublicFinalHopUrl(home && home.url);
       if (home.statusCode !== 200) return false;
       // Task 304: the site alternates between the nested build-id layout
       // (/_next/static/<buildid>/chunks/<name>.js — Task 301 era) and the
@@ -115,10 +119,12 @@ async function healSiteKeys() {
       const found = null;
       for (const chunkUrl of unique) {
         try {
+          assertPublicProbeEntry(chunkUrl);
           const res = await gotScraping.get(chunkUrl, {
             headers: { 'User-Agent': UA },
             timeout: { request: 12000 }, throwHttpErrors: false, http2: false,
           });
+          assertPublicFinalHopUrl(res && res.url);
           if (res.statusCode !== 200) continue;
           const js = String(res.body);
           if (!js.includes('anichan_ws_exp')) continue; // not the watch chunk
@@ -179,6 +185,7 @@ const normalize = (s) => (s || '').toLowerCase()
 async function mintSession() {
   try {
     const { gotScraping } = await import('got-scraping');
+    assertPublicProbeEntry(`${BASE}/api/watch/session`);
     const res = await gotScraping.post(`${BASE}/api/watch/session`, {
       headers: { 'User-Agent': UA, 'Content-Type': 'application/json', Origin: BASE, Referer: `${BASE}/` },
       body: JSON.stringify({ token: '' }),
@@ -186,6 +193,7 @@ async function mintSession() {
       throwHttpErrors: false,
       http2: false,
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return null;
     let body = null;
     try { body = JSON.parse(res.body); } catch { return null; }
@@ -223,6 +231,7 @@ async function decryptServersEnvelope(env, n) {
 async function apiGet(path, session) {
   const { gotScraping } = await import('got-scraping');
   try {
+    assertPublicProbeEntry(`${BASE}${path}`);
     const res = await gotScraping.get(`${BASE}${path}`, {
       headers: {
         'User-Agent': UA,
@@ -238,6 +247,7 @@ async function apiGet(path, session) {
       followRedirect: true,
       http2: false, // Avoid GOAWAY errors from AniChan's HTTP/2 server
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return { __status: res.statusCode, __body: String(res.body).slice(0, 120) };
     try { return JSON.parse(res.body); } catch { return null; }
   } catch { return null; }
@@ -250,10 +260,12 @@ const isSessionRejected = (r) => r && r.__status === 401 && String(r.__body || '
 async function resolveViaAniChanSearch(name) {
   try {
     const { gotScraping } = await import('got-scraping');
+    assertPublicProbeEntry(`${BASE}/search?q=${encodeURIComponent(name)}`);
     const res = await gotScraping.get(`${BASE}/search?q=${encodeURIComponent(name)}`, {
       headers: { 'User-Agent': UA, Accept: 'text/html' },
       timeout: { request: 10000 }, throwHttpErrors: false, http2: false,
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return null;
     // Parse /anime/{anilistId}/{slug} links from HTML
     const matches = [...res.body.matchAll(/\/anime\/(\d+)\/([a-z0-9-]+)/gi)];
@@ -279,12 +291,14 @@ async function resolveAniListTitles(name) {
     }`;
   try {
     const { gotScraping } = await import('got-scraping');
+    assertPublicProbeEntry(ANILIST_GQL);
     const res = await gotScraping.post(ANILIST_GQL, {
       headers: { 'User-Agent': UA, 'Content-Type': 'application/json', 'Accept': 'application/json' },
       body: JSON.stringify({ query, variables: { search: name } }),
       timeout: { request: 15000 }, throwHttpErrors: false,
       http2: false, // Avoid GOAWAY errors
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return [];
     const data = JSON.parse(res.body);
     const out = [];

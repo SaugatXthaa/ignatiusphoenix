@@ -21,6 +21,9 @@ import * as cheerio from 'cheerio';
 import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
+// Task 390 (audit-cf-run1: got-tier AllWish.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const BASE_URL = 'https://all-wish.me';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -32,33 +35,49 @@ const normalize = (s) => (s || '').toLowerCase()
 
 async function fetchPage(url, referer) {
   const { gotScraping } = await import('got-scraping');
-  const res = await gotScraping.get(url, {
-    headers: {
-      'User-Agent': UA,
-      'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'en-US,en;q=0.9',
-      ...(referer && { Referer: referer }),
-    },
-    timeout: { request: 15000 },
-    throwHttpErrors: false,
-    followRedirect: true,
-  });
+  let res;
+  try {
+    assertPublicProbeEntry(url); // refusal → null → page unavailable (honest skip)
+    res = await gotScraping.get(url, {
+      headers: {
+        'User-Agent': UA,
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+        ...(referer && { Referer: referer }),
+      },
+      timeout: { request: 15000 },
+      throwHttpErrors: false,
+      followRedirect: true,
+    });
+    assertPublicFinalHopUrl(res && res.url);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal is FINAL — never re-dial
+    throw e;
+  }
   return res.statusCode === 200 ? res.body : null;
 }
 
 async function fetchJson(url, referer) {
   const { gotScraping } = await import('got-scraping');
-  const res = await gotScraping.get(url, {
-    headers: {
-      'User-Agent': UA,
-      'Accept': 'application/json,text/plain,*/*',
-      'Accept-Language': 'en-US,en;q=0.9',
-      'X-Requested-With': 'XMLHttpRequest',
-      ...(referer && { Referer: referer }),
-    },
-    timeout: { request: 15000 },
-    throwHttpErrors: false,
-  });
+  let res;
+  try {
+    assertPublicProbeEntry(url); // refusal → null → ajax candidate skipped (honest zero)
+    res = await gotScraping.get(url, {
+      headers: {
+        'User-Agent': UA,
+        'Accept': 'application/json,text/plain,*/*',
+        'Accept-Language': 'en-US,en;q=0.9',
+        'X-Requested-With': 'XMLHttpRequest',
+        ...(referer && { Referer: referer }),
+      },
+      timeout: { request: 15000 },
+      throwHttpErrors: false,
+    });
+    assertPublicFinalHopUrl(res && res.url);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal is FINAL — never re-dial
+    throw e;
+  }
   if (res.statusCode !== 200) return null;
   try { return JSON.parse(res.body); } catch { return null; }
 }

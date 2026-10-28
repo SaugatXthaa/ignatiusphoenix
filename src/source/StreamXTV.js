@@ -54,6 +54,9 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults, parseHeight, callNuvioProvider, normalizeAudioTracks, buildAudioLabel, filterDeadHlsStreams } from './nuvioHelpers.js';
+// Task 390 (audit-cf-run1: got-tier StreamXTV.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'streamxtv.cjs');
@@ -82,11 +85,19 @@ const normalize = (s) => (s || '').toLowerCase()
 
 async function fetchJson(url, referer) {
   const { gotScraping } = await import('got-scraping');
-  const res = await gotScraping.get(url, {
-    headers: { 'User-Agent': UA, 'Accept': 'application/json,text/plain,*/*', ...(referer && { Referer: referer }) },
-    timeout: { request: 30000 },
-    throwHttpErrors: false,
-  });
+  let res;
+  try {
+    assertPublicProbeEntry(url); // refusal → null → endpoint unavailable (honest skip)
+    res = await gotScraping.get(url, {
+      headers: { 'User-Agent': UA, 'Accept': 'application/json,text/plain,*/*', ...(referer && { Referer: referer }) },
+      timeout: { request: 30000 },
+      throwHttpErrors: false,
+    });
+    assertPublicFinalHopUrl(res && res.url);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal is FINAL — never re-dial
+    throw e;
+  }
   if (res.statusCode !== 200) return null;
   try { return JSON.parse(res.body); } catch { return null; }
 }

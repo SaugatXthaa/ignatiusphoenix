@@ -42,6 +42,7 @@ const PROVIDER_NAME = 'AniMoTVSlash';
 // megaplay decrypt helper (same AES-256-CBC scheme as animesuge's backend)
 const { decryptMegaplayEnc } = require('./megaplay_decrypt.cjs');
 const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 
 // ─── HTTP helpers ────────────────────────────────────────────────────────────
 
@@ -265,7 +266,8 @@ async function resolveVidaraPost(embedUrl) {
   if (!fc) return null;
   const origin = new URL(embedUrl).origin;
   try {
-    const res = await fetch(`${origin}/api/stream`, {
+    // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier animotvslash): vidara-gate rung dials an upstream-derived origin — guarded; refusal → null.
+    const res = await guardedProbeFetch(`${origin}/api/stream`, {
       method: 'POST',
       headers: {
         'User-Agent': UA,
@@ -306,7 +308,8 @@ function unpackPackerJs(html) {
 
 async function resolveVidHide(embedUrl) {
   try {
-    const res = await fetch(embedUrl, {
+    // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier animotvslash): vidhide-gate rung dials the upstream iframe URL — guarded; refusal → null.
+    const res = await guardedProbeFetch(embedUrl, {
       headers: { 'User-Agent': UA, 'Referer': BASE + '/' },
       signal: AbortSignal.timeout(12000),
       redirect: 'follow',
@@ -340,7 +343,8 @@ async function resolveVidHide(embedUrl) {
 
 async function probeHls(url, referer) {
   try {
-    const res = await fetch(url, {
+    // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier animotvslash): body-derived master URL — guarded; refusal → false (dead probe).
+    const res = await guardedProbeFetch(url, {
       headers: { 'User-Agent': UA, Referer: referer },
       signal: AbortSignal.timeout(6000),
     });
@@ -351,7 +355,24 @@ async function probeHls(url, referer) {
 }
 
 async function resolveMegaPlay(streamUrl) {
-  const html = await fetchText(streamUrl, { 'Referer': BASE + '/' }, 12000);
+  // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier animotvslash): megaplay-gate rung dials the upstream iframe URL — guarded; refusal → null.
+  let html = '';
+  try {
+    const res = await guardedProbeFetch(streamUrl, {
+      headers: { 'User-Agent': UA, 'Referer': BASE + '/' },
+      signal: AbortSignal.timeout(12000),
+      redirect: 'follow',
+    });
+    if (!res.ok) {
+      console.log(`[${PROVIDER_NAME}] HTTP ${res.status} ${streamUrl.slice(0, 100)}`);
+      try { res.body?.cancel().catch(() => {}); } catch {}
+    } else {
+      html = await boundedFetchText(res);
+    }
+  } catch (e) {
+    console.log(`[${PROVIDER_NAME}] fetch err ${streamUrl.slice(0, 80)}: ${e?.message || e}`);
+    html = '';
+  }
   if (!html) return null;
   const idMatch = html.match(/data-id="(\d+)"/);
   if (!idMatch) return null;

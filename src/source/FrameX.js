@@ -22,6 +22,8 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults, parseHeight, callNuvioProvider, normalizeAudioTracks, buildAudioLabel, filterDeadHlsStreams } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
+// Task 390 (audit-cf-run1: got-tier FrameX): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'framextv.cjs');
@@ -78,10 +80,12 @@ export class FrameX extends Source {
     try {
       const tmdbUrl = `https://api.themoviedb.org/3/${apiType}/${tmdbId.id}?api_key=${TMDB_PRIMARY}`;
       const { gotScraping } = await import('got-scraping');
+      assertPublicProbeEntry(tmdbUrl);
       const r = await gotScraping.get(tmdbUrl, {
         headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
         timeout: { request: 8000 }, throwHttpErrors: false, http2: false,
       });
+      assertPublicFinalHopUrl(r && r.url);
       if (r.statusCode === 200) {
         const data = JSON.parse(r.body);
         originalLanguage = data.original_language || '';

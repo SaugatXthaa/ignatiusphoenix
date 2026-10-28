@@ -78,7 +78,7 @@ import { guardedProbeFetch, boundedProbeText } from '../utils/guardedProbe.cjs';
 // Task 350: the shared dual-rung febbox token resolver (config + env rungs,
 // content-walked failover, good/empty memo). One source of truth for
 // Aether/2Peckle/Cinecat/cinecat.cjs.
-import { febboxTokenCandidates, markFebboxTokenGood, markFebboxTokenEmpty } from '../utils/febboxToken.cjs';
+import { febboxTokenCandidates, markFebboxTokenGood, markFebboxTokenEmpty, febboxCookieAllowedHost } from '../utils/febboxToken.cjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -523,6 +523,15 @@ async function validateShegu(results, cookieHeader, log) {
   const kept = [];
   await Promise.all(results.map(async (r) => {
     try {
+      // Task 390 (audit-cf-run1: febbox-cookie-transport-unbound): the probe
+      // carries the febbox `ui=` session credential — a card whose URL names
+      // a host OUTSIDE the febbox/shegu/fem families is a steered/untrusted
+      // target and is DROPPED here (fail-closed), never probed with the
+      // credential and never shipped with it.
+      if (!febboxCookieAllowedHost(r.url?.hostname)) {
+        log(`validation: ${r.meta.title} → off-host card (${String(r.url?.hostname || '?').slice(0, 60)}) dropped (cookie host allowlist)`);
+        return;
+      }
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 8000);
       // Task 337: guarded probe (was plain fetch) — refusal drops the card.
@@ -765,7 +774,11 @@ export class Aether extends Source {
     if (results.length) {
       finalCards = await validateShegu(results, cookieHeader, log);
       for (const c of finalCards) {
-        c.requestHeaders = { 'User-Agent': UA, Cookie: cookieHeader };
+        // Task 390: the cookie ship is host-bound too (defense-in-depth —
+        // every survivor already passed the allowlist in validateShegu).
+        c.requestHeaders = febboxCookieAllowedHost(c.url?.hostname)
+          ? { 'User-Agent': UA, Cookie: cookieHeader }
+          : { 'User-Agent': UA };
       }
       log(`validation: ${results.length} → ${finalCards.length} playable cards (cookie rides every card via proxyHeaders)`);
     }

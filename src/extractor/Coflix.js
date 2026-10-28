@@ -29,6 +29,9 @@
 import { Extractor } from './Extractor.js';
 import { NotFoundError } from '../error/index.js';
 import { Format } from '../types.js';
+// Task 390 (audit-cf-run1: got-tier Coflix.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const COFLIX_HOST_RE = /(^|\.)coflix\.upn\.one$/i;
@@ -111,8 +114,10 @@ export class Coflix extends Extractor {
 
     let res;
     try {
+      const apiUrl = `https://${url.hostname}/api/v1/video?id=${encodeURIComponent(hash)}&w=1920&h=1080&r=${encodeURIComponent(refHost)}`;
+      assertPublicProbeEntry(apiUrl); // hostname rides the card URL — refusal → NotFoundError (honest drop)
       res = await gotScraping.get(
-        `https://${url.hostname}/api/v1/video?id=${encodeURIComponent(hash)}&w=1920&h=1080&r=${encodeURIComponent(refHost)}`,
+        apiUrl,
         {
           headers: {
             'User-Agent': BROWSER_UA,
@@ -124,6 +129,7 @@ export class Coflix extends Extractor {
           http2: false,
         },
       );
+      assertPublicFinalHopUrl(res && res.url);
     } catch {
       throw new NotFoundError('coflix: api unreachable');
     }

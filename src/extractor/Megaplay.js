@@ -42,6 +42,9 @@
 import { Format } from '../types.js';
 import { Extractor } from './Extractor.js';
 import { decryptMegaplayEnc } from '../nuvio/megaplay_decrypt.cjs';
+// Task 390 (audit-cf-run1: got-tier Megaplay.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 // Hosts that use the megaplay.buzz player backend
 const MEGAPLAY_HOSTS = [
@@ -84,17 +87,25 @@ const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 
 async function gotGet(url, headers = {}) {
   const { gotScraping } = await import('got-scraping');
+  assertPublicProbeEntry(url); // refusal propagates to each caller's honest negative (null / [] / ok:false)
   const res = await gotScraping.get(url, {
     headers: { 'User-Agent': UA, ...headers },
     timeout: { request: 15000 },
     throwHttpErrors: false,
     followRedirect: true,
   });
+  assertPublicFinalHopUrl(res && res.url); // final effective URL after got's internal redirects
   return res;
 }
 
 async function gotJson(url, headers = {}) {
-  const res = await gotGet(url, headers);
+  let res;
+  try {
+    res = await gotGet(url, headers);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal → no data → fallback step (never re-dial)
+    throw e;
+  }
   if (res.statusCode !== 200) return null;
   try { return JSON.parse(res.body); } catch { return null; }
 }
@@ -103,7 +114,13 @@ async function gotJson(url, headers = {}) {
 // is Range-bounded where it matters (segments) so a hostile/large body can
 // never buffer a whole file on Render's 512MB tier.
 async function fetchText(url, headers) {
-  const res = await gotGet(url, headers);
+  let res;
+  try {
+    res = await gotGet(url, headers);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal → fetch-failed → tree-validation honest drop
+    throw e;
+  }
   if (res.statusCode >= 400) return null;
   const text = typeof res.body === 'string' ? res.body : res.body.toString();
   return text;
@@ -142,12 +159,14 @@ async function validateHlsTree(masterUrl) {
   try { segUrl = new URL(segLine, variantUrl).href; } catch { return { ok: false, reason: 'bad segment url' }; }
   try {
     const { gotScraping } = await import('got-scraping');
+    assertPublicProbeEntry(segUrl); // segUrl is upstream-derived (variant child) — refusal → ok:false → card dropped
     const segRes = await gotScraping.get(segUrl, {
       headers: { 'User-Agent': UA, Referer: MP_CDN_REFERER, Range: 'bytes=0-65535' },
       timeout: { request: 15000 },
       throwHttpErrors: false,
       followRedirect: true,
     });
+    assertPublicFinalHopUrl(segRes && segRes.url);
     if (segRes.statusCode >= 400) {
       return { ok: false, reason: `segment ${segRes.statusCode}` };
     }

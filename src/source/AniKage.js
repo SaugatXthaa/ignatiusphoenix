@@ -38,6 +38,8 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
 import { findCountryCodes, iso639FromCountryCode } from '../utils/language.js';
 import { Source } from './Source.js';
+// Task 390 (audit-cf-run1: got-tier AniKage): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const BASE_URL = 'https://anikage.cc';
 // Task 140: stream base moved from prox.anicore.tv to og.bakayaro.live
@@ -63,6 +65,7 @@ async function apiGet(path) {
   // sec-fetch-*, accept-language) passes — re-verified live in Task 140 on
   // the NEW /search endpoint AND the sources endpoints.
   try {
+    assertPublicProbeEntry(url);
     const res = await gotScraping.get(url, {
       headers: {
         'User-Agent': UA,
@@ -82,6 +85,7 @@ async function apiGet(path) {
         operatingSystems: ['windows'],
       },
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return null;
     try { return JSON.parse(res.body.toString()); } catch { return null; }
   } catch {
@@ -114,6 +118,7 @@ async function validateStream(streamUrl) {
     'Referer': BASE_URL + '/',
   };
   try {
+    assertPublicProbeEntry(streamUrl);
     const res = await gotScraping.get(streamUrl, {
       headers: playHeaders,
       timeout: { request: 10000 },
@@ -124,6 +129,7 @@ async function validateStream(streamUrl) {
         operatingSystems: ['windows'],
       },
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return false;
     const masterText = res.body.toString();
     if (!masterText.trimStart().startsWith('#EXTM3U')) return false;
@@ -133,6 +139,7 @@ async function validateStream(streamUrl) {
     if (!childLine) return false; // no playable children — broken master
     let variantUrl;
     try { variantUrl = new URL(childLine, streamUrl).href; } catch { return false; }
+    assertPublicProbeEntry(variantUrl); // absolute childLine adopted from the upstream master
     const vRes = await gotScraping.get(variantUrl, {
       headers: playHeaders,
       timeout: { request: 10000 },
@@ -143,6 +150,7 @@ async function validateStream(streamUrl) {
         operatingSystems: ['windows'],
       },
     });
+    assertPublicFinalHopUrl(vRes && vRes.url);
     if (vRes.statusCode !== 200) return false;
     return vRes.body.toString().trimStart().startsWith('#EXTM3U');
   } catch {

@@ -18,6 +18,9 @@
 import * as cheerio from 'cheerio';
 import { Format } from '../types.js';
 import { Extractor } from './Extractor.js';
+// Task 390 (audit-cf-run1: got-tier AnimeDirect.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 // Direct HLS CDN hosts (pass through as-is, just add Referer)
 const DIRECT_HLS_HOSTS = [
@@ -240,10 +243,12 @@ export class AnimeDirect extends Extractor {
       const { gotScraping } = await import('got-scraping');
 
       // Fetch the megaplay embed page to extract data-id
+      assertPublicProbeEntry(megaUrl); // megaUrl is upstream-derived — refusal → null → candidate skipped
       const pageRes = await gotScraping.get(megaUrl.href, {
         headers: { 'User-Agent': UA, 'Referer': 'https://hianime.win/' },
         timeout: { request: 15000 }, throwHttpErrors: false,
       });
+      assertPublicFinalHopUrl(pageRes && pageRes.url);
       if (pageRes.statusCode !== 200) return null;
 
       const dataIdMatch = pageRes.body.match(/data-id="(\d+)"/);
@@ -252,6 +257,7 @@ export class AnimeDirect extends Extractor {
 
       // Call getSourcesNew API
       const apiUrl = `https://megaplay.buzz/stream/getSourcesNew?id=${dataId}`;
+      assertPublicProbeEntry(apiUrl); // refusal → null → honest no-stream
       const apiRes = await gotScraping.get(apiUrl, {
         headers: {
           'User-Agent': UA,
@@ -261,6 +267,7 @@ export class AnimeDirect extends Extractor {
         },
         timeout: { request: 15000 }, throwHttpErrors: false,
       });
+      assertPublicFinalHopUrl(apiRes && apiRes.url);
       if (apiRes.statusCode !== 200) return null;
 
       const data = JSON.parse(apiRes.body);
@@ -271,10 +278,12 @@ export class AnimeDirect extends Extractor {
       // Try to extract resolution from the m3u8 playlist
       let height;
       try {
+        assertPublicProbeEntry(m3u8Url); // m3u8Url is upstream-derived — refusal → height stays undefined
         const playlistRes = await gotScraping.get(m3u8Url.href, {
           headers: { 'User-Agent': UA, 'Referer': 'https://megaplay.buzz/' },
           timeout: { request: 10000 }, throwHttpErrors: false,
         });
+        assertPublicFinalHopUrl(playlistRes && playlistRes.url);
         if (playlistRes.statusCode === 200) {
           const resMatch = playlistRes.body.match(/RESOLUTION=\d+x(\d+)/i);
           if (resMatch) height = parseInt(resMatch[1]);

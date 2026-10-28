@@ -37,6 +37,9 @@
 import { Extractor } from './Extractor.js';
 import { NotFoundError } from '../error/index.js';
 import { Format } from '../types.js';
+// Task 390 (audit-cf-run1: got-bare-fetch Waaw.js): entry+final-hop egress policy on scraper rungs (final-hop helper from egress-guard.cjs)
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // waaw rotates TLDs (to measured on movix; netu family uses .to/.tv/...).
@@ -96,10 +99,12 @@ export class Waaw extends Extractor {
 
     let page = '';
     try {
+      assertPublicProbeEntry(pageUrl.href);
       const res = await gotScraping.get(pageUrl.href, {
         headers: { 'User-Agent': BROWSER_UA, Referer: pageReferer, Accept: 'text/html,*/*' },
         timeout: { request: 15000 }, throwHttpErrors: false, http2: false,
       });
+      assertPublicFinalHopUrl(res && res.url);
       absorbCookies(res);
       if (res.statusCode >= 200 && res.statusCode < 300) page = res.body || '';
     } catch { /* gate/network failure → honest zero below */ }
@@ -134,11 +139,13 @@ export class Waaw extends Extractor {
     for (let attempt = 0; attempt < 2 && !data?.obf_link; attempt++) {
       if (attempt > 0) await new Promise(r => setTimeout(r, Math.min(6000, (Number(data?.isec) || 4) * 1000)));
       try {
+        assertPublicProbeEntry('https://waaw.to/player/get_md5.php');
         const res = await gotScraping.post('https://waaw.to/player/get_md5.php', {
           headers: xhrHeaders,
           body: postBody,
           timeout: { request: 15000 }, throwHttpErrors: false, http2: false,
         });
+        assertPublicFinalHopUrl(res && res.url);
         absorbCookies(res);
         try { data = JSON.parse(res.body); } catch { data = null; }
       } catch { data = null; }

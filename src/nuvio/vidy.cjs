@@ -1,4 +1,6 @@
 const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: nuvio-bare-fetch-tier vidy.cjs): entry+final-hop egress policy on scraper rungs
+const { guardedProbeFetch, assertPublicProbeEntry, assertPublicFinalHopUrl } = require('../utils/guardedProbe.cjs'); // Task 390: got-tier parity on the primary rungs
 // src/nuvio/vidy.cjs
 // vidy.st — Multi-Server Stream Extractor (direct playable HLS up to 4K)
 //
@@ -251,12 +253,14 @@ async function fetchText(path, { query, timeout = REQUEST_TIMEOUT_MS } = {}) {
   }
   const headers = { 'User-Agent': UA, 'Referer': REFERER, 'Accept': '*/*' };
   if (gs) {
+    assertPublicProbeEntry(url.href); // Task 390: got rung carries the same entry policy
     const res = await gs.get(url.href, {
       headers, timeout: { request: timeout }, throwHttpErrors: false, http2: false,
     });
+    assertPublicFinalHopUrl(res && res.url);
     return { status: res.statusCode, body: res.body };
   }
-  const r = await fetch(url.href, { headers, signal: AbortSignal.timeout(timeout) });
+  const r = await guardedProbeFetch(url.href, { headers, signal: AbortSignal.timeout(timeout) });
   return { status: r.status, body: await boundedFetchText(r) };
 }
 
@@ -412,13 +416,15 @@ async function postJson(url, body, timeout = 10000) {
   const gs = await getGs();
   const headers = { 'User-Agent': UA, 'Content-Type': 'application/json', 'Accept': 'application/json' };
   if (gs) {
+    assertPublicProbeEntry(url); // Task 390: got rung carries the same entry policy
     const res = await gs.post(url, {
       headers, body: JSON.stringify(body),
       timeout: { request: timeout }, throwHttpErrors: false, http2: false,
     });
+    assertPublicFinalHopUrl(res && res.url);
     return { status: res.statusCode, body: res.body };
   }
-  const r = await fetch(url, {
+  const r = await guardedProbeFetch(url, {
     method: 'POST', headers, body: JSON.stringify(body),
     signal: AbortSignal.timeout(timeout),
   });

@@ -51,6 +51,9 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs'; // central site-secret registry (env-overridable)
 import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: got-tier Itachi.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const ITACHI_BASE = 'https://itachi.tv';
 const VIDHAWK_BASE = 'https://vidhawk.buzz';
@@ -75,12 +78,15 @@ const normalize = (s) => (s || '').toLowerCase()
 
 async function gotGet(url, headers = {}, timeoutMs = 12000) {
   const { gotScraping } = await import('got-scraping');
-  return gotScraping.get(url, {
+  assertPublicProbeEntry(url); // refusal propagates to the caller's honest negative (null/false/undefined)
+  const res = await gotScraping.get(url, {
     headers: { 'User-Agent': UA, ...headers },
     timeout: { request: timeoutMs },
     throwHttpErrors: false,
     followRedirect: true,
   });
+  assertPublicFinalHopUrl(res && res.url); // final effective URL after got's internal redirects
+  return res;
 }
 
 async function gotJson(url, headers = {}, timeoutMs = 12000) {
@@ -91,12 +97,14 @@ async function gotJson(url, headers = {}, timeoutMs = 12000) {
 
 async function gotPost(url, body, headers = {}, timeoutMs = 12000) {
   const { gotScraping } = await import('got-scraping');
+  assertPublicProbeEntry(url); // refusal propagates to resolveAniList's honest fall-through
   const res = await gotScraping.post(url, {
     headers: { 'User-Agent': UA, 'Content-Type': 'application/json', ...headers },
     body: typeof body === 'string' ? body : JSON.stringify(body),
     timeout: { request: timeoutMs },
     throwHttpErrors: false,
   });
+  assertPublicFinalHopUrl(res && res.url);
   if (res.statusCode !== 200) return null;
   try { return JSON.parse(res.body); } catch { return null; }
 }

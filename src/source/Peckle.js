@@ -27,10 +27,13 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { gotScraping } from 'got-scraping';
 import { HeaderGenerator } from 'header-generator';
+// Task 390 (audit-cf-run1: got-tier Peckle.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 // Task 350: the shared dual-rung febbox token resolver (per-user config rung
 // + FEBBOX_* env rung, content-walked failover, good/empty memo) — one source
 // of truth for Aether/2Peckle/Cinecat/cinecat.cjs.
-import { febboxTokenCandidates, markFebboxTokenGood, markFebboxTokenEmpty } from '../utils/febboxToken.cjs';
+import { febboxTokenCandidates, markFebboxTokenGood, markFebboxTokenEmpty, febboxCookieAllowedHost } from '../utils/febboxToken.cjs';
 
 const SHOWBOX_BASE = 'https://showbox.media';
 const FEBBOX_BASE = 'https://www.febbox.com';
@@ -97,10 +100,12 @@ async function fetchProxy(tmdbId, mediaType, season, episode) {
     url = `${PROXY_BASE}/movie/${tmdbId}`;
   }
   try {
+    assertPublicProbeEntry(url); // refusal → null → proxy lookup failed (honest zero)
     const res = await gotScraping.get(url, {
       headers: { 'User-Agent': UA, 'Accept': 'application/json' },
       timeout: { request: 10000 }, throwHttpErrors: false,
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode !== 200) return null;
     return JSON.parse(res.body);
   } catch { return null; }
@@ -112,10 +117,12 @@ async function getShareCode(showboxId, type) {
     const url = new URL(`${SHOWBOX_BASE}/index/share_link`);
     url.searchParams.set('id', showboxId);
     url.searchParams.set('type', type);
+    assertPublicProbeEntry(url); // refusal → null → no share code (honest zero)
     const res = await gotScraping.get(url.href, {
       headers: { ...hg.getHeaders({ httpVersion: '2' }), 'User-Agent': UA, 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'Referer': `${SHOWBOX_BASE}/` },
       timeout: { request: 8000 }, throwHttpErrors: false,
     });
+    assertPublicFinalHopUrl(res && res.url); // refusal → null → no share code (honest zero)
     if (res.statusCode !== 200) return null;
     const data = JSON.parse(res.body);
     if (data.code !== 1 || !data.data?.link) return null;
@@ -131,10 +138,12 @@ async function listShareFiles(shareCode, parentId) {
     const url = new URL(`${FEBBOX_BASE}/file/file_share_list`);
     url.searchParams.set('share_key', shareCode);
     if (parentId) url.searchParams.set('parent_id', parentId);
+    assertPublicProbeEntry(url); // refusal → [] → no files (honest zero)
     const res = await gotScraping.get(url.href, {
       headers: { ...hg.getHeaders({ httpVersion: '2' }), 'User-Agent': UA, 'Accept': 'application/json', 'Referer': `${FEBBOX_BASE}/share/${shareCode}` },
       timeout: { request: 10000 }, throwHttpErrors: false,
     });
+    assertPublicFinalHopUrl(res && res.url); // refusal → [] → no files (honest zero)
     if (res.statusCode !== 200) return [];
     const data = JSON.parse(res.body);
     if (data.code !== 1) return [];
@@ -184,10 +193,12 @@ async function getVideoQualitiesOnce(shareCode, fid, cookieHeader) {
     const url = new URL(`${FEBBOX_BASE}/console/video_quality_list`);
     url.searchParams.set('fid', fid);
     url.searchParams.set('share_key', shareCode);
+    assertPublicProbeEntry(url); // refusal → [] → quality walk continues honestly
     const res = await gotScraping.get(url.href, {
       headers: { ...hg.getHeaders({ httpVersion: '2' }), 'User-Agent': UA, 'Accept': 'application/json', 'Cookie': cookieHeader, 'Referer': `${FEBBOX_BASE}/share/${shareCode}` },
       timeout: { request: 8000 }, throwHttpErrors: false,
     });
+    assertPublicFinalHopUrl(res && res.url); // refusal → [] → quality walk continues honestly
     if (res.statusCode !== 200) return [];
     const data = JSON.parse(res.body);
     if (data.code !== 1 || !data.html) return [];
@@ -350,7 +361,12 @@ export class Peckle extends Source {
           // Aether's transport contract; harmless when the gate is open).
           // Task 350: the cookie is the WINNING rung's header (the rung whose
           // video_quality_list answer produced these qualities).
-          requestHeaders: { 'User-Agent': UA, Cookie: winnerHeader },
+          // Task 390 (febbox-cookie-transport-unbound): host-bound — an
+          // off-family URL ships UA-only (honest gate degradation, no
+          // credential to a steered host).
+          requestHeaders: febboxCookieAllowedHost(parsed.hostname)
+            ? { 'User-Agent': UA, Cookie: winnerHeader }
+            : { 'User-Agent': UA },
           meta: {
             countryCodes: [...countryCodes],
             title: `${titleBase} (2Peckle ${qualityLabel})`,

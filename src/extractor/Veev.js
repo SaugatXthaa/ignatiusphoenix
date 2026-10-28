@@ -30,6 +30,9 @@
 import { Extractor } from './Extractor.js';
 import { NotFoundError } from '../error/index.js';
 import { Format } from '../types.js';
+// Task 390 (audit-cf-run1: got-bare-fetch Veev.js): entry+final-hop egress policy on scraper rungs (final-hop helper from egress-guard.cjs)
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // veev rotates TLDs/brands in the wild (veev.to measured; .tv/.io siblings exist)
@@ -119,6 +122,7 @@ export class Veev extends Extractor {
     // 1. embed page → per-load fc token
     let html = '';
     try {
+      assertPublicProbeEntry(url.href);
       const res = await gotScraping.get(url.href, {
         headers: {
           'User-Agent': BROWSER_UA,
@@ -127,6 +131,7 @@ export class Veev extends Extractor {
         },
         timeout: { request: 15000 }, throwHttpErrors: false, http2: false,
       });
+      assertPublicFinalHopUrl(res && res.url);
       if (res.statusCode >= 200 && res.statusCode < 300) html = res.body || '';
     } catch { /* honest degrade below */ }
     const fcMatch = html.match(/window\._vvto\[[^\]]*\]\s*=\s*"([^"]+)"/);
@@ -139,6 +144,7 @@ export class Veev extends Extractor {
       const giUrl = `https://${url.hostname}/dl?op=player_api&cmd=gi&file_code=${encodeURIComponent(fileCode)}`
         + `&r=${encodeURIComponent(String(Math.floor(Math.random() * 1e13)))}`
         + `&ch=${encodeURIComponent(ch)}&ie=1`;
+      assertPublicProbeEntry(giUrl);
       const res = await gotScraping.get(giUrl, {
         headers: {
           'User-Agent': BROWSER_UA,
@@ -148,6 +154,7 @@ export class Veev extends Extractor {
         },
         timeout: { request: 15000 }, throwHttpErrors: false, http2: false,
       });
+      assertPublicFinalHopUrl(res && res.url);
       json = JSON.parse(res.body || '{}');
     } catch {
       throw new NotFoundError('veev: gi api unreachable');

@@ -57,6 +57,7 @@
 const https = require('https');
 const http = require('http');
 const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { assertPublicProbeEntry, assertPublicProbeHop } = require('../utils/guardedProbe.cjs');
 
 const PROVIDER_NAME = 'DesiFlix';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
@@ -95,7 +96,9 @@ const BASE_URLS = [
 // through the cold window and lets the retry actually reach the warmed
 // backend. 3 retries × (9s + 2s backoff) ≈ 31s worst case per URL.
 function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 9000, depth = 0 } = {}) {
-  return new Promise((resolve, reject) => {
+  // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier desiflix): every followed URL of this walk (entry AND
+  // each redirect Location via the recursion) passes assertPublicProbeHop before its dial; refusal rejects the probe.
+  return assertPublicProbeHop(url).then(() => new Promise((resolve, reject) => {
     const req = https.get(url, {
       headers: {
         'User-Agent': ua,
@@ -159,7 +162,7 @@ function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 9000, depth = 0 } = {})
     });
     req.on('error', reject);
     req.setTimeout(timeout, () => req.destroy(new Error(`timeout after ${timeout}ms`)));
-  });
+  }));
 }
 
 // Wrap fetchJsonOnce with retry-on-cold-start logic.
@@ -167,6 +170,9 @@ function fetchJsonOnce(url, { ua = STREMIO_UA, timeout = 9000, depth = 0 } = {})
 // after idle, then warms up and serves fast 200s. We retry up to 3 times
 // with a 2s backoff, which is enough to outlast the cold-start window.
 async function fetchJson(url, opts = {}) {
+  // Task 390: explicit entry scheme pin (assertPublicProbeEntry → isPublicHttpUrl) instead of the URL
+  // parser's accidental stdlib behavior; refusal is terminal — no retry, no unguarded re-dial.
+  await assertPublicProbeEntry(url);
   const maxRetries = 3;
   const backoffMs = 2000;
   let lastErr;

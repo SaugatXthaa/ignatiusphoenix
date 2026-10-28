@@ -31,6 +31,8 @@ import { getImdbId, getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
+// Task 390 (audit-cf-run1: got-tier Atlantic): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'atlantic.cjs');
@@ -99,10 +101,12 @@ export class Atlantic extends Source {
       try {
         const url = `https://api.themoviedb.org/3/${mediaType0}/${tmdbId.id}?api_key=${process.env.TMDB_API_KEY || TMDB_PRIMARY}`;
         const { gotScraping } = await import('got-scraping');
+        assertPublicProbeEntry(url);
         const r = await gotScraping.get(url, {
           headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
           timeout: { request: 8000 }, throwHttpErrors: false, http2: false,
         });
+        assertPublicFinalHopUrl(r && r.url);
         return r.statusCode === 200 ? (JSON.parse(r.body).original_language || '') : '';
       } catch { return ''; }
     })().catch(() => '');

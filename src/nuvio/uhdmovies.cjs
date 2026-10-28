@@ -37,6 +37,7 @@
 
 const SITE_SECRETS = require('../utils/site-secrets.cjs');
 const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 
 const PROVIDER_NAME = 'UHDMovies';
 const DOMAIN_LIST_URL = 'https://raw.githubusercontent.com/phisher98/TVVVV/refs/heads/main/domains.json';
@@ -78,7 +79,9 @@ function createSession() {
     if (cookie) headers.Cookie = cookie;
     const init = { method: opts.method || 'GET', headers, signal: AbortSignal.timeout(opts.timeoutMs || FETCH_TIMEOUT_MS), redirect: opts.redirect || 'manual' };
     if (opts.body) { init.body = opts.body; }
-    const res = await fetch(url, init);
+    // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier uhdmovies): the tracker guard covered only the FIRST hop —
+    // every hop this session dials is upstream-chosen and now rides guardedProbeFetch; refusal → chain dropped.
+    const res = await guardedProbeFetch(url, init);
     absorb(res);
     const body = res.status >= 300 && res.status < 400 ? '' : await boundedFetchText(res)
     return { status: res.status, location: res.headers.get('location'), body, finalUrl: res.url };
@@ -320,7 +323,8 @@ async function resolveInstant(instantUrl) {
       // googleusercontent / googlevideo) ship; anything else fails the leg
       // honestly (null) and the chain moves on.
       if (/^https?:/i.test(token)) return isDirectVideo(token) ? token : null;
-      const apiRes = await fetch(`${u.origin}/api`, {
+      // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier uhdmovies): instant legs dial upstream-derived URLs — guarded.
+      const apiRes = await guardedProbeFetch(`${u.origin}/api`, {
         method: 'POST',
         headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded', 'x-token': u.hostname, Referer: instantUrl },
         body: `keys=${encodeURIComponent(token)}`,
@@ -329,12 +333,12 @@ async function resolveInstant(instantUrl) {
       const data = await boundedFetchJson(apiRes).catch(() => null);
       if (data && data.url) return String(data.url).replace(/\\\//g, '/');
       // token page fallback: follow the browser flow for a ?url=http redirect
-      const r = await fetch(instantUrl, { headers: { ...BROWSER_HEADERS, Referer: 'https://driveseed.org/' }, redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+      const r = await guardedProbeFetch(instantUrl, { headers: { ...BROWSER_HEADERS, Referer: 'https://driveseed.org/' }, redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); // Task 390: guarded
 try { r.body?.cancel().catch(() => {}); } catch {} // Task 355 R14-15: body never needed — cancel instead of buffering
       const idx = r.url.indexOf('url=http');
       return idx >= 0 ? decodeURIComponent(r.url.slice(idx + 4)) : null;
     }
-    const r = await fetch(instantUrl, { headers: { ...BROWSER_HEADERS, Referer: 'https://driveseed.org/' }, redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+    const r = await guardedProbeFetch(instantUrl, { headers: { ...BROWSER_HEADERS, Referer: 'https://driveseed.org/' }, redirect: 'follow', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) }); // Task 390: guarded
 try { r.body?.cancel().catch(() => {}); } catch {} // Task 355 R14-15: body never needed — cancel instead of buffering
     const idx = r.url.indexOf('url=http');
     if (idx >= 0) {

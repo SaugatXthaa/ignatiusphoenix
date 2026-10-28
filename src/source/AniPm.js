@@ -64,6 +64,8 @@ import { CountryCode, Format } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
 import { Source } from './Source.js';
+// Task 390 (audit-cf-run1: got-tier AniPm): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const SITE_URL = 'https://ani.pm';
 const EMBED_BASE = 'https://embed.settlar.io';
@@ -92,12 +94,14 @@ const SEASON_YEAR_TTL = 24 * 60 * 60 * 1000;
 
 async function gsGet(url, headers, timeoutMs = 20000) {
   const { gotScraping } = await import('got-scraping');
+  assertPublicProbeEntry(url);
   const res = await gotScraping.get(url, {
     headers,
     timeout: { request: timeoutMs },
     throwHttpErrors: false,
     headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'], operatingSystems: ['windows'] },
   });
+  assertPublicFinalHopUrl(res && res.url);
   return { status: res.statusCode, text: res.body.toString() };
 }
 
@@ -361,6 +365,8 @@ async function resolveChain(channel, bootstrapSource, siteId, episodeNumber) {
   }
   if (!embedToken) return null;
 
+  // Task 390: the embed-session dial target carries the upstream-derived token — entry policy on it too.
+  assertPublicProbeEntry(`${EMBED_BASE}/api/embed/session?t=${encodeURIComponent(embedToken)}`);
   const embed = await fetchJson(`${EMBED_BASE}/api/embed/session?t=${encodeURIComponent(embedToken)}`, {
     'User-Agent': UA,
     'Accept': 'application/json, text/plain, */*',

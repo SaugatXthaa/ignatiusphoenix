@@ -27,6 +27,9 @@ import { CountryCode } from '../types.js';
 import { getImdbId, getTmdbId, getTmdbNameAndYear } from '../utils/index.js';
 import { Source } from './Source.js';
 import { boundedFetchText } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: got-tier VerHdLink.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, guardedProbeFetch } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const PAGE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36';
 
@@ -79,6 +82,7 @@ export class VerHdLink extends Source {
     for (let attempt = 0; attempt < 2 && !html; attempt++) {
       try {
         if (attempt === 0 && gs) {
+          assertPublicProbeEntry(pageUrl); // refusal must not leak into the fetcher re-dial below
           const res = await gs.get(pageUrl.href, {
             headers: {
               'User-Agent': PAGE_UA,
@@ -89,6 +93,7 @@ export class VerHdLink extends Source {
             throwHttpErrors: false,
             http2: false,
           });
+          assertPublicFinalHopUrl(res && res.url);
           if (res.statusCode === 200 && res.body) html = String(res.body);
           else console.log(`[verhdlink] got-scraping page HTTP ${res.statusCode}`);
         } else {
@@ -96,6 +101,7 @@ export class VerHdLink extends Source {
         }
       } catch (e) {
         console.log(`[verhdlink] page fetch ${attempt + 1}/2 failed: ${String(e?.message || e).slice(0, 80)}`);
+        if (e?.code === 'EGRESS_PRIVATE') break; // refusal is FINAL — down-cache path below, never re-dial
       }
     }
     if (!html) {
@@ -110,6 +116,7 @@ export class VerHdLink extends Source {
     let candidates = [];
     if (token) {
       try {
+        assertPublicProbeEntry(new URL('/api/embed-links', this.baseUrl)); // refusal → API failure → legacy scrape of the already-fetched page
         const raw = await gs.post(new URL('/api/embed-links', this.baseUrl).href, {
           headers: {
             'User-Agent': PAGE_UA,
@@ -123,6 +130,7 @@ export class VerHdLink extends Source {
           throwHttpErrors: false,
           http2: false,
         });
+        assertPublicFinalHopUrl(raw && raw.url);
         const data = JSON.parse(String(raw.body || '{}'));
         if (data && data.ok === true && Array.isArray(data.sources)) {
           for (const src of data.sources) {
@@ -183,7 +191,10 @@ export class VerHdLink extends Source {
     const validated = await Promise.all(candidates.map(async (r) => {
       if (!/\.m3u8|\/hls\d?\//i.test(r.url.pathname)) return r;
       try {
-        const res = await fetch(r.url, {
+        // Task 390: full policy per probe (entry+DNS+per-hop connect+final-hop) —
+        // r.url is upstream-derived (embed-links sources / data-link attrs);
+        // EGRESS_PRIVATE lands in the catch below → mirror skipped.
+        const res = await guardedProbeFetch(r.url, {
           headers: { 'User-Agent': UA, Referer: `${this.baseUrl}/` },
           redirect: 'follow',
           signal: AbortSignal.timeout(8000),

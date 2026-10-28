@@ -1,4 +1,5 @@
 const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 // src/nuvio/atlantic.cjs — Atlantic (atlantic.st) provider (Task 48 rewrite; Task 55 budget fix)
 //
 // Task 86 (2026-09-24) — Artemis is DEAD, long live Helios:
@@ -630,7 +631,9 @@ async function probeSegmentMagic(url) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), MASTER_TIMEOUT_MS);
   try {
-    const res = await fetch(url, { headers: { ...HEADERS, Range: 'bytes=0-4095' }, signal: ac.signal });
+    // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier atlantic): this raw leg skipped the module
+    // fetcher AND egress policy — guardedProbeFetch now; EGRESS_PRIVATE → catch → false (dead probe).
+    const res = await guardedProbeFetch(url, { headers: { ...HEADERS, Range: 'bytes=0-4095' }, signal: ac.signal });
     if (!res.ok && res.status !== 206) return false;
     const reader = res.body.getReader();
     const { value } = await reader.read();

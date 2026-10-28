@@ -1,4 +1,7 @@
 const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: nuvio-bare-fetch-tier animesuge): the data-link rung dials an
+// upstream-chosen URL and the getSources body lands in shipped cards — both guarded now.
+const { guardedProbeFetch, assertPublicProbeUrl } = require('../utils/guardedProbe.cjs');
 /**
  * AnimeSuge Scraper — animesuge.at
  * ==================================
@@ -224,7 +227,14 @@ function parseServerListHtml(html) {
 
 // ─── Resolve megaplay.buzz Stream ────────────────────────────────────────────
 async function resolveMegaPlay(streamUrl) {
-  const html = await fetchText(streamUrl, { 'Referer': AS_BASE + '/' });
+  // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier animesuge): streamUrl is the base64
+  // data-link value the upstream page chose — guarded fetch; EGRESS_PRIVATE → null (skipped).
+  let html = '';
+  try {
+    const res = await guardedProbeFetch(streamUrl, { headers: { 'User-Agent': UA, 'Referer': AS_BASE + '/' }, signal: AbortSignal.timeout(20000) });
+    if (!res.ok) { try { res.body?.cancel().catch(() => {}); } catch {} }
+    else html = await boundedFetchText(res);
+  } catch (e) { html = ''; }
   if (!html) return null;
 
   const idMatch = html.match(/data-id="(\d+)"/);
@@ -237,8 +247,13 @@ async function resolveMegaPlay(streamUrl) {
   const data = await fetchJson(apiUrl, { 'Referer': streamUrl, 'X-Requested-With': 'XMLHttpRequest' });
   if (!data || !data.sources) return null;
 
+  // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier animesuge): the getSources body URL is
+  // adopted into a stream card only if it passes the public-name policy (refusal → card dropped).
+  let url;
+  try { url = assertPublicProbeUrl(data.sources.file || data.sources); } catch (e) { return null; }
+
   return {
-    url: data.sources.file || data.sources,
+    url,
     subtitles: data.tracks || [],
     intro: data.intro || null,
     outro: data.outro || null,
@@ -248,11 +263,11 @@ async function resolveMegaPlay(streamUrl) {
 // ─── Build Stream Object ─────────────────────────────────────────────────────
 function buildStream(streamData, type, quality, animeTitle, episode) {
   const isHls = streamData.url.includes('.m3u8');
-  const subs = (streamData.subtitles || []).map(s => ({
-    url: s.file,
-    lang: s.label || s.kind || 'en',
-    name: s.label || 'English',
-  }));
+  const subs = (streamData.subtitles || []).map(s => {
+    let file;
+    try { file = assertPublicProbeUrl(s.file); } catch (e) { return null; } // ship-path policy (Task 390): refused sub URL not adopted
+    return { url: file, lang: s.label || s.kind || 'en', name: s.label || 'English' };
+  }).filter(Boolean);
 
   return {
     name: `AnimeSuge\n${type.toUpperCase()} ${quality}`,

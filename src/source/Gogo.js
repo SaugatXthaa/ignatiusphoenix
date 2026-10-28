@@ -63,6 +63,9 @@ import { buildStreamResults } from './nuvioHelpers.js';
 import { encodeDl } from '../utils/playtimeResolve.js'; // Task 360: blogger cards /dl-wrap (session-bound googlevideo tokens)
 import { DoodStream } from '../extractor/DoodStream.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
+// Task 390 (audit-cf-run1: got-tier Gogo.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, guardedProbeFetch } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 const BASE = 'https://gogoanime.by';
@@ -110,6 +113,7 @@ async function fetchText(url, headers, { jarCookies } = {}) {
     return r;
   };
   try {
+    assertPublicProbeEntry(url); // refusal → null → fetch-fail (every caller's honest skip)
     let r;
     try {
       r = await runOnce();
@@ -119,6 +123,7 @@ async function fetchText(url, headers, { jarCookies } = {}) {
       console.log(`[gogoanime] transport ${code} — retrying on a fresh connection`);
       r = await runOnce();
     }
+    assertPublicFinalHopUrl(r && r.url); // followRedirect is manual — res.url is the validated request URL
     const setc = r.headers['set-cookie'];
     const newCookies = Array.isArray(setc)
       ? setc.map((c) => String(c).split(';')[0]) : (setc ? [String(setc).split(';')[0]] : []);
@@ -555,14 +560,19 @@ async function resolveEpisode(episodeUrl, ctx, doodExtractor, { capPlayerFetches
       }
       const probeOk = async (u) => {
         try {
-          const r = await fetch(u, { headers: { Range: 'bytes=0-1023' }, signal: AbortSignal.timeout(6000), redirect: 'follow' });
+          // Task 390: full policy per probe — u is upstream-derived (player payload);
+          // EGRESS_PRIVATE refuses → row dropped (never "keep" on a refusal).
+          const r = await guardedProbeFetch(u, { headers: { Range: 'bytes=0-1023' }, signal: AbortSignal.timeout(6000), redirect: 'follow' });
           try { await r.body?.cancel(); } catch { /* already closed */ }
           if (r.ok || r.status === 206) return true;
           // 401/403/429 = ip-class gate (googlevideo flags datacenter probes;
           // the player's residential IP decides — site-parity, Task 38).
           if (r.status === 404 || r.status === 410) return false; // definitive death
           return true; // 3xx / 4xx-ip-class / odd — unproven ≠ dead
-        } catch { return true; } // network error ≠ player verdict
+        } catch (e) {
+          if (e?.code === 'EGRESS_PRIVATE') return false; // refused target — fail closed
+          return true; // network error ≠ player verdict
+        }
       };
       const primary = files.find((f) => f.label) || files[0];
       if (await probeOk(primary.file)) {
@@ -731,7 +741,7 @@ export class Gogo extends Source {
     for (let i = 0; i < 2 && !meta; i++) {
       try {
         const url = `https://api.themoviedb.org/3/tv/${tmdbId.id}?api_key=${TMDB_PRIMARY}&language=en-US`;
-        const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        const r = await guardedProbeFetch(url, { signal: AbortSignal.timeout(8000) }); // refusal → catch → meta stays null (best effort)
         if (r.ok) meta = await boundedFetchJson(r)
       } catch { /* best effort */ }
     }
@@ -784,7 +794,7 @@ export class Gogo extends Source {
     if (primary && !primary.searchYielded) {
       try {
         const url = `https://api.themoviedb.org/3/tv/${tmdbId.id}/alternative_titles?api_key=${TMDB_PRIMARY}`;
-        const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+        const r = await guardedProbeFetch(url, { signal: AbortSignal.timeout(8000) }); // refusal → catch → honest continue without aliases
         if (r.ok) {
           const j = await boundedFetchJson(r)
           const aliases = [];

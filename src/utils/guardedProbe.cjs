@@ -35,7 +35,7 @@
 
 // Task 338: assertPublicDns re-exported for boundary consumers that gate
 // EXTERNAL transports (cinecat engine fetcher gate) on the helper's policy.
-const { isPublicHttpUrl, assertPublicDns, assertPublicFinalHop, guardedDispatcher } = require('./egress-guard.cjs');
+const { isPublicHttpUrl, assertPublicDns, assertPublicFinalHop, assertPublicFinalHopUrl, guardedDispatcher } = require('./egress-guard.cjs');
 
 let probeDispatcherPromise = null;
 function probeDispatcher() {
@@ -149,4 +149,9 @@ async function boundedProbeText(res, maxBytes = 1024 * 1024) {
   }
 }
 
-module.exports = { assertPublicProbeEntry, assertPublicProbeUrl, assertPublicProbeHop, guardedProbeFetch, boundedProbeText, boundedProbeBytes, isPublicHttpUrl, assertPublicDns, assertPublicFinalHop, guardedDispatcher };
+// Task 390: re-export the string-form final-hop policy — the got-tier wave
+// imports it from this module (the rung-facing helper surface); it lives in
+// egress-guard.cjs (required above). One surface, no drift: both names
+// resolve to the SAME function object.
+
+module.exports = { assertPublicProbeEntry, assertPublicProbeUrl, assertPublicProbeHop, guardedProbeFetch, boundedProbeText, boundedProbeBytes, isPublicHttpUrl, assertPublicDns, assertPublicFinalHop, assertPublicFinalHopUrl, guardedDispatcher };

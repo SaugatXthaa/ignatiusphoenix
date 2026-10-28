@@ -26,6 +26,9 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { encodeDl, heightOf } from '../utils/playtimeResolve.js';
+// Task 390 (audit-cf-run1: got-tier VidEasy.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'filmu.cjs');
@@ -83,10 +86,12 @@ export class VidEasy extends Source {
       const type = tmdbId.season ? 'tv' : 'movie';
       const url = `https://api.themoviedb.org/3/${type}/${tmdbId.id}?api_key=${process.env.TMDB_API_KEY || ''}`;
       const { gotScraping } = await import('got-scraping');
+      assertPublicProbeEntry(url); // refusal → caught below → lang stays unknown (honest default)
       const r = await gotScraping.get(url, {
         headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
         timeout: { request: 8000 }, throwHttpErrors: false, http2: false,
       });
+      assertPublicFinalHopUrl(r && r.url);
       if (r.statusCode === 200) {
         const data = JSON.parse(r.body);
         originalLang = data.original_language || '';

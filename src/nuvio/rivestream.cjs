@@ -74,8 +74,11 @@ const ALL_PROVIDERS = [
 const SLOW_PROVIDERS = new Set(['asiacloud', 'flowcast', 'hindicast', 'guru', 'pulse', 'horizon', 'solstice']);
 
 // ─── HTTP helpers ───────────────────────────────────────────────────────────
+const { assertPublicProbeHop } = require('../utils/guardedProbe.cjs');
 function fetchBuf(url, { headers = {}, timeout = 30000 } = {}) {
-  return new Promise((resolve, reject) => {
+  // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier rivestream): both provider legs (SCRAPPER_API JSON and the
+  // upstream-derived src.url playlist) dial through here — assertPublicProbeHop gates every socket; refusal rejects.
+  return assertPublicProbeHop(url).then(() => new Promise((resolve, reject) => {
     const u = new URL(url);
     const lib = u.protocol === 'http:' ? http : https;
     const req = lib.request({
@@ -101,7 +104,7 @@ function fetchBuf(url, { headers = {}, timeout = 30000 } = {}) {
     req.on('error', reject);
     req.on('timeout', () => { req.destroy(new Error('timeout')); });
     req.end();
-  });
+  }));
 }
 
 async function fetchJson(url, opts = {}) {

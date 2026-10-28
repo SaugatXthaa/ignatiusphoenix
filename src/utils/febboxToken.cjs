@@ -58,6 +58,25 @@ function sanitizeToken(raw) {
     .slice(0, 300);
 }
 
+// Task 390 (audit-cf-run1 lead: febbox-cookie-transport-unbound-to-upstream-host):
+// the febbox `ui=<token>` session credential must only ever ride requests to
+// the host families the febbox chain actually uses — www.febbox.com (share
+// + console APIs), the shegu API/CDN family (showbox/mbpapi.shegu.net), and
+// the FEM gateway family (fembox.aether.cx/.mom). MEASURED class: the cookie
+// rode validateShegu probes AND shipped proxyHeaders to ANY host an upstream
+// chain named — a steered chain would have received the session credential.
+// Contrast: the metaProbe rungs already carry a host allowlist. Subdomains of
+// the three registered suffixes are accepted (the CDNs mint per-region hosts);
+// anything else refuses — the caller's fail-closed verdict is "no cookie on
+// this request" (probe drops the card / ship sends UA only).
+const FEBBOX_COOKIE_ALLOWED_SUFFIXES = ['febbox.com', 'shegu.net', 'aether.cx', 'aether.mom'];
+
+function febboxCookieAllowedHost(hostname) {
+  const h = String(hostname ?? '').toLowerCase().replace(/\.$/, '');
+  if (!h) return false;
+  return FEBBOX_COOKIE_ALLOWED_SUFFIXES.some((s) => h === s || h.endsWith('.' + s));
+}
+
 function febboxConfigToken(ctx) {
   const raw = typeof ctx?.addonConfig?.febboxUiToken === 'string' ? ctx.addonConfig.febboxUiToken : '';
   return raw ? sanitizeToken(raw) : '';
@@ -130,5 +149,6 @@ module.exports = {
   markFebboxTokenGood,
   markFebboxTokenEmpty,
   sanitizeToken,
+  febboxCookieAllowedHost,
   __febboxTokenInternals,
 };

@@ -1,3 +1,6 @@
+// Task 390 (audit-cf-run1: nuvio-bare-fetch-tier rogmovies.cjs): entry+final-hop egress policy on scraper rungs
+const { assertPublicProbeEntry, assertPublicProbeUrl } = require('../utils/guardedProbe.cjs');
+const { assertPublicFinalHopUrl } = require('../utils/egress-guard.cjs');
 // RogMovies Scraper (Task 254 — ported from the user-uploaded draft, 2026-10 chain)
 // ================================================================================
 // Site: rogmovies.im (verified live: root 200, ts-search.php Typesense JSON;
@@ -71,6 +74,7 @@ async function fetchText(url, opts) {
   const gs = await getGotScraping();
   if (!gs) return null;
   try {
+    assertPublicProbeEntry(url);
     const res = await gs({
       url,
       headers: Object.assign({
@@ -83,6 +87,7 @@ async function fetchText(url, opts) {
       followRedirect: opts.followRedirect !== false,
       headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
     });
+    assertPublicFinalHopUrl(res && res.url);
     if (res.statusCode >= 400) return null;
     return res.body || null;
   } catch (e) {
@@ -281,6 +286,7 @@ async function megaupAlive(url) {
   const gs = await getGotScraping();
   if (!gs) return true; // no transport → cannot disprove; keep legacy behavior
   try {
+    assertPublicProbeEntry(url);
     const res = await gs({
       url,
       method: 'GET',
@@ -290,14 +296,24 @@ async function megaupAlive(url) {
       followRedirect: false,
       headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
     });
+    assertPublicFinalHopUrl(res && res.url);
     return res.statusCode === 200 || res.statusCode === 206 || res.statusCode === 302;
   } catch (e) {
+    if (e && e.code === 'EGRESS_PRIVATE') return false; // policy refusal is a dead verdict, never "keep"
     return true; // probe transport error ≠ proof of death; ship-time liveness still guards
   }
 }
 
 // VegaDrive /s/{id} → provider bridges → gofile code (the resolvable server)
 const GOFILE_D_RE = /gofile\.io\/(?:d\/|.*?[?&]c=)([A-Za-z0-9]+)/i;
+
+// Ship policy: an upstream-adopted direct URL passes the public-name policy
+// or the leg is dropped (null → caller falls through to the next leg).
+// NOTE: deliberately NOT applied to resolveGofile's return — it can be this
+// addon's own /proxy wrap, not an upstream target.
+function publicShip(u) {
+  try { return assertPublicProbeUrl(u); } catch { return null; }
+}
 
 // Task 256 RE-WALK (measured live, Dhamaal 4 post): vegadrive's provider
 // ladder ROTATED — /d/{id}/gofile is GONE; the /s/{id} page now lists
@@ -325,15 +341,19 @@ async function resolveVegadriveBridge(vegaUrl) {
     const gs = await getGotScraping();
     if (!gs) return null;
     const follow = async (dLink) => {
-      const res = await gs({
-        url: dLink,
-        headers: { 'user-agent': UA, referer: pageUrl },
-        timeout: { request: 12000 },
-        throwHttpErrors: false,
-        followRedirect: true,
-        headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
-      }).catch(() => null);
-      return res && res.url ? res.url : '';
+      try {
+        assertPublicProbeEntry(dLink);
+        const res = await gs({
+          url: dLink,
+          headers: { 'user-agent': UA, referer: pageUrl },
+          timeout: { request: 12000 },
+          throwHttpErrors: false,
+          followRedirect: true,
+          headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
+        }).catch(() => null);
+        assertPublicFinalHopUrl(res && res.url);
+        return res && res.url ? res.url : '';
+      } catch { return ''; }
     };
     // pixeldrain first — the only provider left with a server-side direct
     // extractor now that gofile left the ladder
@@ -432,11 +452,12 @@ async function getStreams(tmdbId, type, season, episode, preloaded) {
       // 1) legacy direct .mkv (megaup) — instant card, skip everything else
       //    (Task 263: only after a Range liveness probe — deleted listings
       //    fall through to fastdl instead of wasting the row)
-      if (mirrors.megaup && (await withTimeout(megaupAlive(mirrors.megaup), 6000))) {
+      const megaupShip = publicShip(mirrors.megaup);
+      if (megaupShip && (await withTimeout(megaupAlive(megaupShip), 6000))) {
         return [{
           name: serverLabel('MegaUp'),
           title: label,
-          url: mirrors.megaup,
+          url: megaupShip,
           quality: meta.quality,
           size: meta.size,
           headers: { 'User-Agent': UA, Referer: 'https://megaup.net/' },
@@ -445,11 +466,12 @@ async function getStreams(tmdbId, type, season, episode, preloaded) {
       // 2) legacy fastdl embed → direct (bounded 6s)
       if (mirrors.fastdl) {
         const direct = await withTimeout(resolveFastdl(mirrors.fastdl, p.nexdriveUrl), 6000);
-        if (direct) {
+        const fastdlShip = publicShip(direct);
+        if (fastdlShip) {
           return [{
             name: serverLabel('FastDL'),
             title: label,
-            url: direct,
+            url: fastdlShip,
             quality: meta.quality,
             size: meta.size,
             headers: { 'User-Agent': UA, Referer: 'https://fastdl.beer/' },
@@ -467,13 +489,16 @@ async function getStreams(tmdbId, type, season, episode, preloaded) {
         else if (bridge && bridge.kind === 'pixeldrain') pdFinal = `https://pixeldrain.com/api/file/${bridge.id}`;
       }
       if (pdFinal) {
-        return [{
-          name: serverLabel('PixelDrain'),
-          title: label,
-          url: pdFinal,
-          quality: meta.quality,
-          size: meta.size,
-        }];
+        const pdShip = publicShip(pdFinal);
+        if (pdShip) {
+          return [{
+            name: serverLabel('PixelDrain'),
+            title: label,
+            url: pdShip,
+            quality: meta.quality,
+            size: meta.size,
+          }];
+        }
       }
       if (code) {
         const direct = await withTimeout(resolveGofile(code, hostUrl), 9000);

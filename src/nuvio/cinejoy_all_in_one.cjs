@@ -40,6 +40,7 @@
 
 const crypto = require('crypto');
 const { boundedFetchBytes, boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 
 const PROVIDER_NAME = 'CineJoy';
 const TMDB_API_KEY = '8476a7ab80ad76f0936744df0430e67c';
@@ -351,7 +352,9 @@ async function fetchFromServer(server, tmdbId, type, season, episode, tmdbInfo) 
 // doesn't actually have the content.
 async function validateStreamUrl(url, headers) {
   try {
-    const res = await fetch(url, {
+    // Task 390 (audit-cf-run1: nuvio-bare-fetch-tier cinejoy): the probed URL comes from the decrypted
+    // upstream server body — guarded; EGRESS_PRIVATE → catch → false → the caller filters the stream out.
+    const res = await guardedProbeFetch(url, {
       method: 'GET',
       headers: { 
         'User-Agent': headers['User-Agent'] || UA, 

@@ -25,6 +25,7 @@ const { execFileSync } = require('child_process');
 const path = require('path');
 const { HINDMOVIE_TOKEN, TMDB_SECONDARY } = require('../utils/site-secrets.cjs');
 const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+const { assertPublicProbeHop } = require('../utils/guardedProbe.cjs');
 
 const PROVIDER_NAME = 'HindMovie';
 const TMDB_API_KEY = TMDB_SECONDARY;
@@ -38,7 +39,12 @@ const GDSHINE_API = 'https://gdshine.org';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
 // ─── HTTP helpers ───────────────────────────────────────────────────────────
-function fetchText(url, { headers = {}, timeout = 15000, method = 'GET', body = null } = {}) {
+async function fetchText(url, { headers = {}, timeout = 15000, method = 'GET', body = null } = {}) {
+  // Task 390 (audit-cf-run1: hindmovie-fetchtext-curl-entry): entry egress
+  // policy (name + DNS) BEFORE curl dials; -L kept on the pre-validated URL
+  // (proto-redir pin already blocks non-http(s) hops). Refusal propagates
+  // EGRESS_PRIVATE → callers' existing catch → [] / null (honest fail).
+  await assertPublicProbeHop(url);
   const finalHeaders = { 'User-Agent': UA, 'Accept': '*/*', ...headers };
   // run-7 audit fix (scraper-curl-no-proto-pin parity): Task-265 proto pins
   const args = ['-sL', '--max-time', String(Math.floor(timeout / 1000)), '--proto', '=http,https', '--proto-redir', '=http,https', '--request', method];

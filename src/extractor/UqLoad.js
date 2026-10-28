@@ -28,6 +28,9 @@ import { Extractor } from './Extractor.js';
 import { NotFoundError } from '../error/index.js';
 import { Format } from '../types.js';
 import { unpackEval } from '../utils/embed.js';
+// Task 390 (audit-cf-run1: got-tier UqLoad.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // uqload rotates TLDs constantly (com/co/io/cx/vc/… measured in the wild);
@@ -69,6 +72,7 @@ export class UqLoad extends Extractor {
 
     let html = '';
     try {
+      assertPublicProbeEntry(url); // the embed URL rides the card — refusal short-circuits the Fetcher re-dial below
       const res = await gotScraping.get(url.href, {
         headers: pageHeaders,
         timeout: { request: 15000 },
@@ -76,9 +80,13 @@ export class UqLoad extends Extractor {
         followRedirect: true,
         http2: false,
       });
+      assertPublicFinalHopUrl(res && res.url);
       if (res.statusCode >= 200 && res.statusCode < 300) html = res.body || '';
-    } catch { /* fall through to the Fetcher — an unusable token will 403 at
-                 play time and the stream gate/pipeline degrades honestly */ }
+    } catch (e) {
+      if (e?.code === 'EGRESS_PRIVATE') throw new NotFoundError('uqload embed: egress-refused'); // refusal is FINAL — never re-dial the same URL via the Fetcher
+      /* fall through to the Fetcher — an unusable token will 403 at
+         play time and the stream gate/pipeline degrades honestly */
+    }
     if (!html) {
       try {
         html = await this.fetcher.text(ctx, url, { headers: pageHeaders, timeout: 15000 });

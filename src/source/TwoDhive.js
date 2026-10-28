@@ -17,6 +17,9 @@
 import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
+// Task 390 (audit-cf-run1: got-tier TwoDhive.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const BASE_URL = 'https://2dhive.com';
 const SEARCH_API = 'https://2dhive.com/api/search';
@@ -29,11 +32,19 @@ const normalize = (s) => (s || '').toLowerCase()
 
 async function apiGet(url) {
   const { gotScraping } = await import('got-scraping');
-  const res = await gotScraping.get(url, {
-    headers: { 'User-Agent': UA, 'Accept': 'application/json' },
-    timeout: { request: 15000 },
-    throwHttpErrors: false,
-  });
+  let res;
+  try {
+    assertPublicProbeEntry(url); // refusal → null → search candidate skipped (honest zero)
+    res = await gotScraping.get(url, {
+      headers: { 'User-Agent': UA, 'Accept': 'application/json' },
+      timeout: { request: 15000 },
+      throwHttpErrors: false,
+    });
+    assertPublicFinalHopUrl(res && res.url);
+  } catch (e) {
+    if (e?.code === 'EGRESS_PRIVATE') return null; // refusal is FINAL — never re-dial
+    throw e;
+  }
   if (res.statusCode !== 200) return null;
   try { return JSON.parse(res.body); } catch { return null; }
 }

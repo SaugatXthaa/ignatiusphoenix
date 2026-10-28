@@ -1,3 +1,6 @@
+// Task 390 (audit-cf-run1: nuvio-bare-fetch-tier nikastream.cjs): entry+final-hop egress policy on scraper rungs
+const { assertPublicProbeEntry, assertPublicProbeUrl } = require('../utils/guardedProbe.cjs');
+const { assertPublicFinalHopUrl } = require('../utils/egress-guard.cjs');
 // NikaStream (nikastream.blog) All-In-One — Single-File Pure-Node.js Scraper
 // =========================================================================
 // Task 221 RE (2026-10-09): the old Anivexa aggregator backend (anivexa-api.
@@ -44,6 +47,7 @@ async function workerGet(path, timeoutMs = 20000) {
   // got-scraping is ESM-only — dynamic import works from CJS.
   const { gotScraping } = await import('got-scraping');
   try {
+    assertPublicProbeEntry(NIKA_WORKER + path);
     const r = await gotScraping({
       url: NIKA_WORKER + path,
       headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
@@ -56,6 +60,7 @@ async function workerGet(path, timeoutMs = 20000) {
       throwHttpErrors: false,
       timeout: { request: timeoutMs },
     });
+    assertPublicFinalHopUrl(r && r.url);
     if (r.statusCode !== 200) return null;
     try { return JSON.parse(String(r.body)); } catch { return null; }
   } catch {
@@ -140,6 +145,7 @@ async function getStreams(tmdbId, type, season, episode, hints) {
   const streams = [];
   const push = (url, subDub) => {
     if (!url) return;
+    try { url = assertPublicProbeUrl(url); } catch { return; } // worker-adopted embed URL must pass the name policy or the card is dropped
     streams.push({
       url,
       type: 'embed',

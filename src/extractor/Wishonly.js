@@ -35,6 +35,9 @@ import { Extractor } from './Extractor.js';
 import { NotFoundError } from '../error/index.js';
 import { Format } from '../types.js';
 import { unpackEval } from '../utils/embed.js';
+// Task 390 (audit-cf-run1: got-bare-fetch Wishonly.js): entry+final-hop egress policy on scraper rungs (final-hop helper from egress-guard.cjs)
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const BROWSER_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 // StreamHG family: wishonly.site is the Movix-facing mirror of streamhg.<tld>
@@ -88,6 +91,7 @@ async function probeTokenSameEgress(finalUrl) {
   let ok = false;
   try {
     const { gotScraping } = await import('got-scraping');
+    assertPublicProbeEntry(finalUrl.href);
     const res = await gotScraping.get(finalUrl.href, {
       headers: { 'User-Agent': BROWSER_UA, Referer: PAGE_REFERER, Accept: '*/*', Range: 'bytes=0-1023' },
       timeout: { request: GATE_TIMEOUT_MS },
@@ -95,6 +99,7 @@ async function probeTokenSameEgress(finalUrl) {
       http2: false,
       followRedirect: false,
     });
+    assertPublicFinalHopUrl(res && res.url);
     const ct = String(res.headers['content-type'] || '').toLowerCase();
     const body = typeof res.body === 'string' ? res.body : '';
     const isPlaylist = /#EXTM3U/.test(body);
@@ -126,6 +131,7 @@ export class Wishonly extends Extractor {
     const { gotScraping } = await import('got-scraping');
     let res;
     try {
+      assertPublicProbeEntry(url.href);
       res = await gotScraping.get(url.href, {
         headers: {
           'User-Agent': BROWSER_UA,
@@ -139,6 +145,7 @@ export class Wishonly extends Extractor {
         throwHttpErrors: false,
         http2: false,
       });
+      assertPublicFinalHopUrl(res && res.url);
     } catch {
       throw new NotFoundError('wishonly: embed unreachable');
     }

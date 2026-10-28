@@ -1,4 +1,6 @@
 const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: nuvio-bare-fetch-tier streamxtv.cjs): entry+final-hop egress policy on scraper rungs
+const { guardedProbeFetch, assertPublicProbeEntry, assertPublicFinalHopUrl } = require('../utils/guardedProbe.cjs'); // Task 390: got-tier parity on the primary rung
 // src/nuvio/streamxtv.cjs
 // streamxtv.sbs — Multi-Provider Stream Extractor (direct playable HLS up to 4K)
 //
@@ -111,17 +113,19 @@ async function fetchJson(url, timeout = REQUEST_TIMEOUT_MS, retries = REQUEST_RE
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
       if (gs) {
+        assertPublicProbeEntry(url); // Task 390: got rung carries the same entry policy
         const res = await gs.get(url, {
           headers,
           timeout: { request: timeout },
           throwHttpErrors: false,
           http2: false,
         });
+        assertPublicFinalHopUrl(res && res.url);
         if (res.statusCode !== 200) throw new Error(`HTTP ${res.statusCode}`);
         return JSON.parse(res.body);
       }
       // Fallback: plain fetch (no got-scraping available)
-      const r = await fetch(url, { headers, signal: AbortSignal.timeout(timeout) });
+      const r = await guardedProbeFetch(url, { headers, signal: AbortSignal.timeout(timeout) });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return await boundedFetchJson(r)
     } catch (e) {

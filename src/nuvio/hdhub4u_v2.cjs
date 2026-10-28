@@ -1,4 +1,6 @@
 const { boundedFetchJson, boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 390 (audit-cf-run1: nuvio-bare-fetch-tier hdhub4u_v2.cjs): entry+final-hop egress policy on scraper rungs
+const { guardedProbeFetch } = require('../utils/guardedProbe.cjs');
 // HDHub4u (new1.hdhub4u.free) — Standalone Scraper (Task 39 rewrite)
 // =========================================================================
 // Returns direct playable links (GDrive/pixeldrain/HLS) up to 4K with REAL
@@ -82,7 +84,7 @@ async function resolveOrigin() {
     // chance (Task 254's zero-everything class, now structurally absorbed).
     for (const candidate of ORIGIN_CANDIDATES) {
       try {
-        const res = await fetch(candidate + '/', { redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
+        const res = await guardedProbeFetch(candidate + '/', { redirect: 'manual', headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(8000) });
         const loc = res.headers.get('location') || '';
         const dest = loc ? new URL(loc, candidate).href.replace(/\/+$/, '') : '';
         if (res.status >= 300 && res.status < 400 && ORIGIN_FAMILY_RE.test(dest)) {
@@ -171,7 +173,7 @@ async function fetchText(url, referer, timeout) {
   for (let attempt = 0; attempt < 2; attempt++) {
     if (attempt > 0) await new Promise(r => setTimeout(r, 400));
     try {
-      const res = await fetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeout || 15000) });
+      const res = await guardedProbeFetch(url, { headers, redirect: 'follow', signal: AbortSignal.timeout(timeout || 15000) });
       if (!res.ok) throw new Error('HTTP ' + res.status);
       return await boundedFetchText(res)
     } catch (e) {
@@ -190,7 +192,7 @@ async function getTMDBInfo(tmdbId, type) {
     const j = JSON.parse(fRes.text);
     return { title: j.name || j.title || 'Unknown', year: (j.first_air_date || j.release_date || '').slice(0, 4), type, tmdbId: String(tmdbId) };
   }
-  const res = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) });
+  const res = await guardedProbeFetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(10000) });
   if (!res.ok) throw new Error('TMDB HTTP ' + res.status);
   const j = await boundedFetchJson(res)
   return { title: j.name || j.title || 'Unknown', year: (j.first_air_date || j.release_date || '').slice(0, 4), type, tmdbId: String(tmdbId) };
@@ -431,7 +433,7 @@ async function headOk(url) {
       return !ct.startsWith('image/');
     }
     if (fRes && fRes.kind === 'error') return false;
-    const res = await fetch(url, {
+    const res = await guardedProbeFetch(url, {
       method: 'HEAD',
       headers: { 'User-Agent': UA },
       redirect: 'follow',

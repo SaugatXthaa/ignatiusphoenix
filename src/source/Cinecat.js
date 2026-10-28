@@ -29,6 +29,8 @@ import { getImdbId, getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
+// Task 390 (audit-cf-run1: got-tier Cinecat): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'cinecat.cjs');
@@ -101,10 +103,14 @@ export class Cinecat extends Source {
       try {
         const type = tmdbId.season ? 'tv' : 'movie';
         const { gotScraping } = await import('got-scraping');
+        assertPublicProbeEntry(
+          `https://api.themoviedb.org/3/${type}/${tmdbId.id}?api_key=${process.env.TMDB_API_KEY || TMDB_PRIMARY}`,
+        );
         const r = await gotScraping.get(
           `https://api.themoviedb.org/3/${type}/${tmdbId.id}?api_key=${process.env.TMDB_API_KEY || TMDB_PRIMARY}`,
           { headers: { 'User-Agent': 'Mozilla/5.0', Accept: 'application/json' }, timeout: { request: 8000 }, throwHttpErrors: false, http2: false },
         );
+        assertPublicFinalHopUrl(r && r.url);
         if (r.statusCode === 200) {
           const data = JSON.parse(r.body);
           return data.original_language === 'ja' && (data.genres || []).some((g) => g.id === 16);

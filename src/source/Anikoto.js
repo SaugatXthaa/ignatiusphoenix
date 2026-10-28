@@ -31,6 +31,8 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
 import { createRequire } from 'module';
+// Task 390 (audit-cf-run1: got-tier Anikoto): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const require_ = createRequire(import.meta.url);
 let _chain = null;
@@ -55,10 +57,12 @@ async function absoluteEpisode(tmdbId) {
   try {
     const { gotScraping } = await import('got-scraping');
     const url = `https://api.themoviedb.org/3/tv/${tmdbId.id}?api_key=${TMDB_PRIMARY}`;
+    assertPublicProbeEntry(url);
     const r = await gotScraping.get(url, {
       headers: { 'User-Agent': UA, 'Accept': 'application/json' },
       timeout: { request: 8000 }, throwHttpErrors: false, http2: false,
     });
+    assertPublicFinalHopUrl(r && r.url);
     if (r.statusCode !== 200) return episodeNum;
     const data = JSON.parse(r.body);
     let abs = 0;

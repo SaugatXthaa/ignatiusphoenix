@@ -40,6 +40,8 @@ import { getImdbId, getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
+// Task 390 (audit-cf-run1: got-tier Cineby): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Task 357: backend swapped to the vidly.pro sealed-token chain (filmu dead —
@@ -107,10 +109,12 @@ export class Cineby extends Source {
       const type = tmdbId.season ? 'tv' : 'movie';
       const url = `https://api.themoviedb.org/3/${type}/${tmdbId.id}?api_key=${process.env.TMDB_API_KEY || TMDB_PRIMARY}`;
       const { gotScraping } = await import('got-scraping');
+      assertPublicProbeEntry(url);
       const r = await gotScraping.get(url, {
         headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
         timeout: { request: 8000 }, throwHttpErrors: false, http2: false,
       });
+      assertPublicFinalHopUrl(r && r.url);
       if (r.statusCode === 200) {
         originalLang = JSON.parse(r.body).original_language || '';
       }

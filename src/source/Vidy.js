@@ -36,6 +36,9 @@ import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
 import { createRequire } from 'module';
+// Task 390 (audit-cf-run1: got-tier Vidy.js): entry+final-hop egress policy on scraper rungs
+import { assertPublicProbeEntry } from '../utils/guardedProbe.cjs';
+import { assertPublicFinalHopUrl } from '../utils/egress-guard.cjs';
 
 const require_ = createRequire(import.meta.url);
 let _provider = null;
@@ -84,10 +87,12 @@ export class Vidy extends Source {
       const type = tmdbId.season ? 'tv' : 'movie';
       const url = `https://api.themoviedb.org/3/${type}/${tmdbId.id}?api_key=${TMDB_PRIMARY}`;
       const { gotScraping } = await import('got-scraping');
+      assertPublicProbeEntry(url); // refusal → caught below → isAnime stays false (honest default)
       const r = await gotScraping.get(url, {
         headers: { 'User-Agent': 'Mozilla/5.0', 'Accept': 'application/json' },
         timeout: { request: 8000 }, throwHttpErrors: false, http2: false,
       });
+      assertPublicFinalHopUrl(r && r.url);
       if (r.statusCode === 200) {
         const data = JSON.parse(r.body);
         isAnime = (data.original_language === 'ja') &&
