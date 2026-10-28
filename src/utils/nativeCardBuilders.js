@@ -13,7 +13,13 @@ import bytes from 'bytes';
 import { Format } from '../types.js';
 import { getClosestResolution } from './resolution.js';
 import { flagFromCountryCode, languageFromCountryCode } from './language.js';
-import { cleanReleaseTitle, formatSmartBitrate } from './formatter.cjs';
+// Task 382: the old formatter.cjs engine is GONE (replaced by the real
+// AIOStreams port in ./aioformatter). The native builders keep their two
+// helpers: cleanReleaseTitle from the mechanical cardFormatHelpers
+// extraction, formatSmartBitrate from the SAME aioformatter module the
+// engine runs (one implementation everywhere).
+import { cleanReleaseTitle } from './cardFormatHelpers.cjs';
+import { formatSmartBitrate } from './aioformatter/index.js';
 
 export function buildNativeName(urlResult) {
   const meta = urlResult.meta || {};

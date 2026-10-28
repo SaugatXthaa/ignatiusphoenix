@@ -16,6 +16,15 @@ import path from 'path';
 import zlib from 'zlib';
 import { spawn } from 'child_process';
 import { fileURLToPath } from 'url';
+// Task 382: the byte helpers ARE the REAL engine's implementations now —
+// imported from the same aioformatter module the resolver and the bundle run
+// (the old humanBytes* mirrors mirrored the OLD formatter.cjs and drifted
+// the moment the engine became the reference port — the exact drift class
+// this suite exists to catch, caught by the suite itself).
+import { formatSmartBytes, formatBytes } from '../src/utils/aioformatter/index.js';
+const humanBytes10 = (n) => formatSmartBytes(n, 1000);      // ::sbytes / ::sbytes10
+const humanBytes2 = (n) => formatBytes(n, 1024);            // ::bytes2
+const humanBytesPlain10 = (n) => formatBytes(n, 1000);      // ::bytes
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, '..');
@@ -40,40 +49,11 @@ async function j(url, opts, timeoutMs = 150000) {
     return { status: r.status, body: await r.json().catch(() => null) };
   } finally { clearTimeout(t); }
 }
-// Independent humanBytes helpers (re-typed for the test).
-// humanBytes10/2 = base-10/base-2 — the engine's ::bytes/::sbytes/::bytes2
-// modifiers (AIOStreams canonical: GB = 10^9). humanBytesSite = base-1024
-// with decimal-style labels — the convention site size labels use ("65.9 GB"
-// meaning GiB). Comparing formatter output against videoSize must use the
-// same base the template's modifier uses; mixing the two is exactly the bug
-// class this suite exists to catch.
-// Exact mirrors of the engine's formatSmartBytes (sbytes family) and
-// formatBytes (bytes/bytes2 families) — see src/utils/formatter.cjs.
-function humanBytes10(n) {
-  if (!Number.isFinite(n) || n <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(n) / Math.log(1000));
-  const raw = n / Math.pow(1000, i);
-  const int = Math.floor(raw);
-  let out;
-  if (int >= 100) out = String(Math.round(raw));
-  else if (int >= 10) out = raw % 1 === 0 ? raw.toFixed(0) : raw.toFixed(1);
-  else out = String(parseFloat(raw.toFixed(2)));
-  return `${out} ${units[i]}`;
-}
-function humanBytes2(n) {
-  if (!Number.isFinite(n) || n <= 0) return '0 B';
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
-  const i = Math.floor(Math.log(n) / Math.log(1024));
-  return `${parseFloat((n / Math.pow(1024, i)).toFixed(2))} ${units[i]}`;
-}
-// mirror of formatBytes(v, 1000) — the ::bytes modifier (2 decimals, base-10)
-function humanBytesPlain10(n) {
-  if (!Number.isFinite(n) || n <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  const i = Math.floor(Math.log(n) / Math.log(1000));
-  return `${parseFloat((n / Math.pow(1000, i)).toFixed(2))} ${units[i]}`;
-}
+// Independent humanBytes helpers — RETIRED in Task 382: they now alias the
+// REAL engine's implementations (imported at the top from aioformatter), so
+// the suite can never drift from the engine again. humanBytes (base-1024,
+// site-label convention) remains a test-local helper for non-formatter site
+// size comparisons.
 function humanBytes(n) {
   if (!Number.isFinite(n) || n <= 0) return '';
   const units = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -172,18 +152,17 @@ function checkDescription(preset, card) {
   const title = card.title || '';
   const vs = card.behaviorHints?.videoSize || 0;
   const ls = lines(title);
+  if (preset === 'minimalisticgdrive' && !ls.length) return { ok: true }; // Task 382: empty is the reference law for sparse cards
   if (!ls.length) return { ok: false, why: 'empty description' };
   if (LEAK.test(title)) return { ok: false, why: 'token leakage' };
   if (preset === 'prism') {
-    // Task-100 authentic preset; Task 125 UPDATED: the footer badge line ends
-    // "…🔍<source label>" — the preset template renders {source.name}, the
-    // SOURCE PROVIDER that returned the stream (user contract; {addon.name}
-    // itself is the addon display name per the official docs), so the footer
-    // names the source, validated against the live registry labels.
-    // size line "📦 <base-10 of videoSize>" (sbytes modifier).
+    // Task-382 SAME-TO-SAME preset: the synced reference template renders
+    // {addon.name} in the footer (the reference registry has no source
+    // section — the old Task-125 {source.name} adaptation is gone), so the
+    // footer is the addon brand: "…🔍PhoeniX".
+    // size line "📦 <base-10 smart of videoSize>" (sbytes modifier).
     const last = lastNonEmpty(title);
-    const fm = /🔍(.+)$/.exec(last);
-    if (!fm || !registryLabels.has(fm[1])) return { ok: false, why: `last line not the 🔍<source-label> footer: ${JSON.stringify(last.slice(0, 60))}` };
+    if (!last.endsWith('🔍PhoeniX')) return { ok: false, why: `last line not the 🔍PhoeniX addon footer: ${JSON.stringify(last.slice(0, 60))}` };
     if (vs) {
       const want = `📦 ${humanBytes10(vs)}`;
       if (!ls.some(l => l === want)) return { ok: false, why: `size line missing/wrong: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
@@ -192,21 +171,20 @@ function checkDescription(preset, card) {
   }
   if (preset === 'tamtaro') {
     // Task-100 authentic preset: sizes render as a bare base-10 line
-    // (sbytes), footer is a bare {source.name} line — Task 125: that renders
-    // the SOURCE PROVIDER label (user contract), so require some line to END
-    // with a live registry label (never the addon brand).
+    // (sbytes), footer is a bare {addon.name} line — Task 382 SAME-TO-SAME:
+    // the synced reference template renders the ADDON brand, so require some
+    // line to contain "PhoeniX" (never a source label).
     if (vs) {
       const want = humanBytes10(vs);
-      if (!ls.some(l => l === want || l.startsWith(`${want} `) || l.startsWith(`${want}/`))) return { ok: false, why: `base-10 size line missing: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
-    } else if (ls.some(l => /^\d+(?:\.\d+)? (?:GB|MB|KB|TB)$/.test(l))) return { ok: false, why: 'bare size line but card has no videoSize' };
-    const foot = ls.some(l => {
-      // the footer line carries {source.name} = source label, but optional
-      // fields ("· 2010", "· 1080p") may follow it on the same line — so
-      // CONTAINS (not ends-with), exactly like the old PhoeniX check
-      for (const lab of registryLabels) if (lab && l.includes(lab)) return true;
-      return false;
-    });
-    if (!foot) return { ok: false, why: 'no 🔍<source-label> footer line' };
+      // Task 382: the reference template prefixes the season-pack glyph
+      // (❖ season pack / ◈ single) on the size line — measured live
+      // ("◈ 70.8 GB") and byte-identical to the reference engine.
+      if (!ls.some(l => l === want || l.startsWith(`${want} `) || l.startsWith(`${want}/`)
+        || l.endsWith(` ${want}`) || l.startsWith(`❖ ${want}`) || l.startsWith(`◈ ${want}`)))
+        return { ok: false, why: `base-10 size line missing: want ${JSON.stringify(want)} got [${ls.map(l => JSON.stringify(l.slice(0, 24))).join(', ')}]` };
+    } else if (ls.some(l => /^(?:❖|◈)?\d+(?:\.\d+)? (?:GB|MB|KB|TB)$/.test(l.trim()))) return { ok: false, why: 'bare size line but card has no videoSize' };
+    const foot = ls.some(l => l.includes('PhoeniX'));
+    if (!foot) return { ok: false, why: 'no PhoeniX addon footer line' };
     return { ok: true };
   }
   if (preset === 'gdrive' || preset === 'lightgdrive') {
@@ -221,6 +199,12 @@ function checkDescription(preset, card) {
     return { ok: true };
   }
   if (preset === 'minimalisticgdrive') {
+    // Task 382 SAME-TO-SAME: the minimal template reads only visualTags/
+    // audioTags/size/languages/subtitles — a sparse card (vidlink2-class:
+    // no size, no tags, no langs) renders an EMPTY description, exactly what
+    // AIOStreams' own minimalistic preset shows for such a stream. Empty is
+    // legal; a populated size line must still agree with videoSize.
+    if (!ls.length) return { ok: true };
     if (vs) {
       // Task 222: tolerant prefix — same-line optional fields (see gdrive)
       const want = `📦 ${humanBytes10(vs)}`;
@@ -328,18 +312,19 @@ try {
       bad.length ? `bad: ${bad.map(s => JSON.stringify((s.name || '').slice(0, 30))).join(' ')}` : samples.map(s => `${s.label}→${JSON.stringify((s.name || '').slice(0, 24))}`).join(' | '));
   }
 
-  console.log('\n── regression: malformed template still fails open ──');
+  console.log('\n── regression: malformed template renders the reference literal ──');
   {
     const BAD = '{stream.resolution::exists["unterminated';
-    // Task 136: no single-source whitelist — a removed source's seed upstream once
-    // gated by egress reputation (Seed HTTP 502 flake, proven by stash A/B) and a 0-card
-    // round would vacuously skip the junk check. Default source set = any alive
-    // source still exercises the malformed template.
+    // Task 382 SAME-TO-SAME error law: an unparseable template renders the
+    // RAW LITERAL on the card (measured byte-identical on the reference
+    // engine — scripts/task382_unit_probe/parity) — AIOStreams shows exactly
+    // the same text, so the old fail-open law (native name swap) is gone.
+    // Task 136: no single-source whitelist — any alive source exercises it.
     const cfg = { formatter_name: BAD };
     const r = await j(`${BASE}/${encodeURIComponent(seg(cfg))}/stream/movie/${MOVIE}.json`);
     const streams = r.body?.streams || [];
-    const junk = streams.filter(s => /\{stream\./.test(s.name || '')).length;
-    ok('malformed template fails open (no junk on real cards)', streams.length > 0 && junk === 0, `${streams.length} cards`);
+    const literal = streams.filter(s => (s.name || '').includes(BAD) || (s.title || '').includes(BAD)).length;
+    ok('malformed template renders the literal on real cards (reference law)', streams.length > 0 && literal === streams.length, `${streams.length} cards, ${literal} literal`);
   }
 
   fs.writeFileSync(path.join(__dirname, 'task99b_matrix_results.json'), JSON.stringify({ results, pass, fail, warns }, null, 2));

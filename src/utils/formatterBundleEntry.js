@@ -1,15 +1,14 @@
-// src/utils/formatterBundleEntry.js — Task 374: the browser entry for
+// src/utils/formatterBundleEntry.js — Task 374/382: the browser entry for
 // public/formatter-engine.js (built by scripts/build_formatter_bundle.sh).
-// It ships the SAME engine the resolver runs (utils/formatter.cjs) plus the
-// extracted native card builders and the editor sample set, so the Formatter
-// Editor/Preview render INSTANTLY client-side instead of waiting on a
-// /api/formatter-preview round-trip (the "Rendering preview..." lag +
-// stale scenario card on mobile). renderSample/renderNativeSamples are a
-// byte-mirror of the endpoint's two paths — task374 fixtures prove
-// bundle === server byte-for-byte so a wrong format is impossible.
-import { formatStream, cleanReleaseTitle, formatSmartBitrate, FIELDS } from './formatter.cjs';
+// Task 382: it ships the REAL AIOStreams engine (src/utils/aioformatter —
+// ported byte-identically from Viren070/AIOStreams, differential-proven by
+// scripts/task382_differential.mjs) plus the shared adapter the server runs,
+// so the Formatter Editor/Preview render LOCALLY in ~1ms and show EXACTLY
+// what real cards render — one engine, one adapter, no drift.
+import { formatCard, validateTemplate, FIELD_REGISTRY, BUILTIN_FORMATTER_DEFINITIONS, allModifierNames, prefixOperators, comparatorNames } from './aioformatter/index.js';
 import { buildNativeName, buildNativeTitle } from './nativeCardBuilders.js';
 import { FORMATTER_DEFAULTS, FORMATTER_SAMPLES, tidyPreviewText, normalisePreviewSample } from './formatterPreviewShared.cjs';
+import { isLegacyDefaultFormatterPair } from './cardFormatHelpers.cjs';
 
 // byte-mirror of the endpoint's nativeText() (src/index.js formatter-preview)
 const nativeText = (sample) => {
@@ -23,22 +22,15 @@ const nativeText = (sample) => {
   return { name: buildNativeName(urlResult), title: buildNativeTitle(urlResult) };
 };
 
-// byte-mirror of the endpoint's template path (inlineErrors:true included —
-// engine error markers render INLINE so a broken token is visible, the same
-// docs behaviour the server preview shows).
+// byte-mirror of the endpoint's template path — the REAL engine through the
+// SAME adapter the resolver runs.
 const renderSample = (sample, nameTemplate, descriptionTemplate) => {
   let streamText = sample.stream || { name: '', title: '' };
   try {
-    const native = nativeText(sample);
-    if (native.name) streamText = { ...streamText, name: native.name };
-    if (native.title) streamText = { ...streamText, title: native.title };
-  } catch { /* keep sample strings */ }
-  try {
-    const formatted = formatStream({
+    const formatted = formatCard({
       nameTemplate,
       descriptionTemplate,
       meta: sample.meta,
-      stream: streamText,
       addonName: sample.addonName || 'PhoeniX',
       url: sample.url,
       requestType: sample.requestType,
@@ -47,7 +39,6 @@ const renderSample = (sample, nameTemplate, descriptionTemplate) => {
       addon: sample.addon,
       metadata: sample.metadata,
       user: sample.user,
-      inlineErrors: true,
     });
     return { label: sample.label, name: tidyPreviewText(formatted.name), description: tidyPreviewText(formatted.description), error: null };
   } catch (e) {
@@ -84,10 +75,15 @@ const renderTemplates = (nameTemplate, descriptionTemplate, samples) => {
     const cleaned = samples.slice(0, 8).map(normalisePreviewSample).filter(Boolean);
     if (cleaned.length) source = cleaned;
   }
-  if (!String(nameTemplate || '').trim() && !String(descriptionTemplate || '').trim()) {
+  if ((!String(nameTemplate || '').trim() && !String(descriptionTemplate || '').trim())
+    || isLegacyDefaultFormatterPair(nameTemplate, descriptionTemplate)) {
+    // Task 382: empty = the Default state (native cards); the old engine's
+    // pass-through pair migrates to the same native path — the REAL engine
+    // would render its PhoeniX-only tokens as {invalid_expression(...)}
+    // markers, and Default must never look broken.
     return renderNativeSamples(source);
   }
   return { ok: true, samples: source.map((s) => renderSample(s, nameTemplate, descriptionTemplate)), defaults: FORMATTER_DEFAULTS };
 };
 
-export { normalisePreviewSample, formatStream, cleanReleaseTitle, formatSmartBitrate, FIELDS, buildNativeName, buildNativeTitle, nativeText, renderSample, renderNativeSamples, renderTemplates, FORMATTER_DEFAULTS, FORMATTER_SAMPLES, tidyPreviewText };
+export { normalisePreviewSample, formatCard, renderSample, renderNativeSamples, renderTemplates, FORMATTER_DEFAULTS, FORMATTER_SAMPLES, tidyPreviewText, buildNativeName, buildNativeTitle, nativeText, validateTemplate, FIELD_REGISTRY, BUILTIN_FORMATTER_DEFINITIONS, allModifierNames, prefixOperators, comparatorNames };

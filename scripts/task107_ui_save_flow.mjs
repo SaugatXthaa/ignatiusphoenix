@@ -150,7 +150,7 @@ console.log("== 6. shipped asset references ==");
 // Hunt wave-2: the v=113 pins predate the Task-358 sha1-buster middleware
 // (which rewrites numeric busters to content hashes at SERVE time — these
 // are the SOURCE-file numbers) and had gone stale through v261/v265.
-ok(html.includes("configure.css?v=261") && html.includes("configure.js?v=267"), "configure.html ships numbered busters (css v=261, js v=266)");
+ok(html.includes("configure.css?v=261") && html.includes("configure.js?v=268"), "configure.html ships numbered busters (css v=261, js v=268)");
 
 console.log("== 7. live API: the season-pack card renders the pack folder, movie card unchanged ==");
 {

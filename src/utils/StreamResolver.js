@@ -373,10 +373,11 @@ function mergeCardSubs(ownSubs, providerTracks, ctx) {
   return wrapGatedSubs(out.slice(0, 48), ctx);
 }
 
-// Task 98: custom stream name/description template engine (configure UI's
-// "Custom formatter"). Only invoked when a configured install ships
-// formatter_name / formatter_description.
-const formatter = require_('./formatter.cjs');
+// Task 382: the formatter is now the REAL AIOStreams engine (src/utils/aioformatter —
+// ported byte-identically, differential-proven against the reference repo).
+// The native card builders keep their own helpers (cardFormatHelpers.cjs).
+const cardHelpers = require_('./cardFormatHelpers.cjs');
+const { formatCard, toParsedStream, toFormatterContext, toUserData } = require_('./aioformatter/index.js');
 const ADDON_LABEL = process.env.ADDON_NAME || 'PhoeniX';
 
 // ─── Task 197: PixelDrain hotlink/speed-limit bypass ────────────────────────
@@ -959,7 +960,7 @@ export function enrichMeta(urlResult) {
         // server chain already junk-guards the same class; the native name
         // and the wire stamp must agree. An honest void beats a false badge.
         if (shortName && shortName.length > 2 && !isHash && !isR2Bucket && !isGoogleHash && !isGeneric && !hasCdnInName && !isRandomWorker &&
-            !formatter.isJunkServerToken(shortName) &&
+            !cardHelpers.isJunkServerToken(shortName) &&
             shortName.toLowerCase() !== meta.sourceLabel?.toLowerCase()) {
           meta.subSource = shortName.charAt(0).toUpperCase() + shortName.slice(1);
         }
@@ -2994,36 +2995,45 @@ export class StreamResolver {
         }
         if (groupLabel) builtName = groupLabel;
         if (ac.formatterName || ac.formatterDescription) {
-          const formatted = formatter.formatStream({
-            nameTemplate: ac.formatterName,
-            descriptionTemplate: ac.formatterDescription,
-            meta,
-            stream: { name: builtName, title: builtTitle },
-            addonName: ADDON_LABEL,
-            // Task 100: full template context — config whitelist for {user.*},
-            // request identity for {metadata.*}, final URL for proxied/
-            // filename/container fields.
-            config: ac,
-            requestId: typeof id === 'object' ? (id.id || id) : id,
-            requestType: type,
-            requestSeason: typeof id === 'object' && id ? id.season : undefined,
-            requestEpisode: typeof id === 'object' && id ? id.episode : undefined,
-            url: finalUrl.href,
-            // Task 371: {metadata.*} catalogue bundle (TMDB-backed, bounded,
-            // cached) — the docs' metadata section on native cards, the same
-            // fields the reference fills from its catalogue layer.
-            metadata: catalogueMeta || undefined,
-            // Task 371: {addon.presetId}/{addon.manifestUrl} — the reference
-            // populates them from the streaming addon's own identity
-            // (base.ts:822-825 stream.addon); ours never fed them.
-            addon: {
-              name: ADDON_LABEL,
-              presetId: 'phoenix',
-              manifestUrl: `${ctx.hostUrl.origin}/manifest.json`,
-            },
-          });
-          builtName = formatted.name;
-          builtTitle = formatted.description;
+          // Task 382: the REAL AIOStreams engine (src/utils/aioformatter —
+          // ported byte-identically from Viren070/AIOStreams, differential-
+          // proven). The card's meta becomes the reference's ParsedStream via
+          // toParsedStream; the templates render through CustomFormatter —
+          // the exact class the reference's createFormatter builds for a
+          // custom formatter. Unknown tokens / wrong-type modifiers render
+          // the reference's INLINE error markers (same-to-same error law);
+          // an engine throw fail-opens to the native text exactly like the
+          // reference's stream pipeline.
+          try {
+            const userData = toUserData({ config: ac, addonName: ADDON_LABEL });
+            const formatterContext = toFormatterContext(catalogueMeta || {}, {
+              userData,
+              addonName: ADDON_LABEL,
+              requestType: type,
+              requestId: typeof id === 'object' ? (id.id || id) : id,
+              requestSeason: typeof id === 'object' && id ? id.season : undefined,
+              requestEpisode: typeof id === 'object' && id ? id.episode : undefined,
+            });
+            const parsedStream = toParsedStream(meta, {
+              url: finalUrl.href,
+              addonName: ADDON_LABEL,
+              addon: {
+                name: ADDON_LABEL,
+                presetId: 'phoenix',
+                manifestUrl: `${ctx.hostUrl.origin}/manifest.json`,
+              },
+              config: ac,
+              serverIdentity: cardHelpers.deriveServerIdentity(meta, finalUrl.href),
+            });
+            const { CustomFormatter } = require_('./aioformatter/custom.js');
+            const formatted = new CustomFormatter(ac.formatterName || '', ac.formatterDescription || '', formatterContext).format(parsedStream);
+            builtName = formatted.name;
+            builtTitle = formatted.description;
+          } catch (e) {
+            // fail-open to the native card — same contract as the reference's
+            // stream pipeline when a formatter errors
+            this.logger?.warn?.(`StreamResolver: formatter fail-open: ${e?.message || e}`);
+          }
         }
         // Task 134: grouping owns the name line AFTER the formatter too —
         // a template that varies the name per card (anything not rendering
@@ -3036,7 +3046,7 @@ export class StreamResolver {
       // {stream.server} renders on our cards rides behaviorHints.indexer so
       // AIOStreams' {stream.indexer} (its only structured string channel fed
       // by an external addon) shows the server (FSL/Pixeldrain/Mega/…).
-      const wireServer = formatter.deriveServerIdentity(urlResult.meta, finalUrl.href);
+      const wireServer = cardHelpers.deriveServerIdentity(urlResult.meta, finalUrl.href);
       const stream = {
         ...(urlResult.isExternal ? { externalUrl: finalUrl.href } : { url: finalUrl.href }),
         name: builtName,

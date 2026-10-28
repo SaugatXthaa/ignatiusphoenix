@@ -4,7 +4,13 @@
 // (public/formatter-engine.js) renders byte-identical previews client-side.
 // The server endpoint requires the same module — one source of truth, no drift.
 
-const FORMATTER_DEFAULTS = { name: '{stream.provider}', description: '{stream.fullTitle}' };
+// Task 382: the Default pair is EMPTY — under the REAL AIOStreams engine
+// (src/utils/aioformatter) "Default" means no custom templates: both preview
+// paths route empty templates to the native card builders (Task 102 law),
+// and the old pass-through pair's PhoeniX-only tokens would render
+// {invalid_expression(...)} markers (the same-to-same error law). The
+// migration helper for stored legacy pairs lives in cardFormatHelpers.cjs.
+const FORMATTER_DEFAULTS = { name: '', description: '' };
 // Editor-tab samples — mirrored on the reference page's preview-input richness
 // (service + filename + size + seeders + indexer + age + duration), so
 // templates that read those fields (Torrentio/TorBox/GDrive class) render

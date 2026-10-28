@@ -25,6 +25,18 @@ const OLD_DEFAULT_TEMPLATES = Object.freeze({
   name: '🐦‍🔥 PhoeniX · {stream.resolution::exists["{stream.resolution}"||""]}{stream.source::exists[" · {stream.source}"||""]}',
   description: '{stream.title}',
 });
+// Task 382: the Task 103 pass-through pair — PhoeniX-only vocabulary the
+// REAL AIOStreams engine (src/utils/aioformatter) renders as
+// {invalid_expression(...)} markers (the same-to-same error law). The exact
+// pair migrates to unset exactly like the Task 102 pair: the native card
+// builders own the Default look. Shared shape with the client's
+// LEGACY_DEFAULT_FORMATTER_PAIR (cardFormatHelpers.isLegacyDefaultFormatterPair
+// is the canonical helper — this .cjs mirror keeps normalizeConfig
+// dependency-clean).
+const LEGACY_PASSTHROUGH_TEMPLATES = Object.freeze({
+  name: '{stream.provider}',
+  description: '{stream.fullTitle}',
+});
 
 // ── Source metadata for the configure page (/sources.json) ──────────────
 // Curated from the Task 78/83 per-source audits + known site behavior.
@@ -302,8 +314,10 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
   // Default preset is now the native pre-UI format (empty templates), so
   // the exact old pair is migrated to unset — the resolver's native card
   // builder runs again, exactly like before the formatter UI existed.
-  const isOldDefaultPair = raw.formatter_name === OLD_DEFAULT_TEMPLATES.name
-    && raw.formatter_description === OLD_DEFAULT_TEMPLATES.description;
+  const isOldDefaultPair = (raw.formatter_name === OLD_DEFAULT_TEMPLATES.name
+    && raw.formatter_description === OLD_DEFAULT_TEMPLATES.description)
+    || (raw.formatter_name === LEGACY_PASSTHROUGH_TEMPLATES.name
+    && raw.formatter_description === LEGACY_PASSTHROUGH_TEMPLATES.description);
   if (typeof raw.formatter_name === 'string' && raw.formatter_name.trim() && !isOldDefaultPair) {
     cfg.formatterName = raw.formatter_name.slice(0, 20000); cfg.hasAny = true;
   }

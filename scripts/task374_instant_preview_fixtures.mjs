@@ -50,7 +50,7 @@ const sandbox = { URL, TextEncoder, TextDecoder }; // browser globals the bundle
 vm.createContext(sandbox);
 vm.runInContext(bundleSrc, sandbox); // classic-script semantics: top-level var → context global
 const E = sandbox.PhoenixFormatterEngine;
-ok('bundle exposes the engine API', !!E && typeof E.renderTemplates === 'function' && typeof E.formatStream === 'function');
+ok('bundle exposes the engine API', !!E && typeof E.renderTemplates === 'function' && typeof E.formatCard === 'function');
 ok('bundle carries the editor sample set', !!E && Array.isArray(E.FORMATTER_SAMPLES) && E.FORMATTER_SAMPLES.length === 4,
   E ? `samples=${E.FORMATTER_SAMPLES?.length}` : 'no engine');
 ok('bundle carries the native builders + tidy', !!E && typeof E.buildNativeName === 'function' && typeof E.buildNativeTitle === 'function' && typeof E.tidyPreviewText === 'function');
@@ -200,11 +200,11 @@ if (serverUp && E && scenarioKit) {
 
 // ── E. wiring pins ────────────────────────────────────────────────────────
 console.log('\n[E] wiring pins');
-ok('configure.js: versioned engine URL', JS.includes('"/public/formatter-engine.js?v=3"'));
+ok('configure.js: versioned engine URL', JS.includes('"/public/formatter-engine.js?v=4"'));
 ok('configure.js: loader + warm + local render + fallback', JS.includes('function loadFormatterEngine()') && JS.includes('loadFormatterEngine().catch(') && JS.includes('engine.renderTemplates') && JS.includes('"/api/formatter-preview"'));
 ok('configure.js: honest loading label (engine-loaded never flashes)', JS.includes('if (!window.PhoenixFormatterEngine) setFormatterPreviewLoading(true)'));
 ok('configure.js: debounce split 80ms engine / 400ms fallback', JS.includes('window.PhoenixFormatterEngine ? 80 : 400'));
-ok('configure.html: configure.js buster v=266', fs.readFileSync(`${repoRoot}/public/configure.html`, 'utf8').includes('configure.js?v=267'));
+ok('configure.html: configure.js buster v=268', fs.readFileSync(`${repoRoot}/public/configure.html`, 'utf8').includes('configure.js?v=268'));
 ok('build script present + executable', fs.existsSync(`${repoRoot}/scripts/build_formatter_bundle.sh`));
 ok('index.js uses the shared preview module', fs.readFileSync(`${repoRoot}/src/index.js`, 'utf8').includes("formatterPreviewShared.cjs"));
 ok('StreamResolver delegates (no duplicated builder body)', !/const parts = \['🐦‍🔥 PhoeniX'\];/.test(fs.readFileSync(`${repoRoot}/src/utils/StreamResolver.js`, 'utf8').split('buildName(urlResult)')[1]?.split('buildTitle')[0] || ''));
