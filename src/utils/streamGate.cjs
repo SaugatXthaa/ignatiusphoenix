@@ -165,6 +165,17 @@ const VIDEO_EXT_RE = /\.(mkv|mp4|webm|avi|ts|m2ts|mov|flv|wmv|mpg|mpeg|m4v)(?:[?
 const ARCHIVE_EXT_RE = /\.(zip|rar|7z|tar|gz|001)(?:[?#]|$)/i;
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36';
 
+// Task 394 (audit-cf-run1 hardening: streamgate-unbounded-body-and-locks):
+// the two probe-body reads rode bare res.text() (a hostile/oversized reply
+// buffers whole into memory — the Task-355 counting-destroyer class) and
+// hostLocks grew one entry per host FOREVER (a long-lived instance crawling
+// many mirrors leaks the Map). Bodies now ride the shared bounded reader
+// (256KB cap — every verdict here parses JSON or greps a marker inside that)
+// and the lock map is capped on set (Task-189 doctrine: cap on set, evict
+// oldest) — a re-locked host just rebuilds a fresh chain.
+const { boundedFetchText } = require('./bounded-read.cjs');
+const HOSTLOCKS_MAX = 512;
+
 const verdicts = new Map(); // url -> { state: 'alive'|'dead', at }
 const inFlight = new Map(); // url -> promise
 const hostLocks = new Map(); // inner host -> promise chain (serialize probes per upstream)
@@ -455,7 +466,7 @@ async function pixeldrainInfoVerdict(fileUrl) {
     const infoUrl = `${u.protocol}//${u.hostname}/api/file/${m[1]}/info`;
     const res = await fetchWithTimeout(infoUrl, { headers: { 'user-agent': UA } });
     let body = '';
-    try { body = await res.text(); } catch (_) { /* consumed or errored */ }
+    try { body = await boundedFetchText(res, 262144); } catch (_) { /* consumed or errored */ } // Task 394: 256KB — the /info JSON is tiny
     if (res.status === 404 || /not_found/.test(body)) return 'dead';
     if (res.status !== 200) return null;
     let json;
@@ -500,7 +511,7 @@ async function probePixeldrain(url) {
   if (res.status === 403) {
     try {
       const bodyRes = await fetchWithTimeout(url, { headers: { 'user-agent': UA, 'range': 'bytes=0-2047' } });
-      const body = await bodyRes.text();
+      const body = await boundedFetchText(bodyRes, 262144); // Task 394: bounded — the captcha marker sits in the first bytes
       try { await bodyRes.body.cancel(); } catch (_) { /* already consumed or errored */ }
       if (body.includes('file_rate_limited') || body.includes('captcha_required')) return 'dead';
     } catch { /* body fetch failed — inconclusive */ }
@@ -795,6 +806,9 @@ async function probe(url) {
     const prev = hostLocks.get(host) || Promise.resolve();
     let releaseLock;
     const myToken = new Promise(r => { releaseLock = r; });
+    // Task 394: cap on set (Task-189 doctrine) — the chain map can never
+    // grow unbounded on a long-lived instance crawling many mirror hosts.
+    while (hostLocks.size >= 512) hostLocks.delete(hostLocks.keys().next().value);
     hostLocks.set(host, prev.then(() => myToken));
     await prev.catch(() => {});
     try {

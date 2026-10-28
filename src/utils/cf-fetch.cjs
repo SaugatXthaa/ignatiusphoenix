@@ -65,7 +65,14 @@ function curlArgsFor(url, opts = {}) {
   const args = ['-sL', '--max-time', String(maxTimeSec), '--compressed', '--proto', '=http,https', '--proto-redir', '=http,https', '-H', `User-Agent: ${userAgent}`];
   for (const [k, v] of Object.entries(headers)) {
     if (String(k).toLowerCase() === 'user-agent') continue;
-    args.push('-H', `${k}: ${v}`);
+    // Task 394 (audit-cf-run1 defense-in-depth: cf-fetch-header-crlf): the
+    // name/value ride a single argv element, so there is no shell to inject —
+    // but an embedded CR/LF inside an upstream-derived value makes curl either
+    // error out or emit a folded/injected header line. Strip control chars at
+    // the ONE place every cf-fetch consumer passes through.
+    const hk = String(k).replace(/[\r\n\0]+/g, '');
+    const hv = String(v).replace(/[\r\n\0]+/g, ' ');
+    args.push('-H', `${hk}: ${hv}`);
   }
   if (head) args.push('-I');
   if (outFile) args.push('-o', outFile);

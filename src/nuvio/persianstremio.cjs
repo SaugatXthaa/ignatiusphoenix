@@ -1,4 +1,9 @@
 const { boundedFetchJson } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 394 (audit-cf-run1 same-class residue): the central fetchJson dialed
+// bare. Entry name+DNS policy before the socket, final-hop check on the
+// response; a refusal lands in the existing catch → null (the module's
+// existing failure shape — fail-closed, zero drift for public targets).
+const { assertPublicProbeEntry, assertPublicFinalHopUrl } = require('../utils/guardedProbe.cjs');
 // src/nuvio/persianstremio.cjs
 // PersianStremio — Stremio-style addon backend with Persian-dual-audio movies
 // and series (up to 4K, direct MKV/MP4 file links).
@@ -52,10 +57,12 @@ async function fetchJson(url, timeout = FETCH_TIMEOUT, retries = 0) {
   let lastErr;
   for (let attempt = 0; attempt <= retries; attempt++) {
     try {
+      assertPublicProbeEntry(url); // Task 394: policy before the socket
       const res = await fetch(url, {
         headers: { 'User-Agent': USER_AGENT, 'Accept': 'application/json' },
         signal: AbortSignal.timeout(timeout),
       });
+      assertPublicFinalHopUrl(res && res.url); // Task 394: the adopted hop must also be public
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       return await boundedFetchJson(res)
     } catch (e) {

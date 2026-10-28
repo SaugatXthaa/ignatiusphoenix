@@ -37,6 +37,12 @@ import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
 import { TMDB_PRIMARY } from '../utils/site-secrets.cjs';
 import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 394 (audit-cf-run1 same-class residue — got-tier tail): the API/GraphQL
+// rungs dialed bare. Entry name+DNS policy before every socket, final-hop
+// check on every adopted response (all targets here are operator-fixed hosts
+// — the assert makes the policy explicit and refuses DNS-rebinding-class
+// answers; an EGRESS_PRIVATE refusal propagates to the honest-zero path).
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const BASE = 'https://animelover.site';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
@@ -64,6 +70,7 @@ const anilistCache = new Map(); // `${name}|${season}` → { hit, id, ts }
 const anilistCache_MAX = 400;
 
 async function apiGet(path) {
+  assertPublicProbeEntry(BASE + path); // Task 394: policy before the socket
   const { gotScraping } = await import('got-scraping');
   const r = await gotScraping({
     url: BASE + path,
@@ -72,6 +79,7 @@ async function apiGet(path) {
     throwHttpErrors: false,
     timeout: { request: TIMEOUT_MS },
   });
+  assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
   if (r.statusCode !== 200) return null;
   try { return JSON.parse(String(r.body)); } catch { return null; }
 }
@@ -98,6 +106,7 @@ async function resolveAniListId(name, season) {
   }
   for (const search of candidates) {
     try {
+      assertPublicProbeEntry('https://graphql.anilist.co'); // Task 394: policy before the socket
       const r = await gotScraping({
         url: 'https://graphql.anilist.co',
         method: 'POST',
@@ -106,6 +115,7 @@ async function resolveAniListId(name, season) {
         throwHttpErrors: false,
         timeout: { request: 15000 },
       });
+      assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
       if (r.statusCode !== 200) continue;
       const media = JSON.parse(String(r.body))?.data?.Page?.media || [];
       const hit = media.find((m) => m.format === 'TV') || media[0];
@@ -149,7 +159,9 @@ export class AnimeLover extends Source {
     let meta = null;
     try {
       const url = `https://api.themoviedb.org/3/tv/${tmdbId.id}?api_key=${TMDB_PRIMARY}&language=en-US`;
+      assertPublicProbeEntry(url); // Task 394: policy before the socket
       const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
       if (r.ok) meta = await boundedFetchJson(r)
     } catch { /* best effort */ }
     const isAnime = Boolean(meta) && meta.original_language === 'ja' &&

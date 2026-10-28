@@ -26,6 +26,12 @@ import { NotFoundError } from '../error/index.js';
 import { getImdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { fetchAllProviders, PROVIDERS } from '../utils/speedracelight.js';
 import { Extractor } from './Extractor.js';
+// Task 394 (audit-cf-run1 lead: VidKing hfs<any-TLD> — the last OPEN audit
+// finding): the liveness probe dialed the provider-JSON stream URL bare
+// (upstream-derived target). Entry name+DNS policy before the socket,
+// final-hop check after the redirect-following probe; an EGRESS_PRIVATE
+// refusal drops the candidate (fail-closed — a refused URL never ships).
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const VIDKING_HOST_PATTERN = /vidking\.net$/;
 
@@ -306,17 +312,25 @@ export class VidKing extends Extractor {
         // best-effort.)
         if (/serversicuro\.cc$/i.test(streamUrl.hostname) || /^hfs\d+\./i.test(streamUrl.hostname)) {
           try {
+            assertPublicProbeEntry(streamUrl); // Task 394: upstream-derived target — policy before the socket
             const probe = await fetch(streamUrl.href, {
               headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36', Referer: 'https://supervideo.cc/' },
               redirect: 'follow',
               signal: AbortSignal.timeout(8000),
             });
+            assertPublicFinalHopUrl(probe && probe.url); // Task 394: adopted Location must also be public
             const head = (await probeHeadText(probe)).slice(0, 400);
             if (!head.includes('#EXTM3U')) {
               this.logger?.info?.(`VidKing: dropping gated supervideo source (HTTP ${probe.status} ${probe.headers.get('content-type')})`);
               continue;
             }
-          } catch { /* probe failed — keep the stream */ }
+          } catch (e) {
+            if (e?.code === 'EGRESS_PRIVATE' || /EGRESS_PRIVATE/.test(String(e?.message || e))) {
+              this.logger?.info?.('VidKing: egress policy refused supervideo probe target — dropping candidate');
+              continue; // Task 394: refused URL never ships (fail-closed, unlike transport failures which keep)
+            }
+            /* probe failed — keep the stream */
+          }
         }
 
         const height = parseHeight(source.quality) ?? meta.height;

@@ -1,4 +1,10 @@
 const { boundedFetchText } = require('../utils/bounded-read.cjs'); // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 394 (audit-cf-run1 same-class residue — nuvio bare-fetch tier tail):
+// the two central helpers dialed bare. Entry name+DNS policy before the
+// socket, final-hop check on the followed redirect; a refusal lands in the
+// existing catch → the module's failure shape ({status:-1} / {status:-1,data:null}) —
+// fail-closed with zero behavior drift for public targets.
+const { assertPublicProbeEntry, assertPublicFinalHopUrl } = require('../utils/guardedProbe.cjs');
 /**
  * AnimesDigital - Nuvio Provider (Fixed Build)
  *
@@ -75,6 +81,7 @@ function fetchText(url, opts) {
   if (!opts) opts = {};
   return __async(this, null, function* () {
     try {
+      assertPublicProbeEntry(url); // Task 394: policy before the socket
       var r = yield fetch(url, {
         method: opts.method || "GET",
         redirect: "follow",
@@ -87,6 +94,7 @@ function fetchText(url, opts) {
           opts.headers || {}
         ),
       });
+      assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
       return { status: r.status, text: yield boundedFetchText(r) };
     } catch (e) {
       return { status: -1, text: "" };
@@ -98,6 +106,7 @@ function fetchJson(url, opts) {
   if (!opts) opts = {};
   return __async(this, null, function* () {
     try {
+      assertPublicProbeEntry(url); // Task 394: policy before the socket
       var r = yield fetch(url, {
         method: opts.method || "GET",
         redirect: "follow",
@@ -110,6 +119,7 @@ function fetchJson(url, opts) {
           opts.headers || {}
         ),
       });
+      assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
       var t = yield boundedFetchText(r)
       try { return { status: r.status, data: JSON.parse(t) }; }
       catch (e) { return { status: r.status, data: null, raw: t }; }

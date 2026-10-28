@@ -34,6 +34,12 @@
 //   kmmovies   → movie tmdb:27205 (Inception) — post matching works, the
 //                magiclinks CF gate decides; count>0 means the gate lifted.
 
+// Task 394 (egress-census closure): the IP-echo dial is the watcher's own
+// infrastructure call to a FIXED operator-chosen host — now carrying the same
+// entry policy every scraper rung rides (public-name + resolve-and-refuse
+// DNS; a rebinding-class answer refuses instead of reporting a bogus IP).
+import { assertPublicProbeEntry } from './guardedProbe.cjs';
+
 const IP_MS = Math.max(15_000, parseInt(process.env.EGRESS_WATCH_IP_MS, 10) || 30 * 60_000);
 const KM_MS = Math.max(30_000, parseInt(process.env.EGRESS_WATCH_KM_MS, 10) || 90 * 60_000);
 const FIRST_DELAY_MS = Math.max(5_000, parseInt(process.env.EGRESS_WATCH_FIRST_MS, 10) || 90_000);
@@ -71,6 +77,7 @@ async function checkIp(entry) {
   state.stats.ipChecks++;
   const t0 = Date.now();
   try {
+    assertPublicProbeEntry('https://api.ipify.org?format=json'); // Task 394: policy before the socket
     const r = await fetch('https://api.ipify.org?format=json', { signal: AbortSignal.timeout(10_000) });
     const j = await r.json().catch(() => ({}));
     const ms = Date.now() - t0;

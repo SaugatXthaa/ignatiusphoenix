@@ -18,6 +18,11 @@
 
 import { Format } from '../types.js';
 import { Extractor } from './Extractor.js';
+// Task 394 (audit-cf-run1 same-class residue): the ship-time probe dialed
+// directUrl — MINTED from the upstream passResponse text — bare. Entry name
+// policy before the socket, final-hop check after the redirect-following
+// probe; a refusal skips the mirror (fail-closed, same as a dead CDN).
+import { isPublicHttpUrl, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 // Mirror rotation order — every host serves the same /e/<id> page.
 const DOOD_HOSTS = [
@@ -94,6 +99,10 @@ export class DoodStream extends Extractor {
         const token = tokenMatch ? tokenMatch[1] : '';
         const randomString = Math.random().toString(36).substring(2, 12);
         const directUrl = new URL(`${passResponse}${randomString}.mp4?token=${token}`);
+        // Task 394: passResponse is upstream-controlled — the minted host must
+        // pass the public-name policy before the probe socket (a private/odd
+        // name is just another gated mirror → next).
+        if (!isPublicHttpUrl(directUrl)) continue;
 
         // Task 143 — ship-time validation: the dood CDN host that serves the
         // pass_md5 response is NOT always the host that answers the direct
@@ -110,12 +119,13 @@ export class DoodStream extends Extractor {
             signal: AbortSignal.timeout(8000),
             redirect: 'follow',
           });
+          assertPublicFinalHopUrl(probe && probe.url); // Task 394: the adopted redirect hop must also be public
           // Task 189: cancel BEFORE the ok check — only headers are used and
           // the !ok path (gate/404, the common case) previously leaked its body.
           try { await probe.body?.cancel().catch(() => {}); } catch {}
           if (!probe.ok) continue; // 206 IS ok (2xx) — one clause is enough
         } catch {
-          continue; // direct CDN unreachable — try the next mirror
+          continue; // direct CDN unreachable (or egress-refused, Task 394) — try the next mirror
         }
 
         lastGoodHost.host = host;

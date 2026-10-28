@@ -29,6 +29,12 @@ import { CountryCode } from '../types.js';
 import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults } from './nuvioHelpers.js';
+// Task 394 (audit-cf-run1 same-class residue — got-tier tail): the AniList
+// GraphQL rung dialed bare. Entry name+DNS policy before the socket, final-hop
+// check on the adopted response (fixed operator host — the assert makes the
+// policy explicit and refuses DNS-rebinding-class answers; a refusal lands in
+// the existing catch → miss cache, the rung's existing failure path).
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'nikastream.cjs');
@@ -65,6 +71,7 @@ async function resolveAniListId(name, season) {
   }
   try {
     const { gotScraping } = await import('got-scraping');
+    assertPublicProbeEntry('https://graphql.anilist.co'); // Task 394: policy before the socket
     const r = await gotScraping({
       url: 'https://graphql.anilist.co',
       method: 'POST',
@@ -77,6 +84,7 @@ async function resolveAniListId(name, season) {
       throwHttpErrors: false,
       timeout: { request: 15000 },
     });
+    assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
     if (r.statusCode === 200) {
       const media = JSON.parse(String(r.body))?.data?.Page?.media || [];
       const hit = media.find((m) => m.format === 'TV') || media[0];

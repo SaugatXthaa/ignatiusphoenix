@@ -1,5 +1,11 @@
 // src/source/CineLite.js
 import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 394 (audit-cf-run1 same-class residue — got-tier tail): every rung
+// here dialed bare. Entry name+DNS policy before the socket, final-hop check
+// on each adopted response (targets are operator-fixed hosts — the assert
+// makes the policy explicit and refuses DNS-rebinding-class answers; a
+// refusal lands in each rung's existing failure path — null / honest zero).
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 // cinelite.xyz (migrated to cinelite.wtf) — anime via the embed player's
 // ungated delivery chain (Task 222 retry, all measured live from this egress).
 //
@@ -119,6 +125,7 @@ async function vidnestGet(path, tries = 2) {
   const { gotScraping } = await import('got-scraping');
   for (let i = 0; i < tries; i++) {
     try {
+      assertPublicProbeEntry(`${VIDNEST_API}${path}`); // Task 394: policy before the socket
       const r = await gotScraping({
         url: `${VIDNEST_API}${path}`,
         headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
@@ -126,6 +133,7 @@ async function vidnestGet(path, tries = 2) {
         throwHttpErrors: false,
         timeout: { request: TIMEOUT_MS },
       });
+      assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
       if (r.statusCode === 200 && String(r.body).includes('"data"')) {
         const j = JSON.parse(String(r.body));
         const decoded = j.encrypted ? decodeVidnestPayload(j.data || '') : j.data;
@@ -152,6 +160,7 @@ async function megaplayEdgeFor(alId, episode, audio, pageCache) {
     }
     const dataId = (pageCache.get(audio) || '').match(/data-id=["'](\d+)["']/)?.[1];
     if (!dataId) return null;
+    assertPublicProbeEntry(`${MEGAPLAY_SOURCES}?id=${dataId}`); // Task 394: policy before the socket
     const r = await gotScraping({
       url: `${MEGAPLAY_SOURCES}?id=${dataId}`,
       headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
@@ -164,6 +173,7 @@ async function megaplayEdgeFor(alId, episode, audio, pageCache) {
       throwHttpErrors: false,
       timeout: { request: TIMEOUT_MS },
     });
+    assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
     if (r.statusCode !== 200) return null;
     const j = JSON.parse(String(r.body));
     const file = (j.enc ? decryptMegaplayEnc(j.enc)?.file : null) || j?.sources?.file || null;
@@ -182,6 +192,7 @@ async function megaplayEdgeFor(alId, episode, audio, pageCache) {
 async function fetchText(url, referer) {
   const { gotScraping } = await import('got-scraping');
   try {
+    assertPublicProbeEntry(url); // Task 394: policy before the socket
     const r = await gotScraping({
       url,
       headerGeneratorOptions: { browsers: ['chrome'], devices: ['desktop'] },
@@ -189,6 +200,7 @@ async function fetchText(url, referer) {
       throwHttpErrors: false,
       timeout: { request: TIMEOUT_MS },
     });
+    assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
     if (r.statusCode !== 200) return null;
     return String(r.body || '');
   } catch {
@@ -271,7 +283,9 @@ export class CineLite extends Source {
     let meta = null;
     try {
       const url = `https://api.themoviedb.org/3/tv/${tmdbId.id}?api_key=${TMDB_PRIMARY}&language=en-US`;
+      assertPublicProbeEntry(url); // Task 394: policy before the socket
       const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
       if (r.ok) meta = await boundedFetchJson(r)
     } catch { /* best effort */ }
     const isAnime = Boolean(meta) && meta.original_language === 'ja' &&

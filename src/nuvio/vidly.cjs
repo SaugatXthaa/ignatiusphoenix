@@ -35,6 +35,10 @@
 // Referer https://vidly.pro/.
 
 const BOUNDED = require('../utils/bounded-read.cjs');
+// Task 394 (audit-cf-run1 same-class residue): entry+final-hop egress policy
+// for this module's upstream rungs (guardedProbe — the sibling shape every
+// Task-390-D file imports).
+const { assertPublicProbeEntry, assertPublicFinalHopUrl } = require('../utils/guardedProbe.cjs');
 const { boundedGotText } = BOUNDED;
 
 const EMBED_BASE = process.env.VIDLY_EMBED_BASE || 'https://vidly.pro';
@@ -170,6 +174,12 @@ function extractPlayerProps(html) {
 // ─── guarded upstream calls ─────────────────────────────────────────────────
 async function fetchText(url, { plainFirst = false, timeoutMs } = {}) {
   const cap = timeoutMs || CALL_TIMEOUT_MS;
+  // Task 394 (audit-cf-run1 same-class residue): both rungs dialed bare. ONE
+  // entry assert here covers BOTH rungs — an EGRESS_PRIVATE refusal must
+  // never fall through to the next rung (a refusal is final, the Task-390
+  // HiAnime law); it propagates to the caller's failure path. The plain rung
+  // also final-hop-checks the response it adopts.
+  assertPublicProbeEntry(url);
   // Task 359 measured A/B on the /api/sources route (same URL, same minute):
   // got-scraping → 404 {"error":"Not found"} while plain fetch AND curl →
   // 200 sealed payload. The API route rejects got-scraping's generated
@@ -182,17 +192,21 @@ async function fetchText(url, { plainFirst = false, timeoutMs } = {}) {
         headers: { 'User-Agent': CHROME_UA, Referer: REFERER, Accept: 'application/json,text/html,*/*' },
         signal: AbortSignal.timeout(cap),
       });
+      assertPublicFinalHopUrl(r && r.url); // Task 394: the adopted hop must also be public
       const body = r.ok ? await BOUNDED.boundedFetchText(r) : '';
       if (r.ok && body) return body;
       log(`plain-fetch ${url.split('?')[0]} → ${r.status}${body ? ' (body dropped)' : ''}`);
     } catch (e) { log(`plain-fetch error ${url.split('?')[0]}: ${String(e.message).slice(0, 90)}`); }
   }
   // got-scraping primary (Chrome TLS — the embed is CF-fronted), bounded read
-  const { statusCode, body } = await boundedGotText(url, {
+  const { statusCode, body, url: finalUrl } = await boundedGotText(url, {
     headers: { 'User-Agent': CHROME_UA, Referer: REFERER, Accept: 'text/html,application/json,*/*' },
     timeout: { request: cap },
     throwHttpErrors: false, http2: false,
   });
+  // Task 394: the got rung redirect-follows too — the adopted final hop must
+  // also be public (r.url rides boundedGotBuffer's return shape).
+  assertPublicFinalHopUrl(finalUrl);
   if (statusCode && statusCode >= 400) { log(`fetch ${url.split('?')[0]} → ${statusCode}`); return ''; }
   if (!body) log(`fetch ${url.split('?')[0]} → empty body (status ${statusCode})`);
   return body || '';

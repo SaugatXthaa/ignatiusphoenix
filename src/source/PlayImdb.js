@@ -17,6 +17,12 @@ import { getTmdbId, getTmdbNameAndYear, TmdbId } from '../utils/index.js';
 import { Source } from './Source.js';
 import { buildStreamResults, callNuvioProvider } from './nuvioHelpers.js';
 import { boundedFetchJson } from '../utils/bounded-read.cjs'; // Task 355 (R14-13/14/15): bounded upstream body reads (12MB counting-destroyer)
+// Task 394 (audit-cf-run1 same-class residue — got-tier tail): the mine rung
+// dialed the provider API bare. Entry name+DNS policy before the socket,
+// final-hop check on the adopted response (fixed operator host — the assert
+// makes the policy explicit and refuses DNS-rebinding-class answers; a
+// refusal lands in the existing catch → provider-call-only path, unchanged).
+import { assertPublicProbeEntry, assertPublicFinalHopUrl } from '../utils/guardedProbe.cjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PROVIDER_PATH = path.join(__dirname, '..', 'nuvio', 'playimdb.cjs');
@@ -56,7 +62,12 @@ async function mineApiPayload(tmdb, mediaType, season, episode) {
     // round is upstream queueing, not a dead host); the mine now runs
     // CONCURRENTLY with the provider call (see handleInternal) so the
     // combined latency still fits the 35s per-source budget.
-    const r = await fetch(url, { headers: API_HEADERS, signal: AbortSignal.timeout(14000) });
+    const r = await (async () => {
+      assertPublicProbeEntry(url); // Task 394: policy before the socket
+      const resp = await fetch(url, { headers: API_HEADERS, signal: AbortSignal.timeout(14000) });
+      assertPublicFinalHopUrl(resp && resp.url); // Task 394: the adopted hop must also be public
+      return resp;
+    })();
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const j = await boundedFetchJson(r)
     // Same acceptance contract the provider uses — NOTE status_code arrives

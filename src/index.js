@@ -211,7 +211,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.190';  // Task 393 (user: "Instead of i agree use I CONSENT / I DO NOT CONSENT … If user press and confirm i do not consent then show 404 landing page. Don't open our configuration ui page … Make sure every time ask this for all users, if they reload, refresh the page, opens the sites and if opens the already uuid users when they first open the ui page … For privacy and policy show them we don't hold your any of the data related notice, create a perfect understanding notice and for disclaimer use our already implemented notice in at the bottom footer section with bold letter highlights"): EVERY-LOAD CONSENT GATE. configure.js: the gate re-asks EVERY user on EVERY page-load/refresh/reopen (fresh visitors AND returning UUID users) — legalAgreed is IN-MEMORY ONLY (useState(false); the Task-392 LS.legal persistence is GONE and the stale phoenix-legal-agreed flag is scrubbed at boot; the Task-198 browser-is-not-a-config-store doctrine is now total). Buttons: I CONSENT opens the dashboard; I DO NOT CONSENT is press-then-confirm (first press arms an honest warning strip, CONFIRM — I DO NOT CONSENT leaves) and swaps the entire app for a generic 404 "Page Not Found" landing page (document.title set too, no branding/links/footer) — the configuration UI never renders without consent and the only exit is reload, which re-asks. LEGAL_CONSENT_KEY ("phoenix-legal-consent-v1") stamps the legal-text version on the gate (data-legal-key) — the ONE-LINE bump after editing the legal copy (with per-load consent the re-prompt is inherent; the key keeps it explicit and pin-able). LegalDisclaimerBody gains bold letter highlights on the load-bearing phrases (does NOT host/store/upload/encode/distribute, directly from those third-party servers, no control, Does not own/host/control, solely responsible, own discretion and risk, AS IS); NEW PrivacyPolicyBody — the plain-language "we don't hold your data" notice (what we never collect / the only data that exists = your saved configuration under your UUID+password, erasable via Danger Zone → Delete account / your browser / third-party content / one-sentence summary); the footer Privacy Policy modal now renders BOTH (privacy notice + the same disclaimer, divider-separated — shared body pair, no drift); the .app-footer one-liner is bold-highlighted. status.html mirrors everything: buildPrivacyDoc + bold buildLegalDoc in the self-contained modal, and the non-embed footer gains the bold no-hosting one-liner (embed mode still footer-free). css: .legal-agree-row/.legal-declined removed; .legal-decline-warn/.legal-decline-btn(.armed)/.legal-notfound/.legal-doc-lead/.legal-doc-divider/.legal-doc-section-title added. Suites: task393_consent_unit (replaces task392_legal_unit). css v262→263, js v271→272. Previous line (Task 392): (user: "add this disclaimer when user first open our website and add a i agree with tick mark so user can read and mark … Also add this as a privacy and policy at the bottom and if any users click it then open the privacy and policy regarding this"): FIRST-OPEN LEGAL DISCLAIMER GATE + Privacy Policy footer — the gate is an early return ABOVE the loading gate rendering the full legal copy (verbatim user text, [Our Addon Name] → PhoeniX) instead of the whole dashboard; the footer (.app-footer) carries the no-hosting notice + a Privacy Policy button opening the same legal copy as a plain closable modal (shared body component — the two surfaces cannot drift); status.html non-embed footer gained the same link + self-contained modal.
+const VERSION = '1.9.191';  // Task 394 (user: "complete the egress-guard backlog and Cloudflare audit follow-ups"): ① EGRESS CENSUS CLOSURE — scripts/task394_egress_census.mjs re-runnable census (dial-vs-guard scan over 242 files); the (b) high-value trio verified ALREADY FIXED in Task 390 (HiAnime EGRESS_PRIVATE→null no-fallback; /dl gogo probe assertEgress+assertPublicFinalHop; anisnatch tryMirrors guardedProbeFetch); the 11-file residue wave fixed with the sibling shapes: extractor/VidKing.js (the audit's LAST OPEN finding — hfs probe: assertPublicProbeEntry + assertPublicFinalHopUrl, refusal DROPS the candidate), extractor/DoodStream.js (passResponse-minted probe: isPublicHttpUrl + final-hop, refusal skips mirror), nuvio/animesdigital.cjs (both central helpers entry+final-hop → {status:-1} shape), nuvio/persianstremio.cjs (fetchJson → null), nuvio/vidly.cjs (ONE entry assert ABOVE both rungs — refusal never falls through — + final-hop per rung incl. boundedGotText's url), source/AnimeLover.js + source/CineLite.js + source/NikaStream.js + source/PlayImdb.js (entry+final-hop on every got/fetch rung), utils/EgressWatch.js (ipify echo entry assert, ESM import), utils/srlSeed.cjs (seed probe entry assert). LEFT BARE ON PURPOSE: the audit's BLOCKED unit (obfuscated vendor bundles cinecat-engine/*, hindmoviez, movieblast, playimdb) + vendor/stellar wasm loader. Census re-run: ONLY the documented set remains bare. Suites: NEW task394_egress_closure_unit 31/0 (per-file guard pins incl. refusal fail-closed semantics, census closure, real boot with all 11 modules + 74 sources + 37 extractors + a live /stream round). ② CF-AUDIT HARDENING (the run's hardening-residual list): proxy-self-path-recursion — NEW isSelfTargetHost (pinned RENDER_EXTERNAL_URL host + request Host, www/case/port-tolerant) wired into /proxy, /range-proxy, /subfix AND the /range-proxy fallback param — a target pointing back at this deployment is refused 400 (self-feeding relay chains dead); subfix-percent-encoded-self-bypass — /%73ubfix decoded and tested, BOTH raw+decoded pathname spellings refuse; debug-faces-cacheable — one app.use('/debug') middleware stamps Cache-Control: no-store on ALL /debug faces (7 lacked it); streamgate-unbounded-body-and-locks — the 2 pixeldrain probe bodies ride boundedFetchText 256KB, hostLocks capped on set (512 evict-oldest); cf-fetch-header-crlf — header names/values stripped of CR/LF/NUL at the one choke point; secrets-orphan-patterns — .gitignore gains .env* (negation !.env.example), secrets*.env, *.jwt. OWNER LEAD CLOSED (measured): the 194-char Turso PLATFORM token from the pre-275 history answers HTTP 401 "invalid api token" against api.turso.tech/v1/organizations — DEAD, no rotation needed (DB RW token already dead per Task-276; the 4 subtitle keys stay an owner action at the providers). Suites: NEW task394_cf_hardening_unit 24/0 (§1 static pins, §2 streamGate/cf-fetch/gitignore pins, §3 real-server E2E: /proxy+/range-proxy+/subfix self-refused incl. the %73 spelling, /debug no-store ×2, honest public target still relays). Battery green: task143 27/0, task390 34/0, task100 108/0, task124 49/0, task141 22/0, task382_sanitize 21/0, task388 36/0, task393 76/0, task151_sub ALL_OK, task253_vm_escape BLOCKED-✓; task321_audit_fixes 17/3 — the 3 fails verified PRE-EXISTING at unmodified HEAD via stash A/B (stale pins of superseded shapes: uuid-gate reworked by Task 352, moviesdrive terminal by Task 390, cf-fetch '--' by Task 265). VERSION 1.9.191. Previous line (Task 393): (user: "Instead of i agree use I CONSENT / I DO NOT CONSENT …"): EVERY-LOAD CONSENT GATE — per-page-load in-memory consent (Task-392 LS persistence removed + stale flag scrubbed), I CONSENT / press-then-confirm I DO NOT CONSENT → generic 404 landing, LEGAL_CONSENT_KEY one-line bump riding data-legal-key, bold-highlighted LegalDisclaimerBody + new PrivacyPolicyBody ("we don't hold your personal data") rendered divider-separated in the footer Privacy Policy modal, bold .app-footer one-liner, status.html mirror, css v262→263 js v271→272, task393_consent_unit 76/0. (user: "Instead of i agree use I CONSENT / I DO NOT CONSENT … If user press and confirm i do not consent then show 404 landing page. Don't open our configuration ui page … Make sure every time ask this for all users, if they reload, refresh the page, opens the sites and if opens the already uuid users when they first open the ui page … For privacy and policy show them we don't hold your any of the data related notice, create a perfect understanding notice and for disclaimer use our already implemented notice in at the bottom footer section with bold letter highlights"): EVERY-LOAD CONSENT GATE. configure.js: the gate re-asks EVERY user on EVERY page-load/refresh/reopen (fresh visitors AND returning UUID users) — legalAgreed is IN-MEMORY ONLY (useState(false); the Task-392 LS.legal persistence is GONE and the stale phoenix-legal-agreed flag is scrubbed at boot; the Task-198 browser-is-not-a-config-store doctrine is now total). Buttons: I CONSENT opens the dashboard; I DO NOT CONSENT is press-then-confirm (first press arms an honest warning strip, CONFIRM — I DO NOT CONSENT leaves) and swaps the entire app for a generic 404 "Page Not Found" landing page (document.title set too, no branding/links/footer) — the configuration UI never renders without consent and the only exit is reload, which re-asks. LEGAL_CONSENT_KEY ("phoenix-legal-consent-v1") stamps the legal-text version on the gate (data-legal-key) — the ONE-LINE bump after editing the legal copy (with per-load consent the re-prompt is inherent; the key keeps it explicit and pin-able). LegalDisclaimerBody gains bold letter highlights on the load-bearing phrases (does NOT host/store/upload/encode/distribute, directly from those third-party servers, no control, Does not own/host/control, solely responsible, own discretion and risk, AS IS); NEW PrivacyPolicyBody — the plain-language "we don't hold your data" notice (what we never collect / the only data that exists = your saved configuration under your UUID+password, erasable via Danger Zone → Delete account / your browser / third-party content / one-sentence summary); the footer Privacy Policy modal now renders BOTH (privacy notice + the same disclaimer, divider-separated — shared body pair, no drift); the .app-footer one-liner is bold-highlighted. status.html mirrors everything: buildPrivacyDoc + bold buildLegalDoc in the self-contained modal, and the non-embed footer gains the bold no-hosting one-liner (embed mode still footer-free). css: .legal-agree-row/.legal-declined removed; .legal-decline-warn/.legal-decline-btn(.armed)/.legal-notfound/.legal-doc-lead/.legal-doc-divider/.legal-doc-section-title added. Suites: task393_consent_unit (replaces task392_legal_unit). css v262→263, js v271→272. Previous line (Task 392): (user: "add this disclaimer when user first open our website and add a i agree with tick mark so user can read and mark … Also add this as a privacy and policy at the bottom and if any users click it then open the privacy and policy regarding this"): FIRST-OPEN LEGAL DISCLAIMER GATE + Privacy Policy footer — the gate is an early return ABOVE the loading gate rendering the full legal copy (verbatim user text, [Our Addon Name] → PhoeniX) instead of the whole dashboard; the footer (.app-footer) carries the no-hosting notice + a Privacy Policy button opening the same legal copy as a plain closable modal (shared body component — the two surfaces cannot drift); status.html non-embed footer gained the same link + self-contained modal.
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -342,6 +342,32 @@ const hostUrlFromReq = (req) => {
     try { return new URL(`${proto}://${rawHost}`); } catch { /* impossible after the shape check */ }
   }
   return new URL(`${proto}://localhost`);
+};
+
+// Task 394 (audit-cf-run1 hardening: proxy-self-path-recursion): the relay
+// faces (/proxy, /range-proxy, /subfix) are open-by-design video relays, but
+// a target pointing back at THIS deployment lets one request amplify into a
+// self-feeding proxy chain (each hop burns our own egress + a worker). Refuse
+// any target whose host is OUR OWN — both spellings of "own": the pinned
+// deployment origin (RENDER_EXTERNAL_URL, the same trust anchor
+// hostUrlFromReq uses) and the incoming request's Host (custom domains /
+// local testing). Case-insensitive; port-tolerant on the request side.
+const isSelfTargetHost = (hostname, req) => {
+  const h = String(hostname || '').toLowerCase().replace(/\.+$/, '');
+  if (!h) return false;
+  const candidates = new Set();
+  try {
+    const pinned = process.env.RENDER_EXTERNAL_URL ? new URL(process.env.RENDER_EXTERNAL_URL).hostname : '';
+    if (pinned) candidates.add(pinned.toLowerCase());
+  } catch { /* malformed env — nothing pinned */ }
+  try {
+    const reqHost = String(req?.headers?.host || '').split(',')[0].trim().toLowerCase();
+    if (reqHost) candidates.add(reqHost);
+  } catch { /* no host header */ }
+  for (const c of candidates) {
+    if (h === c || h === c.replace(/^www\./, '') || c === h.replace(/^www\./, '')) return true;
+  }
+  return false;
 };
 const sources = createSources(fetcher);
 const extractors = createExtractors(fetcher, logger);
@@ -2323,6 +2349,11 @@ app.get('/proxy', async (req, res) => {
   try {
     await assertPublicDns(targetUrl.hostname);
   } catch { return res.status(400).send('That host resolves to a private address and cannot be proxied'); }
+  // Task 394 (audit-cf-run1 hardening: proxy-self-path-recursion): a target
+  // pointing back at this deployment self-feeds the relay chain — refuse.
+  if (isSelfTargetHost(targetUrl.hostname, req)) {
+    return res.status(400).send('Proxied URLs cannot point back at this host');
+  }
 
   logger.log(`[${ADDON_NAME}] proxy ${targetUrl.hostname}${targetUrl.pathname.slice(0, 50)}`);
 
@@ -3329,13 +3360,25 @@ app.get('/subfix',
   if (!/^https?:$/.test(targetUrl.protocol)) return res.status(400).send('Unsupported protocol');
   // run-7 hardening: canonicalize like the /range-proxy sibling guard —
   // express default routing maps /SUBFIX and /subfix/ onto this handler too.
-  if (/\/subfix(?:\/|\?|$)/i.test(targetUrl.pathname)) return res.status(400).send('Refusing recursive subfix');
+  // Task 394 (audit-cf-run1 hardening: subfix-percent-encoded-self-bypass):
+  // the raw pathname test missed the percent-encoded spelling —
+  // /subfix?url=https://host/%73ubfix routes HERE (express decodes the path
+  // before matching) while targetUrl.pathname is the RAW '/%73ubfix', which
+  // matches nothing — an unbounded self-feed loop. Decode once (malformed
+  // escapes keep the raw form) and test BOTH spellings, plus the Task-394
+  // self-host refusal below (the strongest form of the same law).
+  let decodedPathname = targetUrl.pathname;
+  try { decodedPathname = decodeURIComponent(targetUrl.pathname); } catch { /* raw */ }
+  if (/\/subfix(?:\/|\?|$)/i.test(targetUrl.pathname) || /\/subfix(?:\/|\?|$)/i.test(decodedPathname)) return res.status(400).send('Refusing recursive subfix');
   // Task 253 run-2 (confirmed high: subfix-unauth-ssrf-full-read-no-egress-guard):
   // /subfix relays the fetched body to the caller, so it enforces the SAME
   // shared egress policy as /proxy — private/loopback/metadata targets refused
   // at entry (the transports' final-URL checks live in subSanitize.cjs).
   if (!isPublicHttpUrl(targetUrl)) return res.status(400).send('Only public http(s) URLs can be proxied');
   try { await assertPublicDns(targetUrl.hostname); } catch { return res.status(400).send('That host resolves to a private address and cannot be proxied'); }
+  // Task 394 (audit-cf-run1 hardening: proxy-self-path-recursion): refuse
+  // targets pointing back at this deployment (the /subfix loop, dead).
+  if (isSelfTargetHost(targetUrl.hostname, req)) return res.status(400).send('Proxied URLs cannot point back at this host');
 
   const { fetchClean } = createRequire(import.meta.url)('./utils/subSanitize.cjs');
   try {
@@ -3388,6 +3431,11 @@ app.get('/range-proxy', async (req, res) => {
   try {
     await assertPublicDns(targetUrl.hostname);
   } catch { return res.status(400).send('That host resolves to a private address and cannot be proxied'); }
+  // Task 394 (audit-cf-run1 hardening: proxy-self-path-recursion): refuse
+  // self-feeding range-proxy chains (same law as /proxy above).
+  if (isSelfTargetHost(targetUrl.hostname, req)) {
+    return res.status(400).send('Proxied URLs cannot point back at this host');
+  }
 
   logger.log(`[${ADDON_NAME}] range-proxy ${targetUrl.hostname}${targetUrl.pathname.slice(0, 50)}`);
 
@@ -3523,7 +3571,8 @@ app.get('/range-proxy', async (req, res) => {
     let fallbackHref = null;
     try {
       const fUrl = fallbackRaw ? new URL(fallbackRaw) : null;
-      if (fUrl && isPublicHttpUrl(fUrl) && !/\/range-proxy\/?(\?|$)/i.test(fallbackRaw)) {
+      if (fUrl && isPublicHttpUrl(fUrl) && !/\/range-proxy\/?(\?|$)/i.test(fallbackRaw)
+          && !isSelfTargetHost(fUrl.hostname, req)) { // Task 394: self-feeding fallback chains refused too
         await assertPublicDns(fUrl.hostname);
         fallbackHref = fUrl.href;
       }
@@ -4163,6 +4212,17 @@ app.get('/health', (req, res) => {
 });
 
 // ============== DEBUG (diagnostic — safe, read-only) ==============
+// Task 394 (audit-cf-run1 hardening: debug-faces-cacheable): 7 of the 11
+// /debug faces answered WITHOUT Cache-Control — live telemetry (configsync
+// state, streamcache contents, egress IP) is per-instant and deployment-
+// private; a shared cache pinning one response is wrong on every axis. One
+// mounted middleware stamps no-store on EVERY /debug response (faces that
+// already set it just overwrite with the same value; statuses/ETags pass
+// through untouched).
+app.use('/debug', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store');
+  next();
+});
 // Returns which proxy env vars are SET (boolean only — never exposes values).
 app.get('/debug/env', (req, res) => {
   res.json({
