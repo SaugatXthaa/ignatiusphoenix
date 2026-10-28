@@ -379,6 +379,14 @@ const LS = {
   // same, plus the recovery copy. Re-allow/deny transitions live in DEVICE
   // settings from then on; flowing sensor events self-heal the record.
   motionPerm: "phoenix-motion-perm",
+  // Task 392: the device's LEGAL DISCLAIMER consent ("I agree" tick on the
+  // first-open gate). A device-level user DECISION, deliberately in the same
+  // never-purged class as motionPerm: once this browser agreed, the gate
+  // must not nag on every reload ("add this disclaimer when user first open
+  // our website"). NOT in the boot-purge list below; if localStorage is
+  // unavailable (private mode) the gate simply shows every load — the safe,
+  // honest default. A future re-prompt is a key VERSION bump, not a purge.
+  legal: "phoenix-legal-agreed",
 };
 
 // ── Task 196 (Task 198: strictened) — the browser is NO LONGER a
@@ -420,6 +428,9 @@ try {
   // phoenix-theme is NOT purged — status.html owns that key for its own
   // page-local light/dark toggle (the configure page no longer reads or
   // writes it); everything below belongs to the configure page alone.
+  // LS.legal (phoenix-legal-agreed) is ALSO not purged — Task 392: the
+  // first-open disclaimer consent is a device-level user decision (the same
+  // deliberate exception class as LS.motionPerm), not configuration state.
   localStorage.removeItem(LS.changes);        // recent-changes feed (memory-only now)
   localStorage.removeItem("phoenix-look");    // look/theme mirror (defaults every load)
   localStorage.removeItem(LS.preview);        // formatter preview draft
@@ -3062,6 +3073,46 @@ function rankProviders(all, q) {
   return [...prefixHit.sort(byName), ...containsHit.sort(byName), ...tagHit];
 }
 
+// ── Task 392: LEGAL DISCLAIMER (first-open gate) + Privacy Policy ──
+// User order: "add this disclaimer when user first open our website and add
+// a i agree with tick mark so user can read and mark … Also add this as a
+// privacy and policy at the bottom and if any users click it then open the
+// privacy and policy regarding this."
+// One body component renders the EXACT legal copy in BOTH places (the
+// first-open gate modal and the footer's Privacy Policy modal) so the two
+// can never drift. [Our Addon Name] → PhoeniX (the addon's real name,
+// manifest + sidebar brand).
+const LEGAL_ADDON_NAME = "PhoeniX";
+
+function LegalDisclaimerBody() {
+  const bullet = (text, key) => h("li", { key }, text);
+  return h("div", { className: "legal-doc" },
+    h("p", { className: "legal-doc-p" },
+      h("strong", null, LEGAL_ADDON_NAME), " is a Stremio/Nuvio addon that programmatically retrieves metadata and streaming links from publicly available third-party websites. It does NOT host, store, upload, encode, or distribute any media files."),
+    h("h4", { className: "legal-doc-h" }, "How it works:"),
+    h("ul", { className: "legal-doc-ul" },
+      bullet("The addon sends requests to third-party sources to retrieve publicly available information (titles, metadata, stream URLs)."),
+      bullet("All media content is served directly from those third-party servers to the user's device."),
+      bullet(LEGAL_ADDON_NAME + " has no control over the content hosted by third parties."),
+    ),
+    h("h4", { className: "legal-doc-h" }, "The developer of " + LEGAL_ADDON_NAME + ":"),
+    h("ul", { className: "legal-doc-ul" },
+      bullet("Does not own, host, or control any media content."),
+      bullet("Does not upload, store, or process video/audio files."),
+      bullet("Is not responsible for the legality or availability of content served by third-party sources."),
+    ),
+    h("h4", { className: "legal-doc-h" }, "User Responsibility:"),
+    h("ul", { className: "legal-doc-ul" },
+      bullet("Users are solely responsible for ensuring their use of this addon complies with all applicable laws in their jurisdiction."),
+      bullet("Access to or use of any content through this addon is at the user's own discretion and risk."),
+    ),
+    h("h4", { className: "legal-doc-h" }, "DMCA / Copyright Takedown:"),
+    h("p", { className: "legal-doc-p" }, "If you believe that a link or metadata item retrieved by this addon infringes your copyright, please contact the hosting websites or file hosts rather than to this website."),
+    h("p", { className: "legal-doc-p" }, "We will promptly remove or disable any infringing website upon receipt of a valid notice."),
+    h("p", { className: "legal-doc-p" }, "This addon is provided \u201CAS IS\u201D without warranty of any kind."),
+  );
+}
+
 function App() {
   // r30: the base light/dark theme boots to the dark default EVERY load —
   // memory-only, no localStorage write. A saved configuration's theme
@@ -3597,6 +3648,25 @@ function App() {
   // login always reads "All changes saved" and only a REAL settings edit
   // (which changes buildConfig() output) flips it to "Unsaved changes".
   const pendingBaselineRef = useRef(false);
+  // Task 392: the first-open LEGAL DISCLAIMER gate. legalAgreed is read
+  // lazily from the device (LS.legal — never purged, see the LS note);
+  // private-mode localStorage failures just show the gate every load (safe
+  // default). legalTick is the "I agree" checkbox — Agree stays disabled
+  // until it is ticked, so the gate cannot be dismissed by Enter/accidental
+  // taps without the explicit mark. privacyOpen drives the footer's Privacy
+  // Policy modal (same LegalDisclaimerBody). The gate lives as an early
+  // return BEFORE any dashboard render, right after every hook has run.
+  const [legalAgreed, setLegalAgreedState] = useState(() => {
+    try { return localStorage.getItem(LS.legal) === "1"; } catch { return false; }
+  });
+  const [legalTick, setLegalTick] = useState(false);
+  const [legalDeclined, setLegalDeclined] = useState(false);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const agreeLegal = useCallback(() => {
+    try { localStorage.setItem(LS.legal, "1"); } catch { /* private mode: session-only agreement */ }
+    setLegalAgreedState(true);
+    setLegalDeclined(false);
+  }, []);
   // ── Task 194: AIO-metadata-parity save/login flow (dialogs) ──
   // Same hook block as the account state ON PURPOSE (Task 193 lesson): every
   // hook lives ABOVE any render-phase consumer, and none of the new states is
@@ -8035,6 +8105,36 @@ function App() {
     font: "inherit",
   };
 
+  // ── Task 392: the first-open LEGAL DISCLAIMER gate ──
+  // Renders INSTEAD of the whole dashboard (this early return sits above the
+  // loading gate) until the user ticks "I agree" and presses Agree &
+  // Continue. Opaque backdrop (the app tree is not rendered behind it at
+  // all), no backdrop-dismiss and no ✕ — a legal gate cannot be closed
+  // without the explicit mark. Decline explains the consequence and leaves
+  // the Agree path open (re-ticking re-enables). Above every other layer:
+  // install-modal-backdrop is z-index 1000, the gate sits at 2000 if any
+  // future overlay ever races it.
+  if (!legalAgreed) {
+    return h("div", { className: "legal-gate-backdrop", role: "dialog", "aria-modal": "true", "aria-labelledby": "legal-gate-title" },
+      h("section", { className: "install-modal legal-gate-modal", "aria-labelledby": "legal-gate-title" },
+        h("div", { className: "install-modal-header" },
+          h("h2", { id: "legal-gate-title", className: "install-modal-title" }, "LEGAL DISCLAIMER"),
+        ),
+        h("div", { className: "legal-gate-body" }, h(LegalDisclaimerBody)),
+        h("label", { className: "legal-agree-row" },
+          h("input", { type: "checkbox", checked: legalTick, onChange: (e) => { setLegalTick(e.target.checked); if (e.target.checked) setLegalDeclined(false); }, "aria-label": "I agree to the legal disclaimer" }),
+          h("span", null, "I have read and agree to the Legal Disclaimer above."),
+        ),
+        legalDeclined ? h("p", { className: "legal-declined", role: "alert" },
+          "You declined — PhoeniX cannot be used without agreeing to the disclaimer. Tick the box and press Agree & Continue if you change your mind.") : null,
+        h("div", { className: "legal-gate-actions" },
+          h("button", { className: "button primary", type: "button", disabled: !legalTick, onClick: agreeLegal }, "Agree & Continue"),
+          h("button", { className: "button", type: "button", onClick: () => setLegalDeclined(true) }, "Decline"),
+        ),
+      ),
+    );
+  }
+
   // ── loading gate (sources registry) ──
   // Task 388 (P3 hunt): a TERMINAL registry failure is honest — the user gets
   // what happened, a Retry button (sourcesRetryTick re-runs the load effect),
@@ -9765,6 +9865,34 @@ function App() {
             ),
           ),
         ) : null,
+
+        // ── Task 392: Privacy Policy modal (the footer's "Privacy Policy"
+        // link opens this) — the SAME legal copy as the first-open gate, so
+        // the two surfaces can never drift. Plain dialog: backdrop-dismiss +
+        // ✕ + Close all work (unlike the consent gate, reading is optional).
+        privacyOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setPrivacyOpen(false); } },
+          h("section", { className: "install-modal legal-privacy-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "privacy-modal-title", style: { maxWidth: "560px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "privacy-modal-title", className: "install-modal-title" }, "Privacy Policy"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setPrivacyOpen(false), "aria-label": "Close" }, h(XIcon, { size: 16 })),
+            ),
+            h("div", { className: "legal-gate-body" }, h(LegalDisclaimerBody)),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button primary", type: "button", onClick: () => setPrivacyOpen(false) }, "Close"),
+            ),
+          ),
+        ) : null,
+      ),
+      // ── Task 392: the site footer ──
+      // User order: "add this as a privacy and policy at the bottom and if
+      // any users click it then open the privacy and policy regarding this."
+      // Sits at the bottom of .main-col (flex column over min-height:100vh,
+      // .content is flex:1 → the footer hugs the viewport bottom on short
+      // pages and follows the scroll on long ones). The link opens the
+      // Privacy Policy modal above.
+      h("footer", { className: "app-footer" },
+        h("span", { className: "app-footer-text" }, `${LEGAL_ADDON_NAME} retrieves metadata and streaming links from publicly available third-party websites — it hosts no media files.`),
+        h("button", { className: "app-footer-link", type: "button", onClick: () => setPrivacyOpen(true), "aria-haspopup": "dialog" }, "Privacy Policy"),
       ),
     ),
   );

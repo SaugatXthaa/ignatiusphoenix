@@ -131,7 +131,9 @@ const j = async (r) => { try { return await r.json(); } catch { return {}; } };
 try {
   t('server boots', await waitUp(), bootLog.slice(-300));
   const health = await j(await fetch(`${BASE}/health`));
-  t('server is 1.9.186', health.version === '1.9.186', health.version);
+  // Task 392: version-agnostic — the suite pins behavior, not the release;
+  // the literal 1.9.186 pin drifted on every later task (391/392 bumps).
+  t('server health reports a 1.9.x version', /^1\.9\.\d+$/.test(health.version || ''), health.version);
 
   const PW = 'Task388!probe';
   const CFG = { source_4khdhub: 'on', note: 'task388' };

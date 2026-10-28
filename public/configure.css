@@ -2637,3 +2637,140 @@
       @media (max-width: 900px) {
         .status-embed-box { margin-left: -16px; margin-right: -16px; }
       }
+
+      /* ── Task 392: LEGAL DISCLAIMER (first-open gate) + Privacy Policy
+         footer + modal ── The gate is an OPAQUE full-viewport layer that
+         replaces the app tree entirely (the early return means nothing
+         renders behind it — the solid background is belt-and-braces for the
+         frame the browser paints before React commits). The body typography
+         (.legal-doc-*) is shared by the gate modal and the footer's Privacy
+         Policy modal so both read identically. */
+      .legal-gate-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 2000;
+        display: grid;
+        place-items: center;
+        padding: var(--space-4);
+        background: var(--bg, #101114);
+        overflow-y: auto;
+      }
+
+      .legal-gate-modal {
+        width: min(100%, 620px);
+        margin: auto; /* center when the viewport is taller than the modal */
+      }
+
+      .legal-privacy-modal {
+        width: min(100%, 560px);
+      }
+
+      .legal-gate-body {
+        display: grid;
+        gap: 10px;
+        color: var(--subtle);
+        font-size: 0.84rem;
+        line-height: 1.6;
+      }
+
+      .legal-doc { display: grid; gap: 10px; }
+      .legal-doc-p { margin: 0; }
+      .legal-doc-h {
+        margin: 6px 0 0;
+        font-size: 0.86rem;
+        font-weight: 700;
+        color: var(--text);
+        letter-spacing: 0.02em;
+      }
+      .legal-doc-ul {
+        margin: 0;
+        padding-left: 18px;
+        display: grid;
+        gap: 6px;
+      }
+      .legal-doc-ul li { margin: 0; }
+
+      .legal-agree-row {
+        margin-top: var(--space-3);
+        display: flex;
+        align-items: flex-start;
+        gap: 10px;
+        padding: 12px;
+        border: 1px solid var(--line-strong);
+        border-radius: var(--radius);
+        background: var(--surface-2, rgba(255, 255, 255, 0.03));
+        color: var(--text);
+        font-size: 0.86rem;
+        font-weight: 600;
+        line-height: 1.45;
+        cursor: pointer;
+        user-select: none;
+      }
+      .legal-agree-row:has(input:focus-visible) {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .legal-agree-row input {
+        width: 18px;
+        height: 18px;
+        margin: 1px 0 0;
+        flex: none;
+        accent-color: var(--accent);
+        cursor: pointer;
+      }
+
+      .legal-declined {
+        margin: 10px 0 0;
+        padding: 10px 12px;
+        border: 1px solid color-mix(in srgb, var(--warn, #d97706) 45%, transparent);
+        border-radius: var(--radius);
+        background: color-mix(in srgb, var(--warn, #d97706) 12%, transparent);
+        color: var(--warn, #d97706);
+        font-size: 0.8rem;
+        line-height: 1.5;
+      }
+
+      .legal-gate-actions {
+        margin-top: var(--space-4);
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-2);
+      }
+
+      /* ── Task 392: the site footer (Privacy Policy link at the bottom) ── */
+      .app-footer {
+        border-top: 1px solid var(--line);
+        padding: 14px 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        background: var(--surface);
+        color: var(--subtle);
+        font-size: 0.78rem;
+        line-height: 1.5;
+      }
+      .app-footer-text { max-width: 760px; }
+      .app-footer-link {
+        background: none;
+        border: none;
+        padding: 2px 0;
+        color: var(--accent);
+        font: inherit;
+        font-weight: 600;
+        text-decoration: underline;
+        text-underline-offset: 3px;
+        cursor: pointer;
+      }
+      .app-footer-link:hover { color: var(--text); }
+      .app-footer-link:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+
+      @media (max-width: 900px) {
+        .app-footer { padding: 12px 16px; justify-content: flex-start; }
+        .legal-gate-actions { grid-template-columns: 1fr; }
+      }
