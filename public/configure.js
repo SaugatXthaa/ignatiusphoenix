@@ -3101,6 +3101,11 @@ function App() {
     if (msg !== undefined) setLookMsg(msg);
   }, []);
   const [sourcesReady, setSourcesReady] = useState(false);
+  // Task 388 (P3 hunt): terminal registry-fetch failure — an honest error card
+  // with a Retry button replaces the old eternal "Loading sources…" spinner
+  // (one failed fetch used to wedge the whole dashboard until a manual reload).
+  const [sourcesError, setSourcesError] = useState(false);
+  const [sourcesRetryTick, setSourcesRetryTick] = useState(0);
 
   // Task 196: the live configuration ALWAYS boots to the addon's DEFAULTS —
   // the browser is not a config store anymore (see the module-top purge).
@@ -3910,7 +3915,19 @@ function App() {
     // first render (and every later one) is instant — the 20KB-gzip bundle
     // races the user's navigation instead of delaying it.
     loadFormatterEngine().catch(() => { /* fallback to the server endpoint */ });
-    fetch("/sources.json", { cache: "no-store" })
+    // Task 388 (P3 hunt): this boot-critical fetch was the ONE data load still
+    // single-shot — one transient failure (Render cold-start 502, mobile
+    // network blip) flipped sourcesReady without ever initializing
+    // selectedSources, and the gate below rendered "Loading sources…" forever
+    // with no error and no retry (every account call has ridden
+    // fetchResilient since Task 285). It now retries through fetchResilient,
+    // and a TERMINAL failure flips sourcesError → the gate renders an honest
+    // error card with a Retry button instead of a spinner. Fail-open to an
+    // editable empty registry is deliberately NOT done: buildConfig emits
+    // source keys FROM the registry, so a save under an empty registry would
+    // drop every explicit source_<id> off-key and the server's fail-open
+    // default would silently re-enable sources the user had turned OFF.
+    fetchResilient("/sources.json", { cache: "no-store" }, { attempts: 4, timeoutMs: 20000 })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("registry"))))
       .then((entries) => {
         if (cancelled) return;
@@ -3922,6 +3939,7 @@ function App() {
           contentTypes: Array.isArray(s.contentTypes) ? s.contentTypes : [],
           key: providerKey(s.id),
         }));
+        setSourcesError(false);
         // First visit: everything selected (the addon's fail-open default).
         // Task 144: a SAVED selection predating a newly-added source used to
         // keep the newcomer UNCHECKED (absent key → Boolean() false at
@@ -3939,9 +3957,9 @@ function App() {
         });
         setSourcesReady(true);
       })
-      .catch(() => { if (!cancelled) setSourcesReady(true); });
+      .catch(() => { if (!cancelled) { setSourcesError(true); setSourcesReady(true); } });
     return () => { cancelled = true; };
-  }, []);
+  }, [sourcesRetryTick]);
 
   // Task 201: post-settle baseline rebuild — see pendingBaselineRef above.
   // Runs AFTER applyServerConfig's setStates (and the registry merge effect
@@ -5886,12 +5904,20 @@ function App() {
           setSavingCfg(false);
           return;
         }
-        const ok = await applyVersionFollow(follow);
+        const followRes = await applyVersionFollow(follow);
+        const ok = followRes?.libOk;
         const label = version.label || "version";
         if (ok) {
           logChange(`Saved into "${label}"`); // r25 Recent changes
           setAccountMsg({ kind: "ok", text: `Saved into "${label}" — its addon now serves exactly these settings. Your main configuration was not changed.` });
           setChipNote({ kind: "ok", text: `Saved into ${label} ✓` });
+        } else if (followRes?.stale) {
+          // Task 388 (P3 hunt): honest 409 — the library changed in another
+          // session while this tab was armed; this write was REFUSED (the
+          // other session's rename/delete survives) — same message class as
+          // persistLibraryToServer's r19 guard.
+          setAccountMsg({ kind: "warn", text: `The version library changed in another tab or device, so "${label}" was not updated — reload the page to pick up the latest versions, then press Save into it again.` });
+          setChipNote({ kind: "err", text: "Library changed elsewhere" });
         } else {
           setAccountMsg({ kind: "err", text: `Saved into "${label}" on the live addon store, but the server library could not be updated — the change may revert on the next restart. Check your connection and press Save again.` });
           setChipNote({ kind: "err", text: "Library save failed" });
@@ -6870,9 +6896,18 @@ function App() {
       // Task 384: the library PUT carries every version snapshot — the same
       // gzip transport as the durable save (multi-MB snapshot lists were the
       // raw-413 class that broke sync).
+      // Task 388 (P3 hunt): this PUT now carries baseVersion like its
+      // persistLibraryToServer sibling (r19) — without it the server's
+      // stale-write guard (409 when the stored configVersion is newer than
+      // this tab's base) was silently bypassed on the armed-save path, so a
+      // device that last saved BEFORE another device's rename/delete could
+      // last-write-wins the older library back and rebase its own base (no
+      // later 409 either). The 409 propagates as { stale: true } so the
+      // callers show the honest reload-and-re-apply message.
       const libReq = await buildJsonRequest(JSON.stringify({
         local_versions: follow.nextList.slice(-LIB_VERSION_CAP).map((v) => ({ id: v.id, label: v.label || "", createdAt: v.createdAt, config: stripLibraries(v.config || {}) })),
         activated_version_id: activatedVersionId || null,
+        baseVersion: accountBaseRef.current || undefined,
         password: account.password,
       }));
       if (libReq.bytes > MAX_REQUEST_CONFIG_BYTES) return { storeOk, libOk: false };
@@ -6886,7 +6921,7 @@ function App() {
         if (Number(j.configVersion)) accountBaseRef.current = Number(j.configVersion);
         return { storeOk, libOk: true };
       }
-      return { storeOk, libOk: false };
+      return { storeOk, libOk: false, stale: res.status === 409 };
     } catch { return { storeOk, libOk: false }; }
   }
   // Task 240: returns the durable half's result so the armed Save can tell
@@ -6900,7 +6935,7 @@ function App() {
   async function applyVersionFollow(follow) {
     if (!follow) return false;
     persistVersions(follow.nextList);
-    const { storeOk, libOk } = await publishVersionFollow(follow);
+    const { storeOk, libOk, stale } = await publishVersionFollow(follow);
     if (storeOk) {
       versionSubBaselineRef.current = { ...versionSubBaselineRef.current, [follow.version.id]: subStateFromConfigMap(follow.snapshot) };
     }
@@ -6913,7 +6948,10 @@ function App() {
     setSavedVersionFlash(follow.version.id);
     window.setTimeout(() => setSavedVersionFlash((c) => (c === follow.version.id ? null : c)), 2400);
     setVersionNote({ text: `"${follow.version.label || "Version"}" now follows the saved configuration — its addon serves these settings.`, at: Date.now() });
-    return libOk;
+    // Task 388: the armed-save caller distinguishes the stale-409 case (the
+    // library changed in another session) from a generic transport failure —
+    // return the structured result instead of the bare libOk boolean.
+    return { storeOk, libOk, stale };
   }
   // The save payload with the followed version's healed snapshot in place
   // of the stale library copy (buildConfig() closed over the old state).
@@ -7998,7 +8036,21 @@ function App() {
   };
 
   // ── loading gate (sources registry) ──
+  // Task 388 (P3 hunt): a TERMINAL registry failure is honest — the user gets
+  // what happened, a Retry button (sourcesRetryTick re-runs the load effect),
+  // and the manual-reload escape hatch — never an eternal spinner. The page
+  // still cannot render editable with an empty registry (see the fetch effect:
+  // a save under an empty registry would silently re-enable turned-OFF
+  // sources via the server's fail-open default).
   if (!sourcesReady || !selectedSources) {
+    if (sourcesError) {
+      return h("div", { style: { minHeight: "100vh", display: "grid", placeItems: "center", background: "var(--bg)", color: "var(--muted)", gap: "12px", padding: "24px", textAlign: "center" } },
+        h(AlertTriangleIcon, { size: 28 }),
+        h("span", { style: { fontSize: "0.95rem", fontWeight: 600, color: "var(--text)" } }, "Couldn't load the source registry"),
+        h("p", { style: { margin: 0, fontSize: "0.82rem", lineHeight: 1.5, maxWidth: "420px" } }, "The server did not respond after several retries — it may be waking up or offline. Your saved configuration is safe on the server; nothing was changed."),
+        h("button", { className: "button", type: "button", onClick: () => { setSourcesError(false); setSourcesReady(false); setSourcesRetryTick((t) => t + 1); } }, "Try again"),
+      );
+    }
     return h("div", { style: { minHeight: "100vh", display: "grid", placeItems: "center", background: "var(--bg)", color: "var(--muted)", gap: "12px" } },
       h("div", { style: { width: "36px", height: "36px", border: "3px solid var(--line)", borderTopColor: "var(--accent)", borderRadius: "999px", animation: "spin 0.7s linear infinite" } }),
       h("span", { style: { fontSize: "0.88rem", fontWeight: 600 } }, "Loading sources…"),
@@ -9315,9 +9367,36 @@ function App() {
             ),
           ),
           h("div", { className: "overview-grid", style: { marginTop: "16px" } },
+            // ── Task 285 r14: Security Email — the account-settings field the
+            // user ordered ("add a small Security Email field to the account
+            // settings area"). Signed-in users only. Shows the CURRENT stored
+            // value (the login response echoes it), lets them correct it, and
+            // an empty save REMOVES it (helper text is honest about the
+            // consequence: without it the Forgot-password email check cannot
+            // verify this account).
+            // Task 388: the user reordered the Account tab — Security Email
+            // ABOVE the Danger Zone ("move danger zone to below of security
+            // email. Keep security email on above of danger zone").
+            accountRef.current?.uuid ? h("section", { className: "section" },
+              h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(ShieldIcon, { size: 14 }), "Security Email")),
+              h("div", { style: { display: "grid", gap: "8px" } },
+                h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
+                  h("span", { style: { fontSize: "0.85rem", color: "var(--muted)" } }, "On file"),
+                  h("strong", { style: { fontSize: "0.85rem", color: securityEmail ? "var(--text)" : "#d9a03f" } }, securityEmail ? securityEmail : "Not set"),
+                ),
+                h("label", { htmlFor: "security-email-input", style: { fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" } }, "Security email address"),
+                h("input", { id: "security-email-input", type: "email", inputMode: "email", value: securityEmailDraft, onChange: (e) => { setSecurityEmailDraft(e.target.value); setSecurityEmailMsg(null); }, placeholder: securityEmail ? securityEmail : "you@example.com", autoComplete: "email", spellCheck: false, autoCapitalize: "none", "aria-label": "Security email address", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); void saveSecurityEmail(); } }, style: { width: "100%" } }),
+                h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Used to verify who you are in the Forgot Password dialog — reset asks for this exact address, no password. Leave empty and press Save to remove it (a removed email cannot reset the password by email)."),
+                h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
+                  h("button", { className: "button", type: "button", disabled: securityEmailBusy || securityEmailDraft.trim().toLowerCase() === String(securityEmail || "").toLowerCase(), onClick: () => void saveSecurityEmail() }, securityEmailBusy ? "Saving…" : securityEmailDraft.trim().toLowerCase() === String(securityEmail || "").toLowerCase() ? "Saved" : (securityEmailDraft.trim() ? "Save email" : "Remove email")),
+                ),
+                securityEmailMsg ? h("p", { role: "status", style: { margin: 0, color: securityEmailMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", lineHeight: 1.5 } }, securityEmailMsg.text) : null,
+              ),
+            ) : null,
             // ── Task 237: Danger Zone — red warning styling; Reset for EVERY
             // user (fresh + signed-in), Permanently delete ONLY for signed-in
             // users (both confirm-gated, Task 216 button order).
+            // Task 388: rendered BELOW the Security Email section (user order).
             h("section", { className: "section", style: { borderColor: "color-mix(in srgb, var(--danger) 45%, var(--line))" } },
               h("div", { className: "section-header" }, h("h3", { className: "section-title", style: { color: "var(--danger)" } }, h(AlertTriangleIcon, { size: 14 }), "Danger Zone")),
               h("p", { style: { margin: "0 0 10px", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "Destructive actions live here. Every one of them asks before it runs."),
@@ -9336,29 +9415,6 @@ function App() {
                 ) : null,
               ),
             ),
-            // ── Task 285 r14: Security Email — the account-settings field the
-            // user ordered ("add a small Security Email field to the account
-            // settings area"). Signed-in users only. Shows the CURRENT stored
-            // value (the login response echoes it), lets them correct it, and
-            // an empty save REMOVES it (helper text is honest about the
-            // consequence: without it the Forgot-password email check cannot
-            // verify this account).
-            accountRef.current?.uuid ? h("section", { className: "section" },
-              h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(ShieldIcon, { size: 14 }), "Security Email")),
-              h("div", { style: { display: "grid", gap: "8px" } },
-                h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" } },
-                  h("span", { style: { fontSize: "0.85rem", color: "var(--muted)" } }, "On file"),
-                  h("strong", { style: { fontSize: "0.85rem", color: securityEmail ? "var(--text)" : "#d9a03f" } }, securityEmail ? securityEmail : "Not set"),
-                ),
-                h("label", { htmlFor: "security-email-input", style: { fontSize: "0.82rem", fontWeight: 600, color: "var(--text)" } }, "Security email address"),
-                h("input", { id: "security-email-input", type: "email", inputMode: "email", value: securityEmailDraft, onChange: (e) => { setSecurityEmailDraft(e.target.value); setSecurityEmailMsg(null); }, placeholder: securityEmail ? securityEmail : "you@example.com", autoComplete: "email", spellCheck: false, autoCapitalize: "none", "aria-label": "Security email address", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); void saveSecurityEmail(); } }, style: { width: "100%" } }),
-                h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Used to verify who you are in the Forgot Password dialog — reset asks for this exact address, no password. Leave empty and press Save to remove it (a removed email cannot reset the password by email)."),
-                h("div", { style: { display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" } },
-                  h("button", { className: "button", type: "button", disabled: securityEmailBusy || securityEmailDraft.trim().toLowerCase() === String(securityEmail || "").toLowerCase(), onClick: () => void saveSecurityEmail() }, securityEmailBusy ? "Saving…" : securityEmailDraft.trim().toLowerCase() === String(securityEmail || "").toLowerCase() ? "Saved" : (securityEmailDraft.trim() ? "Save email" : "Remove email")),
-                ),
-                securityEmailMsg ? h("p", { role: "status", style: { margin: 0, color: securityEmailMsg.ok ? "var(--success)" : "var(--danger)", fontSize: "0.8rem", lineHeight: 1.5 } }, securityEmailMsg.text) : null,
-              ),
-            ) : null,
             h("section", { className: "section" },
               h("div", { className: "section-header" }, h("h3", { className: "section-title" }, h(Gauge, { size: 14 }), "Session")),
               h("div", { style: { display: "grid", gap: "8px", fontSize: "0.88rem", color: "var(--muted)" } },
