@@ -35,7 +35,7 @@ const MAX_ENTRIES = 1000;             // LRU cap (each install URL = 1 entry)
 // write the store evicts oldest-first until back under budget, so thousands
 // of maxed entries cannot grow the heap (the old implicit ceiling was
 // 64KB × 1000 = 64MB; the explicit budget keeps exactly that order).
-const MAX_CONFIG_BYTES = 4 * 1024 * 1024;   // per-entry (matches express.json 4mb)
+const MAX_CONFIG_BYTES = 32 * 1024 * 1024;  // per-entry (Task 384: matches express.json 32mb — the RAM twin must stay in step with what the parser admits, or a legal huge config lands durable but its store twin silently desyncs; the 64MB aggregate budget below still bounds total RAM)
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024;   // aggregate store budget (RAM + /tmp guard)
 const PERSIST_PATH = process.env.CONFIG_SYNC_FILE || path.join(require('os').tmpdir(), 'phoenix-config-sync.json');
 const PERSIST_DEBOUNCE_MS = 2000;

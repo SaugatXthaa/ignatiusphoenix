@@ -64,7 +64,7 @@ console.log('== A. static pins — every cap site uncapped ==');
   const idx = read('src/index.js');
   ok('server: no raw 64KB gate remains', !/> 64 \* 1024/.test(idx));
   ok('server: durableConfigTooLarge at all 4 writers + helper', (idx.match(/if \(durableConfigTooLarge\(/g) || []).length === 4 && idx.includes('function durableConfigTooLarge(configObj)'));
-  ok('server: body parser 4mb', idx.includes('express.json({ limit: "4mb" })'));
+  ok('server: body parser 32mb (Task 384 sync transport)', idx.includes('express.json({ limit: "32mb" })'));
   ok('server: preview UNCAPPED', !/formatter-preview[\s\S]{0,600}slice\(0, 20000\)/.test(idx));
   ok('server: normalize UNCAPPED', /formatter-normalize[\s\S]{0,600}req\.body\.name : ''/.test(idx));
   ok('server: manifest debug context UNCAPPED', idx.includes('formatterName: config.formatter_name ? String(config.formatter_name) : null'));
@@ -74,7 +74,7 @@ console.log('== A. static pins — every cap site uncapped ==');
   ok('store: codec exported', /encodeConfigBlob, decodeConfigBlob, MAX_DURABLE_CONFIG_BYTES/.test(store));
 
   const sync = read('src/utils/configSync.cjs');
-  ok('sync: per-entry 4MB', sync.includes('const MAX_CONFIG_BYTES = 4 * 1024 * 1024;'));
+  ok('sync: per-entry 32MB (Task 384: twin matches the parser)', sync.includes('const MAX_CONFIG_BYTES = 32 * 1024 * 1024;'));
   ok('sync: aggregate 64MB budget', sync.includes('const MAX_TOTAL_BYTES = 64 * 1024 * 1024;'));
   ok('sync: budget enforcement wired', (sync.match(/enforceTotalBudget\(\)/g) || []).length >= 3 && sync.includes('function enforceTotalBudget()'));
   ok('sync: entryBytes tracked', (sync.match(/entryBytes\.set\(/g) || []).length >= 3);
@@ -155,10 +155,16 @@ console.log('== B3. configSync: per-entry + aggregate budget ==');
   const bigCfg = { sync_id: 't383big1', formatter_name: hugeName, formatter_description: hugeDescriptionWithTail };
   const r1 = sync.setConfig('t383big1' + Date.now().toString(36), bigCfg);
   ok('1MB segment entry ACCEPTED (old cap: rejected)', r1.ok === true, JSON.stringify(r1).slice(0, 120));
-  // 5MB entry: rejected (> 4MB per-entry)
-  const tooBig = { blob: 'x'.repeat(5 * 1024 * 1024) };
-  const r2 = sync.setConfig('t383toolarge' + Date.now().toString(36), tooBig);
-  ok('5MB segment entry REJECTED (per-entry 4MB)', r2.ok === false);
+  // 5MB entry: ACCEPTED under the Task-384 transport contract (the twin
+  // matches the 32mb parser so a legal huge config can never desync its RAM
+  // twin; Task 383's 4MB twin cap was the desync class). The rejection
+  // boundary is now >32MB per entry.
+  const fiveMB = { blob: 'x'.repeat(5 * 1024 * 1024) };
+  const r2 = sync.setConfig('t383toolarge' + Date.now().toString(36), fiveMB);
+  ok('5MB segment entry ACCEPTED (Task 384: twin matches the 32mb parser)', r2.ok === true, JSON.stringify(r2).slice(0, 120));
+  const overTwin = { blob: 'x'.repeat(33 * 1024 * 1024) };
+  const r3 = sync.setConfig('t383overtwin' + Date.now().toString(36), overTwin);
+  ok('>32MB segment entry REJECTED (per-entry 32MB)', r3.ok === false);
   // aggregate: fill with ~4MB entries until over 64MB → oldest evicted
   const fill = { blob: 'y'.repeat(3 * 1024 * 1024) }; // ~3MB each
   const sids = [];

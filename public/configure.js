@@ -1628,6 +1628,59 @@ async function fetchResilient(url, opts = {}, { attempts = 8, timeoutMs = 30000,
     }
   }
 }
+// ── Task 384 (user: "Fix the sync properly like before"): the sync TRANSPORT
+// layer for UNLIMITED templates. Task 383 removed every character cap and made
+// the honest boundary the COMPRESSED durable row (512KB gzip-9), but the
+// request itself still traveled as RAW JSON under the server body parser's
+// 4mb cap: a legal dense-template config (measured seed: 74 sources + a
+// 900KB emoji pair + saved formats + version snapshots = 4.9MB raw that
+// gzip-9s to 21KB) died at the parser with an opaque 413 — or mid-upload on a
+// phone (this fetch's 30s abort) — in BOTH cases before the durable gate
+// could run, and the pending-save stash then replayed the same doomed
+// payload on every login ("Unsaved changes" forever). The wire now carries
+// what the durable gate actually measures: bodies over 1MB travel
+// gzip-COMPRESSED (Content-Encoding: gzip — body-parser inflates natively,
+// verified against prod), so a multi-MB dense config uploads in a few
+// hundred KB and the 30s mobile window is safe again.
+function bytesToBase64(buf) {
+  const u = new Uint8Array(buf); let s = "";
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+function base64ToBytes(b64) {
+  const s = atob(b64); const u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u;
+}
+async function gzipString(jsonString) {
+  const stream = new Blob([jsonString]).stream().pipeThrough(new CompressionStream("gzip"));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+async function gunzipBytes(bytes) {
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new TextDecoder().decode(await new Response(stream).arrayBuffer());
+}
+// The request ceiling the SERVER enforces (its body parser's inflated cap —
+// keep in sync with src/index.js express.json limit; the durable compressed
+// gate downstream stays the honest final boundary).
+const MAX_REQUEST_CONFIG_BYTES = 32 * 1024 * 1024;
+async function buildJsonRequest(jsonString) {
+  // ≤64K chars cannot cross any decision threshold in any encoding — skip the
+  // byte measure entirely (byte-identical fast path for the common small save).
+  const bytes = jsonString.length <= 65536 ? jsonString.length : new Blob([jsonString]).size;
+  if (bytes > 1048576 && typeof CompressionStream !== "undefined") {
+    try {
+      const buf = await gzipString(jsonString);
+      return { headers: { "Content-Type": "application/json", "Content-Encoding": "gzip" }, body: buf, bytes };
+    } catch { /* CompressionStream present but failed — raw fallback below */ }
+  }
+  return { headers: { "Content-Type": "application/json" }, body: jsonString, bytes };
+}
+// Task 384: stash entries over ~1MB store gzip+base64 ("gz1:" prefix) —
+// multi-MB raw configs blew the ~5MB localStorage quota at setItem, so the
+// recovery contract silently vanished exactly when it was needed. The flush
+// path reads both shapes. (The function itself lives INSIDE the component —
+// it reads accountRef/accountBaseRef.)
 // Task 285 r4: the canonical "what does this config say about subtitles"
 // summary shared by the server-echo compare (save) and the unsaved-changes
 // banner. keys = provider key COUNT (never values), langs = lowercase code
@@ -4388,10 +4441,14 @@ function App() {
     );
     const serverRender = (async () => {
       try {
+        // Task 384: the editor pair rides the gzip transport (an unlimited-
+        // template pair is exactly the multi-MB upload that timed out on
+        // mobile and made the fallback render look broken).
+        const previewReq = await buildJsonRequest(JSON.stringify({ name, description }));
         const response = await fetch("/api/formatter-preview", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, description }),
+          headers: previewReq.headers,
+          body: previewReq.body,
         });
         return await response.json().catch(() => ({}));
       } catch {
@@ -4585,10 +4642,12 @@ function App() {
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
     let payload = data;
     try {
+      // Task 384: same gzip transport as the preview fallback above.
+      const normReq = await buildJsonRequest(JSON.stringify(data));
       const response = await fetch("/api/formatter-normalize", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        headers: normReq.headers,
+        body: normReq.body,
       });
       if (response.ok) {
         const result = await response.json();
@@ -4921,10 +4980,12 @@ function App() {
     );
     const serverRender = (async () => {
       try {
+        // Task 384: gzip transport — same law as the editor preview fallback.
+        const scenReq = await buildJsonRequest(JSON.stringify({ name, description, samples }));
         const response = await fetch("/api/formatter-preview", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name, description, samples }),
+          headers: scenReq.headers,
+          body: scenReq.body,
         });
         return await response.json().catch(() => ({}));
       } catch {
@@ -5496,19 +5557,44 @@ function App() {
   // auto-flushed on the next signed-in session open — the "I typed 4 keys and
   // toggled dual, the row still resolves zeros" incident can then never leave
   // data stranded on the device with no trace and no recovery path.
-  function stashPendingAccountSave(config) {
-    try {
-      const uuid = accountRef.current?.uuid;
-      if (!uuid || !config) return;
-      localStorage.setItem(LS.pendingSave, JSON.stringify({ uuid, config, baseVersion: accountBaseRef.current || null, at: Date.now() }));
-    } catch {}
-  }
+  // (Task 384: stashPendingAccountSave moved next to fetchResilient — it is
+  // async now and stores huge configs gzip+base64 so the localStorage quota
+  // can no longer silently eat the recovery contract.)
   function clearPendingAccountSave() {
     try { localStorage.removeItem(LS.pendingSave); } catch {}
   }
+  // Task 384: the async stash — huge configs store gzip+base64 ("gz1:")
+  // so the ~5MB localStorage quota cannot silently eat the recovery
+  // contract exactly when it is needed; the flush reads both shapes and
+  // the callers report honestly whether the stash actually persisted.
+  async function stashPendingAccountSave(config) {
+    try {
+      const uuid = accountRef.current?.uuid;
+      if (!uuid || !config) return false;
+      const json = JSON.stringify({ uuid, config, baseVersion: accountBaseRef.current || null, at: Date.now() });
+      if (json.length > 1048576 && typeof CompressionStream !== "undefined") {
+        try { localStorage.setItem(LS.pendingSave, "gz1:" + bytesToBase64(await gzipString(json))); return true; }
+        catch { /* fall through to the raw form */ }
+      }
+      localStorage.setItem(LS.pendingSave, json);
+      return true;
+    } catch { return false; }
+  }
   async function flushPendingAccountSave(uuid, password) {
     let entry = null;
-    try { entry = JSON.parse(localStorage.getItem(LS.pendingSave) || "null"); } catch {}
+    try {
+      const rawStash = localStorage.getItem(LS.pendingSave) || "null";
+      // Task 384: v2 stashes are gzip+base64 ("gz1:…") — decode before parse.
+      // A gz1 stash cannot exist on a browser without DecompressionStream (the
+      // writer requires CompressionStream, the same gate class), so this guard
+      // never orphans a decodable entry.
+      if (rawStash.startsWith("gz1:")) {
+        if (typeof DecompressionStream === "undefined") return;
+        entry = JSON.parse(await gunzipBytes(base64ToBytes(rawStash.slice(4))));
+      } else {
+        entry = JSON.parse(rawStash);
+      }
+    } catch { entry = null; }
     if (!entry || typeof entry !== "object") return;
     if (entry.uuid !== uuid || !entry.config || typeof entry.config !== "object") { clearPendingAccountSave(); return; }
     // Task 285 r7: STALE-STASH GUARD. The stash replays a payload that was
@@ -5525,9 +5611,20 @@ function App() {
       return;
     }
     try {
+      // Task 384: the replayed payload rides the gzip transport like a live
+      // save (the user's stuck device stash predates the fix and is exactly
+      // the multi-MB class that could never land as raw JSON). A stash beyond
+      // the server's own ceiling is dropped with the honest reason instead of
+      // retrying a payload that can never land.
+      const flushReq = await buildJsonRequest(JSON.stringify({ config: entry.config, password, baseVersion: entry.baseVersion || undefined }));
+      if (flushReq.bytes > MAX_REQUEST_CONFIG_BYTES) {
+        clearPendingAccountSave();
+        setAccountMsg({ kind: "warn", text: "An earlier change that failed to save was larger than the server accepts, so it was discarded — press Save Configuration to store your current settings." });
+        return;
+      }
       const res = await fetchResilient(`/api/config/update/${encodeURIComponent(uuid)}`, {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ config: entry.config, password, baseVersion: entry.baseVersion || undefined }),
+        method: "PUT", headers: flushReq.headers,
+        body: flushReq.body,
       }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — recovering your last save (retry ${n + 1}/8)…` }) });
       if (res.ok) {
         const j = await res.json().catch(() => ({}));
@@ -5542,11 +5639,13 @@ function App() {
         setSavedBaseline(stableConfigJson(entry.config));
         setAccountMsg({ kind: "ok", text: "Recovered the configuration change that failed to save earlier — it is now on the server and every device using this UUID is up to date." + (landed ? ` Subtitles: ${landed.keys} key(s) · primary ${landed.primary.join(", ") || "none"} · secondary ${landed.secondary.join(", ") || "none"} · dual ${landed.dual ? "on" : "off"}.` : "") });
       } else {
-        // 401/403/409: stale base or wrong password — the stash can never
-        // land as-is; drop it and let the user's next explicit Save (which
-        // sees the fresh on-screen state) do the durable write.
+        // 401/403/409/413: stale base, wrong password, or a size refusal — the
+        // stash can never land as-is (413 is DETERMINISTIC, not a cold start);
+        // drop it and let the user's next explicit Save (which sees the fresh
+        // on-screen state) do the durable write.
         clearPendingAccountSave();
         if (res.status === 409) setAccountMsg({ kind: "warn", text: "A change from an earlier session could not be recovered (the account changed elsewhere meanwhile) — press Save Configuration to store the current settings." });
+        else if (res.status === 413) setAccountMsg({ kind: "warn", text: (await res.json().catch(() => ({})))?.error || "An earlier change was too large to recover and was discarded — press Save Configuration to store the current settings." });
       }
     } catch { /* keep the stash — the next signed-in open flushes it */ }
   }
@@ -5669,19 +5768,35 @@ function App() {
       }
       const config = applyLiveFormatterPair(buildConfig());
       builtConfig = config;
+      // Task 384: the durable save rides the gzip transport — pre-flight the
+      // server's own ceiling with an honest message (never a doomed send),
+      // then send (compressed when large). See buildJsonRequest above.
+      const updateReq = await buildJsonRequest(JSON.stringify({ config, password: account.password, baseVersion: accountBaseRef.current || undefined }));
+      if (updateReq.bytes > MAX_REQUEST_CONFIG_BYTES) {
+        setAccountMsg({ kind: "err", text: `Configuration too large to save — the request is ${(updateReq.bytes / 1048576).toFixed(1)}MB, over the ${Math.round(MAX_REQUEST_CONFIG_BYTES / 1048576)}MB limit. Shorten templates or trim config-version snapshots, then save again.` });
+        setChipNote({ kind: "err", text: "Config too large" }); setSavingCfg(false); return;
+      }
       const res = await fetchResilient(`/api/config/update/${encodeURIComponent(accountRef.current.uuid)}`, {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ config, password: account.password, baseVersion: accountBaseRef.current || undefined }),
+        method: "PUT", headers: updateReq.headers,
+        body: updateReq.body,
       }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
       const j = await res.json().catch(() => ({}));
       if (res.status === 409) { setAccountMsg({ kind: "err", text: j?.error || "This configuration changed on another device — load it first, then save again." }); setChipNote({ kind: "err", text: "Changed elsewhere — load it first" }); setSavingCfg(false); return; }
+      if (res.status === 413) {
+        // Task 384: a size refusal is DETERMINISTIC — the payload can never
+        // land, so next-login auto-recovery would only replay the failure.
+        // Drop any pending stash and say what to do instead.
+        clearPendingAccountSave();
+        setAccountMsg({ kind: "err", text: (j?.error || "Save failed (413).") + " Nothing was lost — your settings stay in this editor; shorten templates or trim version snapshots, then save again." });
+        setChipNote({ kind: "err", text: "Save failed" }); setSavingCfg(false); return;
+      }
       if (!res.ok) {
         // Task 285 r5: a cold-start 5xx that exhausted every retry must not
         // swallow the payload — stash it so the next signed-in open auto-
         // recovers, and say so instead of a bare "Save failed".
         if (res.status >= 500) {
-          stashPendingAccountSave(config);
-          setAccountMsg({ kind: "err", text: (j?.error || `Save failed (${res.status}).`) + " Your change is kept on this device and will be saved to the server automatically the next time you open the dashboard signed in." });
+          const stashed = await stashPendingAccountSave(config);
+          setAccountMsg({ kind: "err", text: (j?.error || `Save failed (${res.status}).`) + (stashed ? " Your change is kept on this device and will be saved to the server automatically the next time you open the dashboard signed in." : " Your change is still in this editor — press Save Configuration again to retry.") });
         } else {
           setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` });
         }
@@ -5726,8 +5841,12 @@ function App() {
     } catch (e) {
       // Task 285 r5: network-class death after retries — the payload was
       // fully built; stash it for the next-session auto-recovery.
-      if (builtConfig) stashPendingAccountSave(builtConfig);
-      setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) + (builtConfig ? " Your change is kept on this device and will be saved to the server automatically the next time you open the dashboard signed in." : "") });
+      if (builtConfig) {
+        const stashed = await stashPendingAccountSave(builtConfig);
+        setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) + (stashed ? " Your change is kept on this device and will be saved to the server automatically the next time you open the dashboard signed in." : " Your change is still in this editor — press Save Configuration again to retry.") });
+      } else {
+        setAccountMsg({ kind: "err", text: "Save failed: " + (e?.message || e) });
+      }
       setChipNote({ kind: "err", text: "Save failed" });
     }
     setSavingCfg(false);
@@ -5741,13 +5860,20 @@ function App() {
       // hold local versions; the created account must carry the healed copy).
       const follow = draftSnapshotForActivatedVersion();
       const config = withFollowedLibrary(applyLiveFormatterPair(buildConfig()), follow);
+      // Task 384: the create flow rides the same gzip transport + honest
+      // pre-flight as the update-in-place save above.
+      const createReq = await buildJsonRequest(JSON.stringify({ config, password: pw1, addonPassword: accountAddonPassword || undefined, securityEmail: pwEmail.trim() || undefined }));
+      if (createReq.bytes > MAX_REQUEST_CONFIG_BYTES) {
+        setAccountMsg({ kind: "err", text: `Configuration too large to save — the request is ${(createReq.bytes / 1048576).toFixed(1)}MB, over the ${Math.round(MAX_REQUEST_CONFIG_BYTES / 1048576)}MB limit. Shorten templates or trim config-version snapshots, then try again.` });
+        setSavingCfg(false); return;
+      }
       // Task 285 r4: cold-start resilient (same contract as saveToAccount).
       const res = await fetchResilient("/api/config/save", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: createReq.headers,
         // Task 285 r13: the OPTIONAL security email rides along (empty →
         // undefined → server stores null; the account then simply can't use
         // the email reset path — the dialog warned about that at signup).
-        body: JSON.stringify({ config, password: pw1, addonPassword: accountAddonPassword || undefined, securityEmail: pwEmail.trim() || undefined }),
+        body: createReq.body,
       }, { onRetry: (n, st) => setAccountMsg({ kind: "warn", text: `Server waking up${st ? ` (HTTP ${st})` : " — not responding"} — retrying (${n + 1}/8)…` }) });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setAccountMsg({ kind: "err", text: j?.error || `Save failed (${res.status}).` }); setSavingCfg(false); return; }
@@ -6592,22 +6718,34 @@ function App() {
     // through fetchResilient like every account call (cold-start 5xx class).
     let storeOk = false;
     try {
-      const r = await fetchResilient(`/api/config/${follow.version.id}`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...follow.snapshot, ...versionStoreAuthFields() }), keepalive: !!keepalive,
-      });
-      storeOk = !!r && r.ok;
+      // Task 384: snapshots ride the gzip transport (an unlimited-template
+      // version snapshot is exactly the multi-MB class the raw wire could
+      // not carry — keepalive bodies especially, browsers cap those hard).
+      const storeReq = await buildJsonRequest(JSON.stringify({ ...follow.snapshot, ...versionStoreAuthFields() }));
+      if (storeReq.bytes > MAX_REQUEST_CONFIG_BYTES) { storeOk = false; }
+      else {
+        const r = await fetchResilient(`/api/config/${follow.version.id}`, {
+          method: "POST", headers: storeReq.headers,
+          body: storeReq.body, keepalive: !!keepalive,
+        });
+        storeOk = !!r && r.ok;
+      }
     } catch { storeOk = false; }
     const uuid = accountRef.current?.uuid;
     if (!uuid) return { storeOk, libOk: false };
     try {
+      // Task 384: the library PUT carries every version snapshot — the same
+      // gzip transport as the durable save (multi-MB snapshot lists were the
+      // raw-413 class that broke sync).
+      const libReq = await buildJsonRequest(JSON.stringify({
+        local_versions: follow.nextList.slice(-LIB_VERSION_CAP).map((v) => ({ id: v.id, label: v.label || "", createdAt: v.createdAt, config: stripLibraries(v.config || {}) })),
+        activated_version_id: activatedVersionId || null,
+        password: account.password,
+      }));
+      if (libReq.bytes > MAX_REQUEST_CONFIG_BYTES) return { storeOk, libOk: false };
       const res = await fetchResilient(`/api/config/library/${encodeURIComponent(uuid)}`, {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          local_versions: follow.nextList.slice(-LIB_VERSION_CAP).map((v) => ({ id: v.id, label: v.label || "", createdAt: v.createdAt, config: stripLibraries(v.config || {}) })),
-          activated_version_id: activatedVersionId || null,
-          password: account.password,
-        }),
+        method: "PUT", headers: libReq.headers,
+        body: libReq.body,
         keepalive: !!keepalive,
       });
       if (res.ok) {
@@ -6682,9 +6820,16 @@ function App() {
       baseVersion: accountBaseRef.current || undefined,
     };
     try {
+      // Task 384: the library PUT carries every version snapshot — the same
+      // gzip transport as the durable save.
+      const libReq = await buildJsonRequest(JSON.stringify({ ...payload, password: account.password }));
+      if (libReq.bytes > MAX_REQUEST_CONFIG_BYTES) {
+        setAccountMsg({ kind: "err", text: "The version library is too large to save — trim the snapshots stored in your config versions, then try again." });
+        return false;
+      }
       const res = await fetchResilient(`/api/config/library/${encodeURIComponent(uuid)}`, {
-        method: "PUT", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...payload, password: account.password }),
+        method: "PUT", headers: libReq.headers,
+        body: libReq.body,
       });
       if (res.status === 409) {
         // The library changed elsewhere (another tab/device saved first).
