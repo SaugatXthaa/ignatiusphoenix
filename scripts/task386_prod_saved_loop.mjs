@@ -42,7 +42,7 @@ let uuid = null;
 try {
   // ── P1 ──
   const health = await (await fetch(`${BASE}/health`)).json();
-  t('P1 live server runs 1.9.184', health?.version === '1.9.184', health?.version);
+  t('P1 live server runs 1.9.185 (Task 387)', health?.version === '1.9.185', health?.version);
   const html = await (await fetch(`${BASE}/configure`)).text();
   const jsMatch = html.match(/\/public\/configure\.js\?v=([a-f0-9]+)/);
   t('P1b configure page busts configure.js', !!jsMatch, html.slice(0, 120));
