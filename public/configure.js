@@ -1204,7 +1204,11 @@ function applyLookToDom(look, baseTheme) {
 // strips them — a version list would balloon the URL past browser limits),
 // version snapshots (stripLibraries — nesting versions inside versions
 // would grow the payload exponentially), or URL store POSTs.
-const LIB_KEYS = ["formatter_templates", "local_versions", "activated_version_id"];
+// Task 386: formatter_active_id records WHICH saved format is applied so a
+// reload/login re-marks it applied even if the pair's exact bytes ever drift
+// (the user law: an applied format stays applied until the user picks
+// another one) — it rides the same library transport rules.
+const LIB_KEYS = ["formatter_templates", "local_versions", "activated_version_id", "formatter_active_id"];
 const LIB_VERSION_CAP = 20;
 const LIB_TEMPLATE_CAP = 100;
 function stripLibraries(config) {
@@ -1253,7 +1257,13 @@ function sanitizeLibraries(config) {
   const active = typeof config?.activated_version_id === "string" && versions.some((v) => v.id === config.activated_version_id)
     ? config.activated_version_id
     : null;
-  return { templates, versions, activeVersionId: active };
+  // Task 386: the applied-format marker restores with the library — it only
+  // counts when the id names a template that actually restored (a deleted or
+  // foreign id degrades to the exact-match fallback in applyServerConfig).
+  const activeTemplateId = typeof config?.formatter_active_id === "string" && templates.some((t) => t.id === config.formatter_active_id)
+    ? config.formatter_active_id
+    : null;
+  return { templates, versions, activeVersionId: active, activeTemplateId };
 }
 
 // Task 232: label → URL slug — the client-side twin of the server's
@@ -1327,7 +1337,7 @@ function stableConfigJson(cfg) {
       const v = cfg[k];
       if (LIB_KEYS.includes(k)) {
         // empty library field ≡ absent (pre-Task-198 configs)
-        if (k === "activated_version_id") { if (v == null || v === "") continue; }
+        if (k === "activated_version_id" || k === "formatter_active_id") { if (v == null || v === "") continue; }
         else if (Array.isArray(v) && v.length === 0) continue;
       }
       if (v === undefined) continue;
@@ -4564,6 +4574,48 @@ function App() {
     scheduleFormatterPreview({ name: preset.name, description: preset.description });
   }
 
+  // Task 386: honest format validation for every create/import path. The
+  // SAME real engine that renders the cards (the shipped bundle's
+  // validateTemplate; /api/formatter-normalize as the engine-absent
+  // fallback) decides validity — a format carrying real invalid tokens
+  // reports INVALID at import/create time ("don't show working if it's
+  // invalid"), and an ENGINE-INTERNAL failure is NEVER reported as an
+  // invalid template (that would be a false claim about the user's bytes —
+  // the exact bug class the Task-225 {stream.server} injector created).
+  // Returns { validated, diagnostics } — validated=false means "validation
+  // unavailable", never "invalid".
+  async function formatterTemplateDiagnostics(name, description) {
+    const engine = window.PhoenixFormatterEngine;
+    if (engine && typeof engine.validateTemplate === "function") {
+      try {
+        const diagnostics = [];
+        for (const d of (engine.validateTemplate(String(name || "")) || [])) diagnostics.push({ template: "name", message: String(d?.message || d) });
+        for (const d of (engine.validateTemplate(String(description || "")) || [])) diagnostics.push({ template: "description", message: String(d?.message || d) });
+        return { validated: true, diagnostics };
+      } catch {
+        return { validated: false, diagnostics: null }; // engine bug — never claim invalid
+      }
+    }
+    try {
+      const previewReq = await buildJsonRequest(JSON.stringify({ name: String(name || ""), description: String(description || "") }));
+      const response = await fetch("/api/formatter-normalize", { method: "POST", headers: previewReq.headers, body: previewReq.body });
+      const data = await response.json().catch(() => ({}));
+      if (data && data.ok) {
+        return {
+          validated: true,
+          diagnostics: (Array.isArray(data.diagnostics) ? data.diagnostics : []).map((d) => ({ template: d.template === "description" ? "description" : "name", message: String(d?.message || d) })),
+        };
+      }
+      return { validated: false, diagnostics: null };
+    } catch {
+      return { validated: false, diagnostics: null };
+    }
+  }
+  function formatInvalidDiagnostics(diagnostics, total) {
+    const shown = diagnostics.slice(0, 3).map((d) => `${d.template}: ${d.message}`).join(" · ");
+    const more = total > 3 ? ` …+${total - 3} more` : "";
+    return `${total} problem${total === 1 ? "" : "s"} — ${shown}${more}`;
+  }
   // Task 136: Import in the Editor — a REAL file pick from the phone/computer.
   // Task 203: editor import is APPLY-ONLY. The first usable format lands in
   // the editor and goes live for streams, but the Saved library is NOT
@@ -4612,6 +4664,16 @@ function App() {
     const failed = errors.length ? ` (${errors.length} file${errors.length === 1 ? "" : "s"} failed)` : "";
     setFormatterImportOk(true);
     setFormatterImportMsg(`Imported ${count} format${count === 1 ? "" : "s"} from ${imported.length} file${imported.length === 1 ? "" : "s"}${failed} — applied "${applied.label}". Press Save to add them to Saved formats.`);
+    // Task 386: honest validity verdict on the applied pair — real invalid
+    // tokens say INVALID right here at import time (never "working"), and
+    // engine trouble claims nothing either way.
+    formatterTemplateDiagnostics(applied.name, applied.description).then((verdict) => {
+      if (!verdict.validated) return; // validation unavailable — no claim
+      if (verdict.diagnostics.length) {
+        setFormatterImportOk(false);
+        setFormatterImportMsg(`Imported "${applied.label}" — INVALID format: ${formatInvalidDiagnostics(verdict.diagnostics, verdict.diagnostics.length)}. Fix the templates before saving.`);
+      }
+    });
   }
   // Task 103: editor Export — same file shape the reference page writes
   // (pretty-printed { name, description } as formatter.json).
@@ -4780,6 +4842,17 @@ function App() {
     setFormatterUiTab("saved");
     logChange(`Saved format "${label}"`); // r25 Recent changes
     setTemplateLibraryMsg(`Saved "${label}" — applied and selected in your saved formats.`);
+    // Task 386: honest validity verdict on the created format — real invalid
+    // tokens mark the save INVALID in both banners (never a silent "working").
+    formatterTemplateDiagnostics(formatterName, formatterDescription).then((verdict) => {
+      if (!verdict.validated) return; // validation unavailable — no claim
+      if (verdict.diagnostics.length) {
+        const invalidMsg = `Saved "${label}" — INVALID format: ${formatInvalidDiagnostics(verdict.diagnostics, verdict.diagnostics.length)}`;
+        setFormatterImportOk(false);
+        setFormatterImportMsg(invalidMsg);
+        setTemplateLibraryMsg(invalidMsg);
+      }
+    });
   }
   // Task 169: "Save modified" — the editor pair was loaded from a saved
   // format and edited, so Save writes the modified pair back into THAT
@@ -4807,6 +4880,16 @@ function App() {
     setFormatterImportMsg(`Updated "${entry.label}" — your modified templates are saved in that format.`);
     setTemplateLibraryMsg(`Updated "${entry.label}" with your modified templates.`);
     logChange(`Updated format "${entry.label}"`); // r25 Recent changes
+    // Task 386: honest validity verdict on the updated pair.
+    formatterTemplateDiagnostics(formatterName, formatterDescription).then((verdict) => {
+      if (!verdict.validated) return; // validation unavailable — no claim
+      if (verdict.diagnostics.length) {
+        const invalidMsg = `Updated "${entry.label}" — INVALID format: ${formatInvalidDiagnostics(verdict.diagnostics, verdict.diagnostics.length)}`;
+        setFormatterImportOk(false);
+        setFormatterImportMsg(invalidMsg);
+        setTemplateLibraryMsg(invalidMsg);
+      }
+    });
     // Task 196: no store POST here — the updated committed pair is a config
     // change like any other; it reaches the server only via Save
     // Configuration.
@@ -4874,7 +4957,17 @@ function App() {
         seen.add(key);
         added.push(entry);
       });
-      if (added.length) persistTemplates([...savedTemplates, ...added]);
+      if (added.length) {
+        persistTemplates([...savedTemplates, ...added]);
+        // Task 386: honest validity verdict for the imported library rows —
+        // a real invalid token says INVALID in the Saved tab right away.
+        Promise.all(added.map((t) => formatterTemplateDiagnostics(t.name, t.description))).then((verdicts) => {
+          const bad = verdicts.filter((v) => v.validated && v.diagnostics.length);
+          if (!bad.length) return;
+          const first = added[verdicts.indexOf(bad[0])];
+          setTemplateLibraryMsg(`Imported ${added.length} template${added.length === 1 ? "" : "s"} — ${bad.length} of them INVALID: "${first.label}" has ${formatInvalidDiagnostics(bad[0].diagnostics, bad[0].diagnostics.length)}`);
+        });
+      }
       setTemplateLibraryMsg(added.length
         ? `Imported ${added.length} template${added.length === 1 ? "" : "s"}${skipped ? ` (${skipped} skipped)` : ""}.`
         : `Nothing new imported${skipped ? ` (${skipped} skipped)` : ""}.`);
@@ -5281,6 +5374,14 @@ function App() {
       config: stripLibraries(v.config || {}),
     }));
     if (activatedVersionId) config.activated_version_id = activatedVersionId;
+    // Task 386 (user law: "make sure the saved and applied/activated formats
+    // is activated until user select other formats"): the APPLIED saved
+    // format is persisted explicitly, so a reload/login re-marks it applied
+    // by ID — no dependence on the pair's bytes matching the library entry
+    // exactly (the Task-225 injector drift made that compare fail and the
+    // Saved tab show unselected on every login). Absent = nothing applied;
+    // every apply/clear path already maintains activeTemplateId.
+    if (activeTemplateId) config.formatter_active_id = activeTemplateId;
     // r24 THEMES: the look rides the saved config (single compact JSON key,
     // emitted ALWAYS so a cleared/reset look is an explicit value, not an
     // ambiguity). Version snapshots include it (stripLibraries keeps it), so
@@ -7792,8 +7893,15 @@ function App() {
       setLocalVersions(libs.versions);
       if (libs.activeVersionId) setActivatedVersionId(libs.activeVersionId);
       else setActivatedVersionId(null);
-      const hit = libs.templates.find((t) => t.name === fmtName && t.description === fmtDesc);
-      if (hit) setActiveTemplateId(hit.id);
+      // Task 386: the persisted applied-format marker WINS (the applied
+      // format stays applied until the user picks another one, exactly as
+      // saved); the exact-match compare remains only as the fallback for
+      // configs saved before the marker existed.
+      if (libs.activeTemplateId) setActiveTemplateId(libs.activeTemplateId);
+      else {
+        const hit = libs.templates.find((t) => t.name === fmtName && t.description === fmtDesc);
+        if (hit) setActiveTemplateId(hit.id);
+      }
     }
   }
 

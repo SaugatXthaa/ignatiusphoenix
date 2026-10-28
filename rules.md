@@ -172,11 +172,13 @@ When the user sends a new source URL to add, apply the user's standing prompt to
     the first wave. Static wave tables stay the backbone; the boost never joins the wave-0
     ship gate; callers without telemetry keep byte-identical legacy order (4th param default
     null). Never hand-maintain per-title wave lists when telemetry can learn them.
-50. **Formatter server-tag contract** (Task 225b): the server identity chain can be perfect
-    and the tag STILL invisible if the saved template lacks {stream.server} — audit the USER's
-    stored template (debug/configsync?full=1) before blaming the chain. migrateFormatterServerTag
-    (configSync write path) heals the legacy template signature idempotently on every app-side
-    re-push; any NEW template work must include the tag by default.
+50. **Formatter server-tag contract** (Task 225b, REVERSED Task 386): {stream.server} is a
+    DEAD token under the real AIOStreams engine (Task 382 — the reference FIELD_REGISTRY has
+    no stream.server field; {stream.indexer}/{addon.name} are the live identity tokens). The
+    old migrateFormatterServerTag injector that wrote {stream.server} into stored pairs is
+    GONE; healFormatterServerTagInjection (configSync read/write paths) strips the exact two
+    fragments Task 225 injected. Never inject tokens into user templates server-side — new
+    template work must use only reference-registry fields.
 51. **Persistence TTL ≠ memory TTL** (Task 225e): the stream_cache rows live up to 6h (min(
     declared source ttl, 6h)) while the memory path caps at 15min — the DB tier exists for the
     first-open-hours-later scenario and a 15min row expired before the next session (measured:

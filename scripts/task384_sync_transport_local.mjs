@@ -165,7 +165,11 @@ try {
   t('§7 client ceiling matches the parser', cfg.includes('const MAX_REQUEST_CONFIG_BYTES = 32 * 1024 * 1024;'));
   t('§7 gz1 stash law present', cfg.includes('"gz1:"') && cfg.includes('startsWith("gz1:")'));
   t('§7 413-deterministic branch drops the stash', /res\.status === 413\) \{\s*\n\s*\/\/ Task 384: a size refusal is DETERMINISTIC/.test(cfg));
-  t('§7 every durable writer rides buildJsonRequest (9 call sites)', (cfg.match(/await buildJsonRequest\(/g) || []).length === 9, `got ${(cfg.match(/await buildJsonRequest\(/g) || []).length}`);
+  // Task 386: the 10th site is formatterTemplateDiagnostics' /api/formatter-
+  // normalize fallback — honest import/create validation rides the SAME gzip
+  // transport (a multi-MB dense pair would otherwise hang mobile validation,
+  // the exact Task-384 class).
+  t('§7 every durable writer rides buildJsonRequest (10 call sites — Task 386 added validation)', (cfg.match(/await buildJsonRequest\(/g) || []).length === 10, `got ${(cfg.match(/await buildJsonRequest\(/g) || []).length}`);
   t('§7 honest stash reporting (both call sites)', (cfg.match(/const stashed = await stashPendingAccountSave\(/g) || []).length === 2);
   t('§7 gzip callers: save/update/flush/storePOST/library×2/preview×2/normalize', (cfg.match(/buildJsonRequest\(/g) || []).length >= 9);
 }

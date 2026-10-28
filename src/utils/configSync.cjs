@@ -115,40 +115,50 @@ function schedulePersist() {
   if (persistTimer.unref) persistTimer.unref();
 }
 
-// Task 225 — FORMATTER SERVER-TAG MIGRATION (user standing order: "its not
-// returning any stream server provider name tag — fix it for formatter also").
-// The user's saved templates predate {stream.server} and simply lack the
-// token, so no server tag can EVER render no matter how correct the server
-// chain is. This migration is IDEMPOTENT and NARROW: it fires only on the
-// exact user template signature (custom name template carrying {addon.name}
-// + the cached-bullet, WITHOUT any {stream.server token) and injects the
-// tag into the name line + the description's 🛰️ source line. Templates that
-// already carry the token (any {stream.server reference) are untouched.
-// Applied at the STORE WRITE path so every app-side autosave re-push of the
-// old snapshot heals itself on arrival.
-function migrateFormatterServerTag(config) {
-  if (!config || typeof config !== 'object' || Array.isArray(config)) return config;
+// Task 386 — REVERSED. The Task-225 migration above INJECTED the
+// {stream.server} token into every stored name template matching the user's
+// legacy signature (has {addon.name} + {service.cached, lacks {stream.server)
+// — correct under the OLD PhoeniX engine, but the formatter is now the REAL
+// AIOStreams engine (Task 382, byte-identical to Viren070/AIOStreams) and its
+// FIELD_REGISTRY has NO stream.server field (verified same-to-same:
+// packages/core/src/formatters/engine/fields.ts — sections config/stream/
+// metadata/user/track/service/addon/debug). The injected token therefore
+// renders the engine's inline unknown-field error marker
+// ({invalid_expression(stream.server)}) on every restored card, which made
+// every login look broken AND broke the saved-format exact-match restore
+// (corrupted active pair vs pristine library entry → unselected) — the
+// reported import→save→refresh→login invalid/unselected infinite loop. The
+// injector is DEAD; in its place a narrow READ/WRITE-path HEAL strips the
+// EXACT two fragments the injector wrote (byte-identical, so templates that
+// never received the injection are untouched) from the active pair, every
+// saved-format library entry and every version snapshot. Stored user bytes
+// are never truncated — this removes only bytes Task 225 itself added.
+const HEAL_NAME_FRAGMENT = '{stream.server::exists["🛰️ {stream.server} • "||""]}';
+const HEAL_DESC_FRAGMENT = '{stream.server::exists["· {stream.server}"||""]}';
+function healFormatterServerTagInjection(config) {
+  if (!config || typeof config !== 'object' || Array.isArray(config)) return false;
   let changed = false;
-  const name = typeof config.formatter_name === 'string' ? config.formatter_name : '';
-  if (name && !name.includes('{stream.server') && name.includes('{addon.name}')
-      && name.includes('{service.cached')) {
-    config.formatter_name = name.replace(
-      '{service.cached',
-      '{stream.server::exists["🛰️ {stream.server} • "||""]}{service.cached'
-    );
-    changed = true;
+  const healField = (obj, key) => {
+    const v = obj[key];
+    if (typeof v !== 'string' || !v.includes('{stream.server')) return;
+    const healed = v.split(HEAL_NAME_FRAGMENT).join('').split(HEAL_DESC_FRAGMENT).join('');
+    if (healed !== v) { obj[key] = healed; changed = true; }
+  };
+  healField(config, 'formatter_name');
+  healField(config, 'formatter_description');
+  if (Array.isArray(config.formatter_templates)) {
+    for (const t of config.formatter_templates) {
+      if (t && typeof t === 'object' && !Array.isArray(t)) { healField(t, 'name'); healField(t, 'description'); }
+    }
   }
-  const desc = typeof config.formatter_description === 'string' ? config.formatter_description : '';
-  const DESC_SOURCE_BLOCK = '{stream.subsource::exists["{stream.subsource} "||""]}';
-  if (desc && !desc.includes('{stream.server') && desc.includes(DESC_SOURCE_BLOCK)) {
-    config.formatter_description = desc.replace(
-      DESC_SOURCE_BLOCK,
-      `${DESC_SOURCE_BLOCK}{stream.server::exists["· {stream.server}"||""]}`
-    );
-    changed = true;
+  if (Array.isArray(config.local_versions)) {
+    for (const v of config.local_versions) {
+      if (v && typeof v === 'object' && v.config && typeof v.config === 'object' && !Array.isArray(v.config)) {
+        if (healFormatterServerTagInjection(v.config)) changed = true;
+      }
+    }
   }
-  if (changed) console.log('[configSync] Task 225: formatter server-tag migration applied (name/description templates lacked {stream.server})');
-  return config;
+  return changed;
 }
 
 function setConfig(sid, config, { verified = false, updatedAt = null, owner = null } = {}) {
@@ -181,7 +191,14 @@ function setConfig(sid, config, { verified = false, updatedAt = null, owner = nu
   // r22 security-audit run-1 (cross-account-verified-store-write): verified
   // entries carry the verifying account uuid — the version-install heal only
   // trusts owner-matching verified writes (absent owner = legacy entry).
-  entries.set(id, { config: migrateFormatterServerTag(config), updatedAt: writeAt, verified: verified === true, ...(owner ? { owner: String(owner) } : {}) });
+  // Task 386: heal-on-arrival — a stale client (or a durable row written
+  // while the Task-225 injector lived) may still push a pair carrying the
+  // dead {stream.server} fragments; they are stripped here so the store can
+  // never (re-)persist them. Exact-fragment only — real user bytes untouched.
+  if (healFormatterServerTagInjection(config)) {
+    console.log('[configSync] Task 386: legacy {stream.server} injection healed on write');
+  }
+  entries.set(id, { config, updatedAt: writeAt, verified: verified === true, ...(owner ? { owner: String(owner) } : {}) });
   entryBytes.set(id, bytes);
   lastWriteAt.set(id, Date.now());
   enforceTotalBudget();
@@ -189,12 +206,26 @@ function setConfig(sid, config, { verified = false, updatedAt = null, owner = nu
   return { ok: true, sid: id };
 }
 
+// Task 386: reads LAZILY heal entries persisted (or written) before the
+// Task-225 injector was removed — one in-place pass per entry (idempotent,
+// exact-fragment only), re-persisted so the heal survives restarts. Hot path:
+// after the first read the flag short-circuits to a boolean check.
+function healEntryInPlace(e) {
+  if (!e || e.task386Healed) return e;
+  e.task386Healed = true;
+  if (healFormatterServerTagInjection(e.config)) {
+    console.log('[configSync] Task 386: legacy {stream.server} injection healed on read');
+    schedulePersist();
+  }
+  return e;
+}
+
 function getConfig(sid) {
   loadFromDisk();
   const id = normaliseSid(sid);
   if (!id) return null;
   const e = entries.get(id);
-  return e ? e.config : null;
+  return e ? healEntryInPlace(e).config : null;
 }
 
 // Task 168: config + write timestamp together. The stream route's new-source
@@ -206,8 +237,9 @@ function getEntry(sid) {
   const id = normaliseSid(sid);
   if (!id) return null;
   const e = entries.get(id);
+  if (!e) return null;
   // r22: owner rides the projection — the version-install heal reads it.
-  return e ? { config: e.config, updatedAt: e.updatedAt, verified: e.verified === true, ...(e.owner ? { owner: e.owner } : {}) } : null;
+  return { config: healEntryInPlace(e).config, updatedAt: e.updatedAt, verified: e.verified === true, ...(e.owner ? { owner: e.owner } : {}) };
 }
 
 // Task 166: how long ago the config for this sid was last WRITTEN (ms), or
@@ -298,9 +330,11 @@ function seedFromBootstrap(sid, rawConfig) {
   }
   const { newSourcesForSnapshot } = require('./sourceRegistry.cjs');
   const cfg = { ...rawConfig };
-  // Task 225: the bootstrap seed is a STORE WRITE too — the server-tag
-  // migration applies here so embedded-config installs heal identically.
-  migrateFormatterServerTag(cfg);
+  // Task 386: the bootstrap seed is a STORE WRITE too — the Task-386 heal
+  // applies here (the old Task-225 injector that ran in this spot is what
+  // PUT the dead {stream.server} fragments into stored pairs in the first
+  // place; an embedded bootstrap carrying them is healed on arrival).
+  healFormatterServerTagInjection(cfg);
   // savedAtMs=0 → every ADDED_AT source absent from the bootstrap counts as
   // "new since the config was built" and gets injected as 'on'.
   const injected = newSourcesForSnapshot(cfg, 0);
@@ -315,4 +349,4 @@ function seedFromBootstrap(sid, rawConfig) {
   return { config: cfg, injected };
 }
 
-module.exports = { setConfig, getConfig, getEntry, deleteConfig, listEntries, seedFromBootstrap, stats, normaliseSid, lastWriteAgeMs };
+module.exports = { setConfig, getConfig, getEntry, deleteConfig, listEntries, seedFromBootstrap, stats, normaliseSid, lastWriteAgeMs, healFormatterServerTagInjection };
