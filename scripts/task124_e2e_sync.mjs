@@ -115,16 +115,17 @@ try {
   const storeCards = cards1.filter((s) => String(s.name).includes('UPDATED-FORMAT'));
   const bootstrapCards = cards1.filter((s) => String(s.name).includes('BOOTSTRAP-FORMAT'));
   t('stream uses STORE formatter', cards1.length === 0 || (storeCards.length > 0 && bootstrapCards.length === 0), `total=${cards1.length} store=${storeCards.length} bootstrap=${bootstrapCards.length}`);
-  // Task 125 contract on the wire: {source.name} = the provider label that
-  // returned the stream, {addon.name} = the addon display name (PhoeniX,
-  // official docs semantics) — asserted on the SAME card.
+  // Task 382 SAME-TO-SAME contract on the wire: {addon.name} = the addon
+  // display name (PhoeniX, official docs semantics); {source.name} is NOT in
+  // the reference registry — it renders the inline invalid_expression marker
+  // (the same-to-same error law), asserted on the SAME card.
   const updCards = storeCards.filter((s) => / · PhoeniX$/.test(s.name));
   // Task 178: vacuous when the whole resolve delivered nothing (sandbox
   // egress windows) — the {addon.name}/{source.name} wire contract is still
   // asserted whenever ANY store-formatted card exists.
   t('{addon.name} renders the addon display name (PhoeniX)', cards1.length === 0 || updCards.length > 0, `store=${storeCards.length} e.g. ${storeCards[0]?.name}`);
-  const withProvider = updCards.find((s) => /UPDATED-FORMAT · .+ · [A-Za-z0-9][^·]* · PhoeniX$/.test(s.name) && !s.name.includes('PhoeniX · PhoeniX'));
-  t('{source.name} renders the provider label (not PhoeniX)', cards1.length === 0 || !!withProvider, updCards[0]?.name);
+  const withMarker = updCards.find((s) => s.name.includes('{invalid_expression(source.name)}'));
+  t('{source.name} renders the inline invalid_expression marker (reference law)', cards1.length === 0 || !!withMarker, updCards[0]?.name);
   t('stream log notes sync hit', bootLog.includes(`sync ${SID}: store hit`), bootLog.slice(-400));
 
   // 4. store MISS → bootstrap survives

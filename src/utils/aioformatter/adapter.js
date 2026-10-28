@@ -73,13 +73,16 @@ function durationToMs(meta) {
   return raw;
 }
 
-/** meta.age ('10d'/'6h'/hours) → hours (the reference stores age in hours). */
+/** meta.age ('10d'/'6h'/'2y'/hours) → hours (the reference stores age in hours).
+ * Task 382 P3 fix: the ladder matches the old engine's pvAgeHours — 'y' = ×8760
+ * and an unknown/absent-suffix string ('30s', bare garbage) is REJECTED
+ * (undefined), never silently read as hours (the 2y→2h unit-mixing class). */
 function ageToHours(meta) {
   if (meta?.age == null) return undefined;
   if (typeof meta.age === 'number' && Number.isFinite(meta.age)) {
     return meta.age > 0 ? meta.age : undefined;
   }
-  const m = /^(\d+(?:\.\d+)?)\s*(d|h|m|w)?/i.exec(String(meta.age).trim());
+  const m = /^(\d+(?:\.\d+)?)\s*(y|d|h|m|w)?$/i.exec(String(meta.age).trim());
   if (!m) return undefined;
   const n = Number(m[1]);
   if (!Number.isFinite(n) || n <= 0) return undefined;
@@ -88,7 +91,8 @@ function ageToHours(meta) {
     case 'h': return n;
     case 'd': return n * 24;
     case 'w': return n * 24 * 7;
-    default: return n;
+    case 'y': return n * 8760;
+    default: return undefined;
   }
 }
 

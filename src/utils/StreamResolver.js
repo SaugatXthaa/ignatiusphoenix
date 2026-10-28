@@ -2972,7 +2972,8 @@ export class StreamResolver {
       // source share a name); 'quality' → the resolution label (all cards of
       // one resolution share a name). The custom formatter templates, when
       // set, override name/description entirely (fields from urlResult.meta;
-      // engine never throws — see utils/formatter.cjs).
+      // a REAL engine throw fail-opens below — the formatter.cjs era is gone,
+      // this is the AIOStreams port in ./aioformatter).
       // Task 134: Stremio clusters cards by EXACT name equality, so grouping
       // must own the final name line: ① provider groups use the bare source
       // label (the old "Label · sub" form split one source into several

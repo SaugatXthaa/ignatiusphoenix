@@ -125,7 +125,7 @@ const ICON = "/public/logo.png";
 // no 400ms debounce + mobile round-trip (the "Rendering preview…" lag and
 // the stale scenario card). The /api/formatter-preview endpoint stays as
 // the fallback for a blocked or failed bundle load.
-const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=4";
+const FORMATTER_ENGINE_URL = "/public/formatter-engine.js?v=5";
 let formatterEnginePromise = null;
 function loadFormatterEngine() {
   if (window.PhoenixFormatterEngine) return Promise.resolve(window.PhoenixFormatterEngine);
@@ -1860,6 +1860,11 @@ function normaliseFormatterPair(name, description) {
   const n = String(name || "");
   const d = String(description || "");
   if ((!n.trim() && !d.trim()) || isLegacyDefaultPair(n, d)) return { name: "", description: "" };
+  // P3-hunt note: ONE-SIDED legacy fragments ({stream.provider} alone with an
+  // empty description) deliberately do NOT migrate — the old Default flow only
+  // ever shipped the full pair, so a one-sided state is hand-crafted user
+  // content, and the user's same-to-same error law applies (the REAL engine
+  // renders {invalid_expression(stream.provider)}, exactly like AIOStreams).
   return { name: n, description: d };
 }
 
@@ -4698,8 +4703,9 @@ function App() {
       return;
     }
     const entry = {
+      // Task 382 P3: commit-side caps mirror sanitizeLibraries (see buildConfig)
       id: `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
-      label, name: formatterName, description: formatterDescription,
+      label, name: formatterName.slice(0, 15000), description: formatterDescription.slice(0, 15000),
       savedAt: new Date().toISOString(),
     };
     persistTemplates([...savedTemplates, entry]);
@@ -4732,7 +4738,7 @@ function App() {
       setFormatterImportMsg("Nothing to save — both templates are empty.");
       return;
     }
-    persistTemplates(savedTemplates.map((t) => (t.id === entry.id ? { ...t, name: formatterName, description: formatterDescription, savedAt: new Date().toISOString() } : t)));
+    persistTemplates(savedTemplates.map((t) => (t.id === entry.id ? { ...t, name: formatterName.slice(0, 15000), description: formatterDescription.slice(0, 15000), savedAt: new Date().toISOString() } : t))); // Task 382 P3: commit-side caps
     setActiveTemplateId(entry.id);
     setEditorBaseline({ name: formatterName, description: formatterDescription });
     setCommittedFormatter({ name: formatterName, description: formatterDescription }); // Task 170: THE press that makes the modified pair live
@@ -5184,8 +5190,12 @@ function App() {
     if (maxTimeout) config.max_timeout = maxTimeout;
     // Task 170: the COMMITTED pair ships, never the live editor pair — an
     // unsaved draft must not ride along when an unrelated setting syncs.
-    if (committedFormatter.name && committedFormatter.name.trim()) config.formatter_name = committedFormatter.name;
-    if (committedFormatter.description && committedFormatter.description.trim()) config.formatter_description = committedFormatter.description;
+    // Task 382 P3: the commit-side caps mirror sanitizeLibraries (15000) — a
+    // >15000 editor pair used to save INTACT and restore TRUNCATED, so the
+    // saved-format exact-match failed and the Modified pill never cleared
+    // (the corruption-loop shape at the new ceiling).
+    if (committedFormatter.name && committedFormatter.name.trim()) config.formatter_name = committedFormatter.name.slice(0, 15000);
+    if (committedFormatter.description && committedFormatter.description.trim()) config.formatter_description = committedFormatter.description.slice(0, 15000);
     for (const [limitKey, limit] of Object.entries(qualityLimits)) {
       if (limit > 0 || limit === 0) config[`quality_limit_${limitKey}`] = String(limit);
     }
