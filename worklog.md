@@ -1687,3 +1687,20 @@ Stage Summary:
 - The saved-formats corruption loop is dead at the root: 15000-char caps end to end (client + server), the exact-match selection sticks, re-selection loads full text. Already-truncated entries in EXISTING accounts stay truncated (data loss was permanent) — a one-time re-import restores them; the loop itself can never recur.
 - Default = native cards (empty pair) with the legacy pair migrating everywhere; stored configs keep rendering byte-identically. AIOStreams templates that error now error here too (inline markers / literal), exactly per the user's law.
 - Remaining: prod deploy + the FULL account-half loop E2E (refresh + re-login through the real store) before claiming fixed; then P2/P3.
+
+---
+Task ID: 382-prod-verify
+Agent: main (Z.ai)
+Task: Production E2E — the FULL user story (the corruption loop through the real store) + live /stream formatter verification on v1.9.179.
+
+Work Log:
+- Deploy watch: /health → 1.9.179 on first poll after the push. Byte-identity: /public/configure.js?v=268 md5 b6138fa2… === local; /public/formatter-engine.js?v=4 md5 55565d28… === local; the served bundle carries normaliseFormatterPair.
+- scripts/task382_prod_loop_e2e.sh (11/0): the user's exact loop on PROD — P1 account via the real Save-Configuration → Create-Password dialog; P2 TamTaro applies 829/5582 via the real engine (err=0); P3 Save-new "ProdLoop" → Saved row SELECTED; P4 Save Configuration → store persisted; P5 cookies+localStorage wiped (agent-browser cookies clear — HttpOnly session cookies are NOT JS-clearable) → reload → signed out (marker-gone law); P6 re-login via the header Log-in icon → ACTIVE PAIR RESTORED 829/5582 + the saved format STILL SELECTED; P7 re-apply → FULL byte-exact text; P8 0 page errors; P8b test account deleted (grep '"success":true' — head -c 200, the 80-char cut once truncated mid-word and false-failed).
+- HARNESS LAWS (prod): the config Save Configuration button lives on the OVERVIEW tab — /save configuration/i anywhere else matches the inert Account "Saved configuration … tap to save" text row and fires NO request (P4 once false-passed exactly that; the store stayed empty and the restore came back default). The signed-in update route is /api/config/update/:uuid. The account sid mirror is 403-protected ("Account configurations are protected") — sid reads can never verify account content.
+- scripts/task382_prod_stream_verify.mjs (6/0): live /stream through the real engine — V1 TamTaro segment → 100 cards, 14 named by the TamTaro law, 100 PhoeniX-branded, 0 invalid markers; V2 empty-pair segment → 109/109 NATIVE cards (🐦‍🔥 PhoeniX native law); V3 legacy {stream.provider}/{stream.fullTitle} segment → 109/109 NATIVE (the migration law on the wire, 0 markers); V4 broken template segment → 104/104 cards render the RAW LITERAL (the AIOStreams error law). Pacing law: back-to-back /stream rounds hit 0-card throttle windows — 12-15s gaps + one retry each.
+- task381_instant_race_probe 5/0 after the engine swap (aborted-boot mount, honest server fallback, mid-flight engine wins ≤3s, scenario race, 0 errors) — the probe needs its :7163 server UP (sandbox reaping killed it on the first run → 4 false fails).
+- Cleanup note: two debug accounts created mid-diagnosis hold DEFAULT-only configs and could not be deleted (their passwords were minted in commands that predate the capture fix; the delete route needs the account password). UUIDs: d8e136a8-982b-4a1b-8528-4771f06d7eb5 and one earlier (uuid uncaptured). No user data; flagged for a future cleanup sweep.
+
+Stage Summary:
+- v1.9.179 verified end-to-end on production: the saved-formats corruption loop is DEAD through the real store (save → wipe → re-login → templates intact + saved format selected + re-apply full text), and every formatter law renders identically to AIOStreams on live cards (builtins, native default, legacy migration, error literal).
+- Artifacts: scripts/task382_prod_loop_e2e.sh, scripts/task382_prod_stream_verify.mjs (+ the repo's task382_differential/parity/sanitize_unit/ui_saved_loop suite).
