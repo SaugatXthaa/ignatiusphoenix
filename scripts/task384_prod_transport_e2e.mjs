@@ -156,11 +156,10 @@ try {
   // P7 — the segment twin serves the account entry
   {
     const dbg = await fetch(`${BASE}/debug/configsync`).then((r) => r.json());
-    const mine = (dbg?.entries || []).find((e) => uuid && uuid.startsWith(e.sid.replace(/^u/, '').slice(0, 6)) === true && e.sid.startsWith('u' + uuid.slice(0, 8).replace(/-/g, '').slice(0, 5)) === true);
-    // sid = 'u' + uuid-without-dashes; debug truncates — match on the uuid's first hex chunk
-    const sidPrefix = 'u' + uuid.replace(/-/g, '').slice(0, 6);
+    // sid = 'u' + uuid-without-dashes; the debug endpoint truncates sids to 6 chars + '…'
+    const sidPrefix = ('u' + uuid.replace(/-/g, '')).slice(0, 6);
     const entry = (dbg?.entries || []).find((e) => String(e.sid || '').startsWith(sidPrefix));
-    t('P7 account entry live in the segment store (twin in step)', !!entry, `looking for ${sidPrefix}… in ${(dbg?.entries || []).length} entries`);
+    t('P7 account entry live in the segment store (twin in step)', !!entry, `looking for ${sidPrefix}… in ${(dbg?.entries || []).length} entries: ${(dbg?.entries || []).map((e) => e.sid).join(',').slice(0, 200)}`);
   }
 
   // P8 — preview endpoint with a gzip 300KB pair (fallback path)
@@ -178,8 +177,8 @@ try {
 // P9 — purge
 if (uuid) {
   const d = await fetch(`${BASE}/api/config/delete-user/${uuid}`, { method: 'DELETE', headers: { ...ORIGIN, 'Content-Type': 'application/json' }, body: JSON.stringify({ password: PW }) });
-  const dj = await jOf(d.res);
-  t('P9 account deleted + purge proven', d.res.status === 200 && dj?.success === true, `status=${d.res.status}`);
+  const dj = await jOf(d);
+  t('P9 account deleted + purge proven', d.status === 200 && dj?.success === true, `status=${d.status}`);
   const lAfter = await post(`/api/config/load/${uuid}`, { password: PW }, false);
   t('P9 load after purge refuses (401/404)', lAfter.res.status === 401 || lAfter.res.status === 404, `status=${lAfter.res.status}`);
 }
