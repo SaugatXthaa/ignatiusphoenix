@@ -2066,7 +2066,19 @@ export class StreamResolver {
     // and a tail still draining from the PREVIOUS title starved the next
     // title's resolve. The Task 54 playback gate is untouched — starts still
     // yield to /proxy + /range-proxy traffic — so playback stays protected.
-    const BACKGROUND_MAX_CONCURRENT = Math.max(1, parseInt(process.env.STREAM_BACKGROUND_MAX_CONCURRENT, 10) || 4);
+    // Task 391 (user: "only 3 sources cinewave, 4khdhub, 2peckle is
+    // returning streams for obsession movie" — MEASURED on prod: a cold
+    // round physically fits only the wave-0 deliverers inside a 45s budget
+    // (the full registry needs 60-90s of scrape work on 0.1 CPU), and the
+    // 4-way tail drained the ~50-source remainder in minutes-class — the
+    // user's refresh 15-30s later saw nothing new. Default 4 → 8 doubles
+    // the convergence rate so refresh 2 actually shows the broad set; the
+    // playback gate still serializes tail starts during active playback,
+    // and in-flight source work is shared (Source.handle inflightHandles),
+    // so a foreground resolve arriving mid-tail piggybacks instead of
+    // re-scraping. STREAM_BACKGROUND_MAX_CONCURRENT still wins as an
+    // explicit ops override.)
+    const BACKGROUND_MAX_CONCURRENT = Math.max(1, parseInt(process.env.STREAM_BACKGROUND_MAX_CONCURRENT, 10) || 8);
     const BACKGROUND_PLAYBACK_MAX_WAIT_MS = Math.max(10000, parseInt(process.env.STREAM_BACKGROUND_PLAYBACK_MAX_WAIT_MS, 10) || 45000);
     const effectiveCap = () => (budgetExpired ? Math.min(BACKGROUND_MAX_CONCURRENT, MAX_CONCURRENT_SOURCES) : MAX_CONCURRENT_SOURCES);
 
@@ -2368,11 +2380,24 @@ export class StreamResolver {
       // Task 171: late early-ship — past EARLY_SHIP_LATE_MS the wave-0
       // gate no longer binds (the stragglers were heading for the budget
       // cut anyway; evidence in the EARLY_SHIP_LATE_MS comment).
-      if (EARLY_SHIP_LATE_MS > 0 && elapsed >= EARLY_SHIP_LATE_MS &&
-          (scheduledSources.length - settledCount) <= EARLY_SHIP_MAX_REMAINING) {
-        earlyShipLate = true;
-        this.logger.info(`StreamResolver: late early-ship at ${elapsed}ms — ${scheduledSources.length - settledCount} stragglers keep resolving in background (wave-0 gate expired at ${EARLY_SHIP_LATE_MS}ms)`);
-        return raceFinish(false);
+      // Task 391: the ≤10 straggler threshold is calibrated for the FULL
+      // registry but never opens for large configs — measured on prod
+      // (Spider-Man, 45s install, 74 sources): 15-25 chronically-slow
+      // sources ride their full 35-45s timeouts, so BOTH early ships were
+      // inert and EVERY round rode to the hard-ship line. Past the late
+      // window the threshold WIDENS +1s⁻¹ (+1 per elapsed second) so a
+      // round whose tail is provably chronic ships at ~30-38s instead of
+      // always 40s; the widened threshold never applies inside the first
+      // 30s, and the Task 70 wave-0 protection is untouched before the
+      // late window. The tail/caching machinery converges the rest for the
+      // next open (the documented "Nothing is discarded" contract).
+      if (EARLY_SHIP_LATE_MS > 0 && elapsed >= EARLY_SHIP_LATE_MS) {
+        const widenedMaxRemaining = EARLY_SHIP_MAX_REMAINING + Math.floor((elapsed - EARLY_SHIP_LATE_MS) / 1000);
+        if ((scheduledSources.length - settledCount) <= widenedMaxRemaining) {
+          earlyShipLate = true;
+          this.logger.info(`StreamResolver: late early-ship at ${elapsed}ms — ${scheduledSources.length - settledCount} stragglers (≤${widenedMaxRemaining}, widened from ${EARLY_SHIP_MAX_REMAINING}) keep resolving in background (wave-0 gate expired at ${EARLY_SHIP_LATE_MS}ms)`);
+          return raceFinish(false);
+        }
       }
       // Task 171b: hard ship — the budget promise beats completeness.
       if (HARD_SHIP_MS > 0 && elapsed >= HARD_SHIP_MS) {
@@ -2428,6 +2453,33 @@ export class StreamResolver {
       this.logger.info(`StreamResolver: ${earlyShipFired ? 'early ship' : `client budget ${CLIENT_BUDGET_MS}ms hit`} (${settledCount}/${scheduledSources.length} scheduled sources settled${preResolvedCount ? `, +${preResolvedCount} pre-resolved` : ''}, ${urlResults.length} urlResults) — returning ${allSettled ? 'full' : 'partial'} results; remaining sources complete in background and will be cached for the next request`);
     }
 
+    // Task 391 (user: "Still timeout for 45sec for spider man" — MEASURED on
+    // prod v1.9.187, /debug/stream with the user's own 45s install shape:
+    // cold round answered at 44.5s and the WARM round at 48.9s — the
+    // configured Load timeout was EXCEEDED, not just reached). Root cause:
+    // the hard-ship cut protects the RACE, but SEVEN sequential bounded
+    // waits run AFTER it (gated-probe settle, metadata probes, two subtitle
+    // waits, the file-level verdict window, the formatter catalogue fetch,
+    // the in-loop verdict wait), and each sized itself against the FULL
+    // budget as if it were the only consumer (−800/−1200/−1500/−2000
+    // residues) — up to ~22.5s combined against a 5s hard-ship reserve, so
+    // under 0.1-CPU contention the additive phases pushed the response past
+    // the configured budget. ONE post-race deadline now owns every wait:
+    // each phase gets min(its own cap, deadline − now) and the sync assembly
+    // tail keeps a guaranteed floor. The response can no longer be pushed
+    // past the configured Load timeout by the additive post-race phases.
+    const POST_RACE_RESERVE_MS = Math.max(800, parseInt(process.env.STREAM_POST_RACE_RESERVE_MS, 10) || 2000);
+    const POST_RACE_DEADLINE_MS = resolveT0 + CLIENT_BUDGET_MS - POST_RACE_RESERVE_MS;
+    const postRacePhases = [];
+    const phaseWindow = (name, capMs) => {
+      const w = Math.max(0, Math.min(capMs, POST_RACE_DEADLINE_MS - Date.now()));
+      postRacePhases.push({ name, capMs, windowMs: w });
+      return w;
+    };
+    // Task 391: post-race phase windows ride to the /debug/stream echo so the
+    // additive-phase overshoot class stays measurable in production.
+    this._lastPostRacePhases = postRacePhases;
+
     // Task 42: give fire-and-forget gated-host probes a short settle window.
     // On cache-hit requests every source resolves instantly, so probes kicked
     // in the same tick would never land before the card-build loop consults
@@ -2440,8 +2492,9 @@ export class StreamResolver {
     // on prod) traded the promise for a verdict cache that already has the
     // next refresh to land. Cache-hit (allSettled) rounds keep the window.
     if (allSettled && (streamGate.pendingCount() > 0 || seekGate.pendingCount() > 0)) {
-      const remainingBudget = CLIENT_BUDGET_MS - (Date.now() - resolveT0);
-      const waitMs = Math.max(0, Math.min(3000, remainingBudget - 1500));
+      // Task 391: the −1500 residue assumed this was the only post-race
+      // consumer; the shared deadline now owns the accounting.
+      const waitMs = phaseWindow('gatedProbeSettle', 3000);
       if (waitMs > 0) {
         await Promise.race([
           Promise.all([streamGate.pendingSettled(), seekGate.pendingSettled()]),
@@ -2478,9 +2531,9 @@ export class StreamResolver {
       // (-800ms). The +0.6s buys ~2x probe completions on the COMMON case
       // (partial rounds) — measured: only ~6 probes completed in 1.2s, so
       // speeds/sizes landed on almost no cards per resolve.
-      const probeWindowMs = Math.min(
-        allSettled ? 3500 : 1800,
-        CLIENT_BUDGET_MS - (Date.now() - resolveT0) - 800);
+      // Task 391: the −800 residue assumed solo budget ownership; the shared
+      // post-race deadline (2000ms assembly floor) now bounds the window.
+      const probeWindowMs = phaseWindow('metaProbe', allSettled ? 3500 : 1800);
       await probeMissingMeta(urlResults, { windowMs: probeWindowMs });
     } catch { /* probes are strictly additive — never block the response */ }
     // The old 1c default (was inside enrichMeta): a display label for video
@@ -2596,7 +2649,9 @@ export class StreamResolver {
     if (!subsState.settled && allSettled) {
       // Task 53/266: bounded wait — never push the response past the client
       // budget; the underlying search continues and fills the shared cache.
-      const subsWaitMs = Math.max(0, Math.min(3000, CLIENT_BUDGET_MS - 1200 - (Date.now() - resolveT0)));
+      // Task 391: the −1200 residue assumed solo budget ownership; the shared
+      // post-race deadline now owns the accounting.
+      const subsWaitMs = phaseWindow('subtitleWait', 3000);
       if (subsWaitMs > 0) {
         await Promise.race([
           providerSubsP.catch(() => ({ tracks: [] })),
@@ -2616,8 +2671,9 @@ export class StreamResolver {
     // get their tracks on round 1 far more often, and the /subtitles
     // resource (same shared cache key since Task 201) covers the rest.
     if (!subsState.settled) {
-      const elapsed = Date.now() - resolveT0;
-      const fastWaitMs = Math.max(0, Math.min(4000, CLIENT_BUDGET_MS - 2000 - elapsed));
+      // Task 391: the −2000 residue assumed solo budget ownership; the shared
+      // post-race deadline now owns the accounting.
+      const fastWaitMs = phaseWindow('subtitleFastWait', 4000);
       if (fastWaitMs > 0) {
         await Promise.race([
           providerSubsP.catch(() => ({ tracks: [] })),
@@ -2639,8 +2695,9 @@ export class StreamResolver {
     // HLS tree gates keep their existing settle semantics — their multi-level
     // chains are too slow to await inside the budget.
     {
-      const gateRemaining = CLIENT_BUDGET_MS - (Date.now() - resolveT0);
-      const gateWaitMs = Math.max(0, Math.min(3500, gateRemaining - 1500));
+      // Task 391: the −1500 residue assumed solo budget ownership; the shared
+      // post-race deadline now owns the accounting.
+      const gateWaitMs = phaseWindow('fileVerdictWindow', 3500);
       if (gateWaitMs >= 400) {
         const gateHrefs = [];
         for (const r of urlResults) {
@@ -2668,12 +2725,18 @@ export class StreamResolver {
     // context, ours never fed them (sweep: 0/138).
     let catalogueMeta = null;
     if (ac && ac.hasAny && (ac.formatterName || ac.formatterDescription)) {
-      try {
-        catalogueMeta = await Promise.race([
-          this.catalogueMetadata(ctx, type, id),
-          new Promise((r) => { const w = setTimeout(() => r(null), 2500); if (w.unref) w.unref(); }),
-        ]);
-      } catch { /* absent metadata renders exactly as before */ }
+      // Task 391: the fixed 2.5s race cap assumed solo budget ownership; the
+      // shared post-race deadline now bounds it (0 window → skipped, renders
+      // exactly as before).
+      const catWindowMs = phaseWindow('formatterCatalogue', 2500);
+      if (catWindowMs > 0) {
+        try {
+          catalogueMeta = await Promise.race([
+            this.catalogueMetadata(ctx, type, id),
+            new Promise((r) => { const w = setTimeout(() => r(null), catWindowMs); if (w.unref) w.unref(); }),
+          ]);
+        } catch { /* absent metadata renders exactly as before */ }
+      }
     }
 
     const seen = new Set();
@@ -2768,9 +2831,18 @@ export class StreamResolver {
             (!probeHref || streamGate.verdict(probeHref) === 'unknown')) {
           gateSyncWaitDone = true;
           const syncT0 = Date.now();
-          try {
-            await streamGate.ensureVerdicts([urlResult.url.href, probeHref].filter(Boolean), 3000);
-          } catch { /* strictly additive — never block the response */ }
+          // Task 391: this wait was bounded 3s "regardless of budget" — the
+          // only post-race wait that could legally blow past the configured
+          // Load timeout (a dead-card guarantee does not outweigh the user's
+          // explicit timeout; the pre-loop fileVerdictWindow above already
+          // covers the common minting case, and the verdict cache covers the
+          // next round). The shared post-race deadline now bounds it too.
+          const inLoopWaitMs = phaseWindow('inLoopVerdictWait', 3000);
+          if (inLoopWaitMs >= 400) {
+            try {
+              await streamGate.ensureVerdicts([urlResult.url.href, probeHref].filter(Boolean), inLoopWaitMs);
+            } catch { /* strictly additive — never block the response */ }
+          }
           this.logger.info(`StreamResolver: gate sync wait ${Date.now() - syncT0}ms (${effGateHost})`);
         }
         if (streamGate.verdict(urlResult.url.href) === 'dead' || (probeHref && streamGate.verdict(probeHref) === 'dead')) {
