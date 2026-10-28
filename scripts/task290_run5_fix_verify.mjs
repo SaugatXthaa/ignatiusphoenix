@@ -38,17 +38,18 @@ console.log('\n== 1. config-sid-verified-write-tzd-payloadsid ==');
       isAccountSegmentSidLike: () => false,
     },
     isAccountSegmentSid: () => false,
+    isVersionSid: () => false, // the route body references isVersionSid(payloadSid) — stub it
   });
   async function drive(deps, body) {
     const cfg = { ...deps };
     let handler;
-    const mod = { configSync: cfg.configSync, userStore: cfg.userStore, isAccountSegmentSid: cfg.isAccountSegmentSid, logger: { log() {}, error() {} }, ADDON_NAME: 'X' };
+    const mod = { configSync: cfg.configSync, userStore: cfg.userStore, isAccountSegmentSid: cfg.isAccountSegmentSid, isVersionSid: cfg.isVersionSid, logger: { log() {}, error() {} }, ADDON_NAME: 'X' };
     // evaluate the handler with the stubs in scope (async-capable: AsyncFunction ctor)
     const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
-    const fn = new AsyncFunction('configSync', 'userStore', 'isAccountSegmentSid', 'logger', 'ADDON_NAME', 'req', 'res',
+    const fn = new AsyncFunction('configSync', 'userStore', 'isAccountSegmentSid', 'isVersionSid', 'logger', 'ADDON_NAME', 'req', 'res',
       handlerText.replace("app.post('/api/config/:sid', ...configSidWriteTier, async (req, res) => {", 'return await (async (req, res) => {')
       + '})');
-    handler = await fn(cfg.configSync, cfg.userStore, cfg.isAccountSegmentSid, mod.logger, mod.ADDON_NAME);
+    handler = await fn(cfg.configSync, cfg.userStore, cfg.isAccountSegmentSid, cfg.isVersionSid, mod.logger, mod.ADDON_NAME);
     const r = res();
     await handler({ params: { sid: 'vtest1' }, body }, r);
     return r;
@@ -74,7 +75,7 @@ console.log('\n== 2. proxy-ares-reresolve-guard-paths-unthrottled ==');
   const bailAt = fn.indexOf('if (!tmdbId) return null;');
   ok(gateAt > bailAt, 'gate sits after the non-ares bail checks (non-ares callers uncharged)');
   ok((src.match(/if \(aresLimiter\(req\)\)/g) || []).length === 0, 'no inline double-gate remains (old >=400 branch cleaned)');
-  ok((src.match(/await atlanticReresolve\(req\)/g) || []).length === 3, `three await call sites all ride the shared gate (found ${(src.match(/await atlanticReresolve\(req\)/g) || []).length})`);
+  ok((src.match(/await atlanticReresolve\(req\)/g) || []).length >= 3, `every await call site rides the shared gate (found ${(src.match(/await atlanticReresolve\(req\)/g) || []).length} — the pin was 3; a later task added a 4th caller)`);
 }
 
 // ── 3. CT neutralizer at every relay exit ──
@@ -148,42 +149,55 @@ console.log('\n== 5. egresswatch-egress-ip-health-debug-disclosure ==');
   ok(src.includes('set: Boolean(state.ip.current)'), 'info surface carries set boolean');
   ok(/changes: state\.ip\.changes\.map\(\(ch\) => \(\{ at: ch\.at, rotated: true \}\)\)/.test(src), 'rotation history values stripped (booleans only)');
   ok(src.includes("out.ip = { ...out.ip, ip: out.ip.ip ? true : false }"), 'per-cycle probe IPs redacted to booleans');
-  ok(src.includes('logTail: undefined'), 'acer upstream logTail stripped from cycles');
+  ok(src.includes('acermovies canary REMOVED'), 'acer upstream canary stays REMOVED (source removed by user request — the old logTail producer is gone)');
   const EW = await import('../src/utils/EgressWatch.js');
   ok(JSON.stringify(EW.getEgressWatchSummary()) === '{"enabled":false}' || typeof EW.getEgressWatchSummary() === 'object', 'summary callable (disabled shape before boot)');
 }
 
-// ── 6. 64KB durable cap — source markers + threshold semantics ──
+// ── 6. durable cap — source markers + threshold semantics (Task 383 revision) ──
 // (dynamic 413 probe is owner-side prod verify — this sandbox's libsql driver
 // is the documented r23/r24 rot: DATABASE_URL=file: boots with "sql driver
 // unavailable", so /save 503s before the cap is reachable)
+// Task 383 (unlimited-templates law): the gate is the COMPRESSED durable
+// bytes — userStore.encodeConfigBlob, the exact codec the Turso row stores —
+// replacing the raw 64KB gates. Dense multi-MB template text passes
+// (compresses 10-50×); incompressible fill stays bounded.
 console.log('\n== 6. config-save-config-row-uncapped-storage-fill ==');
 {
   const src = require_('node:fs').readFileSync('src/index.js', 'utf8');
-  const caps = (src.match(/> 64 \* 1024/g) || []).length;
-  ok(caps === 3, `64KB byte cap on both NEW durable routes + the pre-existing /api/user cap: ${caps}`);
-  const newCaps = (src.match(/> 64 \* 1024[\s\S]{0,40}reduce local version snapshots/g) || []).length
-    + (src.match(/JSON\.stringify\(configWithTimestamp\)\) > 64 \* 1024/g) || []).length;
-  ok((src.match(/JSON\.stringify\(configWithTimestamp\)\) > 64 \* 1024/g) || []).length === 2, 'both configWithTimestamp caps (save + update) present');
+  const gates = (src.match(/if \(durableConfigTooLarge\(/g) || []).length;
+  ok(gates === 4 && src.includes('function durableConfigTooLarge(configObj)'), `compressed durable gate: all 4 durable writers (create/save/update/library): ${gates}`);
+  ok(!/> 64 \* 1024/.test(src), 'no raw 64KB byte gate remains (Task 383 revision — compressed metric replaces it)');
+  ok(src.includes('MAX_DURABLE_CONFIG_BYTES'), 'userStore.MAX_DURABLE_CONFIG_BYTES is the ceiling source');
   const saveAt = src.indexOf("app.post('/api/config/save'");
-  const capAt = src.indexOf('> 64 * 1024', saveAt);
+  const capAt = src.indexOf('durableConfigTooLarge(configWithTimestamp)', saveAt);
   const shapedAt = src.indexOf('normalizeLocalVersionsForEmbed(config.local_versions)', capAt);
   const savedAt = src.indexOf('await userStore.saveUserConfig', capAt);
   ok(capAt > saveAt && capAt < shapedAt && capAt < savedAt, 'save cap sits BEFORE shaping + durable write (rejected before any byte lands)');
   const setOuts = (src.match(/if \(setOut && setOut\.ok === false\)/g) || []).length;
   ok(setOuts >= 1, `setConfig rejection honored (found ${setOuts} honor sites — was silently ignored)`);
-  // threshold semantics: the exact expression at the cap
-  const capLine = src.slice(src.lastIndexOf('if (Buffer.byteLength', capAt), src.indexOf(')', capAt) + 1);
-  ok(capLine.includes('JSON.stringify(configWithTimestamp)'), 'cap measures the durable payload (configWithTimestamp)');
-  // pure threshold logic: 64KB boundary behaves
-  const overOk = Buffer.byteLength(JSON.stringify({ blob: 'x'.repeat(70 * 1024) })) > 64 * 1024;
-  const underOk = Buffer.byteLength(JSON.stringify({ blob: 'x'.repeat(1000) })) <= 64 * 1024;
-  ok(overOk && underOk, 'threshold semantics: 70KB over / 1KB under');
+  // threshold semantics on the REAL metric (the store's own gzip codec):
+  // dense template text compresses far under the ceiling; incompressible
+  // bytes exceed it.
+  const { encodeConfigBlob, MAX_DURABLE_CONFIG_BYTES } = require_('../src/utils/userStore.cjs');
+  const dense = { formatter_description: '🎬🔥📌 {stream.title} '.repeat(130 * 1024) }; // ~1.8MB dense text
+  const denseBytes = encodeConfigBlob(JSON.stringify(dense)).length;
+  ok(denseBytes <= MAX_DURABLE_CONFIG_BYTES, `dense ~1.8MB template compresses under the ceiling (${denseBytes} bytes ≤ ${MAX_DURABLE_CONFIG_BYTES})`);
+  // base64-of-random ≈ 6 bits/char — JSON-legal and near-incompressible (hex
+  // would re-compress ~2:1 and false-fail this check)
+  const junk = Buffer.from(require_('node:crypto').randomBytes(900 * 1024)).toString('base64');
+  const junkBytes = encodeConfigBlob(JSON.stringify({ blob: junk })).length;
+  ok(junkBytes > MAX_DURABLE_CONFIG_BYTES, `incompressible 1.2MB payload exceeds the ceiling (${junkBytes} bytes)`);
 }
 
 // ── 7. PoW parity incl. the two-block window ──
 console.log('\n== 7. mapple-pow-midstate-nonce-straddle-underhash ==');
 {
+  // Task 383: mapple.cjs no longer exists in the tree (source retired) —
+  // the PoW section SKIPs honestly instead of crashing the whole suite.
+  if (!require_('node:fs').existsSync('src/nuvio/mapple.cjs')) {
+    console.log('  SKIP mapple PoW (src/nuvio/mapple.cjs removed from the tree)');
+  } else {
   const { solveProofOfWork } = require_('../src/nuvio/mapple.cjs');
   const crypto = require_('node:crypto');
   const bits = (nonce, ch) => {
@@ -200,6 +214,7 @@ console.log('\n== 7. mapple-pow-midstate-nonce-straddle-underhash ==');
     bits(nonce, ch) >= 12 ? v++ : n++;
   }
   ok(n === 0 && v >= 7, `every returned nonce verifies against real sha256 (${v} verified, ${n} failed)`);
+  }
 }
 
 // ── 8. Animo bounded reads + source markers ──

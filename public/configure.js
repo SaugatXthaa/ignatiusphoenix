@@ -1224,17 +1224,18 @@ function sanitizeLibraries(config) {
       const entry = {
         id: typeof t.id === "string" && t.id ? String(t.id).slice(0, 48) : `t${Date.now().toString(36)}${i}${Math.random().toString(36).slice(2, 6)}`,
         label: typeof t.label === "string" ? t.label.slice(0, 120) : "",
-        // Task 382: caps mirror the REAL AIOStreams limits — the reference
-        // enforces maxFormatterTemplateLength=15000 per template
-        // (user-limits.ts), and the server manifest context slices at the
-        // same ceiling (src/index.js formatterName/formatterDescription).
-        // The old 400/8000 caps MANGLED every real AIOStreams template
-        // (TamTaro's name alone is 829 chars, its description 5582) on every
-        // restore: the saved format unselected on re-login (exact-match
-        // against the active pair failed) and re-selecting loaded the
-        // truncated copy — the reported save→refresh→login corruption loop.
-        name: String(t.name).slice(0, 15000),
-        description: String(t.description).slice(0, 15000),
+        // Task 383: NO character cap on templates (user law — unlimited),
+        // superseding Task 382's 15000 mirror of the reference's
+        // maxFormatterTemplateLength. The old 400/8000 caps MANGLED every
+        // real AIOStreams template (TamTaro's name alone is 829 chars, its
+        // description 5582) on every restore: the saved format unselected on
+        // re-login (exact-match against the active pair failed) and
+        // re-selecting loaded the truncated copy — the reported
+        // save→refresh→login corruption loop. Storage is bounded honestly at
+        // the DURABLE layer by compressed size (userStore gzip bytea gate),
+        // never by mangling user bytes here.
+        name: String(t.name),
+        description: String(t.description),
       };
       if (typeof t.savedAt === "string") entry.savedAt = t.savedAt;
       return entry;
@@ -4703,9 +4704,10 @@ function App() {
       return;
     }
     const entry = {
-      // Task 382 P3: commit-side caps mirror sanitizeLibraries (see buildConfig)
+      // Task 383: commit side is UNCAPPED like sanitizeLibraries (unlimited
+      // templates; the durable compressed gate is the only size boundary).
       id: `t${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
-      label, name: formatterName.slice(0, 15000), description: formatterDescription.slice(0, 15000),
+      label, name: formatterName, description: formatterDescription,
       savedAt: new Date().toISOString(),
     };
     persistTemplates([...savedTemplates, entry]);
@@ -4738,7 +4740,7 @@ function App() {
       setFormatterImportMsg("Nothing to save — both templates are empty.");
       return;
     }
-    persistTemplates(savedTemplates.map((t) => (t.id === entry.id ? { ...t, name: formatterName.slice(0, 15000), description: formatterDescription.slice(0, 15000), savedAt: new Date().toISOString() } : t))); // Task 382 P3: commit-side caps
+    persistTemplates(savedTemplates.map((t) => (t.id === entry.id ? { ...t, name: formatterName, description: formatterDescription, savedAt: new Date().toISOString() } : t))); // Task 383: commit side UNCAPPED (unlimited templates)
     setActiveTemplateId(entry.id);
     setEditorBaseline({ name: formatterName, description: formatterDescription });
     setCommittedFormatter({ name: formatterName, description: formatterDescription }); // Task 170: THE press that makes the modified pair live
@@ -5190,12 +5192,13 @@ function App() {
     if (maxTimeout) config.max_timeout = maxTimeout;
     // Task 170: the COMMITTED pair ships, never the live editor pair — an
     // unsaved draft must not ride along when an unrelated setting syncs.
-    // Task 382 P3: the commit-side caps mirror sanitizeLibraries (15000) — a
-    // >15000 editor pair used to save INTACT and restore TRUNCATED, so the
-    // saved-format exact-match failed and the Modified pill never cleared
-    // (the corruption-loop shape at the new ceiling).
-    if (committedFormatter.name && committedFormatter.name.trim()) config.formatter_name = committedFormatter.name.slice(0, 15000);
-    if (committedFormatter.description && committedFormatter.description.trim()) config.formatter_description = committedFormatter.description.slice(0, 15000);
+    // Task 383: the commit side is UNCAPPED and byte-identical to the
+    // restore side (sanitizeLibraries) — any cap here would save INTACT and
+    // restore TRUNCATED, the exact corruption-loop shape Task 382 killed.
+    // Size is bounded honestly by the durable compressed gate (413), never
+    // by silently rewriting user bytes.
+    if (committedFormatter.name && committedFormatter.name.trim()) config.formatter_name = committedFormatter.name;
+    if (committedFormatter.description && committedFormatter.description.trim()) config.formatter_description = committedFormatter.description;
     for (const [limitKey, limit] of Object.entries(qualityLimits)) {
       if (limit > 0 || limit === 0) config[`quality_limit_${limitKey}`] = String(limit);
     }

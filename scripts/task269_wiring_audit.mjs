@@ -206,7 +206,7 @@ chain('source_<id>', {
 chain('formatter_name/description', {
   emit: ['config.formatter_name = committedFormatter.name', 'config.formatter_description = committedFormatter.description'],
   manifest: "key: 'formatter_name'",
-  parse: ['cfg.formatterName = raw.formatter_name.slice(0, 20000)', 'cfg.formatterDescription = raw.formatter_description.slice(0, 20000)'],
+  parse: ['cfg.formatterName = raw.formatter_name', 'cfg.formatterDescription = raw.formatter_description'], // Task 383: uncapped
   consume: ['formatterName'],
 });
 chain('formatter_templates (libraries)', {

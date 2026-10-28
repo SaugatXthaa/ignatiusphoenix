@@ -28,13 +28,38 @@ const fs = require('fs');
 const path = require('path');
 
 const MAX_ENTRIES = 1000;             // LRU cap (each install URL = 1 entry)
-const MAX_CONFIG_BYTES = 64 * 1024;   // a config segment is ~2-8KB
+// Task 383 (user law: UNLIMITED name/description templates): the per-entry
+// cap rises to match the body parser's 4mb — a dense multi-MB template pair
+// must sync store-win (the account sid entry IS the store-win config). The
+// RAM/persistence guard is now the AGGREGATE byte budget below: after every
+// write the store evicts oldest-first until back under budget, so thousands
+// of maxed entries cannot grow the heap (the old implicit ceiling was
+// 64KB × 1000 = 64MB; the explicit budget keeps exactly that order).
+const MAX_CONFIG_BYTES = 4 * 1024 * 1024;   // per-entry (matches express.json 4mb)
+const MAX_TOTAL_BYTES = 64 * 1024 * 1024;   // aggregate store budget (RAM + /tmp guard)
 const PERSIST_PATH = process.env.CONFIG_SYNC_FILE || path.join(require('os').tmpdir(), 'phoenix-config-sync.json');
 const PERSIST_DEBOUNCE_MS = 2000;
 
 const entries = new Map(); // sid -> { config, updatedAt, verified }
+const entryBytes = new Map(); // sid -> JSON byte length (Task 383 aggregate budget)
 let persistTimer = null;
 let loaded = false;
+
+// Task 383: recompute the aggregate and evict oldest-first until under
+// budget. O(n) over ≤1000 entries per WRITE (reads never pay it); the
+// just-written entry is never evicted (a single entry is ≤ per-entry cap,
+// far under the aggregate).
+function enforceTotalBudget() {
+  let total = 0;
+  for (const v of entryBytes.values()) total += v;
+  while (total > MAX_TOTAL_BYTES && entries.size > 1) {
+    const oldest = entries.keys().next().value;
+    total -= entryBytes.get(oldest) || 0;
+    entries.delete(oldest);
+    lastWriteAt.delete(oldest);
+    entryBytes.delete(oldest);
+  }
+}
 
 // Task 242: entries carry a VERIFIED flag — set only by writes that proved the
 // account password server-side (the dashboard's armed saves / durable library
@@ -63,7 +88,11 @@ function loadFromDisk() {
       const sid = normaliseSid(row.sid);
       if (!sid || !row.config || typeof row.config !== 'object' || Array.isArray(row.config)) continue;
       if (count >= MAX_ENTRIES) break;
+      // Task 383: track loaded sizes so the aggregate budget holds across reboots
+      let bytes = 0;
+      try { bytes = Buffer.byteLength(JSON.stringify(row.config)); } catch { continue; }
       entries.set(sid, { config: row.config, updatedAt: Number(row.updatedAt) || Date.now(), verified: row.verified === true });
+      entryBytes.set(sid, bytes);
       count += 1;
     }
   } catch { /* first boot or unreadable file — empty store */ }
@@ -129,7 +158,8 @@ function setConfig(sid, config, { verified = false, updatedAt = null, owner = nu
   if (!config || typeof config !== 'object' || Array.isArray(config)) {
     return { ok: false, error: 'config must be a JSON object' };
   }
-  if (Buffer.byteLength(JSON.stringify(config)) > MAX_CONFIG_BYTES) {
+  const bytes = Buffer.byteLength(JSON.stringify(config));
+  if (bytes > MAX_CONFIG_BYTES) {
     return { ok: false, error: 'config too large' };
   }
   if (!entries.has(id) && entries.size >= MAX_ENTRIES) {
@@ -140,6 +170,7 @@ function setConfig(sid, config, { verified = false, updatedAt = null, owner = nu
     const oldest = entries.keys().next().value;
     entries.delete(oldest);
     lastWriteAt.delete(oldest);
+    entryBytes.delete(oldest);
   }
   entries.delete(id); // re-insert so this sid becomes the newest
   // Task 242: callers may pin the entry's store timestamp (the account
@@ -151,7 +182,9 @@ function setConfig(sid, config, { verified = false, updatedAt = null, owner = nu
   // entries carry the verifying account uuid — the version-install heal only
   // trusts owner-matching verified writes (absent owner = legacy entry).
   entries.set(id, { config: migrateFormatterServerTag(config), updatedAt: writeAt, verified: verified === true, ...(owner ? { owner: String(owner) } : {}) });
+  entryBytes.set(id, bytes);
   lastWriteAt.set(id, Date.now());
+  enforceTotalBudget();
   schedulePersist();
   return { ok: true, sid: id };
 }
@@ -204,6 +237,7 @@ function deleteConfig(sid) {
   if (!id) return { ok: false, error: 'invalid sync id (4-48 chars, letters/digits/-/_)' };
   entries.delete(id);
   lastWriteAt.delete(id);
+  entryBytes.delete(id);
   schedulePersist();
   return { ok: true, sid: id };
 }
@@ -260,6 +294,7 @@ function seedFromBootstrap(sid, rawConfig) {
     const oldest = entries.keys().next().value;
     entries.delete(oldest);
     lastWriteAt.delete(oldest);
+    entryBytes.delete(oldest);
   }
   const { newSourcesForSnapshot } = require('./sourceRegistry.cjs');
   const cfg = { ...rawConfig };
@@ -271,7 +306,11 @@ function seedFromBootstrap(sid, rawConfig) {
   const injected = newSourcesForSnapshot(cfg, 0);
   for (const fid of injected) cfg[`source_${fid}`] = 'on';
   entries.set(id, { config: cfg, updatedAt: Date.now(), verified: false });
+  let seedBytes = 0;
+  try { seedBytes = Buffer.byteLength(JSON.stringify(cfg)); } catch { seedBytes = 0; }
+  entryBytes.set(id, seedBytes);
   lastWriteAt.set(id, Date.now());
+  enforceTotalBudget();
   schedulePersist();
   return { config: cfg, injected };
 }

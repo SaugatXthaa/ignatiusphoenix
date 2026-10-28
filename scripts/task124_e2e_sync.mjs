@@ -155,9 +155,15 @@ try {
   t('legacy stream uses embedded formatter', (stream3.streams || []).length === 0 || legacyCards.length > 0, `total=${(stream3.streams || []).length} legacy=${legacyCards.length}`);
 
   // 7. /api/config persistence + POST validation
+  // Task 383: the segment per-entry bound rose 64KB → 4MB (unlimited-templates
+  // law) — a 70KB dense config is now LEGITIMATE; the bound still refuses
+  // multi-MB garbage (per-entry 4MB / body parser 4mb).
   const big = { x: 'y'.repeat(70_000) };
   const bigPost = await fetch(`${BASE}/api/config/${SID}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(big) });
-  t('oversized config rejected', bigPost.status === 400, bigPost.status);
+  t('70KB dense config accepted (Task 383: segment bound is 4MB)', bigPost.status === 200, bigPost.status);
+  const huge = { x: 'y'.repeat(5 * 1024 * 1024) };
+  const hugePost = await fetch(`${BASE}/api/config/${SID}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(huge) });
+  t('multi-MB garbage still rejected (per-entry bound)', hugePost.status === 400 || hugePost.status === 413, hugePost.status);
   const arrPost = await fetch(`${BASE}/api/config/${SID}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '[1,2]' });
   t('array config rejected', arrPost.status === 400, arrPost.status);
 } catch (e) {

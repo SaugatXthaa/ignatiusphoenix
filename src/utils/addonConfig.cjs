@@ -319,10 +319,13 @@ function normalizeConfig(raw, { allSourceIds } = {}) {
     || (raw.formatter_name === LEGACY_PASSTHROUGH_TEMPLATES.name
     && raw.formatter_description === LEGACY_PASSTHROUGH_TEMPLATES.description);
   if (typeof raw.formatter_name === 'string' && raw.formatter_name.trim() && !isOldDefaultPair) {
-    cfg.formatterName = raw.formatter_name.slice(0, 20000); cfg.hasAny = true;
+    // Task 383: UNCAPPED (unlimited-templates law) — the resolver must format
+    // with the exact bytes the user saved; slicing here rendered different
+    // cards than the preview showed. Size is bounded at the durable gate.
+    cfg.formatterName = raw.formatter_name; cfg.hasAny = true;
   }
   if (typeof raw.formatter_description === 'string' && raw.formatter_description.trim() && !isOldDefaultPair) {
-    cfg.formatterDescription = raw.formatter_description.slice(0, 20000); cfg.hasAny = true;
+    cfg.formatterDescription = raw.formatter_description; cfg.hasAny = true;
   }
 
   // Task 266: official subtitle provider settings. Language lists accept a

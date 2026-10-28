@@ -438,6 +438,15 @@ function cacheDel(userUUID) { configCache.delete(userUUID); }
 function encodeConfigBlob(configJson) {
   return zlib.gzipSync(Buffer.from(configJson, 'utf8'), { level: 9 });
 }
+// Task 383 (user law: UNLIMITED name/description templates): the durable size
+// gate is measured on the COMPRESSED bytes — what Turso actually stores — not
+// on the raw JSON. Dense template text (emoji-heavy, repetitive scaffolding)
+// compresses 10-50×, so a multi-MB template pair lands well under this
+// ceiling (effectively unlimited for text), while the run-5 abuse class
+// (incompressible ~2MB payloads filling the shared store at 360MB/min) stays
+// bounded at the same order it always was. The store's own gzip (encodeConfigBlob)
+// is the single source of truth for the metric.
+const MAX_DURABLE_CONFIG_BYTES = 512 * 1024; // compressed (gzip-9) durable-row ceiling
 function decodeConfigBlob(blob) {
   const buf = Buffer.isBuffer(blob) ? blob : Buffer.from(blob);
   // v2 blobs are gzip; a raw-JSON bytea (only possible from a manual restore)
@@ -2019,6 +2028,7 @@ async function freshStartWipe() {
 
 module.exports = {
   initialize, enabled, health,
+  encodeConfigBlob, decodeConfigBlob, MAX_DURABLE_CONFIG_BYTES,
   hashPassword, verifyPasswordHash, isLegacyHash, generateUserUUID,
   verifyUserGetConfigAndHash, verifyUserAndGetConfig, rehashDowngradeAsync,
   saveUserConfig, getUserConfig, getUser, verifyPassword, verifyPasswordGetHash,

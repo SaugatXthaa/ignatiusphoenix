@@ -44,7 +44,7 @@ ok('F5 static (Task 351 supersession): maintenance endpoint + tier removed', !id
 ok('F5 static (Task 351): internal boot/sweep maintenance passes retained', idx.includes("userStore.storageMaintenance({ full: true })") && idx.includes("userStore.storageMaintenance({ full: false })"));
 ok('F2 static: allowlist covers segment configure + public html', idx.includes("/\\/configure\\/?$/.test(p)") && idx.includes("p.endsWith('.html')"));
 ok('F3 static: neutralizer at raw passthrough + plain-fetch pipe', (idx.match(/neutralizeHtmlRelay\(rawCt\)|neutralizeHtmlRelay\(alt\.headers\.get\(h\)\)/g) || []).length === 2);
-ok('F4 static: library 64KB check + setConfig honor', idx.includes("'Config too large (64KB limit) — reduce local version snapshots or stored fields.'") && (idx.match(/setOut\.ok === false/g) || []).length >= 2);
+ok('F4 static (Task 383 revision): library compressed durable gate + setConfig honor', idx.includes('durableConfigTooLarge(patched)') && idx.includes('durableConfigTooLargeMsg()') && (idx.match(/setOut\.ok === false/g) || []).length >= 2);
 ok('F1 static: seeder budget consult wired', idx.includes('seedCap') && idx.includes('uploadsDayBytes'));
 ok('F6 unit: scrubInfraText scrubs URLs/hosts/emails, keeps plain verdicts', (() => {
   const m = store.match(/function scrubInfraText\(msg\) \{[\s\S]*?\n\}/);
