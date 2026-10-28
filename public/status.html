@@ -666,9 +666,12 @@
         }
       }
 
-      /* ── Task 392: Privacy Policy footer link + modal (parity with the
-         configure page — the legal copy is the addon's, so the status page
-         carries the same link at the bottom) ── */
+      /* ── Task 392 (bolded Task 393): Privacy Policy footer link + modal
+         (parity with the configure page — the legal copy is the addon's, so
+         the status page carries the same bold no-hosting one-liner + link at
+         the bottom) ── */
+      .footer-legal-text { max-width: 560px; font-weight: 400; }
+      .footer-legal-text strong { font-weight: 700; }
       .footer-legal-btn {
         background: none;
         border: none;
@@ -725,6 +728,10 @@
         color: var(--text);
       }
       .legal-modal .legal-doc ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+      /* Task 393: the two-section modal (privacy notice + Legal Disclaimer). */
+      .legal-modal .legal-doc .legal-doc-lead { color: var(--text); font-size: 0.9rem; }
+      .legal-modal .legal-doc-divider { height: 1px; margin: 14px 0 4px; background: var(--line); }
+      .legal-modal .legal-doc-section-title { margin: 6px 0 0; font-size: 0.95rem; font-weight: 800; color: var(--text); letter-spacing: 0.03em; }
       .legal-modal .legal-actions { margin-top: 14px; display: flex; justify-content: flex-end; }
       .legal-modal .legal-close {
         padding: 8px 18px;
@@ -870,36 +877,79 @@ function h(tag, attrs = {}, ...children) {
 
 function displayName(p) { return p.name || p.id; }
 
-// ── Task 392: Privacy Policy (footer link + modal) ──
+// ── Task 392 (reworked Task 393): Privacy Policy (footer link + modal) ──
 // The addon's legal copy — keep byte-identical with configure.js's
-// LegalDisclaimerBody (the two pages have no shared module; status.html is
-// deliberately self-contained, so this is the one mirrored copy).
+// LegalDisclaimerBody / PrivacyPolicyBody (the two pages have no shared
+// module; status.html is deliberately self-contained, so this is the one
+// mirrored copy). Task 393: the modal opens on the plain-language
+// "we don't hold your data" privacy notice, then the Legal Disclaimer with
+// bold letter highlights, divider-separated.
+function buildPrivacyDoc() {
+  const ADDON = "PhoeniX";
+  const ul = (...items) => h("ul", null, ...items.map((t) => h("li", null, t)));
+  const b = (text) => h("strong", null, text);
+  return h("div", { class: "legal-doc" },
+    h("p", { class: "legal-doc-lead" },
+      b(ADDON + " does not hold your personal data. "),
+      "No sign-up, no email requirement, no tracking, no analytics, no advertising — and no media files on our servers."),
+    h("h4", null, "What we never collect:"),
+    ul(
+      ["Your identity — ", b("no name, no phone number, no payment details, no ID"), ". Ever."],
+      ["Your behaviour — ", b("no analytics, no trackers, no fingerprinting, no advertising cookies"), "."],
+      ["Your activity — ", b(ADDON + " does not know what you stream"), " and keeps no watch history."],
+    ),
+    h("h4", null, "The only data that exists — your own saved configuration:"),
+    ul(
+      "When you press Save, the settings you chose (sources, filters, templates and anything you typed) are stored under the UUID + password you created, so you can restore them on any device.",
+      ["It is used for ", b("nothing except serving your own addon back to you"), " — never sold, never shared, never analyzed, never used for advertising."],
+      [b("You hold the only key"), ": it is readable and restorable only with your UUID + password."],
+      ["You can erase everything permanently at any time — ", b("Danger Zone → Delete account"), " removes your account, saved configuration and every version from the server instantly."],
+    ),
+    h("h4", null, "Your browser (your device, not ours):"),
+    ul(
+      "A harmless device setting (for example a motion-sensor permission decision) may live in your own browser's storage on your own device.",
+      [b("No configuration is ever kept in the browser"), " — after a reload the editor always boots clean until you sign in."],
+    ),
+    h("h4", null, "Third-party content (never us):"),
+    ul(
+      [ADDON + " hosts ", b("zero media"), ". When you stream, content flows directly from public third-party websites to your device — under their operators' policies, not ours."],
+      "Those services are not ours to control; see the Legal Disclaimer below for the full detail.",
+    ),
+    h("p", null,
+      b("In one sentence: "),
+      "the only thing on our servers is the configuration you typed yourself, locked behind your own password — everything else about you simply does not exist on our side."),
+  );
+}
+
 function buildLegalDoc() {
   const ADDON = "PhoeniX";
   const ul = (...items) => h("ul", null, ...items.map((t) => h("li", null, t)));
+  const b = (text) => h("strong", null, text);
   return h("div", { class: "legal-doc" },
-    h("p", null, h("strong", null, ADDON), " is a Stremio/Nuvio addon that programmatically retrieves metadata and streaming links from publicly available third-party websites. It does NOT host, store, upload, encode, or distribute any media files."),
+    h("p", null, b(ADDON), " is a Stremio/Nuvio addon that programmatically retrieves metadata and streaming links from publicly available third-party websites. It ",
+      b("does NOT host, store, upload, encode, or distribute any media files"), "."),
     h("h4", null, "How it works:"),
     ul(
       "The addon sends requests to third-party sources to retrieve publicly available information (titles, metadata, stream URLs).",
-      "All media content is served directly from those third-party servers to the user's device.",
-      ADDON + " has no control over the content hosted by third parties.",
+      ["All media content is served ", b("directly from those third-party servers"), " to the user's device."],
+      [ADDON + " has ", b("no control"), " over the content hosted by third parties."],
     ),
     h("h4", null, "The developer of " + ADDON + ":"),
     ul(
-      "Does not own, host, or control any media content.",
-      "Does not upload, store, or process video/audio files.",
-      "Is not responsible for the legality or availability of content served by third-party sources.",
+      [b("Does not own, host, or control"), " any media content."],
+      [b("Does not upload, store, or process"), " video/audio files."],
+      ["Is ", b("not responsible"), " for the legality or availability of content served by third-party sources."],
     ),
     h("h4", null, "User Responsibility:"),
     ul(
-      "Users are solely responsible for ensuring their use of this addon complies with all applicable laws in their jurisdiction.",
-      "Access to or use of any content through this addon is at the user's own discretion and risk.",
+      ["Users are ", b("solely responsible"), " for ensuring their use of this addon complies with all applicable laws in their jurisdiction."],
+      ["Access to or use of any content through this addon is at the user's ", b("own discretion and risk"), "."],
     ),
     h("h4", null, "DMCA / Copyright Takedown:"),
-    h("p", null, "If you believe that a link or metadata item retrieved by this addon infringes your copyright, please contact the hosting websites or file hosts rather than to this website."),
+    h("p", null, "If you believe that a link or metadata item retrieved by this addon infringes your copyright, please contact ",
+      b("the hosting websites or file hosts rather than to this website"), "."),
     h("p", null, "We will promptly remove or disable any infringing website upon receipt of a valid notice."),
-    h("p", null, "This addon is provided \u201CAS IS\u201D without warranty of any kind."),
+    h("p", null, "This addon is provided ", b("\u201CAS IS\u201D"), " without warranty of any kind."),
   );
 }
 
@@ -909,6 +959,9 @@ function openPrivacyModal() {
   const backdrop = h("div", { class: "legal-backdrop", id: "legal-privacy-backdrop", role: "dialog", "aria-modal": "true", "aria-labelledby": "legal-privacy-title" },
     h("section", { class: "legal-modal" },
       h("h2", { id: "legal-privacy-title", text: "Privacy Policy" }),
+      buildPrivacyDoc(),
+      h("div", { class: "legal-doc-divider", role: "separator" }),
+      h("h3", { class: "legal-doc-section-title", text: "LEGAL DISCLAIMER" }),
       buildLegalDoc(),
       h("div", { class: "legal-actions" }, closeBtn),
     ),
@@ -1142,13 +1195,19 @@ function buildChrome() {
     document.body.classList.add("embed-mode");
     shell.append(metricRow, section);
   } else {
-    // Task 392: the footer now carries the Privacy Policy link (opens the
-    // modal above) — the status page is part of the site, so the legal link
-    // follows it here too. Embed mode keeps no footer (unchanged).
+    // Task 392 (bolded Task 393): the footer now carries the no-hosting
+    // one-liner (bold-highlighted, mirroring the configure page's footer)
+    // + the Privacy Policy link (opens the modal above) — the status page is
+    // part of the site, so the legal link follows it here too. Embed mode
+    // keeps no footer (unchanged).
     const legalBtn = h("button", { type: "button", class: "footer-legal-btn", text: "Privacy Policy" });
     legalBtn.addEventListener("click", openPrivacyModal);
     shell.append(topbar, metricRow, section, h("div", { class: "footer" },
       h("span", { text: "PhoeniX source monitor · data every 30s · live re-check every 5 min" }),
+      h("span", { class: "footer-legal-text" },
+        h("strong", null, "PhoeniX"),
+        " retrieves metadata and streaming links from publicly available third-party websites — it ",
+        h("strong", null, "hosts no media files.")),
       legalBtn,
     ));
   }
