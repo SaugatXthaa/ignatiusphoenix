@@ -1704,3 +1704,26 @@ Work Log:
 Stage Summary:
 - v1.9.179 verified end-to-end on production: the saved-formats corruption loop is DEAD through the real store (save → wipe → re-login → templates intact + saved format selected + re-apply full text), and every formatter law renders identically to AIOStreams on live cards (builtins, native default, legacy migration, error literal).
 - Artifacts: scripts/task382_prod_loop_e2e.sh, scripts/task382_prod_stream_verify.mjs (+ the repo's task382_differential/parity/sanitize_unit/ui_saved_loop suite).
+
+---
+Task ID: 382b
+Agent: main (Z.ai)
+Task: The remaining backlog — P2/P3 bug hunt (user: "after that also do the remaining backlog (P2/P3 bug hunt)").
+
+Work Log:
+- Delegated read-only hunt over the full Task 382 diff (7 check areas A-G): verdict 0×P2 / 6×P3. Areas A (no live formatter.cjs refs), B (every load path migrates the legacy pair; presets byte-identical 7/7), C (caps coherent at 15000/20000), D (fail-open + Task 134 grouping-after-formatter + wire indexer all intact), F (no phantom-diff path) CLEAN.
+- FIXED ① ageToHours unit ladder (adapter.js): 'y'=×8760 added; 's'/unknown/garbage suffixes REJECTED (anchored $ regex) — the old engine's pvAgeHours parity; the '2y'→2h unit-mixing class dead (verified: 2y→17520, 30s→undefined, garbage→undefined).
+- FIXED ② the commit side now caps formatter templates at 15000 exactly like the restore side (buildConfig committed pair + saveNewTemplate + updateSavedTemplateInPlace) — a >15000 editor pair used to save INTACT and restore TRUNCATED (the corruption-loop shape at the new ceiling; the exact-match would fail and the Modified pill would never clear).
+- FIXED ③ engines.node ">=18.0.0" → ">=20.19.0" — the resolver's require(esm) needs it (Node <20.19 would ERR_REQUIRE_ESM at boot; prod node:20-slim was already safe).
+- FIXED ④ the stale "engine never throws — see utils/formatter.cjs" comment (both halves false) → the real contract documented at the site.
+- DOCUMENTED-WONTFIX ⑤ one-sided legacy fragments ({stream.provider} alone): the old Default flow only ever shipped the full PAIR — a one-sided state is hand-crafted user content, so the user's same-to-same error law applies (the marker renders, exactly like AIOStreams). Noted at the migration helper so future hunts don't re-flag it.
+- DOCUMENTED ⑥ the 64KB durable-row gate: the client already surfaces "Save failed (413)" + the server's message honestly; ~8-9 TamTaro-sized formats + config + versions can hit it — honest refusal, no corruption; the 413 message guides reduction.
+- task124_e2e_sync's stale wire assert ("{source.name} renders the provider label" — the Task 125 law) updated to the reference law (the inline invalid_expression marker) → 21/0.
+- Bundle rebuilt (adapter feeds it), v=5; html buster v=269; fixture pins updated (task374 20/0, task107 71/0).
+- Battery re-run after the fixes: task365 113/0, task367 34/0, task141_unit 22/0, task372 SKIP_LIVE 18/0, task124_e2e_sync 21/0, task100_unit 107/0, task124_unit 48/0, task382_sanitize_unit 21/0, task382_ui_saved_loop 7/0.
+- VERSION → 1.9.180; pushed; Render deployed; byte-identity configure.js?v=269 + formatter-engine.js?v=5 === local; PROD LOOP E2E re-run 11/0 on 1.9.180.
+- movielinkbd quick probe: family search now 403 (was 503) — still down, different gate; its watch lane (tasks 149→260 lineage) owns it.
+
+Stage Summary:
+- P2/P3 ledger: the actionable code findings from the hunt are FIXED and verified; the two documented classes (one-sided legacy fragments per the error law; the 64KB honest-refusal gate) carry in-code notes.
+- v1.9.180 = the Task 382 engine replacement + loop fix + P3 hunt fixes, prod-verified end to end (loop 11/0, streams 6/0, race 5/0).
