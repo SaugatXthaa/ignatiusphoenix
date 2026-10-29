@@ -846,7 +846,14 @@ export function jimakuFileLang(name) {
   const hasJa = /(^|[^a-z])(ja|jpn|jp)([^a-z]|$)/.test(n) || n.includes('japanese') || /[\u3040-\u30ff\u4e00-\u9fff]/.test(raw);
   if (hasEn && hasJa) return { code: 'ja', name: 'Japanese + English', alts: ['en'] };
   if (hasEn) return { code: 'en', name: 'English' };
-  return { code: 'ja', name: 'Japanese' };
+  // Task 402 wave 2: files with NO en/ja evidence at all (no marker token, no
+  // CJK chars — the DOMINANT naming shape for anime fansub packs on jimaku:
+  // "[Netflix] ONE PIECE S01[1-61].zip", "[HorribleSubs] … Retimed subs",
+  // "[AMZN] … 001-220.zip") carry unmarked:true so the searcher can re-claim
+  // them per SELECTION. Files with ja evidence (kana name, .ja-jp marker,
+  // "Japanese"/JPN tokens) fall through here too but stay marked — they are
+  // definitively Japanese and never re-claim.
+  return hasJa ? { code: 'ja', name: 'Japanese' } : { code: 'ja', name: 'Japanese', unmarked: true };
 }
 
 async function searchJimaku(fetcher, ctx, q, log) {
@@ -959,7 +966,14 @@ async function searchJimaku(fetcher, ctx, q, log) {
       if (!f?.url) continue;
       const name = String(f.name || '');
       if (!/\.(srt|ass|ssa|zip|vtt)$/i.test(name)) continue;
-      const lang = jimakuFileLang(name);
+      // Task 402 wave 2: UNKNOWN-language files re-claim 'en' when the user
+      // wants English but NOT Japanese — the verify wall then arbitrates the
+      // CONTENT (English → keep under the claim; Japanese → honest relabel to
+      // 'ja' which still ships under its true name per the Task-315 doctrine),
+      // so en-only rounds stop answering ZERO on unmarked-dominant entries.
+      // 'ja'-selected rounds keep the neutral 'ja' claim byte-identically.
+      let lang = jimakuFileLang(name);
+      if (lang.unmarked && !q.langSet.has('ja') && q.langSet.has('en')) lang = { code: 'en', name: 'English' };
       // Task 402: primary code OR any alt code in the user's langSet —
       // bilingual ja+en files serve en-only selections (see jimakuFileLang).
       if (!q.langSet.has(lang.code) && !(Array.isArray(lang.alts) && lang.alts.some((c) => q.langSet.has(c)))) continue;

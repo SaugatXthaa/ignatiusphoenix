@@ -287,13 +287,14 @@ t('SUB_PROVIDERS carries the four official integrations with key boxes (Task 270
 
 t('jimakuFileLang: token boundaries — "Frieren" never reads as an "en" marker (Task 270)', () => {
   const f = SP.jimakuFileLang;
-  assert.deepEqual(f('Sousou no Frieren - 01 「冒険の終わり」 (AT-X 1280x720 x264 AAC).srt'), { code: 'ja', name: 'Japanese' });
+  assert.deepEqual(f('Sousou no Frieren - 01 「冒険の終わり」 (AT-X 1280x720 x264 AAC).srt'), { code: 'ja', name: 'Japanese' }); // kana name = ja evidence, NOT unmarked
   assert.deepEqual(f('[SubsPlease] Sousou no Frieren - 01 (1080p) [F02B9CEE]_ja.srt'), { code: 'ja', name: 'Japanese' });
   assert.deepEqual(f('葬送のフリーレン.S01E01.冒険の終わり.WEBRip.Amazon.ja-jp[sdh].srt'), { code: 'ja', name: 'Japanese' });
   // Task 402: bilingual ja+en files carry alts:['en'] — the filter accepts
   // them for en-only langSets too (primary OR alt in the user's langSet).
   assert.deepEqual(f('[SubsPlease] Sousou no Frieren - 01 (1080p) [F02B9CEE]_ja-en.ass'), { code: 'ja', name: 'Japanese + English', alts: ['en'] });
-  assert.deepEqual(f('[KitaujiSub] Sousou no Frieren - 01-04 TVSP [CHS, JPN].ass'), { code: 'ja', name: 'Japanese' }); // CHS = Chinese, no English marker
+  assert.deepEqual(f('[KitaujiSub] Sousou no Frieren - 01-04 TVSP [CHS, JPN].ass'), { code: 'ja', name: 'Japanese' }); // CHS = Chinese; JPN = ja evidence, NOT unmarked
+  assert.deepEqual(f('[Netflix] ONE PIECE S01[1-61].zip'), { code: 'ja', name: 'Japanese', unmarked: true }); // no en/ja evidence at all — the en-only zero class
   assert.deepEqual(f('Anime.2011.1080p.BluRay.eng.srt'), { code: 'en', name: 'English' });
   assert.deepEqual(f('[E-Type] Show (English dub).ass'), { code: 'en', name: 'English' });
 });
@@ -306,6 +307,7 @@ t('searchJimaku: en-only langSet ships the bilingual ja+en file (Task 402 — 0-
   const jimakuFiles = [
     { name: '[SubsPlease] Souuke Anime - 01 (1080p)_ja-en.ass', url: 'https://jimaku.cc/dl/bilingual', size: 20000 },
     { name: 'Souuke Anime - 01.ja.srt', url: 'https://jimaku.cc/dl/pure-ja', size: 18000 },
+    { name: '[FansubGroup] Souuke Anime 001-012.zip', url: 'https://jimaku.cc/dl/unmarked', size: 30000 },
   ];
   const fakeFetcher = {
     async fetchWithTimeout(_ctx, url) {
@@ -326,6 +328,11 @@ t('searchJimaku: en-only langSet ships the bilingual ja+en file (Task 402 — 0-
       if (href === 'https://jimaku.cc/dl/pure-ja') {
         return { status: 200, headers: {}, data: '1\n0:00:01,000 --> 0:00:02,000\n' + 'こんにちは、お会いできて嬉しいです。どうぞよろしくお願いいたします。\n'.repeat(16) };
       }
+      if (href === 'https://jimaku.cc/dl/unmarked') {
+        // Task 402 wave 2: unmarked pack, English-content — claims 'en' for
+        // en-only selections and the verify wall KEEPS it.
+        return { status: 200, headers: {}, data: ('1\n00:00:01,000 --> 00:00:02,000\nHello world, this is dialogue file unmarked with plenty of common english words to read here today.\n').repeat(8) };
+      }
       throw new Error('unexpected fetch ' + href.slice(0, 60));
     },
   };
@@ -333,16 +340,20 @@ t('searchJimaku: en-only langSet ships the bilingual ja+en file (Task 402 — 0-
     imdbId: 'tt1234567', tmdbId: 999999, type: 'movie', hostUrl: 'https://addon.test',
     keys: { jimaku_api_key: 'unit-jimaku-key' },
   };
-  // en-only: the bilingual ships (grouped under en); the pure-ja file does not.
+  // en-only: the bilingual (alts) AND the unmarked pack (re-claimed 'en')
+  // ship; the pure-ja MARKED file does not.
   const enOnly = await SP.fetchProviderSubtitles(fakeFetcher, { hostUrl: 'https://addon.test' }, { ...base, primaryLangs: ['en'], secondaryLangs: [], dual: false, syncId: 'unit-jimaku-en' });
   const enJimaku = enOnly.tracks.filter((t2) => t2.label?.includes('jimaku'));
-  assert.equal(enJimaku.length, 1, `expected exactly 1 bilingual jimaku track for en-only, got ${enJimaku.length}: ${JSON.stringify(enOnly.tracks.map((t2) => t2.label))} — logs: ${enOnly.logs.join(' | ').slice(0, 400)}`);
-  assert.equal(enJimaku[0].lang, 'en', `track rides the selected code, got ${enJimaku[0].lang}`);
-  assert.equal(enJimaku[0].langName, 'Japanese + English', `honest bilingual langName, got ${enJimaku[0].langName}`);
-  // ja-only: BOTH files ship (bilingual + pure-ja) — unchanged behavior.
+  assert.equal(enJimaku.length, 2, `expected bilingual + unmarked jimaku tracks for en-only, got ${enJimaku.length}: ${JSON.stringify(enOnly.tracks.map((t2) => t2.label))} — logs: ${enOnly.logs.join(' | ').slice(0, 400)}`);
+  const enBilingual = enJimaku.find((t2) => t2.langName === 'Japanese + English');
+  const enUnmarked = enJimaku.find((t2) => t2.lang === 'en' && t2.langName === 'English');
+  assert.equal(!!enBilingual, true, 'bilingual ships under en with honest langName');
+  assert.equal(enBilingual?.lang, 'en', `bilingual rides the selected code, got ${enBilingual?.lang}`);
+  assert.equal(!!enUnmarked, true, 'unmarked pack ships claimed en (verify wall kept the English content)');
+  // ja-only: ALL THREE files ship (bilingual + pure-ja + unmarked) — unchanged behavior.
   const jaOnly = await SP.fetchProviderSubtitles(fakeFetcher, { hostUrl: 'https://addon.test' }, { ...base, primaryLangs: ['ja'], secondaryLangs: [], dual: false, syncId: 'unit-jimaku-ja' });
   const jaJimaku = jaOnly.tracks.filter((t2) => t2.label?.includes('jimaku'));
-  assert.equal(jaJimaku.length, 2, `ja-only keeps bilingual + pure-ja, got ${jaJimaku.length} — logs: ${jaOnly.logs.join(' | ').slice(0, 400)}`);
+  assert.equal(jaJimaku.length, 3, `ja-only keeps bilingual + pure-ja + unmarked, got ${jaJimaku.length} — logs: ${jaOnly.logs.join(' | ').slice(0, 400)}`);
 });
 
 t('fetchProviderSubtitles: no keys → honest empty, no upstream calls', async () => {
