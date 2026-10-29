@@ -8,7 +8,7 @@
 // This suite pins the ABSENCE (same flip the task398 suite took when the
 // rotate feature was removed) plus the surviving surfaces:
 //
-// §1  static server pins   — VERSION 1.9.197; zero trace machinery tokens in
+// §1  static server pins   — VERSION 1.9.199; zero trace machinery tokens in
 //                            src/index.js; /api/install-hints answers
 //                            versions+manifests only (no trace field).
 // §2  static UI pins       — no "Install activity" section in configure.js; no
@@ -41,7 +41,7 @@ const jsSrc = fs.readFileSync(path.join(ROOT, 'public/configure.js'), 'utf8');
 
 // ── §1: static server pins — the trace machinery is GONE ───────────────────
 console.log('§1 static server pins (trace machinery absent)');
-t('VERSION is 1.9.197', srvSrc.includes("const VERSION = '1.9.197';"));
+t('VERSION is 1.9.199', srvSrc.includes("const VERSION = '1.9.199';"));
 t('no noteVersionTrace code (doc comment may name history)', !srvSrc.includes('function noteVersionTrace') && !srvSrc.includes('noteVersionTrace('));
 t('no versionTraceMem ring code', !srvSrc.includes('const versionTraceMem') && !srvSrc.includes('versionTraceMem.get'));
 t('no traceKeyFor code', !srvSrc.includes('function traceKeyFor') && !srvSrc.includes('traceKeyFor('));

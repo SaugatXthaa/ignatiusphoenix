@@ -69,7 +69,7 @@ t('rotate state + handlers are GONE', ['rotatePwOpen', 'requestRotateInstall', '
 t('rotate dialog inputs are GONE', !jsSrc.includes('rotate-pw-input') && !jsSrc.includes('rotate-addon-pw-input'));
 t('no code posts to the rotate route', !jsSrc.includes('/api/account/rotate-install/'));
 t('Danger Zone keeps Reset + Delete (the surviving arms)', jsSrc.includes('"Reset to defaults"') && jsSrc.includes('"Permanently delete account"'));
-t('js hand pin bumped v276 → v277', htmlSrc.includes('configure.js?v=277'));
+t('js hand pin bumped v278 → v279 (Task 404)', htmlSrc.includes('configure.js?v=279'));
 
 // ── §4: real-server serve arms ─────────────────────────────────────────────
 console.log('§4 real-server arms (:7199)');
@@ -90,7 +90,7 @@ const up = await new Promise((resolve) => {
     if (n > 40) { clearInterval(iv); resolve(false); }
   }, 1000);
 });
-t('server boots with the new machinery (version 1.9.197)', up && (await (await fetch(`http://127.0.0.1:${PORT}/health`)).json()).version === '1.9.197');
+t('server boots with the new machinery (version 1.9.199)', up && (await (await fetch(`http://127.0.0.1:${PORT}/health`)).json()).version === '1.9.199');
 
 if (up) {
   // 4-1: the dashboard HTML serves and carries the bumped pin; the served js

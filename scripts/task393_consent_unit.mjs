@@ -153,7 +153,7 @@ console.log('§1 static source pins (configure page)');
 // ⑤ Asset pins bumped (stale-cache class).
 {
   t('configure.html pins css v=264', html.includes('/public/configure.css?v=264'));
-  t('configure.html pins js v=277', html.includes('/public/configure.js?v=277'));
+  t('configure.html pins js v=279 (Task 404)', html.includes('/public/configure.js?v=279'));
   t('no stale v=263/v=273/v=275 pins remain', !html.includes('configure.css?v=263') && !html.includes('configure.js?v=273') && !html.includes('configure.js?v=275'));
 }
 
@@ -176,8 +176,8 @@ console.log('§1b static source pins (status page parity)');
 
 // ⑦ Server version bump.
 {
-  t('VERSION is 1.9.197', srv.includes("const VERSION = '1.9.197';"));
-  t('Task 402 comment rides the version line', srv.includes("const VERSION = '1.9.197';  // Task 402"));
+  t('VERSION is 1.9.199', srv.includes("const VERSION = '1.9.199';"));
+  t('Task 404 comment rides the version line', srv.includes("const VERSION = '1.9.199';  // Task 404"));
 }
 
 // ══ §2 real-server E2E ══════════════════════════════════════════════════════

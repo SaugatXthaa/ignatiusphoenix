@@ -302,6 +302,21 @@ async function createTables() {
   } catch (error) {
     if (/duplicate column/i.test(String(error?.message || error))) uploadPartsColumnOk = true;
   }
+  // Task 404 — ACCOUNT PROTECTION: per-account addon auth mode. 0 = open
+  // (default — the legacy credential-free /stremio/<uuid>/… URL serves, the
+  // Task-211 authenticated form ALSO serves: byte-identical to every
+  // pre-404 deployment), 1 = protected (the credential-free doors refuse;
+  // only /stremio/<uuid>/<encryptedPassword>/… authenticates — the
+  // Stremio-compatible auth shape where the credential rides the URL).
+  // Server-authoritative by design: the flag NEVER enters config_data, so
+  // the segment sync store, the version snapshots and every /api/config
+  // payload stay free of it — protection cannot break sync.
+  try {
+    await runQuery(`ALTER TABLE users ADD COLUMN addon_protected INTEGER DEFAULT 0`);
+    addonProtectedColumnOk = true;
+  } catch (error) {
+    if (/duplicate column/i.test(String(error?.message || error))) addonProtectedColumnOk = true;
+  }
 }
 
 // ── low-level helpers ───────────────────────────────────────────────────────
@@ -740,6 +755,38 @@ async function untrustUUID(userUUID) {
   await runQuery('DELETE FROM trusted_uuids WHERE user_uuid = $1', [userUUID]);
 }
 
+// ── Task 404: ADDON AUTH MODE (account protection) ────────────────────────
+// setAddonProtected / isAddonProtected — the users.addon_protected column
+// (DEFAULT 0). isAddonProtected answers FALSE for unknown uuids, unset
+// columns and store outages-adjacent states it cannot read (initialize
+// failure throws — callers on the request path use the boot eager-load map
+// instead; this API is for the toggle route and tests).
+async function setAddonProtected(userUUID, protectedMode) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!isUuid(userUUID)) throw new Error('invalid user uuid format');
+  if (!addonProtectedColumnOk) throw new Error('addon_protected column unavailable');
+  await runQuery('UPDATE users SET addon_protected = ? WHERE uuid = ?', [protectedMode ? 1 : 0, userUUID]);
+}
+
+async function isAddonProtected(userUUID) {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!isUuid(userUUID)) return false;
+  if (!addonProtectedColumnOk) return false;
+  const row = await getQuery('SELECT addon_protected FROM users WHERE uuid = $1', [userUUID]);
+  return !!(row && Number(row.addon_protected) === 1);
+}
+
+// Boot eager-load for the request-path gate (the version_sids provenance-map
+// pattern): one SELECT of every protected uuid into a module Set, refreshed
+// here and on every toggle. The request path reads the Set synchronously —
+// zero added latency on the hot stream door.
+async function loadAddonProtectedUuids() {
+  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
+  if (!addonProtectedColumnOk) return [];
+  const rows = await getQueryAll('SELECT uuid FROM users WHERE addon_protected = 1');
+  return rows.map((r) => String(r.uuid || '').toLowerCase());
+}
+
 // ── Task 237: PERMANENT ACCOUNT DELETION (user-ordered Danger Zone) ────────
 // "when someone permanently deletes account make it remove accounts from
 // database also, so we can have free space for other users" — the DELETE
@@ -882,6 +929,10 @@ async function rehydrateIntoSyncStore(userUUID) {
 // readable — getUpload keys off the uploads row's parts marker). Chunks
 // upsert so a re-save of the same name never duplicates rows.
 let uploadPartsColumnOk = false;
+// Task 404: addon auth mode column gate — false until the idempotent ADD
+// COLUMN succeeds (fresh CREATE TABLEs lack the column until the migration
+// runs; both paths set it true).
+let addonProtectedColumnOk = false;
 function uploadChunkBytes() {
   const n = parseInt(process.env.UPLOAD_BLOB_CHUNK_BYTES ?? '', 10);
   return Number.isFinite(n) && n >= 0 ? n : 8 * 1024 * 1024;
@@ -2041,6 +2092,8 @@ module.exports = {
   verifyUserGetConfigAndHash, verifyUserAndGetConfig, rehashDowngradeAsync,
   saveUserConfig, getUserConfig, getUser, verifyPassword, verifyPasswordGetHash,
   trustUUID, isUUIDTrusted, untrustUUID, deleteUserByUuid,
+  // Task 404: addon auth mode (account protection)
+  setAddonProtected, isAddonProtected, loadAddonProtectedUuids,
   sidForUuid, isUuid, rehydrateIntoSyncStore, listAccountUuids,
   saveUpload, getUpload, cleanupOldUploads, uploadsDayBytes,
   // Task 232: install hints
