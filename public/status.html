@@ -666,10 +666,10 @@
         }
       }
 
-      /* ── Task 392 (bolded Task 393): Privacy Policy footer link + modal
-         (parity with the configure page — the legal copy is the addon's, so
-         the status page carries the same bold no-hosting one-liner + link at
-         the bottom) ── */
+      /* ── Task 392 (bolded Task 393; split notices Task 395): Privacy
+         Policy + Disclaimer footer links + modals (parity with the configure
+         page — the legal copy is the addon's, so the status page carries the
+         same bold no-hosting one-liner + BOTH links at the bottom) ── */
       .footer-legal-text { max-width: 560px; font-weight: 400; }
       .footer-legal-text strong { font-weight: 700; }
       .footer-legal-btn {
@@ -728,10 +728,9 @@
         color: var(--text);
       }
       .legal-modal .legal-doc ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
-      /* Task 393: the two-section modal (privacy notice + Legal Disclaimer). */
+      /* Task 395: the notices are TWO SEPARATE modals (privacy-only /
+         disclaimer-only) — the combined two-section divider layout is gone. */
       .legal-modal .legal-doc .legal-doc-lead { color: var(--text); font-size: 0.9rem; }
-      .legal-modal .legal-doc-divider { height: 1px; margin: 14px 0 4px; background: var(--line); }
-      .legal-modal .legal-doc-section-title { margin: 6px 0 0; font-size: 0.95rem; font-weight: 800; color: var(--text); letter-spacing: 0.03em; }
       .legal-modal .legal-actions { margin-top: 14px; display: flex; justify-content: flex-end; }
       .legal-modal .legal-close {
         padding: 8px 18px;
@@ -877,13 +876,14 @@ function h(tag, attrs = {}, ...children) {
 
 function displayName(p) { return p.name || p.id; }
 
-// ── Task 392 (reworked Task 393): Privacy Policy (footer link + modal) ──
+// ── Task 392 (reworked Task 393; split notices Task 395): Privacy Policy
+// + Disclaimer (footer links + modals) ──
 // The addon's legal copy — keep byte-identical with configure.js's
 // LegalDisclaimerBody / PrivacyPolicyBody (the two pages have no shared
 // module; status.html is deliberately self-contained, so this is the one
-// mirrored copy). Task 393: the modal opens on the plain-language
-// "we don't hold your data" privacy notice, then the Legal Disclaimer with
-// bold letter highlights, divider-separated.
+// mirrored copy). Task 395: TWO SEPARATE notices — the footer's Privacy
+// Policy link opens the privacy-only modal, the Disclaimer link beside it
+// opens the disclaimer-only modal.
 function buildPrivacyDoc() {
   const ADDON = "PhoeniX";
   const ul = (...items) => h("ul", null, ...items.map((t) => h("li", null, t)));
@@ -913,7 +913,7 @@ function buildPrivacyDoc() {
     h("h4", null, "Third-party content (never us):"),
     ul(
       [ADDON + " hosts ", b("zero media"), ". When you stream, content flows directly from public third-party websites to your device — under their operators' policies, not ours."],
-      "Those services are not ours to control; see the Legal Disclaimer below for the full detail.",
+      "Those services are not ours to control; the Disclaimer notice in the footer has the full detail.",
     ),
     h("p", null,
       b("In one sentence: "),
@@ -953,16 +953,14 @@ function buildLegalDoc() {
   );
 }
 
-function openPrivacyModal() {
+function openLegalModal(kind) {
   if (document.getElementById("legal-privacy-backdrop")) return;
   const closeBtn = h("button", { type: "button", class: "legal-close", text: "Close" });
-  const backdrop = h("div", { class: "legal-backdrop", id: "legal-privacy-backdrop", role: "dialog", "aria-modal": "true", "aria-labelledby": "legal-privacy-title" },
+  const backdrop = h("div", { class: "legal-backdrop", id: "legal-privacy-backdrop", role: "dialog", "aria-modal": "true",
+    "aria-labelledby": kind === "disclaimer" ? "legal-disclaimer-title" : "legal-privacy-title" },
     h("section", { class: "legal-modal" },
-      h("h2", { id: "legal-privacy-title", text: "Privacy Policy" }),
-      buildPrivacyDoc(),
-      h("div", { class: "legal-doc-divider", role: "separator" }),
-      h("h3", { class: "legal-doc-section-title", text: "LEGAL DISCLAIMER" }),
-      buildLegalDoc(),
+      h("h2", { id: kind === "disclaimer" ? "legal-disclaimer-title" : "legal-privacy-title", text: kind === "disclaimer" ? "LEGAL DISCLAIMER" : "Privacy Policy" }),
+      kind === "disclaimer" ? buildLegalDoc() : buildPrivacyDoc(),
       h("div", { class: "legal-actions" }, closeBtn),
     ),
   );
@@ -975,6 +973,9 @@ function openPrivacyModal() {
   document.body.append(backdrop);
   closeBtn.focus();
 }
+
+const openPrivacyModal = () => openLegalModal("privacy");
+const openDisclaimerModal = () => openLegalModal("disclaimer");
 
 function formatRelativeTime(isoString) {
   if (!isoString) return "Never checked";
@@ -1195,13 +1196,16 @@ function buildChrome() {
     document.body.classList.add("embed-mode");
     shell.append(metricRow, section);
   } else {
-    // Task 392 (bolded Task 393): the footer now carries the no-hosting
-    // one-liner (bold-highlighted, mirroring the configure page's footer)
-    // + the Privacy Policy link (opens the modal above) — the status page is
-    // part of the site, so the legal link follows it here too. Embed mode
-    // keeps no footer (unchanged).
+    // Task 392 (bolded Task 393; two links Task 395): the footer now carries
+    // the no-hosting one-liner (bold-highlighted, mirroring the configure
+    // page's footer) + the Privacy Policy link and the Disclaimer link BESIDE
+    // it, each opening its OWN modal above — the status page is part of the
+    // site, so the legal links follow it here too. Embed mode keeps no
+    // footer (unchanged).
     const legalBtn = h("button", { type: "button", class: "footer-legal-btn", text: "Privacy Policy" });
     legalBtn.addEventListener("click", openPrivacyModal);
+    const disclaimerBtn = h("button", { type: "button", class: "footer-legal-btn", text: "Disclaimer" });
+    disclaimerBtn.addEventListener("click", openDisclaimerModal);
     shell.append(topbar, metricRow, section, h("div", { class: "footer" },
       h("span", { text: "PhoeniX source monitor · data every 30s · live re-check every 5 min" }),
       h("span", { class: "footer-legal-text" },
@@ -1209,6 +1213,7 @@ function buildChrome() {
         " retrieves metadata and streaming links from publicly available third-party websites — it ",
         h("strong", null, "hosts no media files.")),
       legalBtn,
+      disclaimerBtn,
     ));
   }
   root.replaceChildren(shell);

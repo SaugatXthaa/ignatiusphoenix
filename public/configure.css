@@ -2661,7 +2661,7 @@
         margin: auto; /* center when the viewport is taller than the modal */
       }
 
-      .legal-privacy-modal {
+      .legal-notice-modal {
         width: min(100%, 560px);
       }
 
@@ -2690,33 +2690,15 @@
       }
       .legal-doc-ul li { margin: 0; }
 
-      /* Task 393: the press-then-confirm warning strip + the decline button.
-         First press of I DO NOT CONSENT arms the strip; the second press
-         (CONFIRM — I DO NOT CONSENT) leaves for the 404 page. */
-      .legal-decline-warn {
-        margin: 10px 0 0;
-        padding: 10px 12px;
-        border: 1px solid color-mix(in srgb, var(--warn, #d97706) 45%, transparent);
-        border-radius: var(--radius);
-        background: color-mix(in srgb, var(--warn, #d97706) 12%, transparent);
-        color: var(--warn, #d97706);
-        font-size: 0.8rem;
-        line-height: 1.5;
-      }
       .legal-decline-btn {
         color: var(--text);
       }
-      .legal-decline-btn.armed {
-        border-color: color-mix(in srgb, var(--danger, #e5484d) 55%, transparent);
-        background: color-mix(in srgb, var(--danger, #e5484d) 12%, transparent);
-        color: var(--danger, #e5484d);
-        font-weight: 700;
-      }
-      .legal-decline-btn.armed:hover { background: color-mix(in srgb, var(--danger, #e5484d) 20%, transparent); }
 
       /* ── Task 393: the 404 landing page (declined consent) ── A generic,
          convincing not-found page: opaque, centered, no branding, no links,
-         no footer — the configuration UI simply is not there. */
+         no footer — the configuration UI simply is not there. Task 395: the
+         decline is SINGLE-PRESS (the arm/confirm warning strip is gone — the
+         button row carries nothing above or below it but the two buttons). */
       .legal-notfound {
         position: fixed;
         inset: 0;
@@ -2754,21 +2736,9 @@
         line-height: 1.5;
       }
 
-      /* Task 393: the Privacy Policy modal's two-section layout — the
-         plain-language privacy notice above, the Legal Disclaimer below. */
+      /* Task 395: the footer notices are TWO SEPARATE modals (privacy-only /
+         disclaimer-only) — the combined two-section divider layout is gone. */
       .legal-doc-lead { color: var(--text); font-size: 0.9rem; }
-      .legal-doc-divider {
-        height: 1px;
-        margin: 14px 0 4px;
-        background: var(--line);
-      }
-      .legal-doc-section-title {
-        margin: 6px 0 0;
-        font-size: 0.95rem;
-        font-weight: 800;
-        color: var(--text);
-        letter-spacing: 0.03em;
-      }
 
       .legal-gate-actions {
         margin-top: var(--space-4);
@@ -2777,7 +2747,8 @@
         gap: var(--space-2);
       }
 
-      /* ── Task 392: the site footer (Privacy Policy link at the bottom) ── */
+      /* ── Task 392: the site footer (Task 395: Privacy Policy + Disclaimer
+         links side by side at the bottom) ── */
       .app-footer {
         border-top: 1px solid var(--line);
         padding: 14px 24px;

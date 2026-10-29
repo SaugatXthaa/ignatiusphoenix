@@ -3072,20 +3072,23 @@ function rankProviders(all, q) {
   return [...prefixHit.sort(byName), ...containsHit.sort(byName), ...tagHit];
 }
 
-// ── Task 392 (reworked Task 393): LEGAL DISCLAIMER consent gate + Privacy
-// Policy ── User order (Task 393): "Instead of i agree use I CONSENT / I DO
-// NOT CONSENT … If user press and confirm i do not consent then show 404
-// landing page. Don't open our configuration ui page … Make sure every time
-// ask this for all users, if they reload, refresh the page, opens the sites
-// and if opens the already uuid users when they first open the ui page … For
-// privacy and policy show them we don't hold your any of the data related
-// notice, create a perfect understanding notice and for disclaimer use our
-// already implemented notice in at the bottom footer section with bold letter
-// highlights."
-// One body component renders the EXACT legal copy in BOTH places (the
-// consent gate modal and the footer's Privacy Policy modal) so the two
-// can never drift. [Our Addon Name] → PhoeniX (the addon's real name,
-// manifest + sidebar brand).
+// ── Task 392 (reworked Task 393; split notices Task 395): LEGAL DISCLAIMER
+// consent gate + Privacy Policy ── User orders: Task 393: "Instead of i agree
+// use I CONSENT / I DO NOT CONSENT … If user press and confirm i do not
+// consent then show 404 landing page. Don't open our configuration ui page …
+// Make sure every time ask this for all users … For privacy and policy show
+// them we don't hold your any of the data related notice … with bold letter
+// highlights." Task 395: "After they press I DO NOT CONSENT, do not show the
+// confirmation again, after they press directly show 404 landing page. Don't
+// add anything else below and above of i consent and i do not consent. …
+// Create its own notice for privacy and policy and disclaimer. First show the
+// privacy and policy beside of that add disclaimer option at the bottom
+// footer."
+// One body component per notice renders the EXACT legal copy in EVERY place
+// (the consent gate + the footer's Disclaimer modal share
+// LegalDisclaimerBody; the footer's Privacy Policy modal renders
+// PrivacyPolicyBody) so the surfaces can never drift. [Our Addon Name] →
+// PhoeniX (the addon's real name, manifest + sidebar brand).
 const LEGAL_ADDON_NAME = "PhoeniX";
 
 // Task 393: the CONSENT KEY — the ONE-LINE version stamp for the legal text.
@@ -3219,7 +3222,7 @@ function PrivacyPolicyBody() {
         h("strong", { key: "b" }, "zero media"),
         ". When you stream, content flows directly from public third-party websites to your device — under their operators' policies, not ours.",
       ]),
-      bullet("Those services are not ours to control; see the Legal Disclaimer below for the full detail."),
+      bullet("Those services are not ours to control; the Disclaimer notice in the footer has the full detail."),
     ),
     h("p", { className: "legal-doc-p" },
       h("strong", null, "In one sentence: "),
@@ -3762,26 +3765,26 @@ function App() {
   // login always reads "All changes saved" and only a REAL settings edit
   // (which changes buildConfig() output) flips it to "Unsaved changes".
   const pendingBaselineRef = useRef(false);
-  // Task 393 (rework of the Task-392 gate): the EVERY-LOAD consent gate.
-  // User order: "Make sure every time ask this for all users, if they reload,
-  // refresh the page, opens the sites and if opens the already uuid users
-  // when they first open the ui page. After users consent then open
-  // configuration ui page. Don't show back again until the pages reloads or
-  // reopens the configuration page." → legalAgreed is IN-MEMORY ONLY
-  // (useState(false)): every page-load boots to the gate — fresh visitors,
-  // returning UUID users, reloads and refreshes all re-ask. The browser keeps
-  // NO legal state (the Task-392 LS.legal flag is gone and scrubbed at boot).
-  // legalDeclineArm is the press-then-confirm step of "I DO NOT CONSENT"
-  // (first press arms an honest warning, the second press — Confirm —
-  // leaves); legalDeclined swaps the whole app for the 404 landing page
-  // until the user reloads (which re-asks — the honest recovery path).
-  // privacyOpen drives the footer's Privacy Policy modal (privacy notice +
-  // the same disclaimer body). LEGAL_CONSENT_KEY stamps the legal-text
+  // Task 395 (rework of the Task-393 gate): the EVERY-LOAD consent gate.
+  // User order: "After they press I DO NOT CONSENT, do not show the
+  // confirmation again, after they press directly show 404 landing page.
+  // Don't add anything else below and above of i consent and i do not
+  // consent. Only remove conformation after pressing i do not consent."
+  // → the gate re-asks EVERY user on EVERY page-load/refresh/reopen
+  // (legalAgreed is IN-MEMORY ONLY, useState(false): fresh visitors,
+  // returning UUID users, reloads and refreshes all re-ask; the browser
+  // keeps NO legal state — the stale Task-392 flag is scrubbed at boot).
+  // I DO NOT CONSENT is SINGLE-PRESS: one press swaps the whole app for the
+  // 404 landing page — no arming, no confirm step, no warning strip (the
+  // button row carries NOTHING above or below it but the two buttons).
+  // noticeOpen drives the footer's TWO SEPARATE notices ("Create its own
+  // notice for privacy and policy and disclaimer. First show the privacy
+  // and policy beside of that add disclaimer option at the bottom footer."):
+  // null | "privacy" | "disclaimer". LEGAL_CONSENT_KEY stamps the legal-text
   // version on the gate (data-legal-key) — the one-line re-prompt bump.
   const [legalAgreed, setLegalAgreed] = useState(false);
-  const [legalDeclineArm, setLegalDeclineArm] = useState(false);
   const [legalDeclined, setLegalDeclined] = useState(false);
-  const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(null);
   // ── Task 194: AIO-metadata-parity save/login flow (dialogs) ──
   // Same hook block as the account state ON PURPOSE (Task 193 lesson): every
   // hook lives ABOVE any render-phase consumer, and none of the new states is
@@ -8238,21 +8241,24 @@ function App() {
     );
   }
 
-  // ── Task 393: the EVERY-LOAD consent gate (LEGAL DISCLAIMER) ──
-  // User order: "Instead of i agree use I CONSENT / I DO NOT CONSENT. If user
-  // press and confirm i do not consent then show 404 landing page. Don't open
-  // our configuration ui page. And if user reloads the page then again show
-  // the disclaimer and let them choose again … Make sure every time ask this
-  // for all users."
+  // ── Task 395 (rework of the Task-393 gate): the EVERY-LOAD consent gate
+  // (LEGAL DISCLAIMER) ── User order: "Instead of i agree use I CONSENT /
+  // I DO NOT CONSENT. If user press and confirm i do not consent then show
+  // 404 landing page. Don't open our configuration ui page. And if user
+  // reloads the page then again show the disclaimer and let them choose
+  // again … Make sure every time ask this for all users." + Task 395:
+  // "After they press I DO NOT CONSENT, do not show the confirmation again,
+  // after they press directly show 404 landing page. Don't add anything else
+  // below and above of i consent and i do not consent."
   // Renders INSTEAD of the whole dashboard (this early return sits above the
   // loading gate) until the user presses I CONSENT — on EVERY page-load, for
   // EVERY user (fresh visitor or returning UUID: consent is in-memory only).
   // Opaque backdrop (the app tree is not rendered behind it at all), no
   // backdrop-dismiss and no ✕ — a consent gate cannot be bypassed.
-  // "I DO NOT CONSENT" is press-then-confirm: the first press arms an honest
-  // warning strip, the second press (CONFIRM) swaps the entire app for the
-  // 404 landing page below — the configuration UI never renders without
-  // consent. Above every other layer: install-modal-backdrop is z-index
+  // "I DO NOT CONSENT" is SINGLE-PRESS: one press swaps the entire app for
+  // the 404 landing page below — no arming, no confirm step, no warning
+  // strip; the actions row carries NOTHING above or below it but the two
+  // buttons. Above every other layer: install-modal-backdrop is z-index
   // 1000, the gate sits at 2000 if any future overlay ever races it.
   if (!legalAgreed) {
     return h("div", { className: "legal-gate-backdrop", role: "dialog", "aria-modal": "true", "aria-labelledby": "legal-gate-title" },
@@ -8261,15 +8267,12 @@ function App() {
           h("h2", { id: "legal-gate-title", className: "install-modal-title" }, "LEGAL DISCLAIMER"),
         ),
         h("div", { className: "legal-gate-body" }, h(LegalDisclaimerBody)),
-        legalDeclineArm ? h("p", { className: "legal-decline-warn", role: "alert" },
-          "Are you sure? Without consent the " + LEGAL_ADDON_NAME + " configuration UI will not open — this page will show a 404 instead. Reload to choose again.") : null,
         h("div", { className: "legal-gate-actions" },
-          h("button", { className: "button primary legal-consent-btn", type: "button", onClick: () => { setLegalDeclineArm(false); setLegalAgreed(true); } }, "I CONSENT"),
-          h("button", { className: legalDeclineArm ? "button legal-decline-btn armed" : "button legal-decline-btn", type: "button", onClick: () => {
-            if (!legalDeclineArm) { setLegalDeclineArm(true); return; }
+          h("button", { className: "button primary legal-consent-btn", type: "button", onClick: () => setLegalAgreed(true) }, "I CONSENT"),
+          h("button", { className: "button legal-decline-btn", type: "button", onClick: () => {
             try { document.title = "404 Not Found"; } catch { /* nothing */ }
             setLegalDeclined(true);
-          } }, legalDeclineArm ? "CONFIRM — I DO NOT CONSENT" : "I DO NOT CONSENT"),
+          } }, "I DO NOT CONSENT"),
         ),
       ),
     );
@@ -10006,45 +10009,60 @@ function App() {
           ),
         ) : null,
 
-        // ── Task 392 (reworked Task 393): Privacy Policy modal (the footer's
-        // "Privacy Policy" link opens this) — the plain-language
-        // "we don't hold your data" notice (PrivacyPolicyBody) followed by
-        // the SAME legal disclaimer as the consent gate, divider-separated,
-        // so the two surfaces can never drift. Plain dialog: backdrop-dismiss
-        // + ✕ + Close all work (unlike the consent gate, reading is optional).
-        privacyOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setPrivacyOpen(false); } },
-          h("section", { className: "install-modal legal-privacy-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "privacy-modal-title", style: { maxWidth: "560px" } },
+        // ── Task 395 (rework of Task 393): TWO SEPARATE footer notices —
+        // user order: "Create its own notice for privacy and policy and
+        // disclaimer. First show the privacy and policy beside of that add
+        // disclaimer option at the bottom footer." The footer's Privacy
+        // Policy link opens THIS privacy-only modal ("we don't hold your
+        // data" notice); the Disclaimer link beside it opens the
+        // disclaimer-only modal below (the same body the consent gate uses —
+        // one body component per notice, no drift). Plain dialogs:
+        // backdrop-dismiss + ✕ + Close all work (reading is optional).
+        noticeOpen === "privacy" ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setNoticeOpen(null); } },
+          h("section", { className: "install-modal legal-notice-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "privacy-modal-title", style: { maxWidth: "560px" } },
             h("div", { className: "install-modal-header" },
               h("h2", { id: "privacy-modal-title", className: "install-modal-title" }, "Privacy Policy"),
-              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setPrivacyOpen(false), "aria-label": "Close" }, h(XIcon, { size: 16 })),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setNoticeOpen(null), "aria-label": "Close" }, h(XIcon, { size: 16 })),
             ),
             h("div", { className: "legal-gate-body" },
               h(PrivacyPolicyBody),
-              h("div", { className: "legal-doc-divider", role: "separator" }),
-              h("h3", { className: "legal-doc-section-title" }, "LEGAL DISCLAIMER"),
+            ),
+            h("div", { className: "install-modal-actions" },
+              h("button", { className: "button primary", type: "button", onClick: () => setNoticeOpen(null) }, "Close"),
+            ),
+          ),
+        ) : null,
+        noticeOpen === "disclaimer" ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setNoticeOpen(null); } },
+          h("section", { className: "install-modal legal-notice-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "disclaimer-modal-title", style: { maxWidth: "560px" } },
+            h("div", { className: "install-modal-header" },
+              h("h2", { id: "disclaimer-modal-title", className: "install-modal-title" }, "LEGAL DISCLAIMER"),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setNoticeOpen(null), "aria-label": "Close" }, h(XIcon, { size: 16 })),
+            ),
+            h("div", { className: "legal-gate-body" },
               h(LegalDisclaimerBody),
             ),
             h("div", { className: "install-modal-actions" },
-              h("button", { className: "button primary", type: "button", onClick: () => setPrivacyOpen(false) }, "Close"),
+              h("button", { className: "button primary", type: "button", onClick: () => setNoticeOpen(null) }, "Close"),
             ),
           ),
         ) : null,
       ),
-      // ── Task 392 (bolded Task 393): the site footer ──
-      // User order (Task 393): "for disclaimer use our already implemented
-      // notice in at the bottom footer section with bold letter highlights" —
-      // the one-line no-hosting notice now carries the bold emphasis.
+      // ── Task 392 (bolded Task 393; two links Task 395): the site footer ──
+      // User order (Task 395): "First show the privacy and policy beside of
+      // that add disclaimer option at the bottom footer." — Privacy Policy
+      // first, the Disclaimer option BESIDE it, each opening its OWN notice
+      // modal above. The one-line no-hosting notice keeps the bold emphasis.
       // Sits at the bottom of .main-col (flex column over min-height:100vh,
       // .content is flex:1 → the footer hugs the viewport bottom on short
-      // pages and follows the scroll on long ones). The link opens the
-      // Privacy Policy modal above.
+      // pages and follows the scroll on long ones).
       h("footer", { className: "app-footer" },
         h("span", { className: "app-footer-text" },
           h("strong", null, LEGAL_ADDON_NAME),
           " retrieves metadata and streaming links from publicly available third-party websites — it ",
           h("strong", null, "hosts no media files."),
         ),
-        h("button", { className: "app-footer-link", type: "button", onClick: () => setPrivacyOpen(true), "aria-haspopup": "dialog" }, "Privacy Policy"),
+        h("button", { className: "app-footer-link", type: "button", onClick: () => setNoticeOpen("privacy"), "aria-haspopup": "dialog" }, "Privacy Policy"),
+        h("button", { className: "app-footer-link", type: "button", onClick: () => setNoticeOpen("disclaimer"), "aria-haspopup": "dialog" }, "Disclaimer"),
       ),
     ),
   );
