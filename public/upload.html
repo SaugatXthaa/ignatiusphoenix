@@ -205,7 +205,11 @@
     var items = e.clipboardData && e.clipboardData.items;
     if (!items) return;
     for (var i = 0; i < items.length; i++) {
-      if (items[i].type.indexOf("image/") === 0) addItem(items[i].getAsFile());
+      // Task 396 (P3 hunt): getAsFile() returns null for some paste sources
+      // (image/*-typed items with no file — Office drags, some IMEs); a bare
+      // dereference threw inside the loop and killed the remaining items.
+      var f = items[i].type.indexOf("image/") === 0 ? items[i].getAsFile() : null;
+      if (f) addItem(f);
     }
   });
 })();

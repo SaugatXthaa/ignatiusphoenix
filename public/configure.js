@@ -759,6 +759,7 @@ function changeSnapshot(s) {
     types: { ...(s.types || {}) },
     hi: s.hi || "include",
     platform: s.platform || "app",
+    febbox: String(s.febbox || "").trim(),
     look: s.look ? JSON.parse(JSON.stringify(s.look)) : null,
   };
 }
@@ -841,6 +842,9 @@ function describeChangeDiff(a, b) {
   }
   if (a.hi !== b.hi) msgs.push("Hearing impaired: " + (b.hi || "include"));
   if (a.platform !== b.platform) msgs.push("Install platform: " + (b.platform === "webapp" ? "web app" : "app"));
+  // Task 396 (P3 hunt): the FebBox ui cookie now feeds the snapshot like every
+  // neighboring Sources-tab setting — an add/change/remove gets its row.
+  if (a.febbox !== b.febbox) msgs.push(b.febbox ? (a.febbox ? "FebBox cookie updated" : "FebBox cookie added") : "FebBox cookie removed");
   // Themes (look) — the reference logs "Theme: <name>" on theme select; the
   // other look fields get one message per settled change (the 700ms debounce
   // collapses slider drags into a single entry). Guarded: a missing look on
@@ -1000,7 +1004,8 @@ function parseLookConfig(raw) {
   out.lookV = LOOK_DEFAULTS.lookV; // always stamp the CURRENT schema on the parsed result
   return out;
 }
-const lookIsDefault = (l) => JSON.stringify(l) === JSON.stringify(LOOK_DEFAULTS);
+// Task 396 (P3 hunt): lookIsDefault DELETED — zero callers since r35 (the look
+// reset path uses setLook({ ...LOOK_DEFAULTS, ... }) directly).
 
 // ── r35 effective-canvas ink (user, img_5265…5273 batch: "after applying
 // themes and all styles options the titles and options are not properly
@@ -1418,6 +1423,18 @@ function canonicalSettingsForCompare(cfg) {
     if (k === "febbox_ui_token") {
       const s = String(v || "").trim();
       if (s) out[k] = s;
+      continue;
+    }
+    // Task 396 (P2 hunt): the look rides the saved config AND every version
+    // snapshot (a saved version carries its own look; activation restores it)
+    // — so a Themes-tab edit IS a version diff and must survive the
+    // canonicalizer. Compared PARSED (both sides stringify the same object
+    // shape; canonJson sorts keys) so whitespace/key-order can never fake a
+    // diff; empty/invalid drops like every other restored key.
+    if (k === "look") {
+      let parsed = null;
+      try { parsed = JSON.parse(v); } catch {}
+      if (parsed && typeof parsed === "object") out.look = canonJson(parsed);
       continue;
     }
     if (k === "sub_langs_primary" || k === "sub_langs_secondary") {
@@ -4042,7 +4059,12 @@ function App() {
     const live = canonicalSettingsForCompare(stripLibraries(buildConfig())); delete live.sync_id;
     const saved = canonicalSettingsForCompare(stripLibraries({ ...version.config })); delete saved.sync_id;
     return stableString(live) !== stableString(saved);
-  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady]);
+  // Task 396 (P2 hunt): look/theme/febboxToken join the deps — buildConfig
+  // embeds config.look (JSON of the look + uiTheme) and config.febbox_ui_token,
+  // so a Themes-tab-only edit or a FebBox-cookie-only edit IS a version diff
+  // and MUST light "Save this change" in the same commit (the memos used to
+  // return the cached false and the edit indicator silently lied).
+  }, [activatedVersionId, localVersions, savedTemplates, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, look, theme, febboxToken]);
   // Task 256 (user order: unsaved edits must NOT survive reload + re-login —
   // "reload + re-login must reset to the last-saved settings for the main
   // overview AND all config versions, with no save prompt for discarded
@@ -4069,7 +4091,7 @@ function App() {
   // Task 387 (P3 hunt): activeTemplateId joins the deps — buildConfig emits
   // formatter_active_id from it, so an apply/clear that changes the build
   // MUST recompute the dirty verdict in the same commit.
-  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId]);
+  }, [savedBaseline, selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, committedFormatter, sourcesReady, savedTemplates, localVersions, activatedVersionId, activeTemplateId, look, theme, febboxToken]);
   // Task 124: per-version install URLs, precomputed so Copy never awaits
   // inside the click gesture (the clipboard fix), refreshed when versions
   // change (a saved version carries its own sync_id in its config).
@@ -6483,12 +6505,23 @@ function App() {
   }
   // Gesture-safe copy (the r11 contract): execCommand runs synchronously
   // inside the click, so the button can never go dead like the old
-  // clipboard-first handlers did.
+  // clipboard-first handlers did. Task 396 (P3 hunt): the async clipboard
+  // backup is now CONSUMED (legacy-fail + async-success reports "Copied!")
+  // and a watchdog turns a hung backup into feedback — the same shape as
+  // copyPlain's chain, so this button matches the site-wide contract.
   function copyResetInstallUrl() {
     if (!resetResult?.installUrl) return;
-    const { legacyOk } = copyTextSync(resetResult.installUrl);
-    setResetUrlCopied(!!legacyOk);
-    window.setTimeout(() => setResetUrlCopied(false), 1400);
+    const done = () => { setResetUrlCopied(true); window.setTimeout(() => setResetUrlCopied(false), 1400); };
+    let res = null;
+    try { res = copyTextSync(resetResult.installUrl); } catch {}
+    if (res && res.legacyOk) { done(); return; }
+    if (res && res.asyncOk) {
+      const settled = { v: false };
+      res.asyncOk.then(() => { settled.v = true; done(); }, () => { settled.v = true; done(); });
+      window.setTimeout(() => { if (!settled.v) done(); }, 1200);
+      return;
+    }
+    done();
   }
   function accountSignOut() {
     suppressChangeLog(); // r25: the bulk default reset is one "Signed out" entry
@@ -6513,6 +6546,12 @@ function App() {
     setSelectedQualities(initialSelectedQualities);
     setSubtitlesDisabled(true); // Task 285 r14: default configuration = subtitles off (new-configuration parity)
     resetSubtitleDraftSettings(); // Task 267: keys/languages/dual/trio die with the session
+    // Task 396 (P2 hunt): the FebBox ui cookie is ACCOUNT-SCOPED config data
+    // (restored per-account at sign-in, persisted at save) — it dies with the
+    // session too, or the next Save would silently publish the signed-out
+    // account's credential into the next account's config (the exact
+    // cross-contamination class the Task-198 purge was built to kill).
+    setFebboxToken("");
     setDisableDirect(false);
     setQualityLimits({});
     setGroupBy("none");
@@ -6586,6 +6625,7 @@ function App() {
       keys: subKeys,
       pLangs: subPrimaryLangs, sLangs: subSecondaryLangs,
       dual: subDual, types: subTypes, hi: subHi, platform: subPlatform,
+      febbox: febboxToken,
       look,
     });
     if (changeSuppRef.current) {
@@ -6748,7 +6788,7 @@ function App() {
         .catch(() => {});
     }, 500);
     return () => { if (installUrlTimerRef.current) { window.clearTimeout(installUrlTimerRef.current); installUrlTimerRef.current = null; } };
-  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick]);
+  }, [selectedSources, selectedQualities, subtitlesDisabled, subKeys, subPrimaryLangs, subSecondaryLangs, subDual, subTypes, subHi, subPlatform, disableDirect, qualityLimits, groupBy, sortBy, providerOrder, maxTimeout, minSizeGb, maxSizeGb, formatterName, formatterDescription, committedFormatter, sourcesReady, accountTick, look, theme]);
   // Task 226 (img 5086/5087): the copied overview URL and the Install
   // PhoeniX URL DIVERGED — the state above is effect-timed, so a copy pressed
   // before the effect re-ran (or on a restored tab) handed out the giant
@@ -8268,7 +8308,7 @@ function App() {
         ),
         h("div", { className: "legal-gate-body" }, h(LegalDisclaimerBody)),
         h("div", { className: "legal-gate-actions" },
-          h("button", { className: "button primary legal-consent-btn", type: "button", onClick: () => setLegalAgreed(true) }, "I CONSENT"),
+          h("button", { className: "button primary legal-consent-btn", type: "button", autoFocus: true, onClick: () => setLegalAgreed(true) }, "I CONSENT"),
           h("button", { className: "button legal-decline-btn", type: "button", onClick: () => {
             try { document.title = "404 Not Found"; } catch { /* nothing */ }
             setLegalDeclined(true);
@@ -10019,10 +10059,10 @@ function App() {
         // one body component per notice, no drift). Plain dialogs:
         // backdrop-dismiss + ✕ + Close all work (reading is optional).
         noticeOpen === "privacy" ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setNoticeOpen(null); } },
-          h("section", { className: "install-modal legal-notice-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "privacy-modal-title", style: { maxWidth: "560px" } },
+          h("section", { className: "install-modal legal-notice-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "privacy-modal-title", style: { maxWidth: "560px" }, onKeyDown: (e) => { if (e.key === "Escape") { e.stopPropagation(); setNoticeOpen(null); } } },
             h("div", { className: "install-modal-header" },
               h("h2", { id: "privacy-modal-title", className: "install-modal-title" }, "Privacy Policy"),
-              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setNoticeOpen(null), "aria-label": "Close" }, h(XIcon, { size: 16 })),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setNoticeOpen(null), "aria-label": "Close", autoFocus: true }, h(XIcon, { size: 16 })),
             ),
             h("div", { className: "legal-gate-body" },
               h(PrivacyPolicyBody),
@@ -10033,10 +10073,10 @@ function App() {
           ),
         ) : null,
         noticeOpen === "disclaimer" ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setNoticeOpen(null); } },
-          h("section", { className: "install-modal legal-notice-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "disclaimer-modal-title", style: { maxWidth: "560px" } },
+          h("section", { className: "install-modal legal-notice-modal", role: "dialog", "aria-modal": "true", "aria-labelledby": "disclaimer-modal-title", style: { maxWidth: "560px" }, onKeyDown: (e) => { if (e.key === "Escape") { e.stopPropagation(); setNoticeOpen(null); } } },
             h("div", { className: "install-modal-header" },
               h("h2", { id: "disclaimer-modal-title", className: "install-modal-title" }, "LEGAL DISCLAIMER"),
-              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setNoticeOpen(null), "aria-label": "Close" }, h(XIcon, { size: 16 })),
+              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setNoticeOpen(null), "aria-label": "Close", autoFocus: true }, h(XIcon, { size: 16 })),
             ),
             h("div", { className: "legal-gate-body" },
               h(LegalDisclaimerBody),

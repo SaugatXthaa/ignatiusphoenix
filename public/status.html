@@ -19,11 +19,15 @@
       name="description"
       content="Live status of every PhoeniX streaming source: uptime, stream counts, response times."
     >
-    <link rel="icon" href="public/logo.png" type="image/png">
+    <link rel="icon" href="/public/logo.png" type="image/png">
     <title>PhoeniX Status</title>
     <style>
       :root {
         color-scheme: dark;
+        /* Task 396 (P3 hunt): --ease was referenced by three transitions but
+           never defined — the declarations were invalid-at-computed-value-time
+           and the hover/segment transitions never animated. */
+        --ease: 160ms ease;
         --bg: #101114;
         --surface: #17191f;
         --surface-2: #20232b;
@@ -441,7 +445,7 @@
         font-size: 0.74rem;
         font-weight: 700;
         padding: 1px 7px;
-        border: 1px solid var(--border);
+        border: 1px solid var(--line);
         border-radius: 999px;
         white-space: nowrap;
       }
@@ -825,7 +829,13 @@ function histFor(p) {
 const AUTO_RECHECK_MS = 5 * 60_000;
 const root = document.getElementById("root");
 
-let theme = localStorage.getItem("phoenix-theme") || "dark";
+let theme = "dark";
+try { theme = localStorage.getItem("phoenix-theme") || theme; } catch {}
+// Task 396 (P2 hunt): the read is GUARDED — with storage access blocked
+// (all-cookies-off browsers, sandboxed embeds, partition-denied contexts)
+// a bare localStorage.getItem THROWS at module top level and the whole page
+// dies white, including inside the dashboard's Status-tab iframe. configure.js
+// wraps every storage call in try/catch; parity applies here.
 // Task 285 r14 — STATUS-AREA UI (backlog item): the dashboard's Status tab
 // embeds THIS page in an iframe. Inside that embed the page's own topbar
 // (brand + Configure link — the dashboard already has both) and the footer
@@ -964,12 +974,15 @@ function openLegalModal(kind) {
       h("div", { class: "legal-actions" }, closeBtn),
     ),
   );
-  const close = () => backdrop.remove();
+  // Task 396 (P3 hunt): the Escape listener is removed on EVERY close path
+  // (Close button, backdrop click, Escape) — the old shape only removed it
+  // inside the Escape branch, so each non-Escape close leaked one handler
+  // (and its detached modal DOM) onto document forever.
+  const esc = (e) => { if (e.key === "Escape") close(); };
+  const close = () => { backdrop.remove(); document.removeEventListener("keydown", esc); };
   closeBtn.addEventListener("click", close);
   backdrop.addEventListener("mousedown", (e) => { if (e.target === backdrop) close(); });
-  document.addEventListener("keydown", function esc(e) {
-    if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); }
-  });
+  document.addEventListener("keydown", esc);
   document.body.append(backdrop);
   closeBtn.focus();
 }
@@ -1096,7 +1109,7 @@ function buildChrome() {
   // phoenix close-up + intrinsic dimensions: the icon is visible and the
   // box never shifts while loading (the old full-art img re-decoded every
   // poll — that was the flicker).
-  brand.append(h("img", { src: "public/logo-phoenix.png", alt: "PhoeniX", width: "40", height: "40" }));
+  brand.append(h("img", { src: "/public/logo-phoenix.png", alt: "PhoeniX", width: "40", height: "40" }));
   const mark = h("span", { class: "brand-mark" });
   mark.append(h("span", { class: "brand-name", text: "PhoeniX" }));
   mark.append(h("span", { class: "brand-subtitle", text: "Source status" }));
@@ -1110,7 +1123,7 @@ function buildChrome() {
   themeBtn.innerHTML = theme === "dark" ? ICONS.sun : ICONS.moon;
   themeBtn.addEventListener("click", () => {
     theme = theme === "dark" ? "light" : "dark";
-    localStorage.setItem("phoenix-theme", theme);
+    try { localStorage.setItem("phoenix-theme", theme); } catch { /* blocked storage — theme stays a per-visit choice */ }
     render(); // deliberate action — a full rebuild is fine here
   });
 
@@ -1345,6 +1358,11 @@ async function load() {
   updateData(); // keep spin state honest without re-fetching
   try {
     const response = await fetch("/api/status", { cache: "no-store" });
+    // Task 396 (P3 hunt): a JSON 5xx parses fine — without the ok-guard the
+    // error body ADOPTS as status, providers goes undefined and the board
+    // wipes to zeros instead of holding the last-known-good until the next
+    // poll self-heals.
+    if (!response.ok) throw new Error("status " + response.status);
     status = await response.json();
   } catch { /* keep last known-good */ }
   refreshing = false;

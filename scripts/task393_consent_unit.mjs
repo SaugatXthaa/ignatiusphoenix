@@ -153,8 +153,8 @@ console.log('§1 static source pins (configure page)');
 // ⑤ Asset pins bumped (stale-cache class).
 {
   t('configure.html pins css v=264', html.includes('/public/configure.css?v=264'));
-  t('configure.html pins js v=273', html.includes('/public/configure.js?v=273'));
-  t('no stale v=263/v=272 pins remain', !html.includes('configure.css?v=263') && !html.includes('configure.js?v=272'));
+  t('configure.html pins js v=274', html.includes('/public/configure.js?v=274'));
+  t('no stale v=263/v=272/v=273 pins remain', !html.includes('configure.css?v=263') && !html.includes('configure.js?v=272') && !html.includes('configure.js?v=273'));
 }
 
 console.log('§1b static source pins (status page parity)');
@@ -176,8 +176,8 @@ console.log('§1b static source pins (status page parity)');
 
 // ⑦ Server version bump.
 {
-  t('VERSION is 1.9.192', srv.includes("const VERSION = '1.9.192';"));
-  t('Task 395 comment rides the version line', srv.includes("const VERSION = '1.9.192';  // Task 395 (user: \"After they press I DO NOT CONSENT"));
+  t('VERSION is 1.9.193', srv.includes("const VERSION = '1.9.193';"));
+  t('Task 396 comment rides the version line', srv.includes("const VERSION = '1.9.193';  // Task 396 (P2/P3 hunt backlog continuation"));
 }
 
 // ══ §2 real-server E2E ══════════════════════════════════════════════════════
@@ -207,7 +207,7 @@ server.stderr.on('data', (d) => { bootLog += d; });
 try {
   t('server boots', await waitUp(), bootLog.slice(-300));
   const health = await (await fetch(`${BASE}/health`)).json();
-  t('server is 1.9.192', health.version === '1.9.192', health.version);
+  t('server serves a current 1.9.x (shape pin per the memory-66 law)', /^1\.9\.\d+$/.test(health.version || ''), health.version);
 
   // The configure page and BOTH pinned assets serve 200 with the new pins.
   const page = await fetch(`${BASE}/configure`);
@@ -218,9 +218,9 @@ try {
   // Assert the served pin is a 12-hex content buster that DIFFERS from the
   // hand pin — proving the served HTML carries the fresh bytes' hash.
   const servedPin = pageHtml.match(/configure\.js\?v=([0-9a-f]{12})/)?.[1];
-  t('served js pin is the Task-354 content buster (12-hex sha1, not the hand pin)', typeof servedPin === 'string' && servedPin.length === 12 && servedPin !== '273', pageHtml.match(/configure\.js\?v=[0-9a-f]*/)?.[0]);
-  const jsRes = await fetch(`${BASE}/public/configure.js?v=273`);
-  t('GET configure.js?v=273 → 200', jsRes.status === 200, jsRes.status);
+  t('served js pin is the Task-354 content buster (12-hex sha1, not the hand pin)', typeof servedPin === 'string' && servedPin.length === 12 && servedPin !== '274', pageHtml.match(/configure\.js\?v=[0-9a-f]*/)?.[0]);
+  const jsRes = await fetch(`${BASE}/public/configure.js?v=274`);
+  t('GET configure.js?v=274 → 200', jsRes.status === 200, jsRes.status);
   const servedJs = await jsRes.text();
   t('served configure.js carries the gate early-return', servedJs.includes('if (!legalAgreed) {'));
   t('served configure.js carries the 404 landing page', servedJs.includes('if (legalDeclined) {') && servedJs.includes('"Page Not Found"'));
