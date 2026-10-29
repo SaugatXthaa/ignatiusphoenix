@@ -89,7 +89,7 @@ console.log('§1 static source pins');
   t('/health serves no-store', /app\.get\('\/health', \(req, res\) => \{\s*\/\/ Task 396 \(P3 hunt\): live telemetry[\s\S]{0,160}?res\.setHeader\('Cache-Control', 'no-store'\);/.test(srv));
   t('/status/data serves no-store', /app\.get\('\/status\/data', \(req, res\) => \{\s*\/\/ Task 396 \(P3 hunt\): live telemetry[\s\S]{0,120}?res\.setHeader\('Cache-Control', 'no-store'\);/.test(srv));
   t('upload.html paste guards the null getAsFile', /var f = items\[i\]\.type\.indexOf\("image\/"\) === 0 \? items\[i\]\.getAsFile\(\) : null;\s*if \(f\) addItem\(f\);/.test(uploadHtml));
-  t('VERSION is 1.9.193', srv.includes("const VERSION = '1.9.193';"));
+  t('VERSION is 1.9.194', srv.includes("const VERSION = '1.9.194';"));
 }
 
 // ══ §2 real-server E2E ══════════════════════════════════════════════════════
@@ -136,8 +136,8 @@ try {
   const pageHtml = await page.text();
   const servedPin = pageHtml.match(/configure\.js\?v=([0-9a-f]{12})/)?.[1];
   t('served js pin is the Task-354 content buster (differs from the v274 hand pin)', typeof servedPin === 'string' && servedPin.length === 12 && servedPin !== '274', pageHtml.match(/configure\.js\?v=[0-9a-f]*/)?.[0]);
-  const jsRes = await fetch(`${BASE}/public/configure.js?v=274`);
-  t('GET configure.js?v=274 → 200', jsRes.status === 200, jsRes.status);
+  const jsRes = await fetch(`${BASE}/public/configure.js?v=275`);
+  t('GET configure.js?v=275 → 200', jsRes.status === 200, jsRes.status);
   const servedJs = await jsRes.text();
   t('served configure.js carries the dirty-memo fix', servedJs.includes('look, theme, febboxToken]);') && servedJs.includes('out.look = canonJson(parsed)'));
   t('served configure.js carries the sign-out febbox clear', servedJs.includes('setFebboxToken("")'));

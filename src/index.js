@@ -17,7 +17,7 @@ import { createExtractors, ExtractorRegistry } from './extractor/index.js';
 import { StreamResolver } from './utils/StreamResolver.js';
 import { ImdbId, TmdbId } from './utils/id.js';
 import { createRequire } from 'module';
-import { randomBytes, createHash, timingSafeEqual } from 'crypto';
+import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'crypto';
 
 // Task 253 security-audit run-2 (confirmed low: addon-password-non-constant-time-compare):
 // length-safe constant-time compare for the operator secret — both operands are
@@ -211,7 +211,7 @@ try {
 const PORT = process.env.PORT || 7000;
 const HOST = process.env.HOST || '0.0.0.0';
 const ADDON_NAME = process.env.ADDON_NAME || 'PhoeniX';
-const VERSION = '1.9.193';  // Task 396 (P2/P3 hunt backlog continuation — delegated fresh-eyes review, every finding re-verified at the code site before fixing): 3xP2 + 8xP3, all fixed. P2-1 dirty-verdict memos (activatedVersionDirty + configDirty) gain look/theme/febboxToken deps — buildConfig embeds config.look + config.febbox_ui_token, so a Themes-tab-only or FebBox-cookie-only edit now lights the Sync 'Unsaved changes' card and the version 'Save this change' pill in the same commit (they used to return the cached false — silent edit-loss indicator failure); canonicalSettingsForCompare gains a 'look' case (parsed + canonJson-key-sorted both sides) so the look survives version compare like every other restored key. P2-2 installUrl effect gains look/theme deps — an anonymous Copy Addon URL after a theme-only edit can no longer hand out the PREVIOUS look's segment (Install already built fresh at click). P2-3 accountSignOut clears the FebBox ui cookie (setFebboxToken('')) — the account-scoped credential dies with the session instead of silently riding the next Save into the next account's config. P3s: footer notice modals close on Escape + autoFocus Close (sibling-modal parity); consent gate autoFocuses I CONSENT; copyResetInstallUrl consumes the async clipboard backup + watchdog (the r11 never-dead contract); FebBox cookie joins the Recent-changes snapshot/diff; dead lookIsDefault deleted. status.html: bare top-level localStorage read/write guarded (blocked-storage contexts used to white-screen the whole page incl. the dashboard's Status iframe); openLegalModal removes its Escape listener on EVERY close path (non-Escape closes used to leak one handler + detached modal DOM per open); response.ok guard on /api/status adoption (a JSON 5xx used to wipe the board to zeros instead of holding last-known-good); --ease defined + var(--border) to var(--line) (borderless chip + dead transitions); /status/ trailing-slash asset paths absolute. Server: /upload serves no-store (the last cacheable HTML face), /health + /status/data no-store parity. upload.html paste getAsFile() null-guard (Office/IME pastes aborted remaining items). Timeout conduction chain RE-VERIFIED per-request (read-only, no change). Suites: NEW task396_hunt_unit; task393_consent_unit re-pinned js v274. Previous line (Task 395) (user: "After they press I DO NOT CONSENT, do not show the confirmation again, after they press directly show 404 landing page. Don't add anything else below and above of i consent and i do not consent … Create its own notice for privacy and policy and disclaimer. First show the privacy and policy beside of that add disclaimer option at the bottom footer … re-verify mobile layout"): SINGLE-PRESS DECLINE + TWO SEPARATE FOOTER NOTICES — the consent gate's press-then-confirm arm step is GONE (legalDeclineArm state, CONFIRM — I DO NOT CONSENT label and the .legal-decline-warn warning strip removed): ONE press of I DO NOT CONSENT swaps the whole app for the 404 landing page immediately, and the button row carries NOTHING above or below it but the two buttons (I CONSENT opens the dashboard, still per-load in-memory consent). The footer's combined Privacy-Policy modal (privacy notice + disclaimer divider-separated) is SPLIT: TWO SEPARATE modals — Privacy Policy (PrivacyPolicyBody only) and Disclaimer (LegalDisclaimerBody only) — opened by TWO side-by-side footer links, Privacy Policy first then Disclaimer beside it (noticeOpen state null|"privacy"|"disclaimer"); PrivacyPolicyBody's cross-reference line now points at the footer Disclaimer notice (no longer "below"). status.html parity: openLegalModal(kind) builds each notice modal, the non-embed footer gains the Disclaimer button beside Privacy Policy. css: .legal-privacy-modal→.legal-notice-modal; .legal-decline-warn/.legal-decline-btn.armed/.legal-doc-divider/.legal-doc-section-title removed. Suites: task393_consent_unit re-pinned (single-press decline, split modals, two footer links, css v264 js v273). Previous line (Task 394) (user: "complete the egress-guard backlog and Cloudflare audit follow-ups"): ① EGRESS CENSUS CLOSURE — scripts/task394_egress_census.mjs re-runnable census (dial-vs-guard scan over 242 files); the (b) high-value trio verified ALREADY FIXED in Task 390 (HiAnime EGRESS_PRIVATE→null no-fallback; /dl gogo probe assertEgress+assertPublicFinalHop; anisnatch tryMirrors guardedProbeFetch); the 11-file residue wave fixed with the sibling shapes: extractor/VidKing.js (the audit's LAST OPEN finding — hfs probe: assertPublicProbeEntry + assertPublicFinalHopUrl, refusal DROPS the candidate), extractor/DoodStream.js (passResponse-minted probe: isPublicHttpUrl + final-hop, refusal skips mirror), nuvio/animesdigital.cjs (both central helpers entry+final-hop → {status:-1} shape), nuvio/persianstremio.cjs (fetchJson → null), nuvio/vidly.cjs (ONE entry assert ABOVE both rungs — refusal never falls through — + final-hop per rung incl. boundedGotText's url), source/AnimeLover.js + source/CineLite.js + source/NikaStream.js + source/PlayImdb.js (entry+final-hop on every got/fetch rung), utils/EgressWatch.js (ipify echo entry assert, ESM import), utils/srlSeed.cjs (seed probe entry assert). LEFT BARE ON PURPOSE: the audit's BLOCKED unit (obfuscated vendor bundles cinecat-engine/*, hindmoviez, movieblast, playimdb) + vendor/stellar wasm loader. Census re-run: ONLY the documented set remains bare. Suites: NEW task394_egress_closure_unit 31/0 (per-file guard pins incl. refusal fail-closed semantics, census closure, real boot with all 11 modules + 74 sources + 37 extractors + a live /stream round). ② CF-AUDIT HARDENING (the run's hardening-residual list): proxy-self-path-recursion — NEW isSelfTargetHost (pinned RENDER_EXTERNAL_URL host + request Host, www/case/port-tolerant) wired into /proxy, /range-proxy, /subfix AND the /range-proxy fallback param — a target pointing back at this deployment is refused 400 (self-feeding relay chains dead); subfix-percent-encoded-self-bypass — /%73ubfix decoded and tested, BOTH raw+decoded pathname spellings refuse; debug-faces-cacheable — one app.use('/debug') middleware stamps Cache-Control: no-store on ALL /debug faces (7 lacked it); streamgate-unbounded-body-and-locks — the 2 pixeldrain probe bodies ride boundedFetchText 256KB, hostLocks capped on set (512 evict-oldest); cf-fetch-header-crlf — header names/values stripped of CR/LF/NUL at the one choke point; secrets-orphan-patterns — .gitignore gains .env* (negation !.env.example), secrets*.env, *.jwt. OWNER LEAD CLOSED (measured): the 194-char Turso PLATFORM token from the pre-275 history answers HTTP 401 "invalid api token" against api.turso.tech/v1/organizations — DEAD, no rotation needed (DB RW token already dead per Task-276; the 4 subtitle keys stay an owner action at the providers). Suites: NEW task394_cf_hardening_unit 24/0 (§1 static pins, §2 streamGate/cf-fetch/gitignore pins, §3 real-server E2E: /proxy+/range-proxy+/subfix self-refused incl. the %73 spelling, /debug no-store ×2, honest public target still relays). Battery green: task143 27/0, task390 34/0, task100 108/0, task124 49/0, task141 22/0, task382_sanitize 21/0, task388 36/0, task393 76/0, task151_sub ALL_OK, task253_vm_escape BLOCKED-✓; task321_audit_fixes 17/3 — the 3 fails verified PRE-EXISTING at unmodified HEAD via stash A/B (stale pins of superseded shapes: uuid-gate reworked by Task 352, moviesdrive terminal by Task 390, cf-fetch '--' by Task 265). VERSION 1.9.191. Previous line (Task 393): (user: "Instead of i agree use I CONSENT / I DO NOT CONSENT …"): EVERY-LOAD CONSENT GATE — per-page-load in-memory consent (Task-392 LS persistence removed + stale flag scrubbed), I CONSENT / press-then-confirm I DO NOT CONSENT → generic 404 landing, LEGAL_CONSENT_KEY one-line bump riding data-legal-key, bold-highlighted LegalDisclaimerBody + new PrivacyPolicyBody ("we don't hold your personal data") rendered divider-separated in the footer Privacy Policy modal, bold .app-footer one-liner, status.html mirror, css v262→263 js v271→272, task393_consent_unit 76/0. (user: "Instead of i agree use I CONSENT / I DO NOT CONSENT … If user press and confirm i do not consent then show 404 landing page. Don't open our configuration ui page … Make sure every time ask this for all users, if they reload, refresh the page, opens the sites and if opens the already uuid users when they first open the ui page … For privacy and policy show them we don't hold your any of the data related notice, create a perfect understanding notice and for disclaimer use our already implemented notice in at the bottom footer section with bold letter highlights"): EVERY-LOAD CONSENT GATE. configure.js: the gate re-asks EVERY user on EVERY page-load/refresh/reopen (fresh visitors AND returning UUID users) — legalAgreed is IN-MEMORY ONLY (useState(false); the Task-392 LS.legal persistence is GONE and the stale phoenix-legal-agreed flag is scrubbed at boot; the Task-198 browser-is-not-a-config-store doctrine is now total). Buttons: I CONSENT opens the dashboard; I DO NOT CONSENT is press-then-confirm (first press arms an honest warning strip, CONFIRM — I DO NOT CONSENT leaves) and swaps the entire app for a generic 404 "Page Not Found" landing page (document.title set too, no branding/links/footer) — the configuration UI never renders without consent and the only exit is reload, which re-asks. LEGAL_CONSENT_KEY ("phoenix-legal-consent-v1") stamps the legal-text version on the gate (data-legal-key) — the ONE-LINE bump after editing the legal copy (with per-load consent the re-prompt is inherent; the key keeps it explicit and pin-able). LegalDisclaimerBody gains bold letter highlights on the load-bearing phrases (does NOT host/store/upload/encode/distribute, directly from those third-party servers, no control, Does not own/host/control, solely responsible, own discretion and risk, AS IS); NEW PrivacyPolicyBody — the plain-language "we don't hold your data" notice (what we never collect / the only data that exists = your saved configuration under your UUID+password, erasable via Danger Zone → Delete account / your browser / third-party content / one-sentence summary); the footer Privacy Policy modal now renders BOTH (privacy notice + the same disclaimer, divider-separated — shared body pair, no drift); the .app-footer one-liner is bold-highlighted. status.html mirrors everything: buildPrivacyDoc + bold buildLegalDoc in the self-contained modal, and the non-embed footer gains the bold no-hosting one-liner (embed mode still footer-free). css: .legal-agree-row/.legal-declined removed; .legal-decline-warn/.legal-decline-btn(.armed)/.legal-notfound/.legal-doc-lead/.legal-doc-divider/.legal-doc-section-title added. Suites: task393_consent_unit (replaces task392_legal_unit). css v262→263, js v271→272. Previous line (Task 392): (user: "add this disclaimer when user first open our website and add a i agree with tick mark so user can read and mark … Also add this as a privacy and policy at the bottom and if any users click it then open the privacy and policy regarding this"): FIRST-OPEN LEGAL DISCLAIMER GATE + Privacy Policy footer — the gate is an early return ABOVE the loading gate rendering the full legal copy (verbatim user text, [Our Addon Name] → PhoeniX) instead of the whole dashboard; the footer (.app-footer) carries the no-hosting notice + a Privacy Policy button opening the same legal copy as a plain closable modal (shared body component — the two surfaces cannot drift); status.html non-embed footer gained the same link + self-contained modal.
+const VERSION = '1.9.194';  // Task 398 (user: "add account protection for our configuration ui and addon" + "don't break the per config versions and main addon syncs"): ① PER-ACCOUNT LOGIN LOCKOUT (10 failed password verifies on one uuid → 15-min lock, ACCOUNT_LOCKOUT_THRESHOLD/_MS env-tunable, wired at every password-verify route, generic-429 no-oracle shape) ② INSTALL-URL ROTATION (POST /api/account/rotate-install + userStore.rotateUserUuid — leak response for the bearer uuid: account moves to a fresh uuid with password/config/versions/history; sync-store re-keyed new-before-old so main-addon sync + per-version library survive; old URL degrades fail-open; Danger Zone "Regenerate install URL" + pre-filled re-login). Suites: NEW task398_account_protection_unit; js v274→275. Previous line (Task 396, P2/P3 hunt — delegated fresh-eyes review, every finding re-verified at the code site): 3xP2 + 8xP3, all fixed. P2-1 dirty-verdict memos — buildConfig embeds config.look + config.febbox_ui_token, so a Themes-tab-only or FebBox-cookie-only edit now lights the Sync 'Unsaved changes' card and the version 'Save this change' pill in the same commit (they used to return the cached false — silent edit-loss indicator failure); canonicalSettingsForCompare gains a 'look' case (parsed + canonJson-key-sorted both sides) so the look survives version compare like every other restored key. P2-2 installUrl effect gains look/theme deps — an anonymous Copy Addon URL after a theme-only edit can no longer hand out the PREVIOUS look's segment (Install already built fresh at click). P2-3 accountSignOut clears the FebBox ui cookie (setFebboxToken('')) — the account-scoped credential dies with the session instead of silently riding the next Save into the next account's config. P3s: footer notice modals close on Escape + autoFocus Close (sibling-modal parity); consent gate autoFocuses I CONSENT; copyResetInstallUrl consumes the async clipboard backup + watchdog (the r11 never-dead contract); FebBox cookie joins the Recent-changes snapshot/diff; dead lookIsDefault deleted. status.html: bare top-level localStorage read/write guarded (blocked-storage contexts used to white-screen the whole page incl. the dashboard's Status iframe); openLegalModal removes its Escape listener on EVERY close path (non-Escape closes used to leak one handler + detached modal DOM per open); response.ok guard on /api/status adoption (a JSON 5xx used to wipe the board to zeros instead of holding last-known-good); --ease defined + var(--border) to var(--line) (borderless chip + dead transitions); /status/ trailing-slash asset paths absolute. Server: /upload serves no-store (the last cacheable HTML face), /health + /status/data no-store parity. upload.html paste getAsFile() null-guard (Office/IME pastes aborted remaining items). Timeout conduction chain RE-VERIFIED per-request (read-only, no change). Suites: NEW task396_hunt_unit; task393_consent_unit re-pinned js v274. Previous line (Task 395) (user: "After they press I DO NOT CONSENT, do not show the confirmation again, after they press directly show 404 landing page. Don't add anything else below and above of i consent and i do not consent … Create its own notice for privacy and policy and disclaimer. First show the privacy and policy beside of that add disclaimer option at the bottom footer … re-verify mobile layout"): SINGLE-PRESS DECLINE + TWO SEPARATE FOOTER NOTICES — the consent gate's press-then-confirm arm step is GONE (legalDeclineArm state, CONFIRM — I DO NOT CONSENT label and the .legal-decline-warn warning strip removed): ONE press of I DO NOT CONSENT swaps the whole app for the 404 landing page immediately, and the button row carries NOTHING above or below it but the two buttons (I CONSENT opens the dashboard, still per-load in-memory consent). The footer's combined Privacy-Policy modal (privacy notice + disclaimer divider-separated) is SPLIT: TWO SEPARATE modals — Privacy Policy (PrivacyPolicyBody only) and Disclaimer (LegalDisclaimerBody only) — opened by TWO side-by-side footer links, Privacy Policy first then Disclaimer beside it (noticeOpen state null|"privacy"|"disclaimer"); PrivacyPolicyBody's cross-reference line now points at the footer Disclaimer notice (no longer "below"). status.html parity: openLegalModal(kind) builds each notice modal, the non-embed footer gains the Disclaimer button beside Privacy Policy. css: .legal-privacy-modal→.legal-notice-modal; .legal-decline-warn/.legal-decline-btn.armed/.legal-doc-divider/.legal-doc-section-title removed. Suites: task393_consent_unit re-pinned (single-press decline, split modals, two footer links, css v264 js v273). Previous line (Task 394) (user: "complete the egress-guard backlog and Cloudflare audit follow-ups"): ① EGRESS CENSUS CLOSURE — scripts/task394_egress_census.mjs re-runnable census (dial-vs-guard scan over 242 files); the (b) high-value trio verified ALREADY FIXED in Task 390 (HiAnime EGRESS_PRIVATE→null no-fallback; /dl gogo probe assertEgress+assertPublicFinalHop; anisnatch tryMirrors guardedProbeFetch); the 11-file residue wave fixed with the sibling shapes: extractor/VidKing.js (the audit's LAST OPEN finding — hfs probe: assertPublicProbeEntry + assertPublicFinalHopUrl, refusal DROPS the candidate), extractor/DoodStream.js (passResponse-minted probe: isPublicHttpUrl + final-hop, refusal skips mirror), nuvio/animesdigital.cjs (both central helpers entry+final-hop → {status:-1} shape), nuvio/persianstremio.cjs (fetchJson → null), nuvio/vidly.cjs (ONE entry assert ABOVE both rungs — refusal never falls through — + final-hop per rung incl. boundedGotText's url), source/AnimeLover.js + source/CineLite.js + source/NikaStream.js + source/PlayImdb.js (entry+final-hop on every got/fetch rung), utils/EgressWatch.js (ipify echo entry assert, ESM import), utils/srlSeed.cjs (seed probe entry assert). LEFT BARE ON PURPOSE: the audit's BLOCKED unit (obfuscated vendor bundles cinecat-engine/*, hindmoviez, movieblast, playimdb) + vendor/stellar wasm loader. Census re-run: ONLY the documented set remains bare. Suites: NEW task394_egress_closure_unit 31/0 (per-file guard pins incl. refusal fail-closed semantics, census closure, real boot with all 11 modules + 74 sources + 37 extractors + a live /stream round). ② CF-AUDIT HARDENING (the run's hardening-residual list): proxy-self-path-recursion — NEW isSelfTargetHost (pinned RENDER_EXTERNAL_URL host + request Host, www/case/port-tolerant) wired into /proxy, /range-proxy, /subfix AND the /range-proxy fallback param — a target pointing back at this deployment is refused 400 (self-feeding relay chains dead); subfix-percent-encoded-self-bypass — /%73ubfix decoded and tested, BOTH raw+decoded pathname spellings refuse; debug-faces-cacheable — one app.use('/debug') middleware stamps Cache-Control: no-store on ALL /debug faces (7 lacked it); streamgate-unbounded-body-and-locks — the 2 pixeldrain probe bodies ride boundedFetchText 256KB, hostLocks capped on set (512 evict-oldest); cf-fetch-header-crlf — header names/values stripped of CR/LF/NUL at the one choke point; secrets-orphan-patterns — .gitignore gains .env* (negation !.env.example), secrets*.env, *.jwt. OWNER LEAD CLOSED (measured): the 194-char Turso PLATFORM token from the pre-275 history answers HTTP 401 "invalid api token" against api.turso.tech/v1/organizations — DEAD, no rotation needed (DB RW token already dead per Task-276; the 4 subtitle keys stay an owner action at the providers). Suites: NEW task394_cf_hardening_unit 24/0 (§1 static pins, §2 streamGate/cf-fetch/gitignore pins, §3 real-server E2E: /proxy+/range-proxy+/subfix self-refused incl. the %73 spelling, /debug no-store ×2, honest public target still relays). Battery green: task143 27/0, task390 34/0, task100 108/0, task124 49/0, task141 22/0, task382_sanitize 21/0, task388 36/0, task393 76/0, task151_sub ALL_OK, task253_vm_escape BLOCKED-✓; task321_audit_fixes 17/3 — the 3 fails verified PRE-EXISTING at unmodified HEAD via stash A/B (stale pins of superseded shapes: uuid-gate reworked by Task 352, moviesdrive terminal by Task 390, cf-fetch '--' by Task 265). VERSION 1.9.191. Previous line (Task 393): (user: "Instead of i agree use I CONSENT / I DO NOT CONSENT …"): EVERY-LOAD CONSENT GATE — per-page-load in-memory consent (Task-392 LS persistence removed + stale flag scrubbed), I CONSENT / press-then-confirm I DO NOT CONSENT → generic 404 landing, LEGAL_CONSENT_KEY one-line bump riding data-legal-key, bold-highlighted LegalDisclaimerBody + new PrivacyPolicyBody ("we don't hold your personal data") rendered divider-separated in the footer Privacy Policy modal, bold .app-footer one-liner, status.html mirror, css v262→263 js v271→272, task393_consent_unit 76/0. (user: "Instead of i agree use I CONSENT / I DO NOT CONSENT … If user press and confirm i do not consent then show 404 landing page. Don't open our configuration ui page … Make sure every time ask this for all users, if they reload, refresh the page, opens the sites and if opens the already uuid users when they first open the ui page … For privacy and policy show them we don't hold your any of the data related notice, create a perfect understanding notice and for disclaimer use our already implemented notice in at the bottom footer section with bold letter highlights"): EVERY-LOAD CONSENT GATE. configure.js: the gate re-asks EVERY user on EVERY page-load/refresh/reopen (fresh visitors AND returning UUID users) — legalAgreed is IN-MEMORY ONLY (useState(false); the Task-392 LS.legal persistence is GONE and the stale phoenix-legal-agreed flag is scrubbed at boot; the Task-198 browser-is-not-a-config-store doctrine is now total). Buttons: I CONSENT opens the dashboard; I DO NOT CONSENT is press-then-confirm (first press arms an honest warning strip, CONFIRM — I DO NOT CONSENT leaves) and swaps the entire app for a generic 404 "Page Not Found" landing page (document.title set too, no branding/links/footer) — the configuration UI never renders without consent and the only exit is reload, which re-asks. LEGAL_CONSENT_KEY ("phoenix-legal-consent-v1") stamps the legal-text version on the gate (data-legal-key) — the ONE-LINE bump after editing the legal copy (with per-load consent the re-prompt is inherent; the key keeps it explicit and pin-able). LegalDisclaimerBody gains bold letter highlights on the load-bearing phrases (does NOT host/store/upload/encode/distribute, directly from those third-party servers, no control, Does not own/host/control, solely responsible, own discretion and risk, AS IS); NEW PrivacyPolicyBody — the plain-language "we don't hold your data" notice (what we never collect / the only data that exists = your saved configuration under your UUID+password, erasable via Danger Zone → Delete account / your browser / third-party content / one-sentence summary); the footer Privacy Policy modal now renders BOTH (privacy notice + the same disclaimer, divider-separated — shared body pair, no drift); the .app-footer one-liner is bold-highlighted. status.html mirrors everything: buildPrivacyDoc + bold buildLegalDoc in the self-contained modal, and the non-embed footer gains the bold no-hosting one-liner (embed mode still footer-free). css: .legal-agree-row/.legal-declined removed; .legal-decline-warn/.legal-decline-btn(.armed)/.legal-notfound/.legal-doc-lead/.legal-doc-divider/.legal-doc-section-title added. Suites: task393_consent_unit (replaces task392_legal_unit). css v262→263, js v271→272. Previous line (Task 392): (user: "add this disclaimer when user first open our website and add a i agree with tick mark so user can read and mark … Also add this as a privacy and policy at the bottom and if any users click it then open the privacy and policy regarding this"): FIRST-OPEN LEGAL DISCLAIMER GATE + Privacy Policy footer — the gate is an early return ABOVE the loading gate rendering the full legal copy (verbatim user text, [Our Addon Name] → PhoeniX) instead of the whole dashboard; the footer (.app-footer) carries the no-hosting notice + a Privacy Policy button opening the same legal copy as a plain closable modal (shared body component — the two surfaces cannot drift); status.html non-embed footer gained the same link + self-contained modal.
 // Task 305: stamp the durable stream-cache rows with this boot's VERSION —
 // the content_key namespace flips on every deploy, so stale-shape rows from
 // a previous version (the 1.9.99 header-less aether cards) can never hydrate
@@ -1544,6 +1544,51 @@ const HINTS_LIMIT_PER_CLIENT = envNum(process.env.HINTS_RATE_LIMIT_PER_CLIENT, 3
 const HINTS_LIMIT_GLOBAL = envNum(process.env.HINTS_RATE_LIMIT_GLOBAL, 600);
 const accountTier = [mkTier(ACCOUNT_LIMIT_GLOBAL, () => 'global', 'account-global'), mkTier(ACCOUNT_LIMIT_PER_CLIENT, xffClientKey, 'account-per-client')];
 const userCreateTier = [mkTier(USER_CREATE_LIMIT_GLOBAL, () => 'global', 'user-create-global'), mkTier(USER_CREATE_LIMIT_PER_CLIENT, xffClientKey, 'user-create-per-client')];
+// ──────────── Task 398: PER-ACCOUNT LOGIN LOCKOUT (account protection) ────────────
+// The r19 rate-limit tiers key on the CLIENT (xffClientKey) + a global cap —
+// a distributed slow-drip against ONE victim uuid (rotating clients, ≤30/min
+// each) was structurally unthrottled per ACCOUNT. The verify is a ~0.05ms
+// sha256 — online guessing is cheap unless the ACCOUNT itself fights back.
+// Shape: 10 consecutive failed password verifies on one uuid → 15-minute
+// lock (env-tunable, 0 disables). The counter fires for EVERY uuid shape —
+// existing or not — and the locked response is the generic 429 rate-limit
+// shape, so the lock never becomes an existence oracle (a nonexistent uuid
+// 429s exactly like a real one). Success clears the counter; the lockout
+// window sliding-expires. Map bounded like every sibling bookkeeping map.
+const ACCOUNT_LOCKOUT_THRESHOLD = envNum(process.env.ACCOUNT_LOCKOUT_THRESHOLD, 10);
+const ACCOUNT_LOCKOUT_MS = envNum(process.env.ACCOUNT_LOCKOUT_MS, 15 * 60 * 1000);
+const loginFailures = new Map(); // lowercased uuid → { count, lockedUntil }
+function loginLockState(userUUID) {
+  if (!ACCOUNT_LOCKOUT_THRESHOLD || !ACCOUNT_LOCKOUT_MS) return { locked: false };
+  const key = String(userUUID || '').toLowerCase();
+  const rec = loginFailures.get(key);
+  if (!rec) return { locked: false };
+  if (rec.lockedUntil && rec.lockedUntil > Date.now()) {
+    return { locked: true, retryAfterSec: Math.ceil((rec.lockedUntil - Date.now()) / 1000) };
+  }
+  if (rec.lockedUntil) loginFailures.delete(key); // window slid past — fresh start
+  return { locked: false };
+}
+function recordLoginFailure(userUUID) {
+  if (!ACCOUNT_LOCKOUT_THRESHOLD || !ACCOUNT_LOCKOUT_MS) return;
+  const key = String(userUUID || '').toLowerCase();
+  if (!key) return;
+  if (loginFailures.size > 5000) { // bounded memory law (uploadHits shape)
+    const now = Date.now();
+    for (const [k, v] of loginFailures) { if (!v.lockedUntil || v.lockedUntil <= now) loginFailures.delete(k); }
+    if (loginFailures.size > 5000) loginFailures.clear();
+  }
+  const rec = loginFailures.get(key) || { count: 0, lockedUntil: 0 };
+  rec.count += 1;
+  if (rec.count >= ACCOUNT_LOCKOUT_THRESHOLD) { rec.lockedUntil = Date.now() + ACCOUNT_LOCKOUT_MS; rec.count = 0; }
+  loginFailures.set(key, rec);
+}
+function clearLoginFailures(userUUID) { loginFailures.delete(String(userUUID || '').toLowerCase()); }
+function loginLockGate429(res, lock) {
+  res.setHeader('Retry-After', String(lock.retryAfterSec || 60));
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(429).json({ error: `Too many failed attempts — try again in ${Math.max(1, Math.ceil((lock.retryAfterSec || 60) / 60))} minute(s).` });
+}
 // Task 335: rolling-24h global creation ceiling (bounded memory: at most
 // USER_CREATE_DAILY_GLOBAL timestamps). Slots are reserved at gate-pass time
 // (a create that then errors consumes its slot — conservative and simple).
@@ -5596,6 +5641,8 @@ app.post('/api/config/save', ...accountTier, async (req, res) => {
     // Task 337 (run-10, confirmed low account-password-verify-write-no-cas):
     // capture the hash the verify proved — it becomes the durable write's CAS
     // anchor so a concurrent credential reset can never be reverted below.
+    const saveLock = loginLockState(userUUID);
+    if (saveLock.locked) return loginLockGate429(res, saveLock);
     const verifiedSaveHash = existingUUID ? await userStore.verifyPasswordGetHash(userUUID, password) : null;
     if (existingUUID && !verifiedSaveHash) {
       // Task 388 (P3 hunt): verifyPasswordGetHash returns null for BOTH a
@@ -5606,8 +5653,10 @@ app.post('/api/config/save', ...accountTier, async (req, res) => {
       // audits' collapsed enumeration doctrine — a 404-vs-403 split here
       // would hand UUID-probers a fresh existence oracle); the TEXT is now
       // true for both cases.
+      recordLoginFailure(existingUUID);
       return res.status(403).json({ error: 'This UUID cannot be saved over without the current account password — it either belongs to an account or the account no longer exists. Provide the CURRENT password, or save as a new configuration.' });
     }
+    clearLoginFailures(userUUID); // Task 398: a proven password resets the lockout counter
     // Task 200: hash and the stale-read are independent — run concurrently
     // (the cost-10 hash is the single biggest chunk of this route's latency).
     const [passwordHash, oldConfig] = await Promise.all([
@@ -5671,6 +5720,8 @@ app.post('/api/config/load/:userUUID', ...accountTier, async (req, res) => {
     // r21: the security-email read joins the SAME batch — it used to be a
     // THIRD sequential Turso roundtrip in the response path, adding its full
     // RTT to every login for a field most logins never look at.
+    const loginLock = loginLockState(userUUID);
+    if (loginLock.locked) return loginLockGate429(res, loginLock);
     const [isTrusted, verified, securityEmailRow] = await Promise.all([
       userStore.isUUIDTrusted(userUUID),
       userStore.verifyUserGetConfigAndHash(userUUID, password),
@@ -5681,7 +5732,8 @@ app.post('/api/config/load/:userUUID', ...accountTier, async (req, res) => {
         return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
       }
     }
-    if (!verified) return res.status(401).json({ error: 'Invalid UUID or password' });
+    if (!verified) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
+    clearLoginFailures(userUUID);
     const config = verified.config;
 
     // If not already trusted and correct addon password was provided, trust this UUID
@@ -5761,11 +5813,14 @@ app.post('/api/activity/:userUUID', ...accountTier, async (req, res) => {
     // dashboard always sends the real password (activityCredRef), so requiring
     // verification breaks nothing. Trust still waives the ADDON_PASSWORD second
     // factor on /load /update /library /delete-user — this route now matches.
+    const activityLock = loginLockState(userUUID);
+    if (activityLock.locked) return loginLockGate429(res, activityLock);
     const [isTrusted, verified] = await Promise.all([
       userStore.isUUIDTrusted(userUUID),
       userStore.verifyPassword(userUUID, password).catch(() => false),
     ]);
-    if (!verified) return res.status(401).json({ error: 'Invalid UUID or password' });
+    if (!verified) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
+    clearLoginFailures(userUUID);
     let stored = 0;
     if (Array.isArray(push) && push.length) {
       stored = await userStore.activityAppend(userUUID, push, 'settings').catch(() => 0);
@@ -5946,6 +6001,8 @@ app.put('/api/config/update/:userUUID', ...accountTier, async (req, res) => {
     // scratch (measured 12-15s of pure bcrypt on the free tier — the dominant
     // chunk of the old 18.6s save). Legacy SHA-256 hashes were already
     // migrated to bcrypt inside the verify, so the reused hash is effective.
+    const updateLock = loginLockState(userUUID);
+    if (updateLock.locked) return loginLockGate429(res, updateLock);
     const [verified, isTrusted] = await Promise.all([
       userStore.verifyUserGetConfigAndHash(userUUID, password),
       userStore.isUUIDTrusted(userUUID),
@@ -5956,7 +6013,8 @@ app.put('/api/config/update/:userUUID', ...accountTier, async (req, res) => {
       }
     }
     const existingConfig = verified?.config || null;
-    if (!existingConfig) return res.status(401).json({ error: 'Invalid UUID or password' });
+    if (!existingConfig) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
+    clearLoginFailures(userUUID);
 
     // The verify already returned the stored config — reuse it for the
     // stale-write check instead of a second DB round trip.
@@ -6033,11 +6091,15 @@ app.post('/api/account/security-email', async (req, res) => {
     if (!credentialResetRateLimit(ip)) {
       return res.status(429).json({ error: 'Too many attempts — try again in a few minutes.' });
     }
+    const emailLock = loginLockState(uuid);
+    if (emailLock.locked) return loginLockGate429(res, emailLock);
     const verified = await userStore.verifyUserGetConfigAndHash(uuid, password);
     if (!verified) {
+      recordLoginFailure(uuid);
       logger.warn(`[security-email] failed credential check uuid=${uuid.slice(0, 8)}…`);
       return res.status(401).json({ error: 'Invalid UUID or password' });
     }
+    clearLoginFailures(uuid);
     // r22 security-audit run-1 (confirmed medium: security-email-missing-gate):
     // the route's own comment claimed "addon password respected like /update"
     // but the gate was never implemented — for UNTRUSTED accounts the addon
@@ -6092,6 +6154,8 @@ app.put('/api/config/library/:userUUID', ...accountTier, async (req, res) => {
     if (!userStore.enabled()) return accountStoreUnavailable(res);
 
     // Same verified-hash reuse as /update (no re-hash on this path either).
+    const libraryLock = loginLockState(userUUID);
+    if (libraryLock.locked) return loginLockGate429(res, libraryLock);
     const [verified, isTrusted] = await Promise.all([
       userStore.verifyUserGetConfigAndHash(userUUID, password),
       userStore.isUUIDTrusted(userUUID),
@@ -6102,7 +6166,8 @@ app.put('/api/config/library/:userUUID', ...accountTier, async (req, res) => {
       }
     }
     const existingConfig = verified?.config || null;
-    if (!existingConfig) return res.status(401).json({ error: 'Invalid UUID or password' });
+    if (!existingConfig) { recordLoginFailure(userUUID); return res.status(401).json({ error: 'Invalid UUID or password' }); }
+    clearLoginFailures(userUUID);
 
     // r19 audit fix: stale-write guard — this route was LAST-WRITE-WINS,
     // so two tabs/devices renaming or deleting versions silently clobbered
@@ -6222,11 +6287,14 @@ app.delete('/api/config/delete-user/:userUUID', ...accountTier, async (req, res)
     if (!userStore.enabled()) return accountStoreUnavailable(res);
 
     // Same verified-verify as /update — a wrong password never deletes.
+    const deleteLock = loginLockState(userUUID);
+    if (deleteLock.locked) return loginLockGate429(res, deleteLock);
     const [verified, isTrusted] = await Promise.all([
       userStore.verifyUserGetConfigAndHash(userUUID, password),
       userStore.isUUIDTrusted(userUUID),
     ]);
-    if (!verified) return res.status(404).json({ error: 'User not found' });
+    if (!verified) { recordLoginFailure(userUUID); return res.status(404).json({ error: 'User not found' }); }
+    clearLoginFailures(userUUID);
     if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
       if (!addonPasswordMatches(addonPassword)) {
         return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
@@ -6263,6 +6331,77 @@ app.delete('/api/config/delete-user/:userUUID', ...accountTier, async (req, res)
   } catch (error) {
     logger.error('Delete user error:', error);
     res.status(500).json({ error: 'Failed to delete user account' });
+  }
+});
+
+// ──────────── Task 398: INSTALL-URL ROTATION (account protection) ────────────
+// POST /api/account/rotate-install/:userUUID { password, addonPassword? }
+// The install UUID is the account's permanent bearer credential — it rides
+// every install URL and leaves the dashboard the moment a screenshot or chat
+// paste does. Until now a leak had exactly one response: delete the account.
+// Rotation moves the account (password hash, config bytes, security email,
+// version library ownership, activity history) onto a FRESH uuid; the old
+// uuid loses every row that made it a working door and every install URL
+// carrying it (main AND per-version) degrades to the unconfigured fail-open
+// path — the same documented degrade as deletion, without losing anything.
+// SYNC CONTINUITY (the rotation must not break what it protects): the
+// account's deterministic sync sid ('u'+uuid-no-dashes) is re-keyed here —
+// the stored snapshot moves to the new sid BEFORE the old one is dropped, so
+// the next dashboard Save under the new uuid syncs to every install built
+// from the new URL exactly like before; per-version sids are NOT uuid-derived
+// and only their durable owner rows move, so version installs keep their
+// store entries. What does NOT survive is the old uuid itself — that is the
+// point. Trust is deliberately dropped (a rotation is a fresh posture); with
+// ACCOUNT_ADDON_PASSWORD_SET the owner re-enters the addon password once.
+app.post('/api/account/rotate-install/:userUUID', ...accountTier, async (req, res) => {
+  try {
+    const { userUUID } = req.params;
+    const { password, addonPassword } = req.body || {};
+    if (!userUUID || !userStore.isUuid(userUUID)) return res.status(400).json({ error: 'Invalid UUID format' });
+    if (!password) return res.status(400).json({ error: 'Password is required' });
+    if (!userStore.enabled()) return accountStoreUnavailable(res);
+    // Same lockout gate + collapsed verify family as the sibling account
+    // routes — rotation is a credential-verified destructive-adjacent op.
+    const rotateLock = loginLockState(userUUID);
+    if (rotateLock.locked) return loginLockGate429(res, rotateLock);
+    const verified = await userStore.verifyUserGetConfigAndHash(userUUID, password);
+    if (!verified) { recordLoginFailure(userUUID); return res.status(404).json({ error: 'User not found' }); }
+    clearLoginFailures(userUUID);
+    const isTrusted = await userStore.isUUIDTrusted(userUUID);
+    if (!isTrusted && ACCOUNT_ADDON_PASSWORD_SET) {
+      if (!addonPasswordMatches(addonPassword)) {
+        return res.status(401).json({ error: 'Invalid addon password. Contact the addon administrator.' });
+      }
+    }
+
+    const newUUID = randomUUID();
+    const oldSid = configSync.normaliseSid(userStore.sidForUuid(userUUID));
+    const newSid = configSync.normaliseSid(userStore.sidForUuid(newUUID));
+    // ① snapshot the live sync-store entry under the OLD sid (the durable
+    // bytes ride the user_configs row regardless; this is the warm mirror).
+    const storedCfg = configSync.getConfig(oldSid);
+    // ② move every durable row. Fail-safe ORDER inside rotateUserUuid: the
+    // new row INSERTs before the old rows DELETE — a mid-flight failure can
+    // leave both rows identical (re-rotate), never zero rows.
+    await userStore.rotateUserUuid(userUUID, newUUID);
+    // ③ re-key the sync-store mirror: the new door resolves its config on
+    // the very first request (no cold divergence), the old sid dies.
+    if (storedCfg) {
+      configSync.setConfig(newSid, storedCfg, { owner: newUUID });
+      configSync.deleteConfig(oldSid);
+    }
+    logger.info(`[Rotate] Account install URL regenerated: ${userUUID} -> ${newUUID}`);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      success: true,
+      userUUID: newUUID,
+      previousUUID: userUUID,
+      installUrl: accountInstallUrl(req, newUUID),
+      message: 'Install URL regenerated. The previous install URL no longer works — reinstall the addon (and any saved version addons) with the new URL. Your password, saved configuration, versions and history moved with the account.',
+    });
+  } catch (error) {
+    logger.error('Rotate install error:', error);
+    res.status(500).json({ error: 'Failed to regenerate the install URL' });
   }
 });
 

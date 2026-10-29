@@ -22,6 +22,7 @@ if [ "$UP" != "1" ]; then echo "SERVER FAILED TO BOOT"; tail -30 "$LOG"; kill $S
 echo "server up (pid $SRV): $(curl -s http://127.0.0.1:7163/health | head -c 120)"
 
 SUITES=(
+  task398_account_protection_unit.mjs
   task396_hunt_unit.mjs
   task393_consent_unit.mjs
   task394_egress_closure_unit.mjs
