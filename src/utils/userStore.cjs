@@ -793,79 +793,11 @@ async function deleteUserByUuid(userUUID) {
   }
 }
 
-// Task 398 — INSTALL-URL ROTATION (account protection, user: "add account
-// protection for our configuration ui and addon"). The install UUID is the
-// account's permanent bearer credential: it rides every install URL, is
-// visible in dashboard screenshots and chat pastes, and until now the ONLY
-// response to a leak was deleting the whole account. rotateUserUuid moves the
-// account onto a FRESH uuid in one store pass — same password hash, same
-// config bytes, same security email, same created_at, same version library
-// ownership, same activity history — while the OLD uuid loses every row that
-// made it a working door (user_configs PK, trusted_uuids, install_hints,
-// compact users row). Intentionally fail-safe ORDER: the new row INSERTs
-// before the old rows DELETE, so a mid-rotation failure can leave BOTH rows
-// live with identical bytes (the owner re-rotates; nothing is ever lost) —
-// never the reverse. Trust is deliberately NOT carried: a rotation is a
-// fresh security posture, and with ACCOUNT_ADDON_PASSWORD_SET the owner
-// re-enters the addon password once on the new door. Caches that key on the
-// uuid (configCache / negCache / inflight / authCache / versionSidOwnerMem)
-// are moved or dropped here so no stale layer can resurrect the old door.
-async function rotateUserUuid(oldUUID, newUUID) {
-  if (!isUuid(oldUUID) || !isUuid(newUUID)) throw new Error('invalid user uuid format');
-  if (oldUUID === newUUID) throw new Error('rotation requires a different uuid');
-  if (!(await initialize())) throw new Error(state.lastError || 'user store unavailable');
-  const row = await getQuery(
-    'SELECT password_hash, config_data, security_email, created_at FROM user_configs WHERE user_uuid = $1',
-    [oldUUID]
-  );
-  if (!row) return false;
-  // ① the canonical v2 row moves with every byte it owns.
-  await runQuery(
-    'INSERT INTO user_configs (user_uuid, password_hash, config_data, security_email, created_at, updated_at) VALUES ($1, $2, $3, $4, $5, $6)',
-    [newUUID, row.password_hash, row.config_data, row.security_email ?? null, row.created_at, sqlPool.nowStr()]
-  );
-  // ② durable version-library ownership follows the account (the s-form
-  // rehydrate path resolves the owner by uuid — a stale owner would rehydrate
-  // the OLD uuid's missing row and degrade to honest empties).
-  await runQuery('UPDATE version_sids SET user_uuid = $1 WHERE user_uuid = $2', [newUUID, oldUUID]);
-  // ③ the Recent-changes feed history is the SAME account's history — it moves.
-  try { await runQuery('UPDATE activity_events SET uuid = $1 WHERE uuid = $2', [newUUID, oldUUID]); } catch { /* table may predate the column set */ }
-  // ④ the old door dies: trust + install hints are per-uuid signals for a
-  // uuid that no longer exists.
-  await runQuery('DELETE FROM trusted_uuids WHERE user_uuid = $1', [oldUUID]);
-  await runQuery('DELETE FROM install_hints WHERE user_uuid = $1', [oldUUID]);
-  // ⑤ the compact credential layer moves too (r7 parity: it is the SAME
-  // account's second credential and must keep working under the new uuid —
-  // and must STOP working under the old one).
-  try {
-    const compact = await getCompactRow(oldUUID);
-    if (compact) {
-      await runQuery(
-        'INSERT INTO users (uuid, password_hash, config, salt, security_email, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
-        [newUUID, compact.password_hash, compact.config, compact.salt, compact.security_email ?? null, compact.created_at]
-      ).catch(async () => {
-        // the users table predates security_email on some stores — retry
-        // without the column (emailColumnsOk parity).
-        await runQuery(
-          'INSERT INTO users (uuid, password_hash, config, salt, created_at) VALUES ($1, $2, $3, $4, $5)',
-          [newUUID, compact.password_hash, compact.config, compact.salt, compact.created_at]
-        );
-      });
-      await runQuery('DELETE FROM users WHERE uuid = $1', [oldUUID]);
-    }
-  } catch { /* compact layer is best-effort — the v2 row is canonical */ }
-  // ⑥ cache hygiene: the old uuid must resolve to nothing from every layer.
-  configCache.delete(oldUUID);
-  negCache.delete(oldUUID);
-  inflight.delete(oldUUID);
-  for (const [sid, owner] of versionSidOwnerMem) {
-    if (owner === oldUUID) { versionSidOwnerMem.set(sid, newUUID); }
-  }
-  for (const [k, v] of authCache) {
-    if (v?.userData?.uuid === oldUUID) authCache.delete(k);
-  }
-  return true;
-}
+// Task 401 — the Task-398 install-URL rotation helper (uuid rotation) is
+// REMOVED per owner order ("Remove this regenerate install url completely
+// from the configuration ui page and our file, We don't need this"). The
+// install UUID is a permanent bearer credential again; the leak response is
+// account deletion via the Danger Zone. No rotation code remains in the store.
 
 // Task 321 (security audit run-1, confirmed-medium delete-user-version-sid-
 // syncstore-orphan): the durable record of EVERY version sid an account ever
@@ -2108,7 +2040,7 @@ module.exports = {
   hashPassword, verifyPasswordHash, isLegacyHash, generateUserUUID,
   verifyUserGetConfigAndHash, verifyUserAndGetConfig, rehashDowngradeAsync,
   saveUserConfig, getUserConfig, getUser, verifyPassword, verifyPasswordGetHash,
-  trustUUID, isUUIDTrusted, untrustUUID, deleteUserByUuid, rotateUserUuid,
+  trustUUID, isUUIDTrusted, untrustUUID, deleteUserByUuid,
   sidForUuid, isUuid, rehydrateIntoSyncStore, listAccountUuids,
   saveUpload, getUpload, cleanupOldUploads, uploadsDayBytes,
   // Task 232: install hints

@@ -4036,14 +4036,10 @@ function App() {
   const [deleteAddonPw, setDeleteAddonPw] = useState("");
   const [deletePwShow, setDeletePwShow] = useState(false);
   const [deletingAccount, setDeletingAccount] = useState(false);
-  // Task 398: INSTALL-URL ROTATION (account protection) — regenerate the
-  // account's install URL onto a fresh UUID (leak response for the bearer
-  // credential every install URL carries). Password-confirmed like delete.
-  const [rotatePwOpen, setRotatePwOpen] = useState(false);
-  const [rotatePw, setRotatePw] = useState("");
-  const [rotateAddonPw, setRotateAddonPw] = useState("");
-  const [rotatePwShow, setRotatePwShow] = useState(false);
-  const [rotating, setRotating] = useState(false);
+  // Task 401: the Task-398 install-URL rotation UI (state + handlers +
+  // Danger Zone card + password dialog) is REMOVED per owner order — the
+  // install UUID is a permanent bearer credential again; the leak response
+  // is account deletion via the Danger Zone.
   useEffect(() => {
     if (!impexMsg) return;
     const t = window.setTimeout(() => setImpexMsg((cur) => (cur === impexMsg ? null : cur)), 7000);
@@ -7636,45 +7632,6 @@ function App() {
       setDeletingAccount(false);
     }
   }
-  // ── Task 398: INSTALL-URL ROTATION (account protection) ──
-  // Regenerate the account's install URL onto a fresh UUID: the leak response
-  // for the bearer credential every install URL carries. The server moves the
-  // password hash, config bytes, version-library ownership and history; the
-  // old URL (main AND per-version installs) degrades to the unconfigured
-  // path. The session then lands on the PRE-FILLED login dialog (same
-  // password) so the next sign-in rehydrates the full session + sync through
-  // the battle-tested loadConfiguration path — no hand-rolled re-auth.
-  function requestRotateInstall() {
-    if (!accountRef.current?.uuid) { setImpexMsg({ ok: false, text: "You must be signed in to regenerate your install URL." }); return; }
-    setRotatePw(""); setRotateAddonPw(""); setRotatePwShow(false);
-    setImpexMsg(null);
-    setRotatePwOpen(true);
-  }
-  async function confirmRotateInstall() {
-    const uuid = accountRef.current?.uuid;
-    if (!uuid || !rotatePw.trim() || rotating) return;
-    if (requiresAddonPassword && !rotateAddonPw.trim()) return;
-    setRotating(true);
-    try {
-      const res = await fetchResilient(`/api/account/rotate-install/${encodeURIComponent(uuid)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: rotatePw, addonPassword: rotateAddonPw || undefined }),
-      });
-      const j = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(j?.error || `Rotate failed (${res.status}).`);
-      setRotatePwOpen(false); setRotatePw(""); setRotateAddonPw("");
-      // Re-login surface: new UUID pre-filled, the SAME password carried
-      // over — one press of the dialog's sign-in rehydrates everything.
-      setLoginUuid(j.userUUID || ""); setLoginPw(rotatePw); setLoginPwShow(false);
-      setLoginUuidLocked(false); setAccountMsg(null); setLoginOpen(true);
-      setImpexMsg({ ok: true, text: "Install URL regenerated. Your account moved to a new UUID — sign in again (pre-filled, same password), then REINSTALL the addon with the new URL. The previous install URL no longer works." });
-    } catch (e) {
-      setImpexMsg({ ok: false, text: "Rotate failed: " + (e?.message || e) });
-    } finally {
-      setRotating(false);
-    }
-  }
   // Task 130: versions get the formatter section's save UX — the SAME naming
   // dialog handles Save (empty name) and Rename (prefilled).
   function openVersionSaveDialog() {
@@ -9811,15 +9768,8 @@ function App() {
                     h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Returns every setting, saved format and config version on this page to the defaults. Nothing on the server changes unless you press Save Configuration afterwards — your saved configuration can always be loaded again.")),
                   h("button", { className: "clear-button", type: "button", style: { flex: "none", color: "var(--danger)", border: "1px solid color-mix(in srgb, var(--danger) 40%, transparent)", borderRadius: "8px", padding: "6px 12px" }, onClick: requestResetConfiguration }, "Reset"),
                 ),
-                // ── Task 398: INSTALL-URL ROTATION (account protection) —
-                // the leak response for the bearer credential every install
-                // URL carries: a fresh UUID, everything else survives.
-                accountRef.current?.uuid ? h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", padding: "10px 12px", borderRadius: "10px", border: "1px solid color-mix(in srgb, var(--danger) 30%, var(--line))", background: "var(--surface-2)" } },
-                  h("div", { style: { display: "grid", gap: "4px" } },
-                    h("strong", { style: { fontSize: "0.9rem" } }, "Regenerate install URL"),
-                    h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Account protection: if your install URL ever leaks, this moves your account to a brand-new UUID. Your password, saved configuration, versions and history all survive — and every URL carrying the old UUID (main and per-version installs) stops working. Re-install the addon with the new URL afterwards.")),
-                  h("button", { className: "clear-button", type: "button", style: { flex: "none", color: "var(--danger)", border: "1px solid color-mix(in srgb, var(--danger) 40%, transparent)", borderRadius: "8px", padding: "6px 12px" }, onClick: requestRotateInstall, disabled: rotating }, h(KeyIcon, { size: 13 }), rotating ? "Regenerating…" : "Regenerate URL"),
-                ) : null,
+                // Task 401: the install-URL regenerate row is GONE (owner
+                // order) — the Danger Zone is Reset + Delete only.
                 accountRef.current?.uuid ? h("div", { style: { display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: "12px", padding: "10px 12px", borderRadius: "10px", border: "1px solid color-mix(in srgb, var(--danger) 45%, var(--line))", background: "color-mix(in srgb, var(--danger) 6%, var(--surface-2))" } },
                   h("div", { style: { display: "grid", gap: "4px" } },
                     h("strong", { style: { fontSize: "0.9rem", color: "var(--danger)" } }, "Permanently delete account"),
@@ -9968,28 +9918,6 @@ function App() {
             h("div", { className: "install-modal-actions" },
               h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmDeletePassword, disabled: !deletePw.trim() || (requiresAddonPassword && !deleteAddonPw.trim()) }, "Confirm password"),
               h("button", { className: "button", type: "button", onClick: () => setDeletePwOpen(false) }, "Cancel"),
-            ),
-          ),
-        ) : null,
-        // Task 398: Rotate password confirm — same shape as the delete dialog
-        // (password + optional addon password, Enter-submit, eye toggle).
-        rotatePwOpen ? h("div", { className: "install-modal-backdrop", onMouseDown: (event) => { if (event.target === event.currentTarget) setRotatePwOpen(false); } },
-          h("section", { className: "install-modal", role: "alertdialog", "aria-modal": "true", "aria-labelledby": "rotate-pw-modal-title", style: { maxWidth: "440px" } },
-            h("div", { className: "install-modal-header" },
-              h("h2", { id: "rotate-pw-modal-title", className: "install-modal-title", style: { display: "flex", alignItems: "center", gap: "8px" } }, h(KeyIcon, { size: 17, style: { color: "var(--danger)" } }), "Confirm password"),
-              h("button", { className: "button ghost install-modal-close", type: "button", onClick: () => setRotatePwOpen(false) }, "Cancel"),
-            ),
-            h("div", { className: "install-modal-state" },
-              h("p", { className: "install-modal-copy", style: { marginBottom: "12px" } }, "Enter your password to regenerate your install URL. The current install URL stops working immediately; your password, configuration, versions and history move with the account."),
-              h("div", { style: { position: "relative", marginBottom: requiresAddonPassword ? "10px" : "0" } },
-                h("input", { id: "rotate-pw-input", type: rotatePwShow ? "text" : "password", value: rotatePw, onChange: (e) => setRotatePw(e.target.value), placeholder: "Enter your password", "aria-label": "Password", autoFocus: true, onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmRotateInstall(); } }, style: { ...inputModalStyle, paddingRight: "40px" } }),
-                h("button", { type: "button", className: "clear-button", "aria-label": rotatePwShow ? "Hide password" : "Show password", onClick: () => setRotatePwShow((v) => !v), style: { position: "absolute", right: "8px", top: "50%", transform: "translateY(-50%)" } }, rotatePwShow ? h(EyeOffIcon, { size: 15 }) : h(EyeIcon, { size: 15 })),
-              ),
-              requiresAddonPassword ? h("input", { id: "rotate-addon-pw-input", type: "password", value: rotateAddonPw, onChange: (e) => setRotateAddonPw(e.target.value), placeholder: "Enter the addon password", "aria-label": "Addon Password", onKeyDown: (e) => { if (e.key === "Enter") { e.preventDefault(); confirmRotateInstall(); } }, style: inputModalStyle }) : null,
-            ),
-            h("div", { className: "install-modal-actions" },
-              h("button", { className: "button primary", type: "button", style: { background: "var(--danger)", color: "#fff" }, onClick: confirmRotateInstall, disabled: !rotatePw.trim() || (requiresAddonPassword && !rotateAddonPw.trim()) || rotating }, rotating ? "Regenerating…" : "Confirm password"),
-              h("button", { className: "button", type: "button", onClick: () => setRotatePwOpen(false) }, "Cancel"),
             ),
           ),
         ) : null,

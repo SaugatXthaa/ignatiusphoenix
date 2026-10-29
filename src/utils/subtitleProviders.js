@@ -2553,7 +2553,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
 
   cacheSweep();
   const cached = searchCache.get(fp);
-  if (cached) return { tracks: cached.tracks, logs: cached.logs, perProvider: cached.perProvider || {}, keyedAuthIssue: false, unverified: Number(cached.unverified) || 0 };
+  if (cached) return { tracks: cached.tracks, logs: cached.logs, perProvider: cached.perProvider || {}, keyedAuthIssue: false, unverified: Number(cached.unverified) || 0, shipByProvider: cached.shipByProvider || {} };
 
   if (searchInflight.has(fp)) {
     try { return await searchInflight.get(fp); } catch { return { tracks: [], logs }; }
@@ -2602,15 +2602,23 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // r17: the KEYLESS layer (granite) rides EVERY search — keyed or not —
     // so secondary-language singles + dual pairs exist for users who never
     // pasted an API key (img_5173 class).
+    // Task 401: per-provider search wall time (ship-stage instrumentation) —
+    // the adapter's own latency is invisible inside the allSettled fan; the
+    // finally-hook records it per provider id (jimaku.ms etc.) so prod can
+    // tell "searched slow" from "never searched" from "searched fast, 0 hits".
+    const pMs = {};
     const active = SUB_PROVIDERS.filter((p) => keys[p.configKey] && SEARCHERS[p.id]);
     const settled = await Promise.allSettled([
-      ...active.map((p) => SEARCHERS[p.id](fetcher, ctx, q, log)),
+      ...active.map((p) => { const t0 = Date.now(); return SEARCHERS[p.id](fetcher, ctx, q, log).finally(() => { pMs[p.id] = Date.now() - t0; }); }),
       ...KEYLESS_SEARCHERS.map((run) => run(fetcher, ctx, q, log)),
     ]);
     // Task 286: per-provider outcome summary — rides the result so the
     // /subtitles debug header can show WHY a keyed provider contributed
     // nothing (auth cooldown / upstream error / zero candidates) instead of
     // only the last engine log. Counts only — never key material.
+    // Task 401: the summary also carries the ship-stage instrumentation —
+    // ms (the adapter's measured wall time) fills in below; shipped /
+    // shippedDual fill in AFTER the track set is built.
     const perProvider = {};
     let keyedAuthIssue = false;
     active.forEach((p, i) => {
@@ -2620,6 +2628,7 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
       if (cool) { keyedAuthIssue = true; perProvider[p.id] = { candidates: cands, authCooldownMin: Math.ceil(cool / 60000), note: authCooldown.get(p.id)?.reason || 'auth' }; }
       else if (s.status === 'rejected') { perProvider[p.id] = { candidates: 0, error: String(s.reason?.status ?? s.reason?.message ?? 'error').slice(0, 40) }; }
       else perProvider[p.id] = { candidates: cands };
+      if (Number.isFinite(pMs[p.id])) perProvider[p.id].ms = pMs[p.id];
     });
     const candidates = [];
     for (const s of settled) {
@@ -2845,15 +2854,56 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     );
     log(`${candidates.length} candidates → ${tracks.length} tracks from ${active.length + KEYLESS_SEARCHERS.length} provider(s)`);
 
+    // Task 401: SHIP-STAGE instrumentation — count what actually SHIPPED per
+    // provider. The search-stage perProvider.candidates counts raw rows; the
+    // ship stage is everything AFTER (verify-wall verdicts, preference
+    // filter, clone dedup, variant ceilings, track ceilings, picker
+    // excludeThrottled) and until now its per-provider outcome was
+    // invisible: a jimaku round returning 12 candidates that shipped 0
+    // tracks was indistinguishable from one that shipped 12. The final track
+    // URLs are decoded back to their refs (the same decode the /subtitles
+    // route already uses for labels) — singles count by ref.p; dual pairs
+    // count BOTH side refs (a jimaku file inside Dual(en+ja) is a jimaku
+    // ship). Keyless layers included — the map is the honest whole.
+    const shipCountsFor = (list) => {
+      const out = {};
+      for (const t of Array.isArray(list) ? list : []) {
+        try {
+          const m = /\/subtitle-file\/([A-Za-z0-9_-]+?)(?:\.vtt)?(?:[?#]|$)/i.exec(String(t?.url || ''));
+          const ref = m ? decodeTrackRef(m[1]) : null;
+          if (!ref?.p) continue;
+          if (ref.p === 'dual') {
+            for (const side of [ref.a, ref.b]) {
+              if (side?.p) { const e = out[side.p] = out[side.p] || { singles: 0, duals: 0 }; e.duals++; }
+            }
+          } else { const e = out[ref.p] = out[ref.p] || { singles: 0, duals: 0 }; e.singles++; }
+        } catch { /* ship counting is best-effort — never breaks the result */ }
+      }
+      return out;
+    };
+    const shipByProvider = shipCountsFor(tracks);
+    for (const [pid, sc] of Object.entries(shipByProvider)) {
+      if (perProvider[pid]) { perProvider[pid].shipped = sc.singles; perProvider[pid].shippedDual = sc.duals; }
+    }
+    // The ship summary rides as the LAST engine log line — StreamResolver's
+    // /stream path already logger.info's the last log (auto-prints on prod)
+    // and the /subtitles route mirrors it into the debug header's last=.
+    // ALWAYS present (even on empty sets) — the 0-shipped round is exactly
+    // the diagnostic case the instrumentation exists for.
+    const shipLine = Object.entries(shipByProvider)
+      .map(([pid, sc]) => `${pid}=${sc.singles}s${sc.duals ? `+${sc.duals}d` : ''}`)
+      .join(' ') || '(none)';
+    log(`ship: ${tracks.length} tracks → ${shipLine}`);
+
     // Task 286: the result carries the per-provider outcome summary for the
     // /subtitles debug header. A round where any keyed provider was auth-
     // cooled or rejected caps the cache at the POOR ttl (10min) — a 6h rich
     // pin would outlive both the cooldown AND a same-length key fix, serving
     // keyless-only sets long after the real cause healed.
-    const result = { tracks: tracks.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs, perProvider, keyedAuthIssue, unverified: vr.unprobed.length };
+    const result = { tracks: tracks.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs, perProvider, keyedAuthIssue, unverified: vr.unprobed.length, shipByProvider };
     const richOk = tracks.length >= 8 && !keyedAuthIssue;
-    if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: richOk, unverified: vr.unprobed.length });
-    else searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false, unverified: 0 });
+    if (tracks.length) searchCache.set(fp, { ts: Date.now(), tracks: result.tracks, logs, rich: richOk, unverified: vr.unprobed.length, shipByProvider, perProvider });
+    else searchCache.set(fp, { ts: Date.now(), tracks: [], logs, rich: false, unverified: 0, shipByProvider: {}, perProvider });
     // Task 320: background verification DRAIN — the Task 315 one-shot pass
     // (30s budget) left a permanent unprobed tail on big buckets: a
     // 326-candidate round probes ~15-25 inline + ~40-60 in the one bg pass,
@@ -2908,7 +2958,13 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
           );
           if (rebuilt.length) {
             const upLogs = [...logs, `lang-verify bg drain p${pass}: +${bg.verified.length} verified, ${pending.length} still unread → cache upgraded (${rebuilt.length} tracks)`];
-            searchCache.set(fp, { ts: Date.now(), tracks: rebuilt.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs: upLogs, rich: richOk, unverified: pending.length });
+            // Task 401: the rebuilt set re-derives its ship counts — the
+            // cached entry must describe the set it actually holds.
+            const upShip = shipCountsFor(rebuilt);
+            for (const [pid, sc] of Object.entries(upShip)) {
+              if (perProvider[pid]) { perProvider[pid].shipped = sc.singles; perProvider[pid].shippedDual = sc.duals; }
+            }
+            searchCache.set(fp, { ts: Date.now(), tracks: rebuilt.slice(0, MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS), logs: upLogs, rich: richOk, unverified: pending.length, shipByProvider: upShip, perProvider });
           }
           if (!bg.verified.length && pending.length) {
             // Nothing readable this pass (provider-side throttle window) —

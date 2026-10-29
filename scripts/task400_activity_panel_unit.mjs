@@ -2,7 +2,7 @@
 // Task 400 — INSTALL-URL ACTIVITY PANEL suite.
 // (user: "build a UI panel showing install-URL activity (who hit your addon, when)")
 //
-// §1  static server pins   — VERSION 1.9.195, /subtitles joins the request
+// §1  static server pins   — VERSION 1.9.196, /subtitles joins the request
 //                            trace (manifest/stream were traced, subtitles was
 //                            not), install-hints serves the FULL 12-event ring.
 // §2  static UI pins       — the Account tab's Install activity section: trace
@@ -36,11 +36,11 @@ const htmlSrc = fs.readFileSync(path.join(ROOT, 'public/configure.html'), 'utf8'
 
 // ── §1: static server pins ─────────────────────────────────────────────────
 console.log('§1 static server pins');
-t('VERSION is 1.9.195', srvSrc.includes("const VERSION = '1.9.195';"));
+t('VERSION is 1.9.196', srvSrc.includes("const VERSION = '1.9.196';"));
 t('subtitles route traces the served track count', srvSrc.includes("noteVersionTrace(traceKeyFor(req), 'subtitles', req, out.length);"));
 t('subtitles ghost + error paths trace served 0', (srvSrc.match(/noteVersionTrace\(traceKeyFor\(req\), 'subtitles', req, 0\);/g) || []).length === 2);
 t('install-hints serves the FULL 12-event ring (Task 400)', srvSrc.includes('trace[shortKey] = events.slice(-VERSION_TRACE_MAX);') && !srvSrc.includes('events.slice(-8);'));
-t('js buster bumped to v276', htmlSrc.includes('/public/configure.js?v=276'));
+t('js buster bumped to v277', htmlSrc.includes('/public/configure.js?v=277'));
 
 // ── §2: static UI pins ─────────────────────────────────────────────────────
 console.log('§2 static UI pins');

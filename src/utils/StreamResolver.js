@@ -1778,6 +1778,19 @@ export class StreamResolver {
         if (Array.isArray(v?.logs) && v.logs.length) {
           this.logger.info(`StreamResolver subs: ${v.logs[v.logs.length - 1]}`);
         }
+        // Task 401: jimaku ship-stage line for /stream card rounds — the
+        // ship summary above names every provider that shipped, but a
+        // jimaku round with the key armed and ZERO shipped tracks must be
+        // loud too (the silent-provider class the /subtitles route already
+        // logs). Same shape as the route line so one grep catches both.
+        const jp = v?.perProvider?.jimaku;
+        const js = v?.shipByProvider?.jimaku;
+        if (jp || js) {
+          const shipTxt = js ? `${js.singles}singles${js.duals ? `+${js.duals}dual` : ''}` : '0 shipped';
+          const msTxt = Number.isFinite(jp?.ms) ? ` ${Math.round(jp.ms)}ms` : '';
+          const stateTxt = jp?.authCooldownMin ? ` cooldown=${jp.authCooldownMin}m` : jp?.error ? ` error=${String(jp.error).slice(0, 40)}` : '';
+          this.logger.info(`[jimaku-ship] /stream: candidates=${Number(jp?.candidates) || 0} shipped=${shipTxt}${msTxt}${stateTxt}`);
+        }
       })
       .catch(() => { subsState.settled = true; subsState.value = []; });
 
