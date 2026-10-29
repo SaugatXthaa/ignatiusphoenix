@@ -47,7 +47,7 @@ t('trace stamps the manifest route', /noteVersionTrace\(traceKeyFor\(req\), 'man
 t('trace stamps the stream route with the served card count', /noteVersionTrace\(traceKeyFor\(req\), 'stream', req, streams\.length\);/.test(src));
 t('trace stamps the ghost early-return with served 0', /noteVersionTrace\(traceKeyFor\(req\), 'stream', req, 0\);/.test(src));
 t('trace key = uuid|versionId (versions) / uuid|main (account)', src.includes('`${req.accountUUID || \'?\'}` + \'|\' + vi.versionId') || /return `\$\{req\.accountUUID \|\| '\?'\}\|\$\{vi\.versionId\}`;/.test(src));
-t('hints endpoint carries the per-account trace payload', src.includes('trace[shortKey] = events.slice(-8);') && /res\.json\(\{ success: true, versions, manifests: userStore\.getManifestHints\(uuid\), trace \}\);/.test(src));
+t('hints endpoint carries the per-account trace payload (Task 400: full 12-event ring)', src.includes('trace[shortKey] = events.slice(-VERSION_TRACE_MAX);') && /res\.json\(\{ success: true, versions, manifests: userStore\.getManifestHints\(uuid\), trace \}\);/.test(src));
 
 // ── 4. client: clean install URLs (the Nuvio-compat revert) ──
 t('NO ?r= stamp on any install/copy emission', !/manifest\.json\?r=\$\{Date\.now\(\)/.test(csrc) && !/\$\{path\}\?r=/.test(csrc) && !/withFreshness\(new URL\(`\/stremio\/\$\{uuid\}-\$\{v\.id\}\/manifest\.json`/.test(csrc) && !/withFreshness\(new URL\(`\/stremio\/\$\{accountRef\.current\.uuid\}-\$\{version\.id\}\/manifest\.json`/.test(csrc));

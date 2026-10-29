@@ -74,7 +74,7 @@ t('rotate state + handlers exist', ['rotatePwOpen', 'function requestRotateInsta
 t('rotate dialog password-gated (Enter + eye + addon-pw parity)', jsSrc.includes('rotate-pw-input') && jsSrc.includes('rotate-addon-pw-input'));
 t('success lands on the PRE-FILLED login dialog (battle-tested re-login, no hand-rolled auth)', jsSrc.includes('setLoginUuid(j.userUUID || "")') && jsSrc.includes('setLoginPw(rotatePw)'));
 t('UI copy names the version-library survival + reinstall duty', jsSrc.includes('Your password, saved configuration, versions and history all survive'));
-t('js hand pin bumped v274 → v275', htmlSrc.includes('configure.js?v=275'));
+t('js hand pin bumped v275 → v276', htmlSrc.includes('configure.js?v=276'));
 
 // ── §4: real-server serve arms ─────────────────────────────────────────────
 console.log('§4 real-server arms (:7199)');
@@ -95,7 +95,7 @@ const up = await new Promise((resolve) => {
     if (n > 40) { clearInterval(iv); resolve(false); }
   }, 1000);
 });
-t('server boots with the new machinery (version 1.9.194)', up && (await (await fetch(`http://127.0.0.1:${PORT}/health`)).json()).version === '1.9.194');
+t('server boots with the new machinery (version 1.9.195)', up && (await (await fetch(`http://127.0.0.1:${PORT}/health`)).json()).version === '1.9.195');
 
 if (up) {
   // 4-1: the dashboard HTML serves and carries the bumped pin + rotate bits.

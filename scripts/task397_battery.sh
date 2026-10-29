@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Task 397 — run the full local verification battery for v1.9.193:
-# egress-closure re-proof + every suite pinned in Tasks 390-396.
+# Task 397/400 — run the full local verification battery (v1.9.195):
+# egress-closure re-proof + every suite pinned in Tasks 390-400.
 set -u
 cd /home/z/my-project/phoenix-analysis
 
@@ -22,6 +22,7 @@ if [ "$UP" != "1" ]; then echo "SERVER FAILED TO BOOT"; tail -30 "$LOG"; kill $S
 echo "server up (pid $SRV): $(curl -s http://127.0.0.1:7163/health | head -c 120)"
 
 SUITES=(
+  task400_activity_panel_unit.mjs
   task398_account_protection_unit.mjs
   task396_hunt_unit.mjs
   task393_consent_unit.mjs
