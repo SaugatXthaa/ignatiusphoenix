@@ -64,14 +64,18 @@ await t('uuid arm refuses /debug/stream only (stremio-one-segment-account-url-cr
   // run-7 audit fix: the gate is keyed on the RESOLVED identity — uuidSegment,
   // attacker-aliased s-form, or any account-shaped syncId — strictly stronger
   // than the original uuid-arm-only refusal, which this assertion pinned.
-  assert.match(seg, /if \(m\[2\] === '\/debug\/stream' && \(uuidSegment \|\| accountAliased \|\| \(syncId && isAccountSegmentSid\(syncId\)\)\)\) \{\s*\n\s*return res\.status\(403\)/);
+  // Hygiene re-point (stale-pin pass): run-14 R14-01 ADDED the query arm —
+  // ?sync_id=u<32hex> must refuse the sweep too. Pin the 4-arm gate.
+  assert.match(seg, /if \(m\[2\] === '\/debug\/stream' && \(uuidSegment \|\| accountAliased \|\| \(syncId && isAccountSegmentSid\(syncId\)\) \|\| \(typeof req\.query\?\.sync_id === 'string' && isAccountSegmentSid\(req\.query\.sync_id\.trim\(\)\)\)\)\) \{\s*\n\s*return res\.status\(403\)/);
 });
 
 // ── F11 activity password ────────────────────────────────────────────────────
 await t('activity requires verification regardless of trust (activity-route-trusted-uuid-skips-password-verify)', async () => {
   const ix = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'index.js'), 'utf8');
   const act = ix.slice(ix.indexOf("app.post('/api/activity/"), ix.indexOf("app.post('/api/credential/reset/verify'"));
-  assert.match(act, /if \(!verified\) return res\.status\(401\)/);
+  // Hygiene re-point (stale-pin pass): the login-lock wave wrapped the refusal
+  // with recordLoginFailure bookkeeping — verification is still unconditional.
+  assert.match(act, /if \(!verified\) \{ recordLoginFailure\(userUUID\); return res\.status\(401\)/);
   assert.doesNotMatch(act, /return res\.status\(401\)\.[\s\S]{0,80}isTrusted && !verified/);
   assert.doesNotMatch(act, /if \(!isTrusted && !verified\) return/);
 });
@@ -170,10 +174,15 @@ await t('tracker candidates egress-gated + EGRESS_PRIVATE terminal (tracker-doma
     const s = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'nuvio', f + '.cjs'), 'utf8');
     assert.match(s, /egress-guard\.cjs/, f + ' uses the guard');
   }
-  for (const f of ['bollyflix', 'hdhub4u_v2', 'moviesdrive_v2', 'movieshunt_v2']) {
+  for (const f of ['bollyflix', 'hdhub4u_v2', 'movieshunt_v2']) {
     const s = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'nuvio', f + '.cjs'), 'utf8');
     assert.match(s, /e\.code === ['"]EGRESS_PRIVATE['"]\s*\)?\s*return \{ kind: ['"]error['"], status: 403/, f + ' EGRESS_PRIVATE terminal');
   }
+  // Hygiene re-point (stale-pin pass): Task 343 broadened moviesdrive_v2's
+  // terminal refusal — EGRESS_PAYLOAD_TOO_LARGE (a POLICY verdict) joined
+  // EGRESS_PRIVATE so the refused URL never re-dials the fallback rungs.
+  const md = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'nuvio', 'moviesdrive_v2.cjs'), 'utf8');
+  assert.match(md, /e\.code === 'EGRESS_PRIVATE' \|\| e\.code === 'EGRESS_PAYLOAD_TOO_LARGE'\)\) \{\s*\n\s*return \{ kind: 'error', status: 403, code: e\.code \}/, 'moviesdrive_v2 dual-code EGRESS terminal');
 });
 
 // ── F19 host pinning ─────────────────────────────────────────────────────────
@@ -220,7 +229,13 @@ await t('hardening batch: XFH last-entry, reset FIFO, is-trusted tier, curl --, 
   assert.match(ix, /TRUSTED_TIER_RATE_LIMIT_PER_CLIENT/);
   assert.ok(ix.includes('[\\w.+~-]+@[\\w.-]+'), 'redaction regex covers the userinfo side of @');
   const he = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'extractor', 'HubExtractor.js'), 'utf8');
-  assert.match(he, /'--', u\]/);
+  // Hygiene re-point (stale-pin pass): Task 390 (hubextractor-curl-redirect-peek)
+  // wrapped the curl dial — assertPublicProbeHop entry policy + --proto pin +
+  // final-hop re-check; the '--' end-of-options separator now guards parsed.href.
+  assert.match(he, /'--', parsed\.href\]/);
+  assert.match(he, /assertPublicProbeHop\(u\)/);
+  assert.match(he, /'--proto', '=http,https'/);
+  assert.match(he, /assertPublicProbeUrl\(loc\)/);
   const an = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'nuvio', 'anisnatch.cjs'), 'utf8');
   assert.match(an, /\.\.\.args, '--', url\]/);
   const cs = require('fs').readFileSync(path.join(__dirname, '..', 'src', 'utils', 'configSync.cjs'), 'utf8');
