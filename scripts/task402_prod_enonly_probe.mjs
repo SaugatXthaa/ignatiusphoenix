@@ -15,6 +15,12 @@ const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BASE = 'https://ignatiusphoenix-7u20.onrender.com';
 const PW = 'Probe402!enonly';
 
+// Task 402 wave 2: the decode helper MUST be synchronous — the previous
+// shape (async function called without await, then ?.p on the Promise) read
+// undefined off the Promise and classified ALL tracks 'undecoded', masking a
+// green round (kp=jimaku:7c/7s/1004ms on prod 1.9.198) as a failure.
+const { decodeTrackRef } = await import(path.join(REPO, 'src/utils/subtitleProviders.js'));
+
 const keys = {};
 for (const line of readFileSync('/home/z/my-project/.secrets/subtitle_keys.env', 'utf8').split('\n')) {
   const m = line.match(/^([A-Za-z0-9_]+)\s*=\s*(\S+)\s*$/);
@@ -60,7 +66,7 @@ for (const round of ['cold', 'warm']) {
   for (const tr of tracks) {
     const m = /\/subtitle-file\/([A-Za-z0-9_-]+?)(?:\.vtt)?(?:[?#]|$)/i.exec(String(tr?.url || ''));
     let p = 'undecoded';
-    if (m) { try { p = decodeTrackRefSafe(m[1])?.p || p; } catch { } }
+    if (m) { try { p = decodeTrackRef(m[1])?.p || p; } catch { } }
     byP[p] = (byP[p] || 0) + 1;
     if (p === 'jimaku' && !jimakuEn) jimakuEn = tr;
   }
@@ -87,8 +93,3 @@ const del = await jfetch(`${BASE}/api/config/delete-user/${uuid}`, {
 console.log(`cleanup: HTTP ${del.status}`);
 console.log(ok ? 'PROBE VERDICT: en-only jimaku SHIPS on prod' : 'PROBE VERDICT: FAILED');
 process.exit(ok ? 0 : 1);
-
-async function decodeTrackRefSafe(enc) {
-  const { decodeTrackRef } = await import(path.join(REPO, 'src/utils/subtitleProviders.js'));
-  return decodeTrackRef(enc);
-}
