@@ -90,7 +90,7 @@ const up = await new Promise((resolve) => {
     if (n > 40) { clearInterval(iv); resolve(false); }
   }, 1000);
 });
-t('server boots with the new machinery (version 1.9.196)', up && (await (await fetch(`http://127.0.0.1:${PORT}/health`)).json()).version === '1.9.196');
+t('server boots with the new machinery (version 1.9.197)', up && (await (await fetch(`http://127.0.0.1:${PORT}/health`)).json()).version === '1.9.197');
 
 if (up) {
   // 4-1: the dashboard HTML serves and carries the bumped pin; the served js

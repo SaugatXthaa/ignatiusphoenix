@@ -828,6 +828,15 @@ async function anilistSearchMedia(fetcher, ctx, search, log) {
 // dialogue .srt/.ass are Japanese; "_ja-en" / "[CHS, JPN]" bilinguals keep a
 // Japanese line; ".eng."/"(English)"/"_en" marks English-only files). Token
 // boundaries matter — "Frieren" must NOT read as an "en" marker.
+// Task 402 (user: "tune the en-only jimaku behavior — its anime ladder
+// currently answers 0 candidates without ja selected"): bilingual ja+en
+// files carry FULL English dialogue, so they ship an `alts: ['en']` code —
+// the candidate filter accepts a file when the user's langSet contains the
+// PRIMARY code OR any alt. En-only users now receive bilingual tracks
+// (labeled honestly "Japanese + English" — perfect input for dual-subtitle
+// rendering) instead of a zero-candidate ladder; ja-only users keep them via
+// the primary code. Pure-Japanese files (no en marker) still exclude for
+// en-only, exactly as before.
 // Exported for the unit suite (Task 270): the "Frieren"-must-not-match-"en"
 // token-boundary rule is subtle enough to deserve direct asserts.
 export function jimakuFileLang(name) {
@@ -835,7 +844,7 @@ export function jimakuFileLang(name) {
   const n = raw.toLowerCase();
   const hasEn = /(^|[^a-z])(en|eng|english)([^a-z]|$)/.test(n);
   const hasJa = /(^|[^a-z])(ja|jpn|jp)([^a-z]|$)/.test(n) || n.includes('japanese') || /[\u3040-\u30ff\u4e00-\u9fff]/.test(raw);
-  if (hasEn && hasJa) return { code: 'ja', name: 'Japanese + English' };
+  if (hasEn && hasJa) return { code: 'ja', name: 'Japanese + English', alts: ['en'] };
   if (hasEn) return { code: 'en', name: 'English' };
   return { code: 'ja', name: 'Japanese' };
 }
@@ -951,11 +960,16 @@ async function searchJimaku(fetcher, ctx, q, log) {
       const name = String(f.name || '');
       if (!/\.(srt|ass|ssa|zip|vtt)$/i.test(name)) continue;
       const lang = jimakuFileLang(name);
-      if (!q.langSet.has(lang.code)) continue;
+      // Task 402: primary code OR any alt code in the user's langSet —
+      // bilingual ja+en files serve en-only selections (see jimakuFileLang).
+      if (!q.langSet.has(lang.code) && !(Array.isArray(lang.alts) && lang.alts.some((c) => q.langSet.has(c)))) continue;
       out.push({
         provider: 'jimaku',
         langCode: lang.code,
         langName: lang.name,
+        // Task 402: the bilingual alts (['en']) ride the candidate — the
+        // track assembly's alt-pull reads THIS field, not the lang object.
+        alts: Array.isArray(lang.alts) ? lang.alts : undefined,
         release: name,
         trusted: Boolean(entry.flags?.anime && !entry.flags?.unverified),
         downloads: Number(f.size) > 0 ? Math.round(Number(f.size) / 10000) : undefined,
@@ -2814,12 +2828,25 @@ export async function fetchProviderSubtitles(fetcher, ctx, opts = {}) {
     // candidate sync doctrine (a bad-sync track has an alternate one tap
     // away) stays usable without leaking release-name garbage.
     for (const code of [...new Set([...primary, ...secondary])]) {
-      const arr = dedupedPerLang((bl.get(code) || []).filter(ship), fingerprints);
+      // Task 402 (user: "tune the en-only jimaku behavior — its anime ladder
+      // currently answers 0 candidates without ja selected"): candidates with
+      // ALT codes (jimaku bilingual "Japanese + English" files claim their
+      // truthful primary 'ja' — kana content keeps the verify wall at
+      // keep:true — but carry alts:['en']) ALSO join the bucket of a SELECTED
+      // language they serve, while their own primary is NOT selected (a
+      // selected primary already pushes them from its own bucket — never a
+      // double row). The pushed track rides the SELECTED code so the picker
+      // groups it where the user is looking, with the honest bilingual
+      // langName intact.
+      const altArr = cands.filter((c) => c && Array.isArray(c.alts) && c.alts.includes(code)
+        && c.langCode !== code && !langSet.has(c.langCode));
+      if (altArr.length) log(`alts: ${altArr.length} bilingual candidate(s) also serve ${code}`);
+      const arr = dedupedPerLang([...(bl.get(code) || []), ...altArr].filter(ship), fingerprints);
       const labelCount = {};
       for (const c of arr) {
         const base = `${langLabel(code)}${c.provider ? ` (${c.provider})` : ''}`;
         labelCount[base] = (labelCount[base] || 0) + 1;
-        push(refOf(c), c.langCode, c.langName, labelCount[base] > 1 ? `${base} #${labelCount[base]}` : base);
+        push(refOf(c), langSet.has(c.langCode) ? c.langCode : code, c.langName, labelCount[base] > 1 ? `${base} #${labelCount[base]}` : base);
         if (tracks.length >= MAX_SINGLE_TRACKS + MAX_DUAL_TRACKS) break;
       }
     }

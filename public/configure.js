@@ -3985,7 +3985,7 @@ function App() {
     if (!uuid) { setInstallHints(null); return; }
     fetch(`/api/install-hints/${encodeURIComponent(uuid)}`, { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("hints"))))
-      .then((j) => setInstallHints(j && j.versions && typeof j.versions === "object" ? { versions: j.versions, manifests: j.manifests && typeof j.manifests === "object" ? j.manifests : {}, trace: j.trace && typeof j.trace === "object" ? j.trace : {} } : { versions: {}, manifests: {}, trace: {} }))
+      .then((j) => setInstallHints(j && j.versions && typeof j.versions === "object" ? { versions: j.versions, manifests: j.manifests && typeof j.manifests === "object" ? j.manifests : {} } : { versions: {}, manifests: {} }))
       .catch(() => { /* keep the last known hints on the page */ });
   }, []);
   useEffect(() => {
@@ -9533,45 +9533,22 @@ function App() {
                           h("span", { style: { fontSize: "0.72rem", color: "var(--muted)" } }, version.createdAt ? new Date(version.createdAt).toLocaleDateString() : ""),
                         ),
                       ),
-                      // Task 243→244: the honest CONNECTION line, now trace-aware.
-                      // The old line read the install hint — which the user's own
-                      // Diagnose press stamps exactly like the app would, so "App
-                      // connected 1 min ago" was ambiguous evidence. The Task 244
-                      // request trace classifies each request by user-agent
-                      // (app vs browser) and records what the stream route SERVED,
-                      // so the card now says WHO talked to this version's URL and
-                      // WHAT the server answered:
-                      //   • app stream hit → "App requested streams X ago — server served N cards"
-                      //   • app manifest hit → "App re-fetched this version X ago"
-                      //   • only dashboard hits → "Only this dashboard used this URL — the app has not connected"
-                      //   • nothing → the install-guidance fallback.
+                      // Task 402: the Task-244 request trace is REMOVED (owner
+                      // order — install activity is gone end to end), so the
+                      // trace-aware connection text is gone with it. The card
+                      // keeps the Task-232 install-hint line (when the app last
+                      // used this version's URL) plus the Diagnose pill.
                       accountRef.current?.uuid
                         ? h("div", { style: { display: "flex", flexWrap: "wrap", alignItems: "center", gap: "8px" } },
                             (() => {
-                              const events = installHints && installHints.trace ? (installHints.trace[version.id] || []) : [];
-                              const appEvents = events.filter((e) => e && e.app);
-                              const lastApp = appEvents.length ? appEvents[appEvents.length - 1] : null;
                               const fmtAgo = (ts) => {
                                 const mins = Math.max(1, Math.round((Date.now() - ts) / 60000));
                                 return mins < 60 ? `${mins} min${mins === 1 ? "" : "s"} ago` : mins < 60 * 48 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / (60 * 24))} d ago`;
                               };
-                              let text; let tone = inApp ? "var(--muted)" : "#b45309"; let bold = !inApp;
-                              if (lastApp) {
-                                if (lastApp.kind === "stream") {
-                                  text = `App requested streams ${fmtAgo(lastApp.ts)} — server served ${Number.isFinite(lastApp.served) ? lastApp.served : "?"} card${lastApp.served === 1 ? "" : "s"}. If the app shows more/different sources, its stored endpoint is stale: remove the addon, force-close the app, re-add with Copy link.`;
-                                  tone = "var(--muted)"; bold = false;
-                                } else {
-                                  text = `App re-fetched this version ${fmtAgo(lastApp.ts)}. No stream request seen yet.`;
-                                  tone = "var(--muted)"; bold = false;
-                                }
-                              } else if (events.length) {
-                                text = "Only this dashboard used this version's URL recently — the app has not connected. Remove the addon, force-close the app, then re-add with Copy link.";
-                              } else {
-                                text = seenAt > 0
-                                  ? `App last connected ${fmtAgo(seenAt)} — if its streams look wrong, remove the addon, force-close the app, then re-add with Copy link`
-                                  : "No connection from your app yet — after installing, remove + re-add once if streams look wrong (force-close the app first)";
-                              }
-                              return h("span", { style: { fontSize: "0.68rem", lineHeight: 1.5, color: tone, fontWeight: bold ? 600 : 400 } }, text);
+                              const text = seenAt > 0
+                                ? `App last connected ${fmtAgo(seenAt)} — if its streams look wrong, remove the addon, force-close the app, then re-add with Copy link`
+                                : "No connection from your app yet — after installing, remove + re-add once if streams look wrong (force-close the app first)";
+                              return h("span", { style: { fontSize: "0.68rem", lineHeight: 1.5, color: inApp ? "var(--muted)" : "#b45309", fontWeight: inApp ? 400 : 600 } }, text);
                             })(),
                             h("a", { href: withFreshness(new URL(`/stremio/${accountRef.current.uuid}-${version.id}/debug/stream?type=movie&id=tt1375666`, window.location.origin).href), target: "_blank", rel: "noreferrer", title: "Open this version's stream diagnostic — the JSON's sourceCount is what THIS version's addon really serves", style: { fontSize: "0.68rem", fontWeight: 700, color: "var(--accent, #60a5fa)", textDecoration: "none", border: "1px solid var(--line)", borderRadius: "999px", padding: "1px 8px", whiteSpace: "nowrap" } }, "Diagnose"),
                           )
@@ -9653,80 +9630,10 @@ function App() {
               ),
             ),
           ),
-          // ── Task 400: INSTALL-URL ACTIVITY panel (user: "build a UI panel
-          // showing install-URL activity (who hit your addon, when)") — the
-          // Task-244 request trace (last 12 requests per install key,
-          // app-vs-dashboard UA classification, served card/track count,
-          // memory-only since boot) was already captured server-side but only
-          // fed the version cards' one-line connection note. This section
-          // renders the whole thing: the MAIN install URL row-by-row (who,
-          // what, when) plus a compact per-version line. Signed-in users
-          // only — the trace keys are account-owned. No IP addresses are
-          // stored server-side (the existing Task-244 doctrine), and the
-          // footnote below says so in one sentence. Placed between the
-          // versions grid and the Security-Email/Danger-Zone grid so the
-          // Task-388 order (Security Email above Danger Zone) is untouched.
-          accountRef.current?.uuid ? h("div", { className: "overview-grid", style: { marginTop: "16px" } },
-            h("section", { className: "section" },
-              h("div", { className: "section-header" },
-                h("h3", { className: "section-title" }, h(ActivityPulse, { size: 14 }), "Install activity"),
-                h("button", { className: "clear-button", type: "button", onClick: refreshInstallHints, title: "Re-read the request trace from the server" }, "Refresh"),
-              ),
-              (() => {
-                const trace = installHints && installHints.trace && typeof installHints.trace === "object" ? installHints.trace : {};
-                const mainEvents = Array.isArray(trace.main) ? trace.main : [];
-                const versionIds = Object.keys(trace).filter((k) => k !== "main" && Array.isArray(trace[k]) && trace[k].length);
-                const fmtAgo = (ts) => {
-                  const mins = Math.max(1, Math.round((Date.now() - ts) / 60000));
-                  return mins < 60 ? `${mins} min${mins === 1 ? "" : "s"} ago` : mins < 60 * 48 ? `${Math.round(mins / 60)} h ago` : `${Math.round(mins / (60 * 24))} d ago`;
-                };
-                const kindLabel = { manifest: "Manifest", stream: "Streams", subtitles: "Subtitles", debug: "Diagnose" };
-                const clientLabel = (e) => {
-                  if (!e) return "Unknown client";
-                  if (e.app) {
-                    const ua = String(e.ua || "");
-                    return /stremio/i.test(ua) ? "App — Stremio" : /nuvio/i.test(ua) ? "App — Nuvio" : /okhttp|dalvik/i.test(ua) ? "App — Android" : "App";
-                  }
-                  return /curl|python|go-http|wget|okhttp/i.test(String(e.ua || "")) ? "Script / CLI" : "This dashboard (web)";
-                };
-                const row = (e, i) => h("div", { key: `${e.ts}-${e.kind}-${i}`, style: { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "6px 10px", padding: "6px 10px", borderRadius: "8px", border: "1px solid var(--line)", background: "var(--surface-2)" }, title: e && e.ua ? `User-agent: ${e.ua}` : undefined },
-                  h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", minWidth: 0, flexWrap: "wrap" } },
-                    h("span", { style: { fontSize: "0.68rem", fontWeight: 700, color: e.kind === "stream" ? "var(--accent, #60a5fa)" : "var(--muted)", background: "var(--surface-3, rgba(127,127,127,0.14))", borderRadius: "999px", padding: "1px 8px", whiteSpace: "nowrap" } }, kindLabel[e.kind] || e.kind),
-                    h("span", { style: { fontSize: "0.78rem", color: e.app ? "var(--text)" : "var(--muted)", fontWeight: e.app ? 600 : 400 } }, clientLabel(e)),
-                    Number.isFinite(e.served) && e.kind !== "manifest" ? h("span", { style: { fontSize: "0.72rem", color: "var(--subtle)" } }, e.kind === "subtitles" ? `served ${e.served} track${e.served === 1 ? "" : "s"}` : `served ${e.served} card${e.served === 1 ? "" : "s"}`) : null,
-                  ),
-                  h("span", { style: { fontSize: "0.72rem", color: "var(--muted)", whiteSpace: "nowrap" } }, fmtAgo(e.ts)),
-                );
-                return h("div", { style: { display: "grid", gap: "8px" } },
-                  h("p", { style: { margin: 0, color: "var(--subtle)", fontSize: "0.76rem", lineHeight: 1.5 } }, "Who hit your addon URLs and when — your app (Stremio/Nuvio traffic) versus this dashboard, and what the server served. The last 12 requests per URL, memory-only since the last server restart; no IP addresses are kept."),
-                  mainEvents.length
-                    ? h("div", { style: { display: "grid", gap: "6px" } },
-                        h("strong", { style: { fontSize: "0.84rem" } }, "Main install URL"),
-                        // Newest first — an activity log reads top-down.
-                        ...mainEvents.slice().reverse().map(row),
-                      )
-                    : h("div", { style: { padding: "10px 12px", borderRadius: "8px", border: "1px dashed var(--line)", color: "var(--subtle)", fontSize: "0.78rem", lineHeight: 1.5 } }, "No requests to your main install URL since the last server restart — activity appears here the moment the addon is used (app or dashboard)."),
-                  versionIds.length
-                    ? h("div", { style: { display: "grid", gap: "6px" } },
-                        h("strong", { style: { fontSize: "0.84rem" } }, "Config versions"),
-                        ...versionIds.map((vid) => {
-                          const evs = trace[vid];
-                          const last = evs[evs.length - 1];
-                          const vObj = Array.isArray(localVersions) ? localVersions.find((v) => v && v.id === vid) : null;
-                          const vlabel = vObj && vObj.label ? vObj.label : vid;
-                          return h("div", { key: vid, style: { display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: "6px 10px", padding: "6px 10px", borderRadius: "8px", border: "1px solid var(--line)", background: "var(--surface-2)" } },
-                            h("span", { style: { display: "inline-flex", alignItems: "center", gap: "6px", minWidth: 0, flexWrap: "wrap" } },
-                              h("strong", { style: { fontSize: "0.78rem" } }, vlabel),
-                              h("span", { style: { fontSize: "0.72rem", color: "var(--subtle)" } }, `${evs.length} hit${evs.length === 1 ? "" : "s"} — latest: ${kindLabel[last.kind] || last.kind} (${clientLabel(last)}${Number.isFinite(last.served) ? `, served ${last.served}` : ""})`),
-                            ),
-                            h("span", { style: { fontSize: "0.72rem", color: "var(--muted)", whiteSpace: "nowrap" } }, fmtAgo(last.ts)),
-                          );
-                        }))
-                    : null,
-                );
-              })(),
-            ),
-          ) : null,
+          // Task 402: the Task-400 Install-activity panel is GONE (owner order —
+          // "remove this install activity completely from our files and codes").
+          // Nothing below renders request traces; the Task-388 order (Security
+          // Email above Danger Zone) is untouched.
           h("div", { className: "overview-grid", style: { marginTop: "16px" } },
             // ── Task 285 r14: Security Email — the account-settings field the
             // user ordered ("add a small Security Email field to the account

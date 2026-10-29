@@ -58,7 +58,7 @@ t('/stream [jimaku-ship] card-round line', resolverSrc.includes("[jimaku-ship] /
 t('/subtitle-file jimaku serve detection (ref + dual sides)', indexSrc.includes("const isJimakuServe = ref.p === 'jimaku' || (ref.p === 'dual' && (ref.a?.p === 'jimaku' || ref.b?.p === 'jimaku'));"));
 t('/subtitle-file materialize ok line (bytes+ms)', indexSrc.includes('[jimaku-ship] materialize ok bytes='));
 t('/subtitle-file materialize MISS line', indexSrc.includes('[jimaku-ship] materialize MISS ('));
-t('version bumped 1.9.196', indexSrc.includes("const VERSION = '1.9.196';"));
+t('version bumped 1.9.197', indexSrc.includes("const VERSION = '1.9.197';"));
 
 // ── §3: real-server arms (:7199, store-less) ────────────────────────────────
 console.log('§3 real-server arms (:7199)');
@@ -79,7 +79,7 @@ const up = await new Promise((resolve) => {
     if (n > 40) { clearInterval(iv); resolve(false); }
   }, 1000);
 });
-t('server boots (version 1.9.196)', up && (await (await fetch(`http://127.0.0.1:${PORT}/health`)).json()).version === '1.9.196');
+t('server boots (version 1.9.197)', up && (await (await fetch(`http://127.0.0.1:${PORT}/health`)).json()).version === '1.9.197');
 
 if (up) {
   const rr = await fetch(`http://127.0.0.1:${PORT}/api/account/rotate-install/00000000-0000-4000-8000-000000000000`, {

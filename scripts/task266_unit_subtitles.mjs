@@ -290,10 +290,59 @@ t('jimakuFileLang: token boundaries — "Frieren" never reads as an "en" marker 
   assert.deepEqual(f('Sousou no Frieren - 01 「冒険の終わり」 (AT-X 1280x720 x264 AAC).srt'), { code: 'ja', name: 'Japanese' });
   assert.deepEqual(f('[SubsPlease] Sousou no Frieren - 01 (1080p) [F02B9CEE]_ja.srt'), { code: 'ja', name: 'Japanese' });
   assert.deepEqual(f('葬送のフリーレン.S01E01.冒険の終わり.WEBRip.Amazon.ja-jp[sdh].srt'), { code: 'ja', name: 'Japanese' });
-  assert.deepEqual(f('[SubsPlease] Sousou no Frieren - 01 (1080p) [F02B9CEE]_ja-en.ass'), { code: 'ja', name: 'Japanese + English' });
+  // Task 402: bilingual ja+en files carry alts:['en'] — the filter accepts
+  // them for en-only langSets too (primary OR alt in the user's langSet).
+  assert.deepEqual(f('[SubsPlease] Sousou no Frieren - 01 (1080p) [F02B9CEE]_ja-en.ass'), { code: 'ja', name: 'Japanese + English', alts: ['en'] });
   assert.deepEqual(f('[KitaujiSub] Sousou no Frieren - 01-04 TVSP [CHS, JPN].ass'), { code: 'ja', name: 'Japanese' }); // CHS = Chinese, no English marker
   assert.deepEqual(f('Anime.2011.1080p.BluRay.eng.srt'), { code: 'en', name: 'English' });
   assert.deepEqual(f('[E-Type] Show (English dub).ass'), { code: 'en', name: 'English' });
+});
+
+t('searchJimaku: en-only langSet ships the bilingual ja+en file (Task 402 — 0-candidate ladder fix)', async () => {
+  // Offline unit: fake fetcher answers rung 1 (tmdb_id hit), the files call,
+  // AND the verify-wall probes. The entry holds ONE bilingual file (claims
+  // 'ja' truthfully, alts ['en']) and ONE pure-Japanese file — exactly the
+  // anime-entry shape that answered ZERO for en-only users before the fix.
+  const jimakuFiles = [
+    { name: '[SubsPlease] Souuke Anime - 01 (1080p)_ja-en.ass', url: 'https://jimaku.cc/dl/bilingual', size: 20000 },
+    { name: 'Souuke Anime - 01.ja.srt', url: 'https://jimaku.cc/dl/pure-ja', size: 18000 },
+  ];
+  const fakeFetcher = {
+    async fetchWithTimeout(_ctx, url) {
+      const href = String(url.href || url);
+      if (href.startsWith('https://jimaku.cc/api/entries/search?tmdb_id=')) {
+        return { status: 200, headers: {}, data: JSON.stringify([{ id: 42, flags: { movie: true, anime: true } }]) };
+      }
+      if (href.startsWith('https://jimaku.cc/api/entries/42/files')) {
+        return { status: 200, headers: {}, data: JSON.stringify(jimakuFiles) };
+      }
+      if (href === 'https://jimaku.cc/dl/bilingual') {
+        // ≥512B (the verify wall's stub-file guard) and kana-dominant (≥12
+        // kana chars → det.code='ja' === claimed → clean keep verdict).
+        const jaLine = 'こんにちは、始めまして。今日はいい天気ですね。どこへ行くのですか？\n';
+        const enLine = 'Hello! Nice to meet you. The weather is lovely today.\n';
+        return { status: 200, headers: {}, data: '1\n0:00:01,000 --> 0:00:02,000\n' + (jaLine + enLine).repeat(6) };
+      }
+      if (href === 'https://jimaku.cc/dl/pure-ja') {
+        return { status: 200, headers: {}, data: '1\n0:00:01,000 --> 0:00:02,000\n' + 'こんにちは、お会いできて嬉しいです。どうぞよろしくお願いいたします。\n'.repeat(16) };
+      }
+      throw new Error('unexpected fetch ' + href.slice(0, 60));
+    },
+  };
+  const base = {
+    imdbId: 'tt1234567', tmdbId: 999999, type: 'movie', hostUrl: 'https://addon.test',
+    keys: { jimaku_api_key: 'unit-jimaku-key' },
+  };
+  // en-only: the bilingual ships (grouped under en); the pure-ja file does not.
+  const enOnly = await SP.fetchProviderSubtitles(fakeFetcher, { hostUrl: 'https://addon.test' }, { ...base, primaryLangs: ['en'], secondaryLangs: [], dual: false, syncId: 'unit-jimaku-en' });
+  const enJimaku = enOnly.tracks.filter((t2) => t2.label?.includes('jimaku'));
+  assert.equal(enJimaku.length, 1, `expected exactly 1 bilingual jimaku track for en-only, got ${enJimaku.length}: ${JSON.stringify(enOnly.tracks.map((t2) => t2.label))} — logs: ${enOnly.logs.join(' | ').slice(0, 400)}`);
+  assert.equal(enJimaku[0].lang, 'en', `track rides the selected code, got ${enJimaku[0].lang}`);
+  assert.equal(enJimaku[0].langName, 'Japanese + English', `honest bilingual langName, got ${enJimaku[0].langName}`);
+  // ja-only: BOTH files ship (bilingual + pure-ja) — unchanged behavior.
+  const jaOnly = await SP.fetchProviderSubtitles(fakeFetcher, { hostUrl: 'https://addon.test' }, { ...base, primaryLangs: ['ja'], secondaryLangs: [], dual: false, syncId: 'unit-jimaku-ja' });
+  const jaJimaku = jaOnly.tracks.filter((t2) => t2.label?.includes('jimaku'));
+  assert.equal(jaJimaku.length, 2, `ja-only keeps bilingual + pure-ja, got ${jaJimaku.length} — logs: ${jaOnly.logs.join(' | ').slice(0, 400)}`);
 });
 
 t('fetchProviderSubtitles: no keys → honest empty, no upstream calls', async () => {
@@ -457,7 +506,19 @@ t('subPrefs filter: HI exclude/only + machine/forced gates act on known flags', 
     { url: 'https://sub.wyzie.io/f/b.srt', language: 'en', isHearingImpaired: true, machineTranslated: false },
     { url: 'https://sub.wyzie.io/f/c.srt', language: 'en', isHearingImpaired: false, machineTranslated: true },
   ];
-  const fakeFetcher = { async fetchWithTimeout(_c, url) { return { status: 200, headers: {}, data: JSON.stringify(rows) }; } };
+  // Task 402 mock modernization: the verify wall PROBES each candidate URL
+  // and stub-drops bodies < 512B — the old anything-returns-rows-JSON mock
+  // got every row stub-dropped (0 tracks). The search URL returns the rows;
+  // probe URLs return ≥512B DISTINCT latin subtitle bodies (distinct = the
+  // Task-320 clone dedup must not collapse them). Assertions unchanged.
+  const fakeFetcher = {
+    async fetchWithTimeout(_c, url) {
+      const href = String(url.href || url);
+      if (href.startsWith('https://sub.wyzie.io/search')) return { status: 200, headers: {}, data: JSON.stringify(rows) };
+      const tag = String(href).split('/f/')[1] || 'x';
+      return { status: 200, headers: {}, data: ('1\n00:00:01,000 --> 00:00:02,000\nHello world, this is dialogue file ' + tag + ' with plenty of common english words to read here today.\n').repeat(8) };
+    },
+  };
   const base = { imdbId: 'tt0111161', type: 'movie', hostUrl: 'https://addon.test', syncId: 'unit267a', primaryLangs: ['en'], secondaryLangs: [], keys: { wyzie_api_key: 'k' } };
   // include + all types → all 3 candidates → Task 278 per-lang budget is
   // UNLIMITED, so all 3 ship (the old 2-per-lang slice would have cut one)
@@ -478,7 +539,15 @@ t('subPrefs filter: HI exclude/only + machine/forced gates act on known flags', 
 t('search fingerprint changes with prefs (no stale cached tracks)', async () => {
   const SP = await import('../src/utils/subtitleProviders.js');
   const rows = [{ url: 'https://sub.wyzie.io/f/a.srt', language: 'en', isHearingImpaired: true }];
-  const fakeFetcher = { async fetchWithTimeout() { return { status: 200, headers: {}, data: JSON.stringify(rows) }; } };
+  // Task 402 mock modernization (see the subPrefs test above): search URL vs
+  // ≥512B probe bodies — the stub guard would drop the tiny rows JSON.
+  const fakeFetcher = {
+    async fetchWithTimeout(_c, url) {
+      const href = String(url.href || url);
+      if (href.startsWith('https://sub.wyzie.io/search')) return { status: 200, headers: {}, data: JSON.stringify(rows) };
+      return { status: 200, headers: {}, data: ('1\n00:00:01,000 --> 00:00:02,000\nHello world, this is dialogue file a with plenty of common english words to read here today.\n').repeat(8) };
+    },
+  };
   const base = { imdbId: 'tt0133093', type: 'movie', hostUrl: 'https://addon.test', syncId: 'unit267b', primaryLangs: ['en'], secondaryLangs: [], keys: { wyzie_api_key: 'k' } };
   const r1 = await SP.fetchProviderSubtitles(fakeFetcher, {}, { ...base, subHi: 'include' });
   const r2 = await SP.fetchProviderSubtitles(fakeFetcher, {}, { ...base, subHi: 'only' });

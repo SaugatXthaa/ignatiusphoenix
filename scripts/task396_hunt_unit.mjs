@@ -89,7 +89,7 @@ console.log('§1 static source pins');
   t('/health serves no-store', /app\.get\('\/health', \(req, res\) => \{\s*\/\/ Task 396 \(P3 hunt\): live telemetry[\s\S]{0,160}?res\.setHeader\('Cache-Control', 'no-store'\);/.test(srv));
   t('/status/data serves no-store', /app\.get\('\/status\/data', \(req, res\) => \{\s*\/\/ Task 396 \(P3 hunt\): live telemetry[\s\S]{0,120}?res\.setHeader\('Cache-Control', 'no-store'\);/.test(srv));
   t('upload.html paste guards the null getAsFile', /var f = items\[i\]\.type\.indexOf\("image\/"\) === 0 \? items\[i\]\.getAsFile\(\) : null;\s*if \(f\) addItem\(f\);/.test(uploadHtml));
-  t('VERSION is 1.9.196', srv.includes("const VERSION = '1.9.196';"));
+  t('VERSION is 1.9.197', srv.includes("const VERSION = '1.9.197';"));
 }
 
 // ══ §2 real-server E2E ══════════════════════════════════════════════════════
