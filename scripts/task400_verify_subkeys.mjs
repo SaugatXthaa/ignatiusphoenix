@@ -25,8 +25,18 @@ const KEYFILE = process.env.SUBKEYS_FILE || '/home/z/my-project/.secrets/subtitl
 
 const keys = {};
 for (const line of readFileSync(KEYFILE, 'utf8').split('\n')) {
-  const m = line.match(/^([A-Z]+)\s*=\s*(\S+)\s*$/);
-  if (m) keys[m[1]] = m[2];
+  // Task 402 wave 2: parse ANY env name ([A-Za-z0-9_]+) and map by prefix —
+  // the .secrets file carries SUBSOURCE_API_KEY / SUBDL_API_KEY /
+  // WYZIE_API_KEY / JIMAKU_API_TOKEN; the old ^([A-Z]+) regex stopped at the
+  // underscore and matched NOTHING ("MISSING KEYS" on a fully stocked file).
+  const m = line.match(/^([A-Za-z0-9_]+)\s*=\s*(\S+)\s*$/);
+  if (!m) continue;
+  const up = m[1].toUpperCase();
+  const target = up.startsWith('SUBSOURCE') ? 'SUBSOURCE'
+    : up.startsWith('SUBDL') ? 'SUBDL'
+    : up.startsWith('WYZIE') ? 'WYZIE'
+    : up.startsWith('JIMAKU') ? 'JIMAKU' : null;
+  if (target) keys[target] = m[2];
 }
 const NEED = ['SUBSOURCE', 'SUBDL', 'WYZIE', 'JIMAKU'];
 const missing = NEED.filter((k) => !keys[k]);

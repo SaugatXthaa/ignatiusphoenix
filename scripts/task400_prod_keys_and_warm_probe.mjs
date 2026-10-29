@@ -27,8 +27,17 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // keys from .secrets (never hardcoded)
 const keys = {};
 for (const line of readFileSync('/home/z/my-project/.secrets/subtitle_keys.env', 'utf8').split('\n')) {
-  const m = line.match(/^([A-Z]+)\s*=\s*(\S+)\s*$/);
-  if (m) keys[m[1]] = m[2];
+  // Task 402 wave 2: same parser fix as task400_verify_subkeys — accept the
+  // *_API_KEY / *_API_TOKEN names and map by prefix; ^([A-Z]+) matched
+  // nothing on the current .secrets shape.
+  const m = line.match(/^([A-Za-z0-9_]+)\s*=\s*(\S+)\s*$/);
+  if (!m) continue;
+  const up = m[1].toUpperCase();
+  const target = up.startsWith('SUBSOURCE') ? 'SUBSOURCE'
+    : up.startsWith('SUBDL') ? 'SUBDL'
+    : up.startsWith('WYZIE') ? 'WYZIE'
+    : up.startsWith('JIMAKU') ? 'JIMAKU' : null;
+  if (target) keys[target] = m[2];
 }
 const NEED = ['SUBSOURCE', 'SUBDL', 'WYZIE', 'JIMAKU'];
 if (NEED.some((k) => !keys[k])) { console.error('MISSING KEYS'); process.exit(2); }
