@@ -28,6 +28,11 @@ try {
   const errs = [];
   page.on("pageerror", (e) => errs.push("[pageerror] " + e.message));
   await page.goto(`${BASE}/`, { waitUntil: "domcontentloaded", timeout: 30000 });
+  // Task 407 harness accommodation: the every-load consent gate (Task 393)
+  // postdates this probe — press I CONSENT when the gate is present so the
+  // pre-gate-era checks can reach the dashboard again.
+  const consent = page.locator('button:text-is("I CONSENT")');
+  if (await consent.isVisible({ timeout: 3000 }).catch(() => false)) await consent.click();
   await page.waitForSelector('[data-recent-changes="1"]', { timeout: 30000 });
 
   // open the Themes tab via the sidebar nav

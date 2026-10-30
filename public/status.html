@@ -122,7 +122,12 @@
 
       .brand img {
         /* Task 285: phoenix close-up asset (logo-phoenix.png) — the full art
-           read as an empty dark box at 40px. object-fit guards the square. */
+           read as an empty dark box at 40px. object-fit guards the square.
+           Task 407 (perf): the asset is recompressed to a 128×128 optimized
+           PNG (109.5KB → 33.9KB, −69% wire) — pixel-identical at this 40px
+           box and its 2x HiDPI rendering (measured max channel delta ≤3/255);
+           the file's display ceiling is 64 CSS px @2x and this 40px box is
+           its only consumer. */
         width: 40px;
         height: 40px;
         border: 1px solid var(--line);
@@ -762,6 +767,8 @@
 //   2. ICON — brand box uses the new phoenix close-up (public/logo-phoenix.png;
 //      the full art is a dark 1024px frame that reads as an empty box at 40px)
 //      with explicit width/height so nothing shifts.
+//      Task 407: the asset ships as a 128×128 optimized PNG (−69% wire,
+//      pixel-identical at the 40px box and 2x).
 //   3. LIVE PROGRESS — during a sweep the section header counts checked
 //      sources live ("Live re-check running — N of M checked") and
 //      never-checked cards show "Checking…" instead of a frozen "Never

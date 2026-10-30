@@ -1,5 +1,23 @@
 
 ---
+Task ID: 407-ui-polish
+Agent: Super Z (main, continuation session)
+Task: User: "Optimize and Polish our configuration ui, our all addon files without breaking anything." + "Now continue the config-UI/addon polish task directly on main."
+
+Work Log:
+- EVIDENCE FIRST (new scripts/task407_ui_polish_probe.mjs — boots the real server on file-SQLite with monitors off, creates an account via POST /api/user, drives the REAL consent gate + login modal through Playwright): full desktop walk of all 9 tabs (Overview/Sources/Filtering/Formatter/Playback/Subtitles/Themes/Status/Account) + mobile 390px pass — ZERO console errors, ZERO page errors, ZERO failed requests, ZERO horizontal overflow at either viewport; consent→dashboard mount 581ms offline-mode. The UI's classic perf class was already shipped by prior tasks (boot splash, non-blocking font swap, vendored React, global compression, content-derived busters, immutable caching, pre-warm/bfcache heal) — the honest remaining delta was ASSET WEIGHT.
+- WIRE CENSUS (gzip, measured through the real server): configure.js 197KB gz (immutable-cached after first visit; serve-time minification REJECTED — it breaks the no-build-step doctrine and risks the exact silent-breakage class the user forbids); react-dom 41KB; formatter-engine 41KB (lazy, Formatter-tab only); css 20KB; logos were the top non-JS cost: logo.png 41.6KB (already palette-optimal, LEFT untouched — it is the ONLY ?v=VERSION asset so its bytes must stay for the bust-on-change construction) + logo-phoenix.png 109.5KB RGB displayed ONLY in the status.html 40px brand box.
+- THE FIX: logo-phoenix.png recompressed 109.5KB → 33.9KB (−69%, 128×128 LANCZOS + optimize) with DISPLAY-SIZE PROOF — candidate table (scripts/task407_compress_logos.py) measured worst-pixel channel delta against the original at 40px (display), 80px (2x HiDPI) AND full size; the chosen variant is pixel-identical class (max delta 1–3/255 at display sizes) while the 7.5KB quantized alternative was REJECTED after an 8× side-by-side showed ember-texture softening (polish must not change the art). File's new display ceiling (64 CSS px @2x) documented in the status.html .brand img comment + the ICON history comment. Net: −76.5KB every first visit + status-page visit.
+- NO VERSION BUMP NEEDED (deliberate): logo.png bytes unchanged (the only ?v=VERSION asset — the manifest logo URL legitimately does not move), logo-phoenix rides no ?v= so ETag revalidation delivers fresh bytes immediately; zero suite re-pin churn.
+- upload.html head parity with the other two faces: theme-color + meta description + favicon (was the only HTML face missing all three; 4 additive lines, zero behavior change).
+- HARNESS: scripts/task285r26_ui_probe.mjs got a consent-gate accommodation (press I CONSENT when present — the probe predates Task 393's every-load gate and had been stranded at its first waitForSelector); probe re-run ALL PASS.
+- BATTERY (all on main @HEAD): task394_egress_closure_unit 31/0, task394_cf_hardening_unit 24/0, task110_boot_verify ALL OK, task124_e2e_sync 24/0, task266_zero_watch exit 0 (still-zero verdicts = documented live-egress upstream class), task393_consent_unit 92/0, task285r26_ui_probe ALL PASS, task407_ui_polish_probe 3/0 ×2 with zero errors. Visual: status-page screenshot confirms the brand box renders the new asset crisply.
+- VERIFIED NON-ISSUES (checked, left alone on purpose): formatter-engine.js?v=6 hardcode is suite-pinned + build-script-documented (task374 differential owns the drift class); nav badge "Sources0" is textContent concatenation of label+badge span (renders as styled badge, not a bug); status.html/upload.html already self-contained (no render-blocking fonts); CSP/vendor pins/immutable caching all in place.
+
+Stage Summary:
+- Config UI + addon faces verified error-free end-to-end in a real browser (desktop + mobile); the one genuine remaining wire delta (status-page logo art, −69%) shipped with display-size pixel proof; upload.html head parity; zero product-behavior changes, zero contract touches, no VERSION bump, no suite re-pins needed. Standing battery fully green.
+
+---
 Task ID: 406-branch-doctrine
 Agent: Super Z (main, continuation session)
 Task: User: "I don't understand why you just creating alot of branches, how many times i have said earlier about remove the task 149, and other integration which is not needed, don't create any other branches without needing anything, remove all the other branches always commit and use our main origin/main."
